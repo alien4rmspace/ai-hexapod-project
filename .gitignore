@@ -10,3 +10,10 @@ models/
 
 # Tool scratch space
 .superpowers/
+
+# CAD
+cad/vendor/*.step
+cad/vendor/*.stp
+cad/out/*
+!cad/out/mass_properties.json
+cad/urdf/
