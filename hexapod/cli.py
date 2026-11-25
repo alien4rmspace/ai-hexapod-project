@@ -1,0 +1,58 @@
+"""Command-line options shared by view.py and record.py."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from .config import GaitParams
+from .gaits import GAITS
+from .model_builder import TERRAINS
+from .sim import Simulation
+
+
+def add_sim_args(parser: argparse.ArgumentParser) -> None:
+    d = GaitParams()
+    g = parser.add_argument_group("gait")
+    g.add_argument("--gait", choices=list(GAITS), default="tripod")
+    g.add_argument("--cycle", type=float, default=d.cycle_time, help="seconds per gait cycle")
+    g.add_argument("--step-height", type=float, default=d.step_height, help="foot lift, m")
+    g.add_argument("--stride", type=float, default=d.max_stride, help="max foot travel per step, m")
+    g.add_argument("--height", type=float, default=d.body_height, help="hip height above ground, m")
+    g.add_argument("--reach", type=float, default=d.stance_reach, help="hip-to-foot distance, m")
+    w = parser.add_argument_group("world")
+    w.add_argument("--terrain", choices=TERRAINS, default="flat")
+    w.add_argument("--seed", type=int, default=0, help="terrain random seed")
+
+
+def sim_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace,
+                  log_path: str | Path | None) -> Simulation:
+    """Build the simulation; bad settings exit with a usage message instead of a traceback."""
+    params = GaitParams(cycle_time=args.cycle, step_height=args.step_height, max_stride=args.stride,
+                        body_height=args.height, stance_reach=args.reach)
+    try:
+        return Simulation(gait_params=params, gait=args.gait, terrain=args.terrain, seed=args.seed,
+                          log_path=log_path)
+    except ValueError as err:
+        parser.error(str(err))
+
+
+def summary(sim: Simulation) -> str:
+    """Plain-text end-of-run summary."""
+    x, y, _ = sim.base_position()
+    dist = (x * x + y * y) ** 0.5
+    avg = sim.monitor.pct_avg.reshape(-1, 3)
+    peak = sim.monitor.pct_peak.reshape(-1, 3)
+    lines = [
+        f"Simulated {sim.time:.1f} s, walked {dist:.3f} m "
+        f"(average {dist / max(sim.time, 1e-9):.3f} m/s), heading {sim.base_rpy()[2] * 57.2958:+.0f} deg",
+        "Servo load, worst leg (% of stall): "
+        + ", ".join(f"{j} avg {avg[:, k].max():.0f} / peak {peak[:, k].max():.0f}"
+                    for k, j in enumerate(("coxa", "femur", "tibia"))),
+    ]
+    over = sim.monitor.over_limit()
+    lines.append("Over sustained limit at end: " + (", ".join(over) if over else "none"))
+    if sim.controller.unreachable_steps:
+        lines.append(f"Warning: {sim.controller.unreachable_steps} control steps asked for a foot "
+                     "position out of the leg's reach (targets were clamped)")
+    return "\n".join(lines)

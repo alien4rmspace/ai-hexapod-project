@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated output (recreate with record.py, view.py, build_model.py)
+videos/
+logs/
+models/
+
+# Tool scratch space
+.superpowers/

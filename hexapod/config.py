@@ -1,0 +1,127 @@
+"""Every robot number lives here.
+
+Units are SI (m, kg, rad, N*m, s). Body frame: x forward, y left, z up.
+Dimensions are placeholders until the CAD is drawn: change them here and
+everything else (model, kinematics, gaits) follows.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+LEG_NAMES = ("LF", "LM", "LR", "RF", "RM", "RR")
+JOINT_NAMES = ("coxa", "femur", "tibia")
+
+
+@dataclass(frozen=True)
+class ServoSpec:
+    name: str
+    stall_torque: float  # N*m at 12 V
+    no_load_speed: float  # rad/s at 12 V
+    sustained_fraction: float  # fraction of stall the servo can hold continuously
+    mass: float  # kg
+
+
+# Speeds and masses are datasheet estimates; correct them if you measure better values.
+# STS3215 12 V: 30 kg*cm stall, ~0.222 s/60 deg, ~55 g.
+STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, 0.055)
+# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~72 g.
+STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.50, 0.072)
+
+
+@dataclass(frozen=True)
+class RobotConfig:
+    # Body and stance
+    body_width: float = 0.150  # hip to hip, sideways
+    body_length: float = 0.180  # front to rear hips
+    body_thickness: float = 0.040
+    corner_angle_deg: float = 60.0  # corner legs, measured from sideways
+    com_forward: float = 0.0
+    com_sideways: float = 0.0  # positive to the right
+
+    # Legs
+    coxa_length: float = 0.080
+    femur_length: float = 0.120
+    tibia_length: float = 0.150  # femur-tibia joint to foot centre
+    foot_radius: float = 0.012
+
+    # Mass (total includes payload); link masses are estimates for brackets/tubes
+    total_mass: float = 4.2
+    coxa_link_mass: float = 0.030
+    femur_link_mass: float = 0.050
+    tibia_link_mass: float = 0.040
+
+    # Servos
+    coxa_servo: ServoSpec = STS3215
+    femur_servo: ServoSpec = STS3250
+    tibia_servo: ServoSpec = STS3215
+    servo_stall_error_deg: float = 5.0  # position error at which a servo reaches stall
+    servo_armature: float = 0.01  # reflected rotor inertia, kg*m^2
+    # Servo derivative (D) term as a damping ratio, on top of the motor's own back-EMF damping.
+    # 0.6 makes the total roughly critically damped. Unknown for the real STS servos until
+    # measured: tune it so a commanded step in sim matches a step recorded on the hardware.
+    servo_damping_ratio: float = 0.6
+
+    # Joint ranges (deg). Femur +up, tibia +foot outward, coxa +CCW seen from above.
+    coxa_range_deg: tuple[float, float] = (-60.0, 60.0)
+    femur_range_deg: tuple[float, float] = (-100.0, 100.0)
+    tibia_range_deg: tuple[float, float] = (-100.0, 100.0)
+
+    # Simulation
+    timestep: float = 0.002
+    control_dt: float = 0.02
+
+    def servos(self) -> tuple[ServoSpec, ServoSpec, ServoSpec]:
+        return (self.coxa_servo, self.femur_servo, self.tibia_servo)
+
+    def joint_ranges_deg(self) -> tuple[tuple[float, float], ...]:
+        return (self.coxa_range_deg, self.femur_range_deg, self.tibia_range_deg)
+
+    def leg_mass_each(self) -> float:
+        servos = sum(s.mass for s in self.servos())
+        links = self.coxa_link_mass + self.femur_link_mass + self.tibia_link_mass
+        return servos + links
+
+    def body_core_mass(self) -> float:
+        core = self.total_mass - 6 * self.leg_mass_each()
+        if core <= 0:
+            raise ValueError(
+                f"total_mass {self.total_mass} kg is less than the legs alone "
+                f"({6 * self.leg_mass_each():.3f} kg)"
+            )
+        return core
+
+
+@dataclass
+class GaitParams:
+    cycle_time: float = 1.0  # s per full gait cycle
+    step_height: float = 0.03  # foot lift, m
+    max_stride: float = 0.08  # longest foot travel per stance, m
+    body_height: float = 0.13  # hip-joint height above ground, m
+    stance_reach: float = 0.19  # horizontal coxa-joint to foot distance at neutral, m
+    min_body_height: float = 0.08
+    max_body_height: float = 0.17
+
+
+@dataclass(frozen=True)
+class LegMount:
+    name: str
+    hip_xy: tuple[float, float]  # body frame
+    yaw: float  # rad from +x (forward), CCW positive; the leg's outward direction
+
+
+def leg_mounts(cfg: RobotConfig) -> tuple[LegMount, ...]:
+    half_l = cfg.body_length / 2
+    half_w = cfg.body_width / 2
+    corner = math.radians(cfg.corner_angle_deg)
+    side = math.pi / 2
+    layout = {
+        "LF": ((half_l, half_w), side - corner),
+        "LM": ((0.0, half_w), side),
+        "LR": ((-half_l, half_w), side + corner),
+        "RF": ((half_l, -half_w), -(side - corner)),
+        "RM": ((0.0, -half_w), -side),
+        "RR": ((-half_l, -half_w), -(side + corner)),
+    }
+    return tuple(LegMount(name, *layout[name]) for name in LEG_NAMES)

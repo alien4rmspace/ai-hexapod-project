@@ -1,0 +1,45 @@
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_script(*args):
+    return subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True, timeout=300)
+
+
+def test_record_and_plot(tmp_path):
+    video = tmp_path / "t.mp4"
+    res = run_script("record.py", "--seconds", "1", "--out", str(video))
+    assert res.returncode == 0, res.stderr
+    assert video.exists() and video.stat().st_size > 10_000
+    log = video.with_suffix(".csv")
+    assert log.exists()
+    assert "walked" in res.stdout
+
+    res = run_script("plot_log.py", str(log))
+    assert res.returncode == 0, res.stderr
+    assert log.with_suffix(".png").exists()
+
+
+def test_view_runs_for_a_moment(tmp_path):
+    log = tmp_path / "view.csv"
+    res = run_script("view.py", "--duration", "2", "--log", str(log))
+    assert res.returncode == 0, res.stderr
+    assert len(log.read_text().splitlines()) > 20
+
+
+def test_plot_moving_average_of_constant_is_constant():
+    import numpy as np
+
+    from plot_log import moving_average
+
+    t = np.arange(0, 5, 0.02)
+    assert np.allclose(moving_average(np.full(len(t), 17.0), t, 1.0), 17.0)
+
+
+def test_bad_flag_gives_message_not_traceback(tmp_path):
+    res = run_script("record.py", "--cycle", "0", "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
+    assert res.returncode == 2
+    assert "cycle" in res.stderr and "Traceback" not in res.stderr

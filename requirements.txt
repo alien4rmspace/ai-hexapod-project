@@ -1,0 +1,6 @@
+mujoco>=4.0
+numpy
+imageio
+imageio-ffmpeg
+matplotlib
+pytest
