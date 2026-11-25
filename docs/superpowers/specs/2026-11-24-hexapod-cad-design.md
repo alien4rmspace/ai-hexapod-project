@@ -121,7 +121,7 @@ to the slicer; the assembly STEP uses the assembled pose.
   | Low | 100 mm | 94 mm | 45.3° | 50.0° | −40.0° |
   | Tall | 81 mm | 129 mm | 23.8° | 56.3° | −33.7° |
 
-  These agree with the brief's angles within 0.6°. Taken alone, the brief's walking angles
+  These agree with the brief's angles within 0.75°. Taken alone, the brief's walking angles
   would put the foot 83 mm out instead of 85 mm; reach and height win.
 
 ## Sim integration
