@@ -30,6 +30,7 @@ _SERVO_RGBA = "0.08 0.08 0.08 1"
 _LEFT_RGBA = "0.95 0.55 0.15 1"
 _RIGHT_RGBA = "0.20 0.55 0.90 1"
 _FOOT_RGBA = "0.15 0.15 0.15 1"
+_PAYLOAD_RGBA = "0.85 0.75 0.25 1"
 
 
 def _fmt(*values: float) -> str:
@@ -160,6 +161,11 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
     ET.SubElement(torso, "geom", name="torso_mass", type="box", size=_fmt(*half),
                   pos=_fmt(cfg.com_forward, -cfg.com_sideways, 0), mass=_fmt(cfg.body_core_mass()),
                   group="3", rgba="1 0 0 0.3", **_NO_COLLISION)
+    if cfg.payload_mass > 0:
+        fwd, side, up = cfg.payload_centre()
+        ET.SubElement(torso, "geom", name="payload", type="box",
+                      size=_fmt(*(s / 2 for s in cfg.payload_size)), pos=_fmt(fwd, -side, up),
+                      mass=_fmt(cfg.payload_mass), rgba=_PAYLOAD_RGBA, **_ROBOT_COLLISION)
     ET.SubElement(torso, "site", name="imu", size="0.01", rgba="0 1 0 1")
     ET.SubElement(torso, "camera", name="track", mode="trackcom", pos="-0.6 -0.6 0.4",
                   xyaxes="1 -1 0 0.4 0.4 1.2")

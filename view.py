@@ -8,7 +8,7 @@ The top-right panel shows each servo's load as % of stall: 1 s average / recent 
 '!' marks a servo whose average is over its sustained limit. Every run is logged to logs/.
 
 Example:
-    python view.py --gait tripod --terrain bumpy
+    python view.py --gait tripod --terrain bumpy --payload 0.8
 """
 
 import argparse
@@ -28,9 +28,9 @@ def status_text(sim, keys: KeyControls) -> tuple[str, str]:
     ctrl = sim.controller
     vx, vy, wz = ctrl.command
     gait = ctrl.gait if keys.selected_gait == ctrl.gait else f"{ctrl.gait} -> {keys.selected_gait}"
-    labels = "Gait\nForward\nSideways\nTurn\nBody height\nTime"
+    labels = "Gait\nForward\nSideways\nTurn\nBody height\nPayload\nTime"
     values = (f"{gait}\n{vx:+.2f} m/s\n{vy:+.2f} m/s\n{wz:+.2f} rad/s\n"
-              f"{ctrl.body_height * 1000:.0f} mm\n{sim.time:.1f} s")
+              f"{ctrl.body_height * 1000:.0f} mm\n{sim.cfg.payload_mass:.2f} kg\n{sim.time:.1f} s")
     return labels, values
 
 

@@ -46,11 +46,19 @@ class RobotConfig:
     tibia_length: float = 0.150  # femur-tibia joint to foot centre
     foot_radius: float = 0.012
 
-    # Mass (total includes payload); link masses are estimates for brackets/tubes
+    # Mass of the robot as built (4.2 kg already counts the payload in the original estimate).
+    # Link masses are estimates for brackets/tubes.
     total_mass: float = 4.2
     coxa_link_mass: float = 0.030
     femur_link_mass: float = 0.050
     tibia_link_mass: float = 0.040
+
+    # Extra payload carried on top of total_mass, shown as a block on the body.
+    payload_mass: float = 0.0  # kg
+    # Block centre relative to the body centre: (forward, sideways + right, up) in metres.
+    # None = centred, resting on top of the body.
+    payload_pos: tuple[float, float, float] | None = None
+    payload_size: tuple[float, float, float] = (0.08, 0.08, 0.06)  # full length, width, height in m
 
     # Servos
     coxa_servo: ServoSpec = STS3215
@@ -71,6 +79,19 @@ class RobotConfig:
     # Simulation
     timestep: float = 0.002
     control_dt: float = 0.02
+
+    def __post_init__(self) -> None:
+        if self.payload_mass < 0:
+            raise ValueError(f"payload can't be negative (got {self.payload_mass} kg)")
+
+    def mass_with_payload(self) -> float:
+        return self.total_mass + self.payload_mass
+
+    def payload_centre(self) -> tuple[float, float, float]:
+        """Payload block centre as (forward, sideways + right, up) from the body centre."""
+        if self.payload_pos is not None:
+            return tuple(self.payload_pos)
+        return (0.0, 0.0, self.body_thickness / 2 + self.payload_size[2] / 2)
 
     def servos(self) -> tuple[ServoSpec, ServoSpec, ServoSpec]:
         return (self.coxa_servo, self.femur_servo, self.tibia_servo)

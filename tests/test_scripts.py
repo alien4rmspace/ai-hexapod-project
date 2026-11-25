@@ -43,3 +43,15 @@ def test_bad_flag_gives_message_not_traceback(tmp_path):
     res = run_script("record.py", "--cycle", "0", "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
     assert res.returncode == 2
     assert "cycle" in res.stderr and "Traceback" not in res.stderr
+
+
+def test_record_with_payload_flags(tmp_path):
+    res = run_script("record.py", "--seconds", "0.5", "--payload", "0.8", "--payload-pos", "0.05", "0", "0.06",
+                     "--out", str(tmp_path / "p.mp4"))
+    assert res.returncode == 0, res.stderr
+    assert "payload 0.80 kg" in res.stdout
+
+
+def test_negative_payload_flag_rejected(tmp_path):
+    res = run_script("record.py", "--seconds", "0.1", "--payload", "-1", "--out", str(tmp_path / "n.mp4"))
+    assert res.returncode == 2 and "payload" in res.stderr and "Traceback" not in res.stderr

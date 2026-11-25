@@ -32,3 +32,18 @@ def test_leg_mounts():
     assert m["LF"].yaw == pytest.approx(math.radians(30))
     assert m["LR"].yaw == pytest.approx(math.radians(150))
     assert m["RF"].yaw == pytest.approx(math.radians(-30))
+
+
+def test_payload_defaults_to_none():
+    cfg = RobotConfig()
+    assert cfg.payload_mass == 0.0
+    assert cfg.mass_with_payload() == pytest.approx(4.2)
+
+
+def test_payload_adds_to_total():
+    assert RobotConfig(payload_mass=0.8).mass_with_payload() == pytest.approx(5.0)
+
+
+def test_negative_payload_rejected():
+    with pytest.raises(ValueError):
+        RobotConfig(payload_mass=-0.1)

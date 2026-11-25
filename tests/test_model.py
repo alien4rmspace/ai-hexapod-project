@@ -87,3 +87,28 @@ def test_servo_has_derivative_damping():
     m = load_model()
     kv = -m.actuator_biasprm[:, 2]
     assert np.all(kv > 0.3) and np.all(kv < 3.0)
+
+
+def test_no_payload_block_by_default():
+    m = load_model()
+    assert _id(m, mujoco.mjtObj.mjOBJ_GEOM, "payload") == -1
+
+
+def test_payload_adds_mass():
+    m = load_model(RobotConfig(payload_mass=0.8))
+    assert m.body_mass.sum() == pytest.approx(5.0, abs=1e-6)
+
+
+def test_payload_position_uses_right_positive_sideways():
+    m = load_model(RobotConfig(payload_mass=0.5, payload_pos=(0.05, 0.02, 0.06)))
+    g = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "payload")
+    assert m.geom_pos[g] == pytest.approx([0.05, -0.02, 0.06])
+    assert m.geom_bodyid[g] == _id(m, mujoco.mjtObj.mjOBJ_BODY, "torso")
+
+
+def test_payload_sits_on_top_of_body_by_default():
+    cfg = RobotConfig(payload_mass=0.5)
+    m = load_model(cfg)
+    g = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "payload")
+    half_height = m.geom_size[g][2]
+    assert m.geom_pos[g] == pytest.approx([0, 0, cfg.body_thickness / 2 + half_height])

@@ -54,10 +54,31 @@ python view.py --gait wave --cycle 1.5 --step-height 0.04 --height 0.12 --terrai
 | `--height` | 0.13 | hip height above ground, m (0.08–0.17) |
 | `--reach` | 0.19 | horizontal hip-to-foot distance, m |
 | `--terrain` | flat | flat, or bumpy: a 6 m × 6 m patch of bumps up to 3 cm with flat ground beyond (`--seed` picks the layout) |
+| `--payload` | 0 | extra mass carried on the body, kg (see below) |
+| `--payload-pos` | centred on top | payload centre from the body centre: forward, sideways (+ right), up, in m |
 
 Settings the legs can't reach, at any body height the keys allow, are rejected at
 start-up with a message. If the robot is ever asked for an out-of-reach foot position
 while running, the end-of-run summary says how often.
+
+## Carry a payload
+
+```powershell
+python view.py --payload 1.0
+```
+
+```powershell
+python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
+```
+
+The payload is a gold block on the body, added on top of the robot's own 4.2 kg (so
+`--payload 1.0` makes a 5.2 kg robot). By default it sits centred on top of the body.
+`--payload-pos` places its centre relative to the body centre: forward, sideways
+(positive to the right) and up, in metres. A higher block raises the centre of mass;
+an off-centre block shifts load onto the legs on that side. The top-left panel and
+the end-of-run summary show the payload and total mass. To keep a payload
+permanently, set `payload_mass`, `payload_pos` and `payload_size` in
+[hexapod/config.py](hexapod/config.py).
 
 ## Record a video
 

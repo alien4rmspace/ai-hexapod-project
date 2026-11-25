@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .config import GaitParams
+from .config import GaitParams, RobotConfig
 from .gaits import GAITS
 from .model_builder import TERRAINS
 from .sim import Simulation
@@ -23,6 +23,12 @@ def add_sim_args(parser: argparse.ArgumentParser) -> None:
     w = parser.add_argument_group("world")
     w.add_argument("--terrain", choices=TERRAINS, default="flat")
     w.add_argument("--seed", type=int, default=0, help="terrain random seed")
+    p = parser.add_argument_group("payload")
+    p.add_argument("--payload", type=float, default=0.0, metavar="KG",
+                   help="extra mass carried on the body, on top of the robot's own mass")
+    p.add_argument("--payload-pos", type=float, nargs=3, default=None, metavar=("FWD", "SIDE", "UP"),
+                   help="payload centre from the body centre in m (sideways + right); "
+                        "default: centred, resting on top")
 
 
 def sim_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace,
@@ -31,8 +37,10 @@ def sim_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace,
     params = GaitParams(cycle_time=args.cycle, step_height=args.step_height, max_stride=args.stride,
                         body_height=args.height, stance_reach=args.reach)
     try:
-        return Simulation(gait_params=params, gait=args.gait, terrain=args.terrain, seed=args.seed,
-                          log_path=log_path)
+        cfg = RobotConfig(payload_mass=args.payload,
+                          payload_pos=tuple(args.payload_pos) if args.payload_pos else None)
+        return Simulation(cfg=cfg, gait_params=params, gait=args.gait, terrain=args.terrain,
+                          seed=args.seed, log_path=log_path)
     except ValueError as err:
         parser.error(str(err))
 
@@ -44,6 +52,7 @@ def summary(sim: Simulation) -> str:
     avg = sim.monitor.pct_avg.reshape(-1, 3)
     peak = sim.monitor.pct_peak.reshape(-1, 3)
     lines = [
+        f"Robot mass {sim.cfg.mass_with_payload():.2f} kg (payload {sim.cfg.payload_mass:.2f} kg)",
         f"Simulated {sim.time:.1f} s, walked {dist:.3f} m "
         f"(average {dist / max(sim.time, 1e-9):.3f} m/s), heading {sim.base_rpy()[2] * 57.2958:+.0f} deg",
         "Servo load, worst leg (% of stall): "
