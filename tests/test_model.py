@@ -22,7 +22,11 @@ def test_model_compiles_with_named_parts():
 
 
 def test_total_mass_matches_config():
-    assert load_model().body_mass.sum() == pytest.approx(4.2, abs=1e-6)
+    assert load_model(RobotConfig(mass_props=None)).body_mass.sum() == pytest.approx(4.2, abs=1e-6)
+
+
+def test_default_model_mass_matches_config():
+    assert load_model().body_mass.sum() == pytest.approx(RobotConfig().mass_with_payload())
 
 
 def test_servo_limits_in_model():
@@ -103,7 +107,10 @@ def test_payload_position_uses_right_positive_sideways():
     m = load_model(RobotConfig(payload_mass=0.5, payload_pos=(0.05, 0.02, 0.06)))
     g = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "payload")
     assert m.geom_pos[g] == pytest.approx([0.05, -0.02, 0.06])
-    assert m.geom_bodyid[g] == _id(m, mujoco.mjtObj.mjOBJ_BODY, "torso")
+    body = m.geom_bodyid[g]  # jointless child body of the torso
+    assert body == _id(m, mujoco.mjtObj.mjOBJ_BODY, "payload")
+    assert m.body_parentid[body] == _id(m, mujoco.mjtObj.mjOBJ_BODY, "torso")
+    assert m.body_jntnum[body] == 0
 
 
 def test_payload_sits_on_top_of_body_by_default():

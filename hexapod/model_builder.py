@@ -10,6 +10,7 @@ torque at the datasheet no-load speed.
 from __future__ import annotations
 
 import math
+import warnings
 import xml.etree.ElementTree as ET
 
 import mujoco
@@ -80,6 +81,11 @@ def _add_assets(root: ET.Element, terrain: str, seed: int) -> None:
                       elevation=" ".join(f"{v:.5f}" for v in elevation.ravel()))
 
 
+def _inertial(body: ET.Element, inertial) -> None:
+    ET.SubElement(body, "inertial", pos=_fmt(*inertial.com), mass=_fmt(inertial.mass),
+                  fullinertia=_fmt(*inertial.inertia))
+
+
 def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
     rgba = _LEFT_RGBA if mount.name.startswith("L") else _RIGHT_RGBA
     c, f, t = cfg.coxa_length, cfg.femur_length, cfg.tibia_length
@@ -103,6 +109,8 @@ def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
     coxa = ET.SubElement(torso, "body", name=f"{mount.name}_coxa",
                          pos=_fmt(mount.hip_xy[0], mount.hip_xy[1], 0), euler=_fmt(0, 0, mount.yaw))
     joint(coxa, 0, "0 0 1")
+    if cfg.mass_props is not None:
+        _inertial(coxa, cfg.mass_props.coxa)
     ET.SubElement(coxa, "geom", type="capsule", fromto=_fmt(0, 0, 0, c, 0, 0), size="0.012",
                   mass=_fmt(cfg.coxa_link_mass), rgba=rgba, **_ROBOT_COLLISION)
     ET.SubElement(coxa, "geom", type="box", pos=_fmt(c, 0, 0), size=_fmt(0.018, 0.020, 0.012),
@@ -110,6 +118,8 @@ def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
 
     femur = ET.SubElement(coxa, "body", name=f"{mount.name}_femur", pos=_fmt(c, 0, 0))
     joint(femur, 1, "0 -1 0")
+    if cfg.mass_props is not None:
+        _inertial(femur, cfg.mass_props.femur)
     ET.SubElement(femur, "geom", type="capsule", fromto=_fmt(0, 0, 0, f, 0, 0), size="0.012",
                   mass=_fmt(cfg.femur_link_mass), rgba=rgba, **_ROBOT_COLLISION)
     ET.SubElement(femur, "geom", type="box", pos=_fmt(f, 0, 0), size=_fmt(0.018, 0.020, 0.012),
@@ -117,6 +127,8 @@ def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
 
     tibia = ET.SubElement(femur, "body", name=f"{mount.name}_tibia", pos=_fmt(f, 0, 0))
     joint(tibia, 2, "0 -1 0")
+    if cfg.mass_props is not None:
+        _inertial(tibia, cfg.mass_props.tibia)
     ET.SubElement(tibia, "geom", type="capsule", fromto=_fmt(0, 0, 0, 0, 0, -t), size="0.010",
                   mass=_fmt(cfg.tibia_link_mass), rgba=rgba, **_ROBOT_COLLISION)
     ET.SubElement(tibia, "geom", name=f"{mount.name}_foot", type="sphere", pos=_fmt(0, 0, -t),
@@ -154,16 +166,25 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
     spawn_z = gait_params.body_height + SPAWN_CLEARANCE
     torso = ET.SubElement(world, "body", name="torso", pos=_fmt(0, 0, spawn_z))
     ET.SubElement(torso, "freejoint", name="root")
-    half = (cfg.body_length / 2, cfg.body_width / 2, cfg.body_thickness / 2)
-    ET.SubElement(torso, "geom", name="torso", type="box", size=_fmt(*half), density="0",
-                  rgba=_BODY_RGBA, **_ROBOT_COLLISION)
-    # Body core mass (frame, battery, electronics, payload) at the configured CoM.
-    ET.SubElement(torso, "geom", name="torso_mass", type="box", size=_fmt(*half),
-                  pos=_fmt(cfg.com_forward, -cfg.com_sideways, 0), mass=_fmt(cfg.body_core_mass()),
-                  group="3", rgba="1 0 0 0.3", **_NO_COLLISION)
+    mp = cfg.mass_props
+    if mp is not None:
+        # The CAD export supplies the torso mass, CoM and inertia; the box is collision only.
+        _inertial(torso, mp.torso)
+        ET.SubElement(torso, "geom", name="torso", type="box", size=_fmt(*mp.torso_box_half),
+                      pos=_fmt(*mp.torso_box_center), density="0", rgba=_BODY_RGBA, **_ROBOT_COLLISION)
+    else:
+        half = (cfg.body_length / 2, cfg.body_width / 2, cfg.body_thickness / 2)
+        ET.SubElement(torso, "geom", name="torso", type="box", size=_fmt(*half), density="0",
+                      rgba=_BODY_RGBA, **_ROBOT_COLLISION)
+        # Body core mass (frame, battery, electronics, payload) at the configured CoM.
+        ET.SubElement(torso, "geom", name="torso_mass", type="box", size=_fmt(*half),
+                      pos=_fmt(cfg.com_forward, -cfg.com_sideways, 0), mass=_fmt(cfg.body_core_mass()),
+                      group="3", rgba="1 0 0 0.3", **_NO_COLLISION)
     if cfg.payload_mass > 0:
+        # A child body so the payload's mass counts even when the torso has an explicit <inertial>.
         fwd, side, up = cfg.payload_centre()
-        ET.SubElement(torso, "geom", name="payload", type="box",
+        payload = ET.SubElement(torso, "body", name="payload")
+        ET.SubElement(payload, "geom", name="payload", type="box",
                       size=_fmt(*(s / 2 for s in cfg.payload_size)), pos=_fmt(fwd, -side, up),
                       mass=_fmt(cfg.payload_mass), rgba=_PAYLOAD_RGBA, **_ROBOT_COLLISION)
     ET.SubElement(torso, "site", name="imu", size="0.01", rgba="0 1 0 1")
@@ -205,4 +226,7 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
 def load_model(cfg: RobotConfig = RobotConfig(), gait_params: GaitParams | None = None,
                terrain: str = "flat", seed: int = 0) -> mujoco.MjModel:
     gait_params = gait_params if gait_params is not None else GaitParams()
+    if cfg.mass_props is not None and cfg.mass_props.is_stale():
+        warnings.warn("cad/out/mass_properties.json is out of date: rebuild the CAD "
+                      "(python -m cad.build)", UserWarning, stacklevel=2)
     return mujoco.MjModel.from_xml_string(build_mjcf(cfg, gait_params, terrain, seed))

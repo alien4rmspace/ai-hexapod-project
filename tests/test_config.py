@@ -17,7 +17,7 @@ def test_servo_assignment():
 
 
 def test_mass_budget_adds_up():
-    cfg = RobotConfig()
+    cfg = RobotConfig(mass_props=None)
     assert cfg.body_core_mass() + 6 * cfg.leg_mass_each() == pytest.approx(4.2)
     assert cfg.body_core_mass() > 1.0
 

@@ -1,0 +1,85 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from hexapod.cad_props import dump_mass_properties, load_mass_properties, params_sha256
+from hexapod.config import RobotConfig
+from hexapod.model_builder import load_model
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _link(mass, com, inertia):
+    return {"mass": mass, "com": list(com), "inertia": list(inertia)}
+
+
+def _fake_props(tmp_path, sha=None) -> Path:
+    torso, coxa, femur, tibia = 2.0, 0.10, 0.15, 0.06
+    data = {
+        "params_sha256": sha if sha is not None else params_sha256(),
+        "total_mass": torso + 6 * (coxa + femur + tibia),
+        "torso": _link(torso, (0.01, 0.0, 0.03), (0.01, 0.02, 0.025, 0.0, 0.0, 0.0)),
+        "coxa": _link(coxa, (0.02, 0.0, 0.0), (1e-5, 2e-5, 2e-5, 0.0, 0.0, 0.0)),
+        "femur": _link(femur, (0.03, 0.0, 0.001), (1e-5, 3e-5, 3e-5, 0.0, 0.0, 0.0)),
+        "tibia": _link(tibia, (0.0, 0.0, -0.05), (2e-5, 2e-5, 1e-5, 0.0, 0.0, 0.0)),
+        "torso_box": {"center": [0.0, 0.0, 0.0], "half_size": [0.1, 0.07, 0.02]},
+    }
+    path = tmp_path / "mass_properties.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_missing_file_gives_none(tmp_path):
+    assert load_mass_properties(tmp_path / "nope.json") is None
+
+
+def test_round_trip(tmp_path):
+    p = load_mass_properties(_fake_props(tmp_path))
+    dump_mass_properties(p, tmp_path / "b.json")
+    assert load_mass_properties(tmp_path / "b.json") == p
+
+
+def test_hash_ignores_line_endings(tmp_path):
+    (tmp_path / "a.py").write_bytes(b"X = 1\nY = 2\n")
+    (tmp_path / "b.py").write_bytes(b"X = 1\r\nY = 2\r\n")
+    assert params_sha256(tmp_path / "a.py") == params_sha256(tmp_path / "b.py")
+
+
+def test_stale_when_hash_differs(tmp_path):
+    assert load_mass_properties(_fake_props(tmp_path, sha="0" * 64)).is_stale()
+
+
+def test_model_uses_cad_inertials(tmp_path):
+    props = load_mass_properties(_fake_props(tmp_path))
+    m = load_model(RobotConfig(mass_props=props))
+    assert m.body("torso").mass[0] == pytest.approx(props.torso.mass)
+    assert m.body("LF_femur").ipos == pytest.approx(props.femur.com)
+    assert m.body_mass.sum() == pytest.approx(props.total_mass)
+
+
+def test_payload_counts_with_cad_inertials(tmp_path):
+    props = load_mass_properties(_fake_props(tmp_path))
+    m = load_model(RobotConfig(mass_props=props, payload_mass=0.5))
+    assert m.body_mass.sum() == pytest.approx(props.total_mass + 0.5)
+
+
+def test_stale_props_warn(tmp_path):
+    props = load_mass_properties(_fake_props(tmp_path, sha="0" * 64))
+    with pytest.warns(UserWarning, match="out of date"):
+        load_model(RobotConfig(mass_props=props))
+
+
+def test_committed_props_are_fresh():
+    props = load_mass_properties()
+    if props is None:
+        pytest.skip("CAD not built yet")
+    assert not props.is_stale()
+
+
+def test_sim_runs_without_build123d():
+    code = ("import sys; sys.modules['build123d'] = None\n"
+            "from hexapod.model_builder import load_model; load_model()")
+    assert subprocess.run([sys.executable, "-c", code], cwd=REPO).returncode == 0

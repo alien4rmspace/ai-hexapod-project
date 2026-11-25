@@ -9,9 +9,11 @@ speed, timestep, damping) stay in this file.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from cad import params as P
+
+from .cad_props import CadMassProperties, load_mass_properties
 
 LEG_NAMES = ("LF", "LM", "LR", "RF", "RM", "RR")
 JOINT_NAMES = ("coxa", "femur", "tibia")
@@ -56,6 +58,11 @@ class RobotConfig:
     femur_link_mass: float = 0.050
     tibia_link_mass: float = 0.040
 
+    # CAD-derived inertials; loaded from cad/out/mass_properties.json when it exists, else None
+    # and the estimated masses above are used.
+    mass_props: CadMassProperties | None = field(default_factory=load_mass_properties,
+                                                 compare=False, repr=False)
+
     # Extra payload carried on top of total_mass, shown as a block on the body.
     payload_mass: float = 0.0  # kg
     # Block centre relative to the body centre: (forward, sideways + right, up) in metres.
@@ -88,7 +95,8 @@ class RobotConfig:
             raise ValueError(f"payload can't be negative (got {self.payload_mass} kg)")
 
     def mass_with_payload(self) -> float:
-        return self.total_mass + self.payload_mass
+        base = self.mass_props.total_mass if self.mass_props is not None else self.total_mass
+        return base + self.payload_mass
 
     def payload_centre(self) -> tuple[float, float, float]:
         """Payload block centre as (forward, sideways + right, up) from the body centre."""
