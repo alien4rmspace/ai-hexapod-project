@@ -1,8 +1,11 @@
+import dataclasses
 import math
 
 import pytest
 
-from hexapod.config import RobotConfig, leg_mounts
+from cad import params as P
+from hexapod.config import GaitParams, RobotConfig, leg_mounts
+from hexapod.controller import check_gait_params
 
 
 def test_servo_assignment():
@@ -26,8 +29,8 @@ def test_too_heavy_legs_rejected():
 
 def test_leg_mounts():
     m = {lm.name: lm for lm in leg_mounts(RobotConfig())}
-    assert m["LF"].hip_xy == pytest.approx((0.09, 0.075))
-    assert m["RR"].hip_xy == pytest.approx((-0.09, -0.075))
+    assert m["LF"].hip_xy == pytest.approx((0.09, 0.09))
+    assert m["RR"].hip_xy == pytest.approx((-0.09, -0.09))
     assert m["LM"].yaw == pytest.approx(math.pi / 2)
     assert m["LF"].yaw == pytest.approx(math.radians(30))
     assert m["LR"].yaw == pytest.approx(math.radians(150))
@@ -47,3 +50,27 @@ def test_payload_adds_to_total():
 def test_negative_payload_rejected():
     with pytest.raises(ValueError):
         RobotConfig(payload_mass=-0.1)
+
+
+def test_geometry_comes_from_cad_params():
+    cfg = RobotConfig()
+    assert cfg.body_width == pytest.approx(P.BODY_WIDTH / 1000)
+    assert cfg.tibia_length == pytest.approx((P.TIBIA_LEN - P.FOOT_R) / 1000)
+    assert cfg.tibia_range_deg == (P.KNEE_RANGE_DEG[0] - 90, P.KNEE_RANGE_DEG[1] - 90)
+    assert cfg.femur_servo.mass == pytest.approx(P.STS3250_MASS_G / 1000)
+
+
+def test_gait_defaults_are_walking_stance():
+    gp = GaitParams()
+    assert (gp.body_height, gp.stance_reach) == pytest.approx((0.120, 0.165))
+    assert (gp.min_body_height, gp.max_body_height) == pytest.approx((0.094, 0.129))
+
+
+def test_default_gait_fits_joint_limits():
+    check_gait_params(RobotConfig(), GaitParams())
+
+
+def test_narrow_knee_range_rejected():
+    cfg = dataclasses.replace(RobotConfig(), tibia_range_deg=(-30.0, 70.0))  # knee >= 60 deg
+    with pytest.raises(ValueError, match="outside the leg's workspace"):
+        check_gait_params(cfg, GaitParams())

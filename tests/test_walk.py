@@ -15,7 +15,7 @@ def run(sim, seconds):
 def test_stands_still():
     sim = Simulation()
     run(sim, 2.0)
-    assert sim.base_position()[2] == pytest.approx(0.13, abs=0.015)
+    assert sim.base_position()[2] == pytest.approx(0.12, abs=0.015)
     assert sim.monitor.over_limit() == []
 
 
@@ -72,8 +72,8 @@ def test_extreme_command_is_safe():
 
 def test_body_height_clamped():
     sim = Simulation()
-    assert sim.controller.set_body_height(1.0) == 0.17
-    assert sim.controller.set_body_height(0.0) == 0.08
+    assert sim.controller.set_body_height(1.0) == 0.129
+    assert sim.controller.set_body_height(0.0) == 0.094
     run(sim, 2.0)
     assert sim.base_position()[2] > 0.06
 
@@ -123,7 +123,7 @@ def test_bumpy_terrain_has_ground_beyond_the_patch():
 
 @pytest.mark.parametrize("kwargs", [
     dict(cycle_time=0), dict(cycle_time=-1), dict(max_stride=0), dict(max_stride=-0.08),
-    dict(step_height=-0.03), dict(body_height=0.25), dict(body_height=0.05), dict(stance_reach=0.27),
+    dict(step_height=-0.03), dict(body_height=0.25), dict(body_height=0.05), dict(stance_reach=0.32),
 ])
 def test_bad_gait_params_rejected(kwargs):
     with pytest.raises(ValueError):

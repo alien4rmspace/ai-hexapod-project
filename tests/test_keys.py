@@ -1,6 +1,7 @@
 import pytest
 
-from hexapod.keys import KEY, KeyControls
+from hexapod.config import GaitParams
+from hexapod.keys import HEIGHT_STEP, KEY, KeyControls
 from hexapod.sim import Simulation
 
 
@@ -46,10 +47,10 @@ def test_insert_cycles_gait(controls):
 
 def test_page_keys_change_height(controls):
     controls.handle(KEY["PAGE_UP"])
-    assert controls.height_target == pytest.approx(0.135)
+    assert controls.height_target == pytest.approx(GaitParams().body_height + HEIGHT_STEP)
     for _ in range(50):
         controls.handle(KEY["PAGE_DOWN"])
-    assert controls.height_target == pytest.approx(0.08)
+    assert controls.height_target == pytest.approx(GaitParams().min_body_height)
 
 
 def test_unknown_key_ignored(controls):

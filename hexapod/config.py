@@ -1,14 +1,17 @@
 """Every robot number lives here.
 
 Units are SI (m, kg, rad, N*m, s). Body frame: x forward, y left, z up.
-Dimensions are placeholders until the CAD is drawn: change them here and
-everything else (model, kinematics, gaits) follows.
+Robot geometry (body, leg lengths, joint ranges, servo masses, walking stance) lives in
+cad/params.py (mm, deg, g) and is converted to SI here. Sim-only numbers (servo torque and
+speed, timestep, damping) stay in this file.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+
+from cad import params as P
 
 LEG_NAMES = ("LF", "LM", "LR", "RF", "RM", "RR")
 JOINT_NAMES = ("coxa", "femur", "tibia")
@@ -25,26 +28,26 @@ class ServoSpec:
 
 # Speeds and masses are datasheet estimates; correct them if you measure better values.
 # STS3215 12 V: 30 kg*cm stall, ~0.222 s/60 deg, ~55 g.
-STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, 0.055)
-# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~72 g.
-STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.50, 0.072)
+STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, P.STS3215_MASS_G / 1000)
+# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g.
+STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.50, P.STS3250_MASS_G / 1000)
 
 
 @dataclass(frozen=True)
 class RobotConfig:
     # Body and stance
-    body_width: float = 0.150  # hip to hip, sideways
-    body_length: float = 0.180  # front to rear hips
+    body_width: float = P.BODY_WIDTH / 1000  # hip to hip, sideways
+    body_length: float = P.BODY_LENGTH / 1000  # front to rear hips
     body_thickness: float = 0.040
-    corner_angle_deg: float = 60.0  # corner legs, measured from sideways
+    corner_angle_deg: float = P.CORNER_SPLAY  # corner legs, measured from sideways
     com_forward: float = 0.0
     com_sideways: float = 0.0  # positive to the right
 
     # Legs
-    coxa_length: float = 0.080
-    femur_length: float = 0.120
-    tibia_length: float = 0.150  # femur-tibia joint to foot centre
-    foot_radius: float = 0.012
+    coxa_length: float = P.COXA_LEN / 1000
+    femur_length: float = P.FEMUR_LEN / 1000
+    tibia_length: float = (P.TIBIA_LEN - P.FOOT_R) / 1000  # femur-tibia joint to foot centre
+    foot_radius: float = P.FOOT_R / 1000
 
     # Mass of the robot as built (4.2 kg already counts the payload in the original estimate).
     # Link masses are estimates for brackets/tubes.
@@ -72,9 +75,9 @@ class RobotConfig:
     servo_damping_ratio: float = 0.6
 
     # Joint ranges (deg). Femur +up, tibia +foot outward, coxa +CCW seen from above.
-    coxa_range_deg: tuple[float, float] = (-60.0, 60.0)
-    femur_range_deg: tuple[float, float] = (-100.0, 100.0)
-    tibia_range_deg: tuple[float, float] = (-100.0, 100.0)
+    coxa_range_deg: tuple[float, float] = P.COXA_RANGE_DEG
+    femur_range_deg: tuple[float, float] = P.FEMUR_RANGE_DEG
+    tibia_range_deg: tuple[float, float] = (P.KNEE_RANGE_DEG[0] - 90, P.KNEE_RANGE_DEG[1] - 90)
 
     # Simulation
     timestep: float = 0.002
@@ -119,10 +122,10 @@ class GaitParams:
     cycle_time: float = 1.0  # s per full gait cycle
     step_height: float = 0.03  # foot lift, m
     max_stride: float = 0.08  # longest foot travel per stance, m
-    body_height: float = 0.13  # hip-joint height above ground, m
-    stance_reach: float = 0.19  # horizontal coxa-joint to foot distance at neutral, m
-    min_body_height: float = 0.08
-    max_body_height: float = 0.17
+    body_height: float = P.WALK_HEIGHT / 1000  # hip-joint height above ground, m
+    stance_reach: float = (P.COXA_LEN + P.WALK_REACH) / 1000  # horizontal coxa-joint to foot distance at neutral, m
+    min_body_height: float = P.LOW_HEIGHT / 1000
+    max_body_height: float = P.TALL_HEIGHT / 1000
 
 
 @dataclass(frozen=True)
