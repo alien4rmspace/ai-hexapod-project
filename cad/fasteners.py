@@ -61,7 +61,8 @@ def nut_wall_violations(solid: Part, pockets: list[Location]) -> list[int]:
     bad = []
     for i, loc in enumerate(pockets):
         grown = _hex(P.M3_NUT_AF + 2 * P.M3_NUT_WALL, P.M3_NUT_DEPTH + P.M3_NUT_WALL).moved(loc)
-        missing = grown - nut_pocket().moved(loc) - solid
+        bolt = _cyl(P.M3_CLEAR, P.M3_NUT_DEPTH + P.M3_NUT_WALL).moved(loc)  # coaxial bolt hole
+        missing = grown - nut_pocket().moved(loc) - bolt - solid
         if missing.volume >= 0.01:
             bad.append(i)
     return bad

@@ -49,3 +49,12 @@ def test_nut_wall_check():
     near_edge = Location((10 - 1 - 2.9, 0, 0))   # 1 mm of wall left
     assert nut_wall_violations(block - nut_pocket().moved(centred), [centred]) == []
     assert nut_wall_violations(block - nut_pocket().moved(near_edge), [near_edge]) == [0]
+
+
+def test_nut_wall_check_ignores_coaxial_bolt_hole():
+    block = Box(20, 20, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    centred = Location((0, 0, 0))
+    near_edge = Location((10 - 1 - 2.9, 0, 0))
+    for loc, expected in ((centred, []), (near_edge, [0])):
+        cut = block - nut_pocket().moved(loc) - clearance_hole(10.0).moved(loc)
+        assert nut_wall_violations(cut, [loc]) == expected
