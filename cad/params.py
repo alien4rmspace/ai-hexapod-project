@@ -296,6 +296,40 @@ COXA_TIE_Y = -12.0         # cable line of the clip points on the spine's inner 
 COXA_TIE_Z = (20.0, 28.0)  # zip-tie slot pairs through the spine above the roof (the clip points), centre z;
                            # slot size and spread from FEMUR_TIE_SLOT (slot width along the cable)
 
+# --- Tibia (Task 9) ---
+# Tibia frame = the sim's tibia link at zero angle: origin on the knee axis, y along it, the
+# tibia hanging along -z (perpendicular to the femur), x the way the foot swings at positive sim
+# angles. The knee is the pitch stack (pitch_stack(STS3215_GEOM)) with the femur as holder and the
+# tibia as rider: hub and horn cheek on the knee STS3215's horn, idler cheek on a 623 on the
+# femur's axle. Below the knee the cheeks run on as side walls joined by a web on the front face
+# and ribs (a channel open at the back) down to a solid block, the shoulder, and the spigot the TPU
+# foot cap presses onto. The tibia prints on its front face: a plane tangent to the hub that runs
+# to the spigot's flat at the shoulder (about 2 deg off the tibia axis).
+TIBIA_FOLD_DEG = 30.0      # smallest knee angle (brief convention) the tibia is shaped for: between its cheeks
+                           # it keeps PITCH_CLEVIS_CLEAR off the femur's flanks (FEMUR_HALF_H) from here to
+                           # KNEE_RANGE_DEG[1]. The gait needs 33; measured, the tibia clears the femur and
+                           # knee servo from about 27; the brief's 20 is not reached
+TIBIA_HALF_D = PITCH_HUB_D / 2  # = 12: the front face's distance from the knee axis (tangent to the hub, which
+                           # rests on the bed in print); the back face is at x = -TIBIA_HALF_D
+TIBIA_KNEE_R = 17.0        # cheek round ends about the knee axis: >= TIBIA_HALF_D * sqrt(2) = 16.97, so they meet
+                           # the bed at PRINT_OVERHANG_DEG; MIN_WALL round the horn-screw counterbores (r 9.9)
+TIBIA_WALL_T = 4.0         # side walls (the channel's flanges), inner faces on the cheeks' inner faces
+TIBIA_WEB_T = MIN_WALL     # web on the front face, between the side walls
+TIBIA_RIB_T = MIN_WALL     # ribs across the channel, web to back face
+TIBIA_RIBS = (-45.0, -75.0, -100.0, -122.0)  # rib centre z
+TIBIA_FOOT_HALF_W = FOOT_R  # side walls' outer faces at the foot block: flush with the cap's sleeve
+TIBIA_FOOT_BLOCK = 10.0    # solid block closing the channel above the shoulder; carries the spigot
+TIBIA_SPIGOT_R = 9.0       # foot-cap spigot radius: FOOT_R - TIBIA_SPIGOT_R - FIT_PRESS / 2 = 2.9 of TPU round it.
+                           # Flat on its front (the bed plane), whose edges rise at PRINT_OVERHANG_DEG
+TIBIA_SPIGOT_L = 16.0      # spigot's round length: shoulder to the foot centre, where its 45 deg end cone starts
+TIBIA_CAP_BOLT_SEAT = 8.5  # the cap cross-bolt's head seat, |y| off the foot axis: a counterbore floor inside the
+                           # spigot's round (8.52 across the head), so the head bears on PETG and sits in the cap's
+                           # hole 0.5 under its surface, retaining it
+TIBIA_CLIP_Z = -30.0       # cable clip: a zip-tie tunnel (FEMUR_TIE_SLOT width x height) through a boss on the
+                           # idler wall's outer face, MIN_WALL bar outside it; centre z
+FOOT_CAP_WALL_MIN = 2.0    # TPU foot cap walls round its socket (Task 9 brief: >= 2 mm). Deliberate exception to
+                           # MIN_WALL, which is for PETG: the cap is TPU and is sized by FOOT_R round the spigot
+
 # --- Assembly (R19) ---
 # Each rider slides onto its holder at its seated axial position: its hub enters the holder
 # plate's hub hole through a slot (plate_hole_d wide, cad.parts.femur.hub_slot) open toward where

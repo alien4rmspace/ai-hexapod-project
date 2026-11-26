@@ -2,7 +2,7 @@
 seated axial position, along a fixed direction, from clear of everything to seated."""
 import math
 
-from build123d import Align, Box, Cylinder, Location, Part, Vector
+from build123d import Align, Cylinder, Location, Vector
 
 from cad import params as P
 
@@ -49,25 +49,3 @@ def housing_and_horn(solid, g: P.ServoGeom):
     horn = Cylinder(g.horn_d / 2, g.horn_h, align=(Align.CENTER, Align.CENTER, Align.MIN))
     return solid + horn
 
-
-def rider_stand_in(s, direction: tuple[float, float], half_h: float = P.FEMUR_HALF_H) -> Part:
-    """A rider built from the pitch stack s, in the servo frame, pointing along `direction` (servo
-    x, y): hub on the horn face, horn and idler cheeks (round ends of half_h, run out past
-    PITCH_CLEVIS_R) and a MIN_WALL bridge joining them at PITCH_CLEVIS_R."""
-    ang = math.degrees(math.atan2(direction[1], direction[0]))
-    reach = P.PITCH_CLEVIS_R + P.MIN_WALL
-
-    def slab(z0, z1, x0, x1):
-        b = Box(x1 - x0, 2 * half_h, z1 - z0, align=(Align.MIN, Align.CENTER, Align.MIN))
-        return b.moved(Location((x0, 0, z0)))
-
-    def cheek(z0, z1):
-        z0, z1 = sorted((z0, z1))
-        disc = Cylinder(half_h, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
-        return disc + slab(z0, z1, 0.0, reach)
-
-    rider = cheek(s.horn_cheek_in, s.horn_cheek_out) + cheek(s.idler_cheek_out, s.idler_cheek_in)
-    rider += slab(s.idler_cheek_out, s.horn_cheek_out, P.PITCH_CLEVIS_R, reach)
-    hub = Cylinder(s.hub_d / 2, s.horn_cheek_in - s.hub_face, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    rider += hub.moved(Location((0, 0, s.hub_face)))
-    return Part(rider.moved(Location((0, 0, 0), (0, 0, ang))).wrapped)

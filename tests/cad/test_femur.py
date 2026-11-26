@@ -7,7 +7,6 @@ from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.parts import femur as femur_mod
-from tests.cad.paths import path_overlaps, rider_stand_in, servo_without_centre_screw
 
 
 def _at(loc, x, y, z):
@@ -124,21 +123,7 @@ def test_knee_plate_slot_opens_toward_the_tibia(femur):
     assert not femur.solid.is_inside(axis - d * (t_end + 1.5) + side * (r_hole + 1.0))
 
 
-@pytest.mark.parametrize("shift", [-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2])
-def test_knee_insertion_path_is_clear(femur, shift):
-    """R19 (b), R22: a rider built from the pitch stack (the tibia's stand-in), at KNEE_INSERT_DEG,
-    slides along KNEE_INSERT_DIR from clear of the femur to seated without touching the femur or the
-    knee STS3215 (horn on; its centre screw goes in last), anywhere in its axial play: shifted
-    half of PITCH_ASSY_CLEAR either way along the knee axis."""
-    g, loc = P.STS3215_GEOM, femur.datums["tibia_servo"]
-    s = femur_mod.pitch_stack(g)
-    sim = P.KNEE_INSERT_DEG - 90.0                                   # sim tibia angle; zero hangs along -z
-    hang = (Location((0, 0, 0), (0, -sim, 0)) * Location((0, 0, -1))).position
-    u = (loc.inverse() * Location(tuple(hang))).position - loc.inverse().position
-    assert abs(u.Z) < 1e-9
-    rider = rider_stand_in(s, (u.X, u.Y)).moved(loc * Location((0, 0, shift)))
-    servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, g).moved(loc)
-    assert path_overlaps(rider, [femur.solid, servo], P.KNEE_INSERT_DIR) == []
+# The knee insertion path (R19 (b), R22) is tested with the real tibia in test_tibia.py.
 
 
 def test_case_screw_counterbores_keep_min_wall(femur):
