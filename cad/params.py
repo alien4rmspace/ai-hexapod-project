@@ -22,7 +22,9 @@ CORNER_SPLAY = 60.0        # corner leg yaw, deg from sideways
 # --- Joint ranges (brief section 5), brief convention ---
 COXA_RANGE_DEG = (-45.0, 45.0)    # coxa swing about vertical
 FEMUR_RANGE_DEG = (-60.0, 90.0)   # femur angle from level
-KNEE_RANGE_DEG = (20.0, 160.0)    # knee included angle
+KNEE_RANGE_DEG = (28.0, 160.0)    # knee included angle. R26: the CAD brief section 5 default was (20, 160);
+                                  # the tibia clears the femur and knee servo from 27.1 (Task 9), 28 leaves
+                                  # margin. The sim's tibia_range_deg derives from this
 
 # --- Loads and stiffness (brief section 4): worst of walking and low stance ---
 FEMUR_LOAD_NM = 1.65       # femur joint torque
@@ -308,7 +310,7 @@ COXA_TIE_Z = (20.0, 28.0)  # zip-tie slot pairs through the spine above the roof
 TIBIA_FOLD_DEG = 30.0      # smallest knee angle (brief convention) the tibia is shaped for: between its cheeks
                            # it keeps PITCH_CLEVIS_CLEAR off the femur's flanks (FEMUR_HALF_H) from here to
                            # KNEE_RANGE_DEG[1]. The gait needs 33; measured, the tibia clears the femur and
-                           # knee servo from about 27; the brief's 20 is not reached
+                           # knee servo from about 27; the CAD brief section 5 default of 20 is not reached
 TIBIA_HALF_D = PITCH_HUB_D / 2  # = 12: the front face's distance from the knee axis (tangent to the hub, which
                            # rests on the bed in print); the back face is at x = -TIBIA_HALF_D
 TIBIA_KNEE_R = 17.0        # cheek round ends about the knee axis: >= TIBIA_HALF_D * sqrt(2) = 16.97, so they meet

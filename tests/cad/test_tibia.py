@@ -271,15 +271,26 @@ def test_between_cheeks_keeps_off_the_femur(tibia):
                 assert not tibia.solid.is_inside(p), (x, y, z)
 
 
+def _clears_femur_end(tibia, cap, femur, knee_deg):
+    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
+    for part in (tibia, cap):
+        posed = _posed(part.solid, knee_deg)
+        assert hits(posed, femur.solid) < 1.0, (part.name, knee_deg)
+        assert hits(posed, servo) < 1.0, (part.name, knee_deg)
+
+
 @pytest.mark.parametrize("knee_deg", sorted(set(range(30, 161, 10)) | {33}))
 def test_tibia_clears_femur_end(tibia, cap, femur, knee_deg):
     """Tibia and cap posed about the knee axis at sim tibia = knee_deg - 90 vs the femur and the
     knee STS3215 (33: the gait's deepest fold)."""
-    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
-    for part in (tibia, cap):
-        posed = _posed(part.solid, knee_deg)
-        assert hits(posed, femur.solid) < 1.0
-        assert hits(posed, servo) < 1.0
+    _clears_femur_end(tibia, cap, femur, knee_deg)
+
+
+@pytest.mark.parametrize("end", [0, 1])
+def test_knee_range_is_physically_clear(tibia, cap, femur, end):
+    """R26: both ends of KNEE_RANGE_DEG (which the sim's tibia_range_deg derives from) are poses
+    where the tibia and cap clear the femur and the knee STS3215."""
+    _clears_femur_end(tibia, cap, femur, P.KNEE_RANGE_DEG[end])
 
 
 @pytest.mark.parametrize("shift", [-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2])
