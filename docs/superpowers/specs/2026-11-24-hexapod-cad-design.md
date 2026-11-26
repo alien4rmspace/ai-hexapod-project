@@ -108,6 +108,8 @@ to the slicer; the assembly STEP uses the assembled pose.
   zero-pose frame, and `assembly.py` poses links with the same forward kinematics as the sim,
   so the CAD foot and the sim foot land in the same place.
 - Knee angle (brief) = 90° + sim tibia angle. Brief range 20°–160° → sim −70° to +70°.
+  The printed tibia only clears the femur from 27.1°, so `KNEE_RANGE_DEG` is 28°–160°
+  (sim −62° to +70°); the gait needs ≥ 33°.
 - Foot: TPU cap with a hemispherical tip of radius `FOOT_R`, its sphere centre on the tibia
   axis at `TIBIA_LEN − FOOT_R` from the knee. The sim uses
   `tibia_length = TIBIA_LEN − FOOT_R` and `foot_radius = FOOT_R`.
