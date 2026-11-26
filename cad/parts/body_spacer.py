@@ -1,12 +1,14 @@
 """Body spacer wall: ties the bottom and top plates together (one at each of BODY_SPACERS).
 
 Local frame: the wall's centre, its columns along x, z = body z; cad.body.spacer_locations places it.
-It stands from the bottom plate's top (z -4.85) to the top plate's underside (z 33.15).
+It stands from the bottom plate's top (z -4.85) to the top plate's thickened underside over it
+(z 31.15: the plate is BODY_TOP_SPACER_T there).
 - Two bolt columns (BODY_SPACER_BOSS) BODY_SPACER_PITCH apart, joined by a web BODY_SPACER_T thick,
   flush with the columns' +y faces.
-- Each column takes two M3 bolts: one from above through the top plate (head on its top face, outside
-  every horn arm's sweep), one from below through the bottom plate (head counterbored flush into its
-  underside). Every printed-to-printed joint is a through-bolt with a nut, no threads in plastic.
+- Each column takes two M3 bolts, heads counterbored flush with MIN_WALL under them: one from above
+  through the top plate (M3 x 8), one from below through the bottom plate (M3 x 10). Nothing stands on
+  the top plate, so the arm pad's keep-out and the deck stay clear. Every printed-to-printed joint is
+  a through-bolt with a nut, no threads in plastic.
 - Each bolt's nut sits in a side-loaded slot (R21) near the column's end, its channel running out of the
   column's end face along x; the slot keeps the yaw stack's 2.1 mm faces (R24) toward the column's end,
   so the bolt pulls the nut onto PETG. The nuts go in from the ends before the wall is bolted up.
@@ -38,7 +40,7 @@ def slot_face() -> float:
 
 @functools.cache
 def build() -> BuiltPart:
-    zb, zt = body.bottom_z()[1], body.top_z()[0]
+    zb, zt = body.bottom_z()[1], body.top_z()[1] - P.BODY_TOP_SPACER_T
     bx, by = P.BODY_SPACER_BOSS
     wall, d = slot_face(), P.M3_NUT_DEPTH
     c0, c1 = columns()
@@ -66,7 +68,7 @@ def build() -> BuiltPart:
     print_location = Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn
 
     s = pitch_stack(P.STS3215_GEOM)
-    top_grip = s.plate_out + wall                                    # top plate under the head, then the slot face
+    top_grip = P.BODY_TOP_SPACER_T - P.M3_HEAD_H + wall               # top plate under the head, then the slot face
     bottom_grip = (s.arm_in - s.arm_out) - P.M3_HEAD_H + wall        # bottom plate above its counterbore, the face
     return BuiltPart(
         name="body_spacer", solid=solid, material="PETG", print_class="frame",

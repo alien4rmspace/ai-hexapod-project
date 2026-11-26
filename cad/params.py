@@ -400,15 +400,21 @@ ARM_PAD_HALF = 26.0        # half-size of that thickened square: ARM_MOUNT_PITCH
                            # spacer walls either side
 ARM_PAD_RIB_Y = 31.5       # those walls' centre lines (y +-), 0.5 clear of the thickened square
 ARM_PASS_D = 20.0          # cable pass-through for the arm, through the pad's centre into the body
+ARM_KEEPOUT = (80.0, 80.0, 150.0)  # box kept free above the arm pad (x, y, z), centred on the pad, standing on its top
+                                   # face (brief: keep the area free of other components)
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
-# M3 bolt from above (head on the top plate) and one from below (head counterbored into the bottom
-# plate), each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel
-# running out of the column's end
+# M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
+# each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running
+# out of the column's end
 BODY_SPACER_BOSS = (12.0, 10.0)  # bolt column, along x (the wall) by y: its nut slots' channels run out of its end
                                  # face along x, so behind the bolt it keeps the walled hex's corner, (M3_NUT_AF +
                                  # 2 M3_NUT_WALL) / sqrt(3) = 5.66, and across it M3_NUT_AF + 2 M3_NUT_WALL = 9.8
 BODY_SPACER_T = 4.0        # web joining the columns (MIN_WALL + 1), flush with their +y faces
 BODY_SPACER_PITCH = 24.0   # column centres
+BODY_TOP_SPACER_T = M3_HEAD_H + MIN_WALL  # = 6: top plate thickness over each spacer wall, so its M3 heads sit
+                           # counterbored flush with MIN_WALL under them (nothing stands on the top face, the arm
+                           # pad's ARM_KEEPOUT included); the plate is thickened down to it there and the walls stop
+                           # under it
 BODY_SPACERS = ((90.0, ARM_PAD_RIB_Y), (90.0, -ARM_PAD_RIB_Y),
                 (38.0, 62.0), (-38.0, 62.0), (38.0, -62.0), (-38.0, -62.0))
                            # (x, y) of each spacer wall's centre, its columns along x: the arm pad's ribs, then a
@@ -424,8 +430,9 @@ BATT_BAY_FRONT_X = -17.0   # the bay's front end: the middle hips' coxa servos a
 # near end, and rises into a slack loop that reaches the spine over the coxa range
 COXA_LEAD_Y = -15.5        # the lead's line along the coxa servo's -y flank (the spine's tie side, COXA_TIE_Y): its
                            # tie slots 6.5 either side keep MIN_WALL off the coxa axle's nut slot channel
-COXA_LEAD_TIE_X = 15.0     # centre x of the body-side tie pair (FEMUR_TIE_SLOT size) through the bottom plate, past
-                           # the servo's near end
+COXA_LEAD_TIE_X = 13.0     # centre x of the body-side tie pair (FEMUR_TIE_SLOT size) through the bottom plate, past
+                           # the servo's near end (10.2 + SERVO_CLEAR) and MIN_WALL inside the bed-trimmed front edge
+                           # at LF, where the leg's -y side faces it
 TIE_STRAP_RECESS = 1.5     # strap channel in a plate's underside between a tie pair's slots: a zip tie's strap
                            # (about 1.1 thick, estimate) lies flush, clear of the bracket's idler arm 1.15 below
 COXA_LOOP_R = (18.0, COXA_SPINE_X - PITCH_AXIAL_GAP)  # the slack loop's annular sector about the yaw axis, between

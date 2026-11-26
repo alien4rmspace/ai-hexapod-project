@@ -19,9 +19,10 @@ Body frame (cad.body). One flat PETG sheet on `cad.body.plate_outline`, z -11.85
 - Spacer walls stand on it, each column bolted from below (M3 head counterbored flush).
 - The battery bay (BATT_W + 2 BATT_CLEAR wide, from BATT_BAY_FRONT_X back to the rear edge) is plain
   floor; lightening windows inside a BODY_BOTTOM_RIM rim keep clear of the hips (`cad.body.hip_keep`),
-  the spacer walls, webs along y = 0 and across the middle, the bay and the BNO085's place at the
-  centre. The plate is full thickness only at the hips, under the spacer walls, along its rim and
-  webs; elsewhere its underside steps up to leave BODY_BOTTOM_THIN. Nothing but the bosses stands
+  the spacer walls, the arm pad's footprint, webs along y = 0 and across the middle, the bay and the
+  BNO085's place at the centre. The plate is full thickness only at the hips, under the spacer walls
+  and the arm pad, along its rim and webs; elsewhere its underside steps up to leave
+  BODY_BOTTOM_THIN. Nothing but the bosses stands
   below the underside, and nothing stands on the top face.
 Print pose: on its flat top face, without supports: the bosses, the counterbores, the strap channels
 and the thinned areas open upward; the nut slots, the lead groove and the counterbore steps are short
@@ -94,13 +95,16 @@ def _hip_cuts() -> Part:
 
 
 def _solid_zones() -> list[Face]:
-    """Where the plate keeps its full thickness inside its rim (plan): the hips and the spacer walls."""
+    """Where the plate keeps its full thickness inside its rim (plan): the hips, the spacer walls and
+    the arm pad's footprint (the arm's loads reach it through the pad's walls)."""
     rim = P.BODY_BOTTOM_RIM
     keep = [body.hip_keep(P.BODY_HIP_MARGIN, leads=True).moved(body.hip_location(n)) for n in body.LEG_NAMES]
     bx, by = P.BODY_SPACER_BOSS
     x0, x1 = body_spacer.columns()
-    return keep + [body._rect(x0 - bx / 2 - rim, x1 + bx / 2 + rim, -by / 2 - rim, by / 2 + rim).moved(loc)
-                   for loc in body.spacer_locations()]
+    keep += [body._rect(x0 - bx / 2 - rim, x1 + bx / 2 + rim, -by / 2 - rim, by / 2 + rim).moved(loc)
+             for loc in body.spacer_locations()]
+    a = P.ARM_PAD_HALF + rim
+    return keep + [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)]
 
 
 def _windows() -> list[Face]:

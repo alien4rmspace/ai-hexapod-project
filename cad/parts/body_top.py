@@ -15,11 +15,12 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
   plates.
 - Cut away over the battery bay (BATT_W + 2 BATT_CLEAR wide, from BATT_BAY_FRONT_X back): the 56 mm
   pack stands taller than the 38 mm between the plates.
-- Spacer walls bolt to it from above (M3 heads on its top face, outside every horn arm's sweep).
+- Spacer walls bolt to it from above: over each wall the plate is thickened down to BODY_TOP_SPACER_T,
+  so the M3 heads sit counterbored flush with MIN_WALL under them. Nothing stands on its top face.
 - Lightening windows inside BODY_TOP_WEB webs, clear of the hips, the spacer walls and the pad, split
   by webs along y = 0 and across the middle.
-Print pose: on its top face, without supports: the pads, the pad's thickening and its nut pockets
-open upward; the case-screw counterbores' steps are short bridges.
+Print pose: on its top face, without supports: the pads, the thickenings and the pad's nut pockets
+open upward; the counterbores' steps are short bridges.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from build123d import Location, Part
 from cad import body
 from cad import params as P
 from cad import vendor_parts
-from cad.fasteners import clearance_hole, nut_pocket
+from cad.fasteners import clearance_hole, counterbore, nut_pocket
 from cad.part import BuiltPart
 from cad.parts import body_spacer, coxa_bracket
 from cad.parts.coxa_bracket import _zcyl
@@ -120,10 +121,16 @@ def build() -> BuiltPart:
         pockets.append(loc)
     solid -= _zcyl(P.ARM_PASS_D / 2, z_pad - _OVER, zo + _OVER, P.ARM_PAD_X, 0.0)
 
-    # spacer walls: an M3 from above into each column
+    # spacer walls: the plate thickened down over each, an M3 from above into each column, its head
+    # counterbored flush
+    bx, by = P.BODY_SPACER_BOSS
+    x0, x1 = body_spacer.columns()
+    z_under = zo - P.BODY_TOP_SPACER_T
     for loc in body.spacer_locations():
-        for x in body_spacer.columns():
-            solid -= clearance_hole(zo - zi + 2 * _OVER).moved(loc * Location((x, 0, zi - _OVER)))
+        solid += _box(x0 - bx / 2, x1 + bx / 2, -by / 2, by / 2, z_under, zi + _EPS).moved(loc)
+        for x in (x0, x1):
+            solid -= clearance_hole(P.BODY_TOP_SPACER_T + 2 * _OVER).moved(loc * Location((x, 0, z_under - _OVER)))
+            solid -= counterbore(P.M3_HEAD_H + _OVER).moved(loc * Location((x, 0, zo - P.M3_HEAD_H)))
     solid = Part(solid.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                 # print pose: on its top face

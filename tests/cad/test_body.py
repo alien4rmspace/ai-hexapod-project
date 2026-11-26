@@ -1,7 +1,7 @@
 import math
 
 import pytest
-from build123d import Align, Box, Location, Vector
+from build123d import Align, Box, Cylinder, Location, Vector
 
 from cad import body, leg
 from cad import params as P
@@ -96,6 +96,49 @@ def test_arm_pad_hole_pattern():
     bb = top.bounding_box()
     assert P.ARM_PAD_X - h > max(body.hip_location(n).position.X for n in LEG_NAMES) - 30.0   # at the front
     assert P.ARM_PAD_X + h + P.M3_CLEAR / 2 + P.MIN_WALL <= bb.max.X + 1e-6
+
+
+def test_nothing_above_the_arm_pad(solids):
+    """Brief section 6: the area over the arm pad stays free. Nothing of the body, and no fastener head
+    (each sits on the first plate material under it), enters the ARM_KEEPOUT box standing on the pad's
+    top face."""
+    kx, ky, kz = P.ARM_KEEPOUT
+    box = Box(kx, ky, kz, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((P.ARM_PAD_X, 0, Z_TOP_OUT)))
+    for label, s, _ in solids:
+        assert hits(box, s) < 0.01, label
+    top = body_top.build().solid
+    head = Cylinder(P.M3_HEAD_D / 2, P.M3_HEAD_H, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    for x, y in P.BODY_SPACERS:
+        for c in body_spacer.columns():
+            seat = _head_seat(top, x + c, y, Z_TOP_OUT + 1.0)
+            assert hits(box, head.moved(Location((x + c, y, seat)))) < 0.01, (x + c, y)
+
+
+def test_bottom_plate_whole_under_the_arm_pad():
+    """The arm's loads reach the bottom plate through the pad's walls: under the pad's footprint the
+    bottom plate is whole and full thickness (no window, no thinning)."""
+    a = P.ARM_PAD_HALF
+    under = Box(2 * a, 2 * a, Z_BOT_IN - Z_BOT_OUT, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    under = under.moved(Location((P.ARM_PAD_X, 0, Z_BOT_OUT)))
+    assert (body_bottom.build().solid & under).volume == pytest.approx(under.volume, rel=1e-6)
+
+
+def _tie_slots(leg_name):
+    """The body-side coxa lead tie's two slots, plan rectangles in the body frame."""
+    slot_w, slot_h, off = P.FEMUR_TIE_SLOT
+    x, y = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y
+    return [body._rect(x - slot_w / 2, x + slot_w / 2, y + sy * off - slot_h / 2, y + sy * off + slot_h / 2)
+            .moved(body.hip_location(leg_name)) for sy in (-1, 1)]
+
+
+@pytest.mark.parametrize("leg_name", LEG_NAMES)
+def test_tie_slots_keep_min_wall_to_the_plate_edge(leg_name):
+    """Every coxa-lead tie slot lies on the bottom plate with MIN_WALL of plate between it and the
+    plate's edge (LF's -y side faces the bed-trimmed front edge)."""
+    edge = body.plate_outline().outer_wire()
+    for slot in _tie_slots(leg_name):
+        assert body.plate_outline_contains(slot.center())
+        assert slot.distance_to(edge) >= P.MIN_WALL, (leg_name, slot.center(), slot.distance_to(edge))
 
 
 def _body_parts():
@@ -285,19 +328,34 @@ def test_coxa_case_screws(leg_name, solids):
 
 # --- spacers ---
 
+def _head_seat(plate, x, y, z_from):
+    """The z of a counterbore's floor (or the plate's face) under a bolt head at (x, y): the first plate
+    material met going down from z_from, between the bolt's hole and the head's rim."""
+    r = (P.M3_CLEAR / 2 + P.M3_HEAD_D / 2) / 2
+    for k in range(200):
+        z = z_from - 0.05 * k
+        if plate.is_inside(Vector(x + r, y, z)) and plate.is_inside(Vector(x - r, y, z)):
+            return z
+    raise AssertionError(("no seat", x, y))
+
+
 def test_spacer_bolts_line_up():
-    """Each spacer column takes an M3 x 10 from above (head on the top plate, outside every horn arm's
-    sweep) and one from below (head counterbored flush into the bottom plate), each into a nut slot
-    in the spacer; the plates have the holes."""
+    """Each spacer column takes an M3 from above and one from below, each into a nut slot in the spacer,
+    heads counterbored flush into the plates with MIN_WALL of plate under them (the top plate is
+    thickened to BODY_TOP_SPACER_T over the walls); the plates have the holes."""
     spacer = body_spacer.build()
-    grip = P.PITCH_PLATE_T + (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2       # plate past the head + the slot's face
-    assert spacer.screws == [screw_length(grip)] * 4 == [10] * 4
+    wall = (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2                       # the slot's face
+    top_grip = P.BODY_TOP_SPACER_T - P.M3_HEAD_H + wall
+    bottom_grip = (Z_BOT_IN - Z_BOT_OUT) - P.M3_HEAD_H + wall
+    assert spacer.screws == [screw_length(top_grip), screw_length(bottom_grip)] * 2 == [8, 10] * 2
+    assert P.BODY_TOP_SPACER_T - P.M3_HEAD_H >= P.MIN_WALL and (Z_BOT_IN - Z_BOT_OUT) - P.M3_HEAD_H >= P.MIN_WALL
     top, bottom = body_top.build().solid, body_bottom.build().solid
     for x, y in P.BODY_SPACERS:
         for c in body_spacer.columns():
             p = Vector(x + c, y, 0)
-            assert not top.is_inside(Vector(p.X, p.Y, Z_TOP_OUT - 0.5))
-            assert top.is_inside(Vector(p.X + P.M3_CLEAR / 2 + 1.0, p.Y, Z_TOP_OUT - 0.5))
+            assert not top.is_inside(Vector(p.X, p.Y, Z_TOP_OUT - P.BODY_TOP_SPACER_T + 0.5))      # the bolt's hole
+            assert _head_seat(top, p.X, p.Y, Z_TOP_OUT + 1.0) == pytest.approx(Z_TOP_OUT - P.M3_HEAD_H, abs=0.06)
+            assert top.is_inside(Vector(p.X + P.M3_HEAD_D / 2 + 0.6, p.Y, Z_TOP_OUT - 0.5))
             assert not bottom.is_inside(Vector(p.X, p.Y, Z_BOT_IN - 0.5))
             assert not bottom.is_inside(Vector(p.X + P.M3_HEAD_D / 2, p.Y, Z_BOT_OUT + P.M3_HEAD_H - 0.2))
             assert bottom.is_inside(Vector(p.X + P.M3_HEAD_D / 2, p.Y, Z_BOT_OUT + P.M3_HEAD_H + 0.5))
@@ -307,10 +365,16 @@ def test_spacer_bolts_line_up():
 
 
 def test_spacers_stand_between_the_plates(solids):
+    """Each wall stands on the bottom plate and under the top plate's thickening over it."""
+    top = body_top.build().solid
     for label, s, kind in solids:
         if kind == "printed:body_spacer":
             bb = s.bounding_box()
-            assert (bb.min.Z, bb.max.Z) == pytest.approx((Z_BOT_IN, Z_TOP_IN)), label
+            assert (bb.min.Z, bb.max.Z) == pytest.approx((Z_BOT_IN, Z_TOP_OUT - P.BODY_TOP_SPACER_T)), label
+    for x, y in P.BODY_SPACERS:
+        for c in body_spacer.columns():                                  # the thickening sits on each column
+            for dx in (-P.BODY_SPACER_BOSS[0] / 2 + 0.3, P.BODY_SPACER_BOSS[0] / 2 - 0.3):
+                assert top.is_inside(Vector(x + c + dx, y, Z_TOP_OUT - P.BODY_TOP_SPACER_T + 0.3)), (x, y, c)
     for i, (la, sa, _) in enumerate(solids):                   # body parts only touch, never overlap
         for lb, sb, _ in solids[i + 1:]:
             assert hits(sa, sb) < 0.01, (la, lb)
