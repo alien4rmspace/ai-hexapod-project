@@ -126,7 +126,9 @@ def test_round_ends_meet_the_bed_at_45(femur):
     H, L = P.FEMUR_HALF_H, P.FEMUR_LEN
     x, z = 0.3 * H, H - 0.3                                   # outside the r = H disc, inside the fill
     assert math.hypot(x, z) > H
-    for y in (-21.5, 33.5):                                   # idler and horn cheeks
+    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), femur.datums["femur_servo"]
+    for z0, z1 in ((s.idler_cheek_out, s.idler_cheek_in), (s.horn_cheek_in, s.horn_cheek_out)):
+        y = _at(loc, 0, 0, (z0 + z1) / 2).Y                   # mid-plane of each hip cheek
         assert femur.solid.is_inside(Vector(-x, y, z))
     assert femur.solid.is_inside(Vector(L + x, 0, z))
 
@@ -158,12 +160,30 @@ def test_knee_axle(femur):
     assert femur.solid.is_inside(_at(head, 0, 2.5, along - P.M3_NUT_DEPTH - 1.0))
 
 
-def test_knee_stack_centred_on_leg_plane(femur):
-    s, loc = femur_mod.pitch_stack(P.STS3215_GEOM), femur.datums["tibia_servo"]
-    horn_out = _at(loc, 0, 0, s.horn_cheek_out).Y
-    idler_out = _at(loc, 0, 0, s.idler_cheek_out).Y
-    assert horn_out == pytest.approx(-idler_out)
-    assert femur.datums["knee_bearing"].position.Y == pytest.approx(_at(loc, 0, 0, s.bearing_centre).Y)
+@pytest.mark.parametrize("geom,datum", [(P.STS3250_GEOM, "femur_servo"), (P.STS3215_GEOM, "tibia_servo")])
+def test_holders_centred_on_leg_plane(femur, geom, datum):
+    """At both pitch joints the holder (bracket at the hip, femur at the knee) straddles y = 0."""
+    s, loc = femur_mod.pitch_stack(geom), femur.datums[datum]
+    assert _at(loc, 0, 0, s.plate_out).Y == pytest.approx(-_at(loc, 0, 0, s.arm_out).Y)
+
+
+def test_bearing_datums_follow_the_stack(femur):
+    for geom, servo, bearing, axle in ((P.STS3250_GEOM, "femur_servo", "femur_bearing", "femur_axle"),
+                                       (P.STS3215_GEOM, "tibia_servo", "knee_bearing", "knee_axle")):
+        s, loc = femur_mod.pitch_stack(geom), femur.datums[servo]
+        assert tuple(femur.datums[bearing].position) == pytest.approx(tuple(_at(loc, 0, 0, s.bearing_centre)))
+        assert tuple(femur.datums[axle].position) == pytest.approx(tuple(_at(loc, 0, 0, s.axle_head)))
+
+
+def test_idler_cheek_lip_keeps_min_wall(femur):
+    """R17: the idler cheek seats the bearing and keeps a MIN_WALL lip outboard of it."""
+    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), femur.datums["femur_servo"]
+    assert s.axle_head - s.idler_cheek_out == pytest.approx(P.MIN_WALL)
+    r = (P.PITCH_LIP_D / 2 + (P.BRG_OD + P.FIT_PRESS) / 2) / 2           # in the lip ring
+    for z in (s.axle_head - 0.2, s.idler_cheek_out + 0.2):
+        assert femur.solid.is_inside(_at(loc, 0, r, z))                   # servo +y = femur +z: below the roof
+        assert not femur.solid.is_inside(_at(loc, 0, 0, z))               # the lip hole
+    assert not femur.solid.is_inside(_at(loc, 0, r, s.axle_head + 0.2))   # the seat
 
 
 def test_knee_cavity_open_below(femur):

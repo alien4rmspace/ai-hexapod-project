@@ -186,15 +186,21 @@ VENDOR: dict[str, VendorSpec] = {
 # the plate's hole, and runs an idler cheek on a 623 bearing on that axle. The screw head sits
 # on the bearing's inner race; the holder owns the screw and nut.
 # cad.parts.femur.pitch_stack(geom) turns these into servo-z positions; the femur's datums
-# expose the resulting locations.
+# expose the resulting locations. At both joints the holder is centred on the leg plane (y = 0).
 SERVO_SCREW_CLEAR = 2.4    # through-hole for the supplied servo case screws (M2 self-tapping, R13; not in the BOM)
-SERVO_SCREW_CBORE_D = 4.5  # counterbore for their heads (estimate: M2 pan head about 4.0)
+SERVO_SCREW_CBORE_D = 4.5  # counterbore for their heads (estimate: M2 pan head about 4.0); the holder's
+                           # pads keep MIN_WALL round it. Deliberate MIN_WALL exception (R16): where a
+                           # pad is trimmed to the STS3215 housing's bottom bump, about 1.9 mm remain
+                           # beside the through-hole (below the counterbore); the servo sets that
 SERVO_SCREW_GRIP = 3.0     # printed material left under a case-screw head (supplied screw length unverified)
 SERVO_CLEAR = 0.5          # printed pocket to servo housing, each side
 HORN_SCREW_CLEAR = M3_CLEAR  # supplied horn screws, assumed M3 (horn holes dia 2.5 = M3 tap size;
                              # unverified); counterbored for an M3 head; not in the BOM
 HORN_HUB_RECESS_D = 6.0    # recess in the rider's hub for the horn's centre screw head
-HORN_HUB_RECESS_H = 2.0    # (STS3215 STEP: dia 5.4, 1.5 proud of the horn face; STS3250 assumed the same)
+HORN_HUB_RECESS_H = 2.0    # (STS3215 STEP: dia 5.4, 1.5 proud of the horn face; STS3250 assumed the same).
+                           # Deliberate MIN_WALL exception (R16): 2.3 mm remain between this recess and
+                           # the horn-screw holes; the horn's pattern (5.4 head inside a 14 mm bolt
+                           # circle of HORN_SCREW_CLEAR holes) caps that wall at 2.6
 PITCH_PLATE_T = 4.0        # holder plate on the housing top, servo z 0 .. 4
 PITCH_HUB_D = 24.0         # rider hub on the horn face: horn_bolt_circle 14 + HORN_SCREW_CLEAR 3.4
                            # + 2 MIN_WALL = 23.4, rounded up; overhangs the 20 mm horn
@@ -204,9 +210,11 @@ PITCH_AXIAL_GAP = 1.0      # running gap between holder and rider faces; also th
 PITCH_SPACER_D = 5.0       # that spacer boss: bears on the 623 inner race only. Deliberate MIN_WALL
                            # exception (R15): its wall round the M3 hole is 0.8 mm because its OD
                            # is bounded by the inner race
-PITCH_CHEEK_T = 5.0        # rider cheeks; the idler cheek seats the bearing BRG_W deep from its
-                           # inner face and keeps a lip of PITCH_CHEEK_T - BRG_W on the outside
-PITCH_LIP_D = 7.0          # hole in that lip: passes the axle screw head, retains the outer race
+PITCH_CHEEK_T = 5.0        # rider horn cheek
+PITCH_IDLER_CHEEK_T = BRG_W + MIN_WALL  # = 7: rider idler cheek; seats the bearing BRG_W deep from its
+                           # inner face and keeps a MIN_WALL lip on the outside (R17)
+PITCH_LIP_D = 7.0          # hole in that lip: passes the axle screw head (it sits in the hole),
+                           # retains the outer race
 PITCH_BACK_GAP = 3.0       # housing back (-body[2]) to the holder arm: room for the STS3215's rear
                            # boss (and the STEP's rear horn, hub at -35.3), the axle tip and the bus plugs
 PITCH_ARM_T = 6.0          # holder arm across the back (nut pocket 2.8 + 2.0 wall + margin)
@@ -220,7 +228,7 @@ BUS_PLUG_WINDOW = (9.0, 24.0)  # holder-arm window around a servo's cable_exit, 
 FEMUR_SERVO_X_DIR = (-1.0, 0.0, 0.0)   # STS3250: far end toward the coxa axis, long side horizontal
 FEMUR_SERVO_Z_DIR = (0.0, 1.0, 0.0)    # STS3250 horn on +y
 KNEE_SERVO_X_DIR = (-1.0, 0.0, 0.0)    # knee STS3215: far end back along the femur
-KNEE_SERVO_Z_DIR = (0.0, -1.0, 0.0)    # knee STS3215 horn on -y, so the femur's -y face is one flat print face
+KNEE_SERVO_Z_DIR = (0.0, -1.0, 0.0)    # knee STS3215 horn on -y
 
 # --- Femur (Task 7) ---
 FEMUR_HALF_H = 17.0        # hip cheek radius; the femur's top is flat at z = +17
@@ -229,9 +237,9 @@ FEMUR_KNEE_UNDER = abs(STS3215_GEOM.case_holes[0][1]) + SERVO_SCREW_CBORE_D / 2 
                            # lower case-screw counterbores (housing at 12.35)
 FEMUR_END_WALL_T = 4.0     # far-end wall behind the knee servo
 FEMUR_BRIDGE_T = 4.0       # wall joining the hip cheeks, from x = PITCH_CLEVIS_R
-FEMUR_HIP_BOX_END = 40.0   # x where the horn cheek and the full-width flanges end
-FEMUR_RIBS = (37.0, 57.0, 69.0)      # rib start x, MIN_WALL thick; the first closes the hip box. In
-                                     # the print pose the bottom flange bridges <= 17 mm between them
+FEMUR_HIP_BOX_END = 40.0   # x where the closed box joining the hip cheeks ends (MIN_WALL end wall)
+FEMUR_RIBS = (57.0, 69.0)  # beam rib start x, MIN_WALL thick. In the print pose the bottom flange
+                           # bridges <= 17 mm between walls (bridge wall, hip box end wall, ribs)
 FEMUR_RIB_NOTCH = (7.0, 4.5)         # bus-cable notch in each rib at the web: height off the web, half-width
 FEMUR_CABLE_ENTRY = (44.0, 52.0, 4.0)  # web hole the bus cable enters by: x from, x to, half-height
 FEMUR_TIE_SLOTS = (64.5, 76.0)       # zip-tie slot pairs through the web (the clip points), centre x
