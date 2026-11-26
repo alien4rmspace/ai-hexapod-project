@@ -493,12 +493,15 @@ def test_coxa_plugs_go_on_through_the_window(leg_name):
 
 def test_battery_slides_out_the_back(solids):
     """A BATT_W x BATT_L x BATT_H pack on the bay floor, from the bay's front end, slides out along -x
-    past the plates' rear edge without touching the body; the top plate is cut away over it."""
+    past the plates' rear edge without touching the bare body (Task 11's parts; Task 12's
+    test_battery_slides_out checks the pack on its rail against everything); the top plate is cut away
+    over it."""
     floor = Z_BOT_IN
     pack = Box(P.BATT_L, P.BATT_W, P.BATT_H, align=(Align.MAX, Align.CENTER, Align.MIN))
     pack = pack.moved(Location((P.BATT_BAY_FRONT_X - 0.1, 0, floor + 0.1)))
     assert pack.bounding_box().max.Z > Z_TOP_IN                                   # taller than the gap
-    obstacles = [s for _, s, _ in solids] + [k.shape for k in body.keep_out_parts()]
+    bare = [s for _, s, kind in solids if kind.startswith("printed:body_") or kind == "vendor:sts3215"]
+    obstacles = bare + [k.shape for k in body.keep_out_parts()]
     travel = P.BATT_BAY_FRONT_X - P.BODY_REAR_X + 1.0
     for k in range(0, int(travel) + 1, 4):
         moved = pack.moved(Location((-k, 0, 0)))

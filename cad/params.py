@@ -71,7 +71,11 @@ ARM_COM_OFFSET = (100.0, 0.0, 80.0)  # arm centre of mass from the mount pad cen
 # --- Battery (brief section 6) ---
 BATT_W, BATT_L, BATT_H = 110.0, 70.0, 56.0   # battery pack envelope
 BATT_MASS_G = 690.0
-BATT_RAIL_TRAVEL = 60.0    # battery slide travel for balancing
+BATT_RAIL_TRAVEL = 31.5    # battery slide travel for balancing (R29): the body's rear structure limits it, not the
+                           # spec's 60 target. Forward, the middle hips' coxa servos and pads stop the pack's front at
+                           # BATT_BAY_FRONT_X; rearward, the rear legs' swept brackets and femurs at full backward yaw
+                           # reach the bay's half-width at x -119.7 (BATT_REAR_LIMIT_X): 31.7 at most with BATT_CLEAR,
+                           # rounded down. The rail's floor slots give exactly this (Task 12)
 
 # --- Other design calls ---
 MASS_WIRING_ALLOWANCE_G = 150.0   # wiring, fasteners, bearings (estimate)
@@ -441,6 +445,118 @@ COXA_LOOP_DEG = (-75.0, 35.0)  # its span from the leg's direction: from past th
                                # +45 deg yaw (27.4 deg, plus its width)
 BODY_LEAD_EXIT_X = -42.0   # the body bus lead (plug 1) runs inward in a groove under the coxa servo to here (leg
                            # frame, past the far end and its pads), where it rises into the body (Task 12 routes it)
+
+# --- Battery, electronics and lidar (Task 12) ---
+# Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face
+# centre, +z up, turned by yaw about z). The pack rides on a printed rail on the bay floor and slides
+# out along -x; the rail moves with it (rebalancing) on slots in the floor. A printed deck on posts over
+# the top plate carries the Jetson, the ESP32, the bucks and (under it) the servo adapter; a printed mast
+# on the deck carries the lidar and, at the deck's rear edge, the kill switch.
+BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4.85: the bottom plate's top face
+BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
+# Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
+BATT_RAIL_H = 11.0         # the pack's underside above the floor: the latch's pivot nut (a NutSlot, its grown hex
+                           # (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 5.66 under the pivot) fits under the pack, and the
+                           # open latch (LATCH_W across its pivot) lies under it with LATCH_CLEAR to spare
+BATT_X_MAX = BATT_BAY_FRONT_X - BATT_L / 2   # = -52: the pack's front at the bay's front end
+BATT_REAR_LIMIT_X = -119.7  # measured (cad.body.leg_sweep()): the rear legs' swept brackets and femurs reach the
+                            # bay's half-width (BATT_W / 2 + BATT_CLEAR) here at full backward yaw (RR; LR -119.8)
+BATT_X_MIN = BATT_X_MAX - BATT_RAIL_TRAVEL   # = -83.5: the pack's rear 1.2 mm clear of them (>= BATT_CLEAR)
+BATT_X = BATT_X_MAX        # default: fully forward, the robot's CoM as near the body centre as the bay allows
+BATT_RAIL_Y = 30.0         # the rail's two ribs (and its fixing bolts), centre lines y +-, under the pack
+BATT_RAIL_RIB = MIN_WALL + 1  # = 4: rib and bar width
+BATT_RAIL_BOLT_X = 25.0    # the rail's fixing bolts, x +- from the pack's centre on each rib: up from below
+                           # through slots in the floor (heads counterbored flush) into NutSlots in the rail
+BATT_RAIL_BOSS = 12.0      # square boss round each fixing bolt: the NutSlot's grown hex (5.66 behind the bolt,
+                           # 4.9 either side), its channel out of the boss's outer face
+BATT_RAIL_BAR = 10.0       # the rail's rear end along x, under the pack's rear end: the latch's pivot nut (a
+                           # NutSlot M3_NUT_WALL ahead of its rear face, its channel out sideways), then the bar
+                           # joining the ribs
+BATT_STOP_T = MIN_WALL + 1  # = 4: the rail's front stop ahead of the pack's front face
+BATT_STOP_H = 8.0          # the front stop above the pack's underside (the leads leave the front face above it)
+BATT_END_GAP = 0.5         # the pack's front and rear faces to the stop and the latch
+LATCH_T = 6.0              # latch paddle thickness along x; its pivot screw's grip is LATCH_T + M3_NUT_WALL
+LATCH_W = M3_CLEAR + 2 * MIN_WALL  # = 9.4: paddle width round its pivot hole
+LATCH_UP = 15.0            # the closed paddle's reach above the pack's underside, behind its rear face
+LATCH_CLEAR = 0.5          # the open paddle under the pack's underside
+# Deck: a PETG plate on posts over the top plate, bridging the battery bay
+DECK_T = MIN_WALL          # = 3
+DECK_Z = BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_H + BATT_CLEAR + M3_HEAD_H  # = 66.15: deck underside: the
+                           # pack's top plus BATT_CLEAR, plus room for the mast's M3 heads under the deck over the bay
+DECK_FRONT_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2 - 1.0   # = 49: 1 mm behind the arm pad's keep-out
+DECK_HALF_W = 90.0         # the deck's front part (from the Jetson's rear web forward): y extent, the plates' edge
+                           # between the hips (the plate outline trims it)
+DECK_REAR_Y = (-78.0, 24.0)  # its rear part over the bay: y extent, the Jetson's buck (to -74) and the mast's foot
+                             # (to 22) with their edges, so it stays lean
+DECK_WEB = 6.0             # deck rim and webs round its lightening windows (2 MIN_WALL)
+DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # post centres (x, y): on the top
+                           # plate's side strips outside the spacer walls, clear of every horn arm's sweep by more
+                           # than the nut boss, over free space between the plates
+DECK_POST_D = 10.0         # post diameter: M3_CLEAR + 2 MIN_WALL, rounded up; a counterbore at its top takes the
+                           # M3 head flush with the deck's top face
+DECK_NUT_BOSS = 12.0       # square boss under the top plate at each post: a NutSlot (grown hex 9.8 / 11.3), its
+                           # channel out of the boss's outer face
+DECK_NUT_BOSS_T = M3_NUT_DEPTH + 2 * M3_NUT_WALL - PITCH_PLATE_T   # = 2.8: the boss below the 4 mm top plate
+DECK_TIE_SLOT = (4.0, 2.0)  # zip-tie slot through the deck either side of a tied component (along, across its edge)
+DECK_TIE_GAP = 1.0         # tie slot to the component's edge
+JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
+                                  # holes await its STEP; M3_CLEAR through the deck, the kit's own screws
+# Body bus leads (R25, R28): from each hip's groove exit (BODY_LEAD_EXIT_X) on edge along the floor to a riser,
+# up through the top plate (a window, or an opening the plug passes) to BODY_LEAD_RUN_Z, then under the deck to
+# the servo adapter, which hangs under the deck in front of the bay
+BODY_LEAD_RISE_X = 40.0    # the corner legs' risers, x +-: outside the spacer walls' +-y faces, between their columns
+BODY_LEAD_RISE_Y = 70.0    # their y +-: on the top plate's side strip, past the walls' top-plate thickening (67)
+BODY_LEAD_MID_Y = 42.0     # the middle legs' risers, y +-: up through the top plate's window by the body centre
+BODY_LEAD_IN_X = -10.0     # where the rear legs' leads turn inward under the deck, ahead of the bay
+BODY_LEAD_RUN_Z = DECK_Z - VENDOR["servo_adapter"].size[2] - BUS_LEAD[1] / 2 - 1.0   # = 49.4: 1 mm under the
+                           # hanging adapter and its reserved twin, 5.5 over the horn arms
+# Lidar and its mast
+D500_SCAN_H = 24.0         # ESTIMATE, UNVERIFIED: the D500's scan plane above its base. Waveshare's D500 wiki gives
+                           # it only in a drawing (its text: 38.59 x 38.59 x 33.5 mm for the STL-19P head); taken low
+                           # in the housing so the real plane sits at or above the modelled one. Check with the STEP
+LIDAR_SCAN_Z = 138.8       # the scan plane: cad.body.leg_max_z() (128.79, measured) + LIDAR_CLEARANCE, rounded up;
+                           # test_lidar_unobstructed and test_lidar_mast_height pin it to the legs
+LIDAR_XY = (-80.0, 0.0)    # the lidar's centre: on the deck right behind the Jetson (its airflow box), over the pack
+MAST_COLUMN = 20.0         # the mast's square tube, outside; MIN_WALL walls (the lidar's lead runs inside)
+MAST_SEAT = 40.0           # square seat under the lidar; the tube flares to it at PRINT_OVERHANG_DEG
+MAST_SEAT_T = 4.0          # seat thickness
+MAST_FOOT = (BODY_REAR_X, -58.0, 22.0)  # the mast's foot on the deck: x0, x1, half-width y; it also carries the
+                                        # kill switch's cradle at the deck's rear edge
+MAST_FOOT_T = MIN_WALL     # the foot plate on the deck
+MAST_BOSS_T = M3_NUT_DEPTH + M3_NUT_WALL + 0.2   # = 5.0: a boss round each foot bolt, a hex nut pocket from its
+                           # top; the M3 heads sit under the deck
+MAST_FOOT_BOLTS = ((-94.0, 16.0), (-94.0, -16.0), (-66.0, 16.0), (-66.0, -16.0))  # (x, y): either side of
+                           # the tube, ahead of the kill switch's cradle
+MAST_CABLE_WINDOW = (10.0, 12.0)  # the lidar lead's way out of the tube at its foot (width, height), toward the Jetson
+D500_HOLE_PITCH = (34.0, 34.0)  # ESTIMATE: the D500's base screw holes (its own screws), pending the STEP
+KILL_CRADLE_H = 15.0       # the kill switch's cradle walls (MIN_WALL) above the mast's foot; a strap over the switch
+                           # through a DECK_TIE_SLOT in each side wall holds it down
+BNO085_HOLE_PITCH = 20.0   # ESTIMATE: the IMU board's two mounting holes along x (M3 down through it into nut
+                           # pockets in the floor's underside), pending the chosen breakout
+BNO085_BOARD_T = 1.6       # its PCB (estimate)
+# Placements: (x, y, z of the part origin, yaw deg)
+_DECK_TOP = DECK_Z + DECK_T
+XT60_Y = -28.0             # the pack's XT60 (on its leads at its front face) and the body's mated socket, between the
+                           # plates above the front stop, off the IMU and the middle leads' risers
+COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
+    "battery": (BATT_X, 0.0, BODY_FLOOR_TOP_Z + BATT_RAIL_H, 0.0),
+    "xt60": (BATT_X + BATT_L / 2 + VENDOR["xt60"].size[0] / 2, XT60_Y,
+             BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_STOP_H + BATT_CLEAR, 0.0),   # the pack's plug; its mate ahead
+    "fuse": (37.0, XT60_Y, BODY_FLOOR_TOP_Z, 0.0),          # on the floor, 2 mm ahead of the body's socket (pack
+                                                            # forward)
+    "bno085": (3.0, 0.0, BODY_FLOOR_TOP_Z, 0.0),            # on the bottom plate's solid centre, ahead of the stop
+    "jetson": (-1.0, 0.0, _DECK_TOP, 0.0),                  # front of the deck, 1 mm behind the arm pad's keep-out
+    "esp32": (-1.0, -54.5, _DECK_TOP, 0.0),                 # beside the Jetson, 1 mm off its side
+    "servo_adapter": (16.5, 0.0, DECK_Z - VENDOR["servo_adapter"].size[2], 0.0),   # hanging under the deck
+    "buck_servo": (-1.0, 64.0, _DECK_TOP, 0.0),             # beside the Jetson, 2 mm off its side (its airflow)
+    "buck_jetson": (-72.0, -49.0, _DECK_TOP, 90.0),         # 6 mm behind its rear face (room for the straps)
+    "kill_switch": (BODY_REAR_X + VENDOR["kill_switch"].size[0] / 2, 0.0, _DECK_TOP + MAST_FOOT_T, 0.0),  # its -x
+                                                            # face (the operating face) on the body's rear face
+    "d500": (LIDAR_XY[0], LIDAR_XY[1], max(LIDAR_SCAN_Z - D500_SCAN_H, _DECK_TOP), 0.0),  # on the mast, or on the
+                                                            # deck if that already clears the legs (no mast)
+}
+ADAPTER_RESERVED_POS = (16.5, 39.0, DECK_Z - VENDOR["servo_adapter"].size[2], 0.0)  # the second (arm) adapter's
+                           # reserved box, the adapter's size, beside it under the deck
 
 # --- Assembly (R19) ---
 # Each rider slides onto its holder at its seated axial position: its hub enters the holder

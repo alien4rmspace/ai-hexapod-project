@@ -22,6 +22,7 @@ VIEWS = {  # name -> (azimuth, elevation) in MuJoCo free-camera convention
     "front": (90.0, 0.0),
     "top": (90.0, -90.0),
     "side": (180.0, 0.0),
+    "rear": (0.0, -15.0),       # looking along +x from behind the body, a little from above
 }
 
 

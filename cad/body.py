@@ -29,7 +29,15 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
   the bracket. Nothing of the body enters the loop, and the bracket never does (it stays outside
   COXA_SPINE_X), so the lead's slack has the whole sector over the coxa range.
 - plug 1 carries the body's bus lead: it runs inward in a groove under the servo to BODY_LEAD_EXIT_X,
-  where it rises into the body (Task 12 routes it on).
+  where it rises into the body; from there (`deck_lead_route`) it runs on edge along the floor to a riser,
+  up through the top plate (the window by the centre for the middle legs, an opening the plug passes on the
+  side strips for the corner legs) and under the deck to the servo adapter hanging there.
+
+Components (Task 12, COMPONENT_POS): the battery on its rail on the bay floor with its latch and its XT60s
+(`battery_location`, moving with battery_x), the BNO085 and the fuse on the floor, the deck on posts over the
+top plate carrying the Jetson, the ESP32, the bucks and (under it) the servo adapter, and the lidar mast on the
+deck carrying the D500 and the kill switch. `component_keep_outs` reserves the second adapter's box, the air
+over the Jetson and the bucks, and the bus leads' runs. The lidar's scan plane clears `leg_max_z`.
 """
 from __future__ import annotations
 
@@ -39,16 +47,20 @@ import math
 from pathlib import Path
 from typing import Sequence
 
-from build123d import Face, Kind, Location, Part, Shape, Vector, Wire, extrude, offset
+import numpy as np
+from build123d import Align, Box, Face, Kind, Location, Part, Shape, Vector, Wire, extrude, offset
 
 from cad import params as P
 from cad import vendor_parts
 from cad.leg import KeepOut, _plug_boxes, _ribbon
 from cad.leg import keep_out_parts as leg_keep_out_parts
+from cad.leg import keep_outs as leg_keep_outs
+from cad.leg import posed as leg_posed
 from cad.parts import coxa_bracket
 from cad.parts import femur as femur_mod
 from cad.parts.femur import _at, _box, pitch_stack
-from hexapod.config import LEG_NAMES, RobotConfig, leg_mounts
+from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, leg_mounts
+from hexapod.kinematics import leg_ik
 
 _ARC_STEP = 1.0     # deg between the vertices of arcs drawn as polygons (not a part dimension)
 _MIN_WINDOW = 400.0  # mm^2: smaller leftovers of a plate's window layout stay solid (not a part dimension)
@@ -205,10 +217,10 @@ def plate_outline_contains(p) -> bool:
 
 
 def prism(face, z0: float, z1: float) -> Part:
-    """A plan face (or a list of them) extruded from z0 to z1."""
+    """A plan face (or a list of them) extruded from z0 up to z1, whichever way the face's normal points."""
     out = None
     for f in ([face] if isinstance(face, Face) else face):
-        p = extrude(f.moved(Location((0.0, 0.0, z0))), amount=z1 - z0)
+        p = extrude(f.moved(Location((0.0, 0.0, z0))), amount=z1 - z0, dir=(0.0, 0.0, 1.0))
         out = p if out is None else out + p
     return Part(out.wrapped)
 
@@ -341,13 +353,140 @@ def coxa_lead_exit() -> Part:
     return _box(x1, x0, P.COXA_TIE_Y - w / 2, P.COXA_TIE_Y + w / 2, z - t / 2, z + t / 2)
 
 
+# --- Task 12: the bus leads on to the adapter ---
+
+def _lead_exit(leg: str) -> Vector:
+    """Where Task 11's body lead ends, risen out of its groove (body frame)."""
+    return (hip_location(leg) * Location(tuple(_body_lead_route()[-1][0]))).position
+
+
+def deck_lead_route(leg: str) -> list[tuple[Vector, tuple[float, float, float]]]:
+    """The body bus lead from its groove exit to the servo adapter (body frame; point, half-sizes along x, y,
+    z): on edge along the floor to its riser, up through the top plate to BODY_LEAD_RUN_Z, then flat under the
+    deck to the adapter's side face (the rear legs first run forward to BODY_LEAD_IN_X, ahead of the bay)."""
+    w, t = P.BUS_LEAD
+    p, hip = _lead_exit(leg), hip_location(leg).position
+    sy = 1.0 if hip.Y > 0 else -1.0
+    face = P.COMPONENT_POS["servo_adapter"][1] + sy * P.VENDOR["servo_adapter"].size[1] / 2   # its side facing the leg
+    z = P.BODY_LEAD_RUN_Z
+    on_edge, rising = (w / 2, t / 2, w / 2), (w / 2, t / 2, t / 2)
+    if abs(hip.X) < 1e-6:                                # middle legs: in along the floor, up the centre window
+        rx, ry = p.X, sy * P.BODY_LEAD_MID_Y
+        route = [(p, on_edge)]
+    else:                                                # corner legs: along the spacer wall to the side strip
+        rx, ry = math.copysign(P.BODY_LEAD_RISE_X, hip.X), sy * P.BODY_LEAD_RISE_Y
+        route = [(p, (t / 2, t / 2, w / 2))]
+    route += [(Vector(rx, ry, p.Z), on_edge), (Vector(rx, ry, z), rising)]     # the riser: route[1] .. route[2]
+    if hip.X < 0:                                        # rear legs: forward first, ahead of the bay
+        rx = P.BODY_LEAD_IN_X
+        route.append((Vector(rx, ry, z), (w / 2, w / 2, t / 2)))
+    route.append((Vector(rx, face, z), (w / 2, 0.0, t / 2)))
+    return route
+
+
+def lead_plug_through_top(leg: str) -> Part:
+    """The lead's far plug (BUS_PLUG, its long side along x) just under the top plate at the leg's riser: the
+    top plate is lowered over it in assembly, so it goes up through the plate's window or opening."""
+    r = deck_lead_route(leg)[1][0]
+    px, py, pz = P.BUS_PLUG
+    z1 = top_z()[0] - P.FIT_SLIP
+    return _box(r.X - py / 2, r.X + py / 2, r.Y - px / 2, r.Y + px / 2, z1 - pz, z1)
+
+
+# --- Task 12: placements ---
+
+def battery_location(battery_x: float | None = None) -> Location:
+    """The battery frame (the centre of the pack's underside on its rail; the rail and latch are built in it)."""
+    x = P.BATT_X if battery_x is None else battery_x
+    return Location((x, 0.0, P.COMPONENT_POS["battery"][2]))
+
+
+_ON_BATTERY = ("battery", "xt60")      # COMPONENT_POS entries that move with the pack
+
+
+def component_location(name: str, battery_x: float | None = None) -> Location:
+    """A bought part's VENDOR frame in the body frame (COMPONENT_POS; the pack's parts follow battery_x)."""
+    x, y, z, yaw = P.COMPONENT_POS[name]
+    if name in _ON_BATTERY and battery_x is not None:
+        x += battery_x - P.BATT_X
+    return Location((x, y, z), (0.0, 0.0, yaw))
+
+
+@functools.cache
+def component_keep_outs() -> tuple[KeepOut, ...]:
+    """Task 12's keep-outs (link "body", body frame): the second (arm) adapter's reserved box beside the first,
+    the air over the Jetson's fan face and over each buck (AIRFLOW_GAP), and each body bus lead's run from its
+    groove exit to the adapter (it continues Task 11's lead and plugs into the adapter: its mates)."""
+    x, y, z, yaw = P.ADAPTER_RESERVED_POS
+    reserved = Box(*P.VENDOR["servo_adapter"].size, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    reserved = Part(reserved.moved(Location((x, y, z), (0, 0, yaw))).wrapped)
+    out = [KeepOut("servo_adapter_reserved", "body", reserved, ())]
+    for name in ("jetson", "buck_servo", "buck_jetson"):
+        bb = vendor_parts.load(name).solid.moved(component_location(name)).bounding_box()
+        air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
+        out.append(KeepOut(f"{name}_airflow", "body", air, ()))
+    for n in LEG_NAMES:
+        out.append(KeepOut(f"{n}_deck_lead", "body", _ribbon(deck_lead_route(n)), (f"{n}_body_lead", "servo_adapter")))
+    return tuple(out)
+
+
+# --- Task 12: the lidar's height ---
+
+@functools.cache
+def leg_max_z() -> float:
+    """The highest point of a leg (its parts and bus-cable keep-outs, body z) over the gait: at the low, walk
+    and tall heights, at the sim's stance reach (GaitParams.stance_reach) and the brief's reaches, each at the
+    stride's ends (+-max_stride / 2 along and across the leg) and at the top of a step_height step. Angles from
+    hexapod.kinematics.leg_ik; the coxa's yaw doesn't change a height."""
+    cfg, gait = RobotConfig(mass_props=None), GaitParams()
+    half = gait.max_stride * 1000.0 / 2
+    step = gait.step_height * 1000.0
+    reaches = sorted({round(gait.stance_reach * 1000.0, 6)} |
+                     {P.COXA_LEN + r for r in (P.LOW_REACH, P.WALK_REACH, P.TALL_REACH)})
+    offsets = ((half, 0.0, 0.0), (-half, 0.0, 0.0), (0.0, half, 0.0), (0.0, -half, 0.0), (0.0, 0.0, step))
+    top = -math.inf
+    for h in (P.LOW_HEIGHT, P.WALK_HEIGHT, P.TALL_HEIGHT):
+        for r in reaches:
+            for dx, dy, lift in offsets:
+                angles, _ = leg_ik(np.array([r + dx, dy, -h + P.FOOT_R + lift]) / 1000.0, cfg)
+                deg = [math.degrees(a) for a in angles]
+                top = max([top] + [s.bounding_box().max.Z for _, s in leg_posed(deg)] +
+                          [k.bounding_box().max.Z for k in leg_keep_outs(deg)])
+    return top
+
+
+def lidar_scan_z() -> float:
+    """The D500's scan plane (body z): its base (COMPONENT_POS) plus D500_SCAN_H."""
+    return P.COMPONENT_POS["d500"][2] + P.D500_SCAN_H
+
+
+def lidar_mast_h() -> float:
+    """The mast's height over the deck's top, up to the lidar's base; zero if the deck already clears the legs."""
+    return max(0.0, P.COMPONENT_POS["d500"][2] - (P.DECK_Z + P.DECK_T))
+
+
+def arm_blocked_azimuth() -> tuple[float, float]:
+    """The azimuths (deg, 0 = +x, counter-clockwise) the arm's future ARM_KEEPOUT box over the pad would block
+    in the lidar's scan plane, seen from the lidar's centre (spec: reported, not solved); (0, 0) if the box
+    stays under the plane."""
+    kx, ky, kz = P.ARM_KEEPOUT
+    if P.BODY_TOP_Z + kz <= lidar_scan_z():
+        return (0.0, 0.0)
+    lx, ly = P.LIDAR_XY
+    a = [math.degrees(math.atan2(y - ly, x - lx)) for x in (P.ARM_PAD_X - kx / 2, P.ARM_PAD_X + kx / 2)
+         for y in (-ky / 2, ky / 2)]
+    return min(a), max(a)
+
+
 # --- the assembled body ---
 
 def body_solids(battery_x: float | None = None) -> list[tuple[str, Shape, str]]:
-    """(label, solid, kind) in the body frame: the plates, the spacer walls, and at each hip a coxa
-    STS3215 and its pad. battery_x is the battery's position (Task 12 adds the battery and the other
-    components); this task places none."""
-    from cad.parts import body_bottom, body_servo_pad, body_spacer, body_top      # they import this module
+    """(label, solid, kind) in the body frame: the plates, the spacer walls, at each hip a coxa STS3215 and its
+    pad; the pack on its rail with the latch closed and its XT60s (the pack's plug, the body's socket mated
+    ahead of it) at battery_x (default BATT_X), the deck, the lidar mast and every other bought part at
+    COMPONENT_POS."""
+    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad,  # they import this module
+                           body_spacer, body_top, deck, lidar_mast)
     out: list[tuple[str, Shape, str]] = [("body_bottom", body_bottom.build().solid, "printed:body_bottom"),
                                          ("body_top", body_top.build().solid, "printed:body_top")]
     spacer = body_spacer.build().solid
@@ -358,23 +497,41 @@ def body_solids(battery_x: float | None = None) -> list[tuple[str, Shape, str]]:
     for n in LEG_NAMES:
         out.append((f"body_servo_pad_{n}", pad.moved(hip_location(n)), "printed:body_servo_pad"))
         out.append((f"coxa_servo_{n}", servo.moved(coxa_servo_location(n)), "vendor:sts3215"))
+    batt = battery_location(battery_x)
+    out += [("battery_rail", battery_rail.build().solid.moved(batt), "printed:battery_rail"),
+            ("battery_latch", battery_latch.build().solid.moved(batt), "printed:battery_latch"),
+            ("deck", deck.build().solid, "printed:deck"),
+            ("lidar_mast", lidar_mast.build().solid.moved(lidar_mast.location()), "printed:lidar_mast")]
+    for name in P.COMPONENT_POS:
+        loc = component_location(name, battery_x)
+        solid = vendor_parts.load(name).solid
+        if name == "xt60":
+            out.append(("xt60_pack", solid.moved(loc), "vendor:xt60"))
+            out.append(("xt60_body", solid.moved(Location((P.VENDOR["xt60"].size[0], 0, 0)) * loc), "vendor:xt60"))
+        else:
+            out.append((name, solid.moved(loc), f"vendor:{name}"))
     return out
 
 
 # --- renders ---
 
+_ORANGE, _DARK = (0.9, 0.6, 0.25, 1.0), (0.15, 0.15, 0.18, 1.0)
 _COLOURS = {"printed:body_bottom": (0.55, 0.65, 0.8, 1.0), "printed:body_top": (0.75, 0.78, 0.85, 1.0),
-            "printed:body_spacer": (0.9, 0.6, 0.25, 1.0), "printed:body_servo_pad": (0.9, 0.6, 0.25, 1.0),
-            "vendor:sts3215": (0.15, 0.15, 0.18, 1.0)}
+            "printed:body_spacer": _ORANGE, "printed:body_servo_pad": _ORANGE, "printed:battery_rail": _ORANGE,
+            "printed:battery_latch": (0.85, 0.2, 0.2, 1.0), "printed:deck": (0.6, 0.75, 0.6, 1.0),
+            "printed:lidar_mast": _ORANGE, "vendor:sts3215": _DARK, "vendor:battery": (0.3, 0.45, 0.85, 1.0),
+            "vendor:jetson": (0.2, 0.5, 0.25, 1.0), "vendor:d500": (0.25, 0.25, 0.3, 1.0),
+            "vendor:kill_switch": (0.9, 0.1, 0.1, 1.0), "vendor:xt60": (0.95, 0.85, 0.2, 1.0)}
+_OTHER_RGBA = (0.4, 0.3, 0.6, 1.0)            # the other boards and modules
 _KEEP_OUT_RGBA = (0.1, 0.8, 0.9, 0.6)
 
 
-def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "front")) -> list[Path]:
-    """The bare body per view, out_dir/body_<view>.png, and with its bus-cable keep-outs in cyan,
-    out_dir/body_cables_<view>.png."""
+def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")) -> list[Path]:
+    """The body with every component per view, out_dir/body_<view>.png, and with its keep-outs (bus cables,
+    the reserved adapter box, the air over the Jetson and the bucks) in cyan, out_dir/body_cables_<view>.png."""
     from cad.render import render_png                                  # mujoco only when rendering
-    items = [(s, _COLOURS[kind]) for _, s, kind in body_solids()]
-    cables = items + [(k.shape, _KEEP_OUT_RGBA) for k in keep_out_parts()]
+    items = [(s, _COLOURS.get(kind, _OTHER_RGBA)) for _, s, kind in body_solids()]
+    cables = items + [(k.shape, _KEEP_OUT_RGBA) for k in keep_out_parts() + component_keep_outs()]
     out = []
     for v in views:
         out.append(render_png(items, Path(out_dir) / f"body_{v}.png", view=v, size=(1000, 800)))
@@ -383,14 +540,18 @@ def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "front")) -> lis
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from cad.parts import body_bottom, body_servo_pad, body_spacer, body_top
+    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad, body_spacer, body_top, deck,
+                           lidar_mast)
     from cad.render import summarize
     ap = argparse.ArgumentParser(prog="python -m cad.body")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent / "out")
     args = ap.parse_args(argv)
     for p in render(args.out / "renders"):
         print(p)
-    for part in (body_bottom.build(), body_top.build(), body_spacer.build(), body_servo_pad.build()):
+    print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm; "
+          "arm keep-out blocks azimuth {:.1f} .. {:.1f} deg".format(*arm_blocked_azimuth()))
+    for part in (body_bottom.build(), body_top.build(), body_spacer.build(), body_servo_pad.build(),
+                 battery_rail.build(), battery_latch.build(), deck.build(), lidar_mast.build()):
         s = summarize(part)
         print(f"{part.name}: bbox {s['bbox_mm'][0]:.1f} x {s['bbox_mm'][1]:.1f} x {s['bbox_mm'][2]:.1f} mm, "
               f"volume {s['volume_cm3']:.2f} cm^3, printed mass ~{s['mass_g']:.1f} g")

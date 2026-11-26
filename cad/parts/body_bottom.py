@@ -17,13 +17,17 @@ Body frame (cad.body). One flat PETG sheet on `cad.body.plate_outline`, z -11.85
   the underside (the bracket's idler arm passes 1.15 mm below). Plug 1's lead (the body's bus) runs
   inward in a groove (FEMUR_CABLE_GROOVE x BUS_CABLE_W) under the servo and its pad to BODY_LEAD_EXIT_X.
 - Spacer walls stand on it, each column bolted from below (M3 head counterbored flush).
-- The battery bay (BATT_W + 2 BATT_CLEAR wide, from BATT_BAY_FRONT_X back to the rear edge) is plain
-  floor; lightening windows inside a BODY_BOTTOM_RIM rim keep clear of the hips (`cad.body.hip_keep`),
-  the spacer walls, the arm pad's footprint, webs along y = 0 and across the middle, the bay and the
-  BNO085's place at the centre. The plate is full thickness only at the hips, under the spacer walls
-  and the arm pad, along its rim and webs; elsewhere its underside steps up to leave
-  BODY_BOTTOM_THIN. Nothing but the bosses stands
-  below the underside, and nothing stands on the top face.
+- The battery bay (BATT_W + 2 BATT_CLEAR wide, from BATT_BAY_FRONT_X back to the rear edge) carries the
+  battery rail (Task 12): each of its four fixing bolts comes up through a slot over the rail's travel
+  (BATT_X_MIN .. BATT_X_MAX), its head in a counterbored slot flush with the underside.
+- The BNO085 (Task 12) sits on the floor near the centre: two M3 down through its board into nut pockets
+  in the underside.
+- Lightening windows inside a BODY_BOTTOM_RIM rim keep clear of the hips (`cad.body.hip_keep`), the spacer
+  walls, the arm pad's footprint, the rail's slots, the BNO085 and webs along y = 0 and across the middle;
+  the bay is windowed round the rail's slots. The plate is full thickness only at the hips, under the spacer
+  walls, the arm pad, round the rail's slots and under the BNO085, along its rim and webs; elsewhere its
+  underside steps up to leave BODY_BOTTOM_THIN. Nothing but the bosses stands below the underside, and
+  nothing stands on the top face.
 Print pose: on its flat top face, without supports: the bosses, the counterbores, the strap channels
 and the thinned areas open upward; the nut slots, the lead groove and the counterbore steps are short
 bridges.
@@ -36,9 +40,9 @@ from build123d import Face, Location, Part
 
 from cad import body
 from cad import params as P
-from cad.fasteners import NutSlot, clearance_hole, counterbore, nut_slot, screw_length
+from cad.fasteners import NutSlot, clearance_hole, counterbore, nut_pocket, nut_slot, screw_length
 from cad.part import BuiltPart
-from cad.parts import body_servo_pad, body_spacer, coxa_bracket
+from cad.parts import battery_rail, body_servo_pad, body_spacer, coxa_bracket
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER, _at, _box, _frame, pitch_stack
 
@@ -94,9 +98,26 @@ def _hip_cuts() -> Part:
     return Part(out.wrapped)
 
 
+def rail_slots() -> list[tuple[float, float, float]]:
+    """The battery rail's fixing slots (Task 12): (x0, x1, y) of each bolt's axis over the travel, body frame."""
+    return [(P.BATT_X_MIN + x, P.BATT_X_MAX + x, y) for x, y in battery_rail.bolt_points()]
+
+
+def imu_holes() -> list[tuple[float, float]]:
+    """The BNO085's two mounting holes (Task 12), body frame."""
+    x, y, *_ = P.COMPONENT_POS["bno085"]
+    return [(x + sx * P.BNO085_HOLE_PITCH / 2, y) for sx in (-1, 1)]
+
+
+def _slot(x0: float, x1: float, y: float, d: float, z0: float, z1: float) -> Part:
+    """A round-ended slot d wide along x, its axis x0 .. x1 at y, z0 .. z1."""
+    return _box(x0, x1, y - d / 2, y + d / 2, z0, z1) + _zcyl(d / 2, z0, z1, x0, y) + _zcyl(d / 2, z0, z1, x1, y)
+
+
 def _solid_zones() -> list[Face]:
-    """Where the plate keeps its full thickness inside its rim (plan): the hips, the spacer walls and
-    the arm pad's footprint (the arm's loads reach it through the pad's walls)."""
+    """Where the plate keeps its full thickness inside its rim (plan): the hips, the spacer walls,
+    the arm pad's footprint (the arm's loads reach it through the pad's walls), and (Task 12) round the
+    battery rail's slots and under the BNO085."""
     rim = P.BODY_BOTTOM_RIM
     keep = [body.hip_keep(P.BODY_HIP_MARGIN, leads=True).moved(body.hip_location(n)) for n in body.LEG_NAMES]
     bx, by = P.BODY_SPACER_BOSS
@@ -104,25 +125,34 @@ def _solid_zones() -> list[Face]:
     keep += [body._rect(x0 - bx / 2 - rim, x1 + bx / 2 + rim, -by / 2 - rim, by / 2 + rim).moved(loc)
              for loc in body.spacer_locations()]
     a = P.ARM_PAD_HALF + rim
-    return keep + [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)]
+    keep.append(body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a))
+    c = (P.M3_HEAD_D + P.FIT_SLIP) / 2 + rim
+    keep += [body._rect(sx0 - c, sx1 + c, y - c, y + c) for sx0, sx1, y in rail_slots()]
+    ix, iy, _ = P.VENDOR["bno085"].size
+    x, y, *_ = P.COMPONENT_POS["bno085"]
+    return keep + [body._rect(x - ix / 2 - rim, x + ix / 2 + rim, y - iy / 2 - rim, y + iy / 2 + rim)]
+
+
+def _webs() -> list[Face]:
+    """Strips the plate keeps whole and full thickness: along y = 0 and across the middle (cad.body.cross_webs),
+    and (Task 12) along the battery rail's two bolt lines, from the rear edge to the bay's front, tying the
+    slots' zones in."""
+    rim = P.BODY_BOTTOM_RIM
+    rail = [body._rect(P.BODY_REAR_X - _OVER, P.BATT_BAY_FRONT_X + rim, y - rim / 2, y + rim / 2)
+            for y in sorted({y for _, y in battery_rail.bolt_points()})]
+    return body.cross_webs(rim) + rail
 
 
 def _windows() -> list[Face]:
-    """Lightening windows (plan) inside the rim, clear of the hips, the spacer walls, the webs, the
-    battery bay and the BNO085's place at the centre (Task 12 mounts it)."""
-    rim = P.BODY_BOTTOM_RIM
-    half_bay = P.BATT_W / 2 + P.BATT_CLEAR + rim
-    ix, iy, _ = P.VENDOR["bno085"].size
-    keep = _solid_zones() + body.cross_webs(rim)
-    keep += [body._rect(P.BODY_REAR_X - _OVER, P.BATT_BAY_FRONT_X + rim, -half_bay, half_bay),
-             body._rect(-ix / 2 - rim, ix / 2 + rim, -iy / 2 - rim, iy / 2 + rim)]
-    return body.windows(body.plate_outline(), rim, keep)
+    """Lightening windows (plan) inside the rim, clear of the full-thickness zones and the webs. The battery
+    bay is windowed too (Task 12): the pack rides on its rail, which bears on the floor round its slots."""
+    return body.windows(body.plate_outline(), P.BODY_BOTTOM_RIM, _solid_zones() + _webs())
 
 
 def _thin() -> list[Face]:
     """Where the plate's underside steps up to leave BODY_BOTTOM_THIN (plan): inside the rim, off the
     hips, the spacer walls and the webs (the windows are cut anyway)."""
-    return body.windows(body.plate_outline(), P.BODY_BOTTOM_RIM, _solid_zones() + body.cross_webs(P.BODY_BOTTOM_RIM))
+    return body.windows(body.plate_outline(), P.BODY_BOTTOM_RIM, _solid_zones() + _webs())
 
 
 @functools.cache
@@ -143,6 +173,16 @@ def build() -> BuiltPart:
         for x in body_spacer.columns():
             solid -= clearance_hole(z1 - z0 + 2 * _OVER).moved(loc * Location((x, 0, z0 - _OVER)))
             solid -= counterbore(P.M3_HEAD_H + _OVER).moved(loc * Location((x, 0, z0 - _OVER)))
+    # battery rail (Task 12): its fixing bolts come up through slots over the travel, heads counterbored flush
+    for x0, x1, y in rail_slots():
+        solid -= _slot(x0, x1, y, P.M3_CLEAR, z0 - _OVER, z1 + _OVER)
+        solid -= _slot(x0, x1, y, P.M3_HEAD_D + P.FIT_SLIP, z0 - _OVER, z0 + P.M3_HEAD_H)
+    # BNO085 (Task 12): two M3 down through the board into nut pockets in the underside
+    imu_pockets = []
+    for x, y in imu_holes():
+        solid -= clearance_hole(z1 - z0 + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
+        solid -= nut_pocket().moved(Location((x, y, z0 - _EPS)))
+        imu_pockets.append(Location((x, y, z0)))            # opening on the underside, +z into it
     solid = Part(solid.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                 # print pose: on its top face
@@ -151,9 +191,11 @@ def build() -> BuiltPart:
     bracket = coxa_bracket.build()
     datums = {f"coxa_axle_{n}": body.hip_location(n) * bracket.datums["coxa_axle"] for n in body.LEG_NAMES}
     n_legs = len(body.LEG_NAMES)
+    imu_grip = P.BNO085_BOARD_T + (z1 - z0) - P.M3_NUT_DEPTH    # the board, then the floor over the nut
+    pockets = [axle_nut_slot(n) for n in body.LEG_NAMES] + imu_pockets
     return BuiltPart(
         name="body_bottom", solid=solid, material="PETG", print_class="frame",
         print_location=print_location, datums=datums,
-        screws=[screw_length(s.axle_grip)] * n_legs, nuts=n_legs,
-        nut_pockets=[axle_nut_slot(n) for n in body.LEG_NAMES],
+        screws=[screw_length(s.axle_grip)] * n_legs + [screw_length(imu_grip)] * len(imu_pockets),
+        nuts=len(pockets), nut_pockets=pockets,
     )
