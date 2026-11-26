@@ -1,5 +1,6 @@
-"""Insertion-path helpers shared by the CAD tests (R19): a rider slides onto its holder at its
-seated axial position, along a fixed direction, from clear of everything to seated."""
+"""Assembly-path helpers (R19): a part slides onto its holder at its seated position, along a fixed direction,
+from clear of everything to seated; and the overlap test the checks share. The part modules' path and fit checks
+and the tests use them (they lived in tests/cad/paths.py until Task 13 lifted the checks into run_all)."""
 import math
 
 from build123d import Align, Cylinder, Location, Vector
@@ -24,7 +25,7 @@ def hits(a, b) -> float:
 def path_overlaps(rider, obstacles, direction, step: float = 2.0) -> list[tuple[float, int, float]]:
     """Back the seated `rider` off against `direction` until its bounding box clears every
     obstacle, then step it in to seated. Returns (distance from seated, obstacle index, volume)
-    for every step where it overlaps an obstacle by more than 0.01 mm^3."""
+    for every step where it overlaps an obstacle by more than CLEAR_VOL."""
     d = Vector(*direction).normalized()
     start = step
     while not all(_apart(rider.moved(Location(tuple(d * -start))), o) for o in obstacles):
@@ -36,7 +37,7 @@ def path_overlaps(rider, obstacles, direction, step: float = 2.0) -> list[tuple[
         moved = rider.moved(Location(tuple(d * -t)))
         for i, o in enumerate(obstacles):
             v = hits(moved, o)
-            if v > 0.01:
+            if v > P.CLEAR_VOL:
                 bad.append((round(t, 2), i, round(v, 3)))
     return bad
 
@@ -51,4 +52,3 @@ def housing_and_horn(solid, g: P.ServoGeom):
     """A datasheet-box servo (servo frame) with its horn disc added, horn_d across, up to horn_h."""
     horn = Cylinder(g.horn_d / 2, g.horn_h, align=(Align.CENTER, Align.CENTER, Align.MIN))
     return solid + horn
-

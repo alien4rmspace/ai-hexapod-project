@@ -1,16 +1,14 @@
 import math
 
 import pytest
-from build123d import Align, Box, Location, Vector
+from build123d import Location, Vector
 
 from cad import params as P
-from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs, probe_misses
 from cad.parts import femur as femur_mod
 from cad.parts import foot_cap as cap_mod
 from cad.parts import tibia as tibia_mod
-from tests.cad.paths import hits, path_overlaps, servo_without_centre_screw
 
 
 def _at(loc, x, y, z):
@@ -22,13 +20,6 @@ def _same_frame(a, b):
     assert tuple(a.position) == pytest.approx(tuple(b.position))
     assert tuple(a.x_axis.direction) == pytest.approx(tuple(b.x_axis.direction))
     assert tuple(a.z_axis.direction) == pytest.approx(tuple(b.z_axis.direction))
-
-
-def _posed(solid, knee_deg, shift=0.0):
-    """A tibia-frame solid in the femur frame at knee angle knee_deg (brief convention): the
-    tibia turns about -y by the sim angle knee_deg - 90 (zero hangs along -z)."""
-    sim = knee_deg - 90.0
-    return solid.moved(Location((P.FEMUR_LEN, shift, 0)) * Location((0, 0, 0), (0, -sim, 0)))
 
 
 def _up():
@@ -93,8 +84,8 @@ def test_contact_point_on_cap_surface(cap):
     assert not cap.solid.is_inside(c - Vector(0, 0, P.FOOT_R + 0.5))
 
 
-def test_cap_and_tibia_do_not_overlap(tibia, cap):
-    assert (tibia.solid & cap.solid).volume < 1.0
+def test_cap_and_tibia_do_not_overlap():
+    assert cap_mod.tibia_overlap() <= P.COLLISION_VOL
 
 
 def test_cap_tip_is_hemispherical(cap):
@@ -116,21 +107,16 @@ def test_cap_walls_at_least_2mm(cap):
 
 
 def test_cap_press_fits_the_spigot(tibia, cap):
-    """The socket is the spigot grown by FIT_PRESS (diametral): a press fit once printed."""
-    z = tibia_mod.shoulder_z() - 2.0
-    r = P.TIBIA_SPIGOT_R
-    for d in (Vector(0, 1, 0), Vector(0, -1, 0), Vector(-1, 0, 0)):
-        o = Vector(0, 0, z)
-        assert tibia.solid.is_inside(o + d * (r - 0.05))
-        mid = o + d * (r + P.FIT_PRESS / 4)
-        assert not tibia.solid.is_inside(mid) and not cap.solid.is_inside(mid)
-        assert cap.solid.is_inside(o + d * (r + P.FIT_PRESS / 2 + 0.05))
+    """The socket is the spigot grown by FIT_PRESS (diametral): a press fit once printed. The cross-bolt's head has its
+    room with TPU round it, and the cap closes the nut's channel (foot_cap.fit_problems)."""
+    assert cap_mod.fit_problems() == []
 
 
 def test_cap_bolt(tibia, cap):
     """One M3 cross-bolt: its head bears on a counterbore floor in the spigot (PETG) and sits in
     the cap's hole under the cap's surface, retaining the cap; its nut sits in a side-loaded slot in
-    the spigot, captured on both faces, the slot's channel closed by the cap once fitted."""
+    the spigot, captured on both faces, the slot's channel closed by the cap once fitted (the head's
+    room and the closed channel: test_cap_press_fits_the_spigot)."""
     head, nut = tibia.datums["cap_bolt"], tibia.nut_pockets[0]
     assert isinstance(nut, NutSlot)
     d = head.z_axis.direction                                            # head -> nut
@@ -142,16 +128,7 @@ def test_cap_bolt(tibia, cap):
     assert grip + P.M3_NUT_H + P.M3_PROTRUDE <= tibia.screws[0] + 1e-9
     r_seat = (P.M3_CLEAR + P.M3_HEAD_D) / 4                              # under the head, beside the shank
     assert tibia.solid.is_inside(_at(head, r_seat, 0, 0.5))              # PETG under the head
-    for z in (-0.2, -P.M3_HEAD_H + 0.2):                                 # the head's room
-        p = _at(head, r_seat, 0, z)
-        assert not tibia.solid.is_inside(p) and not cap.solid.is_inside(p)
     assert P.TIBIA_CAP_BOLT_SEAT + P.M3_HEAD_H <= P.FOOT_R               # head under the cap's surface
-    r_tpu = (P.M3_HEAD_D + P.FIT_SLIP) / 2 + 0.5
-    assert cap.solid.is_inside(_at(head, r_tpu, 0, -P.M3_HEAD_H + 0.5))  # TPU round the head
-    # the nut, slid back out along its channel, runs into the cap
-    w = P.M3_NUT_DEPTH
-    path = Box(3 * P.TIBIA_SPIGOT_R, P.M3_NUT_AF, w, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(nut)
-    assert (path & cap.solid).volume > 1.0
     # the screw passes PETG either side of the nut
     for z in (P.TIBIA_CAP_BOLT_SEAT / 2, off.dot(d) + 0.5):
         assert tibia.solid.is_inside(_at(head, P.M3_CLEAR / 2 + 0.5, 0, z))
@@ -241,48 +218,29 @@ def test_bearing_seat_teardrop_roof(tibia):
 def test_between_cheeks_keeps_off_the_femur(tibia):
     """Between its cheeks the tibia stays PITCH_CLEVIS_CLEAR off the femur's flank (FEMUR_HALF_H
     either side of its centre line) at TIBIA_FOLD_DEG, all along the femur."""
-    sim = P.TIBIA_FOLD_DEG - 90.0
-    to_tibia = Location((0, 0, 0), (0, sim, 0))                          # femur frame at the knee -> tibia
-    flank = P.FEMUR_HALF_H + P.PITCH_CLEVIS_CLEAR - 0.2
-    for x in range(-int(P.FEMUR_LEN), 0, 5):
-        for y in (-20.0, 0.0, 20.0):
-            for z in (-flank, 0.0):
-                p = (to_tibia * Location((x, y, z))).position
-                assert not tibia.solid.is_inside(p), (x, y, z)
-
-
-def _clears_femur_end(tibia, cap, femur, knee_deg):
-    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
-    for part in (tibia, cap):
-        posed = _posed(part.solid, knee_deg)
-        assert hits(posed, femur.solid) < 1.0, (part.name, knee_deg)
-        assert hits(posed, servo) < 1.0, (part.name, knee_deg)
+    assert probe_misses(tibia, tibia_mod.flank_probes()) == []
 
 
 @pytest.mark.parametrize("knee_deg", sorted(set(range(30, 161, 10)) | {33}))
 def test_tibia_clears_femur_end(tibia, cap, femur, knee_deg):
     """Tibia and cap posed about the knee axis at sim tibia = knee_deg - 90 vs the femur and the
     knee STS3215 (33: the gait's deepest fold)."""
-    _clears_femur_end(tibia, cap, femur, knee_deg)
+    assert tibia_mod.femur_end_overlaps(knee_deg) == []
 
 
 @pytest.mark.parametrize("end", [0, 1])
 def test_knee_range_is_physically_clear(tibia, cap, femur, end):
     """R26: both ends of KNEE_RANGE_DEG (which the sim's tibia_range_deg derives from) are poses
     where the tibia and cap clear the femur and the knee STS3215."""
-    _clears_femur_end(tibia, cap, femur, P.KNEE_RANGE_DEG[end])
+    assert tibia_mod.femur_end_overlaps(P.KNEE_RANGE_DEG[end]) == []
 
 
 @pytest.mark.parametrize("shift", [-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2])
-def test_knee_insertion_path_is_clear(tibia, femur, shift):
-    """R19 (b), R22: the tibia, at KNEE_INSERT_DEG, slides along KNEE_INSERT_DIR from clear of the
-    femur to seated without touching the femur or the knee STS3215 (horn on; its centre screw goes
-    in last), anywhere in its axial play: shifted half of PITCH_ASSY_CLEAR either way along the
-    knee axis."""
-    rider = _posed(tibia.solid, P.KNEE_INSERT_DEG, shift)
-    servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, P.STS3215_GEOM)
-    assert path_overlaps(rider, [femur.solid, servo.moved(femur.datums["tibia_servo"])],
-                         P.KNEE_INSERT_DIR) == []
+def test_knee_insertion_path_is_clear(shift):
+    """R19 (b), R22: the tibia, at KNEE_INSERT_DEG, slides along KNEE_INSERT_DIR from clear of the femur to seated
+    without touching the femur or the knee STS3215 (horn on; its centre screw goes in last), anywhere in its axial
+    play: shifted half of PITCH_ASSY_CLEAR either way along the knee axis."""
+    assert tibia_mod.insertion_overlaps(shift) == []
 
 
 # --- beam ---

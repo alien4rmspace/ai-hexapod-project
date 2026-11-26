@@ -43,6 +43,7 @@ M3_NUT_DEPTH = 2.8         # nut pocket depth; a side-loaded nut slot's thicknes
 M3_NUT_WALL = 2.0          # wall left behind a nut pocket; on both faces of a nut slot
 M3_NUT_H = 2.4             # nut height
 M3_HEAD_D = 5.5            # screw head diameter
+M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fit checks model the screw this thick
 M3_HEAD_H = 3.0            # screw head height
 M3_PROTRUDE = 0.5          # thread past the nut
 M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
@@ -597,6 +598,11 @@ FOOT_GROUND_TOL = 0.5         # mm: every foot's contact point at the stance lie
 COXA_SWEEP_STEP_DEG = 15.0    # the coxa sweeps (adjacent legs, legs vs body) step this far over COXA_RANGE_DEG
 CLEARANCE_CAP = 25.0          # mm: the sweeps measure clearances up to this; a minimum farther off is reported as
                               # "over CLEARANCE_CAP" (measuring far pairs exactly costs minutes and decides nothing)
+ESP32_JETSON_MAX = 60.0   # mm: the ESP32's centre at most this far from the Jetson's (Task 12 brief)
+IMU_CENTRE_MAX = 15.0     # mm: the IMU at most this far from the body centre in plan (Task 12 brief)
+JOINT_SWEEP_STEP_DEG = (15.0, 10.0)  # run_all steps a rider against its holder this far over the femur and knee
+                                     # ranges (cad.parts.coxa_bracket.femur_range_overlaps, tibia.femur_end_overlaps)
+CABLE_SWEEP_STEP_DEG = (5.0, 4.0)  # the bus keep-out sweeps step this far over the femur and the knee ranges
 BATT_RAIL_TRAVEL_TARGET = 60.0  # the spec's first battery travel target (>= 60), reported against the travel the
                                 # structure allows (BATT_RAIL_TRAVEL, R29)
 # Print checks shared by every part (cad.part, lifted from the part tests)

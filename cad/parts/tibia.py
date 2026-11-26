@@ -46,8 +46,10 @@ import math
 from build123d import Align, Axis, Cylinder, Location, Part, Plane, Polygon, Vector, extrude, revolve
 
 from cad import params as P
+from cad import vendor_parts
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
 from cad.part import BuiltPart, Probe
+from cad.paths import hits, path_overlaps, servo_without_centre_screw
 from cad.parts import femur as femur_mod
 from cad.parts.femur import (_EPS, _OVER, _PROBE_FACE, _at, _box, _frame, _teardrop_roof, _xz_prism, _y_dir, _ycyl,
                              pitch_stack)
@@ -325,3 +327,45 @@ def lip_probes() -> list[Probe]:
 def wall_probes() -> list[Probe]:
     """Every MIN_WALL probe of the tibia."""
     return lip_probes()
+
+
+def insertion_overlaps(shift: float) -> list[tuple[float, int, float]]:
+    """R19 (b), R22: the tibia, at KNEE_INSERT_DEG, slides along KNEE_INSERT_DIR from clear of the femur to seated,
+    shifted `shift` along the knee axis (within half of PITCH_ASSY_CLEAR either way): path_overlaps against the femur
+    and the knee STS3215 (horn on; its centre screw goes in last). The tibia tests and cad.checks.run_all call it."""
+    femur = femur_mod.build()
+    sim = P.KNEE_INSERT_DEG - 90.0
+    rider = build().solid.moved(Location((P.FEMUR_LEN, shift, 0)) * Location((0, 0, 0), (0, -sim, 0)))
+    servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, P.STS3215_GEOM)
+    return path_overlaps(rider, [femur.solid, servo.moved(femur.datums["tibia_servo"])], P.KNEE_INSERT_DIR)
+
+
+def knee_posed(solid, knee_deg: float, shift: float = 0.0):
+    """A tibia-frame solid in the femur frame at knee angle knee_deg (brief convention): the tibia turns about -y by
+    the sim angle knee_deg - 90 (zero hangs along -z), shifted `shift` along the knee axis."""
+    return solid.moved(Location((P.FEMUR_LEN, shift, 0)) * Location((0, 0, 0), (0, -(knee_deg - 90.0), 0)))
+
+
+def femur_end_overlaps(knee_deg: float) -> list[tuple[str, str, float]]:
+    """(part, solid, volume) where the tibia or its cap, posed at knee_deg, overlaps the femur or the knee STS3215 by
+    more than COLLISION_VOL (R26: both ends of KNEE_RANGE_DEG among the poses; the tibia tests sweep 30..160 every
+    10 deg and the gait's deepest fold, run_all KNEE_RANGE_DEG every JOINT_SWEEP_STEP_DEG[1])."""
+    from cad.parts import foot_cap                       # it imports this module
+    femur = femur_mod.build()
+    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
+    out = []
+    for part in (build(), foot_cap.build()):
+        posed = knee_posed(part.solid, knee_deg)
+        out += [(part.name, name, round(v, 3)) for name, s in (("femur", femur.solid), ("sts3215", servo))
+                if (v := hits(posed, s)) > P.COLLISION_VOL]
+    return out
+
+
+def flank_probes() -> list[Probe]:
+    """Between its cheeks the tibia stays PITCH_CLEVIS_CLEAR off the femur's flank (FEMUR_HALF_H either side of its
+    centre line) at TIBIA_FOLD_DEG, all along the femur: points of that zone, in the tibia frame, hold no tibia."""
+    to_tibia = Location((0, 0, 0), (0, P.TIBIA_FOLD_DEG - 90.0, 0))   # femur frame at the knee -> tibia
+    flank = P.FEMUR_HALF_H + P.PITCH_CLEVIS_CLEAR - 0.2
+    return [Probe(f"off the femur's flank at x {x}, y {y:g}, z {z:.2f}", (to_tibia * Location((x, y, z))).position,
+                  False)
+            for x in range(-int(P.FEMUR_LEN), 0, 5) for y in (-20.0, 0.0, 20.0) for z in (-flank, 0.0)]

@@ -51,7 +51,8 @@ from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Polygon
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
-from cad.part import BuiltPart, Probe, ring
+from cad.part import BuiltPart, Probe, probe_misses, ring
+from cad.paths import hits
 
 _EPS = 0.01    # cutter overlap for clean booleans (not a part dimension)
 _OVER = 1.0    # cutters run this far past the faces they open (not a part dimension)
@@ -446,3 +447,101 @@ def lip_probes() -> list[Probe]:
 def wall_probes() -> list[Probe]:
     """Every MIN_WALL probe of the femur."""
     return counterbore_probes() + lip_probes()
+
+
+# --- fits and assembly checks (the femur tests and cad.checks.run_all call them) ---
+
+def servo_fit_overlaps() -> list[tuple[str, float]]:
+    """(servo, volume) for each servo overlapping the femur by more than COLLISION_VOL in its seat: the knee STS3215
+    in its holder, and the STS3215 STEP (horn, centre screw) standing in for the STS3250 at the hip, whose hub and
+    recess must clear it."""
+    femur = build()
+    out = []
+    for name, datum in (("knee sts3215", "tibia_servo"), ("hip sts3215 stand-in", "femur_servo")):
+        v = hits(femur.solid, vendor_parts.load("sts3215").solid.moved(femur.datums[datum]))
+        if v > P.COLLISION_VOL:
+            out.append((name, round(v, 3)))
+    return out
+
+
+def nut_slot_problems() -> list[str]:
+    """R21: the knee-axle nut sits in a slot captured on both faces; its channel runs out of the arm clear of the knee
+    servo, so the nut goes in with the servo fitted and can't be pushed out. What fails, if anything."""
+    femur = build()
+    nut = femur.nut_pockets[0]
+    if not isinstance(nut, NutSlot):
+        return ["the knee nut has no side-loaded slot"]
+    d, w = P.M3_NUT_DEPTH, P.M3_NUT_WALL
+    r = (P.M3_CLEAR / 2 + P.M3_NUT_AF / 2) / 2                           # between bolt hole and flats
+    probes = [Probe(f"face at {z:.1f}, {y:+.1f}", _at(nut, 0, y, z), True)
+              for z in (-w / 2, d + w / 2) for y in (-r, r)]                 # both faces
+    probes.append(Probe("the slot", _at(nut, 0, r, d / 2), False))
+    probes += [Probe(f"channel at {x:.1f}", _at(nut, x, 0, d / 2), False)       # open to the arm's edge
+               for x in (4.0, 8.0, 12.0, P.FEMUR_HALF_H - 0.5)]
+    out = probe_misses(femur, probes)
+    path = Box(3 * P.FEMUR_HALF_H, P.M3_NUT_AF, d, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(nut)
+    if hits(path, vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])) >= P.CLEAR_VOL:
+        out.append("the nut's way in meets the knee servo")
+    return out
+
+
+def knee_groove_problems() -> list[str]:
+    """R25, R28: the knee bus lead turns off its plug (BUS_PLUG proud, BUS_LEAD_BEND_R) into a groove FEMUR_CABLE_GROOVE
+    deep in the arm's servo-side face from the plug window to the far-end wall. The lead lies inside its floor, MIN_WALL
+    of arm stays outside it (where the tibia's idler cheek passes), it is open to the housing back (no sliver of pad);
+    through the far-end wall it is a slot open to +y, BUS_CABLE_W wide, so the lead lays in from the channel; its
+    print-up side rises at PRINT_OVERHANG_DEG by FEMUR_GROOVE_CHAMFER, then flat, the flat overhanging no more than
+    PRINT_TEARDROP_MIN_D. What fails, if anything."""
+    femur = build()
+    g, s, loc = P.STS3215_GEOM, pitch_stack(P.STS3215_GEOM), femur.datums["tibia_servo"]
+
+    def y(z):
+        return _at(loc, 0, 0, z).Y
+    floor = s.arm_in - P.FEMUR_CABLE_GROOVE
+    lead_out = g.cable_exit[2] - P.BUS_PLUG[2] - P.BUS_LEAD_BEND_R - P.BUS_LEAD[1] / 2
+    out = []
+    if not floor < lead_out:
+        out.append("the bent lead doesn't fit inside the groove's floor")
+    if floor - s.arm_out < P.MIN_WALL:
+        out.append("under MIN_WALL of arm outside the groove")
+    if not P.BUS_CABLE_W > P.BUS_PLUG[0]:
+        out.append("a plug can't lay in sideways")
+    x_window = femur.datums["knee_cable"].X - P.BUS_PLUG_WINDOW[0] / 2
+    x_wall = _at(loc, g.body[0] - g.shaft_from_end + P.SERVO_CLEAR + P.FEMUR_END_WALL_T / 2, 0, 0).X
+    probes = []
+    for x in (x_wall, 90.0, x_window - 0.5):
+        probes += [Probe(f"groove at x {x:.1f}", Vector(x, y(floor + 0.2), 0), False),
+                   Probe(f"open to the housing back at x {x:.1f}", Vector(x, y(s.back - 0.5), 0), False)]
+    for x in (90.0, x_window - 0.5):                                     # the arm keeps its skin
+        probes += [Probe(f"skin over the groove at x {x:.1f}", Vector(x, y(floor - 0.2), 0), True),
+                   Probe(f"arm at x {x:.1f}", Vector(x, y(s.arm_out + 0.2), 0), True)]
+    c = P.BUS_CABLE_W / 2
+    for yy in (y(floor - 0.2), y(s.arm_out + 0.2)):                      # the far-end wall's slot, open to +y
+        probes += [Probe(f"wall slot at y {yy:.1f}", Vector(x_wall, yy, 0), False),
+                   Probe(f"wall slot open to +y at y {yy:.1f}", Vector(x_wall, yy, c - 0.2), False),
+                   Probe(f"wall beside the slot at y {yy:.1f}", Vector(x_wall, yy, c + 0.2), True)]
+    d, toward = P.FEMUR_GROOVE_CHAMFER, y(floor + 1.0) - y(floor)        # unit step from the floor toward the servo
+    for x in (x_wall, 90.0):
+        for k in (0.5, d - 0.5):
+            at = y(floor) + toward * k
+            probes += [Probe(f"chamfer at x {x:.1f}, {k}", Vector(x, at, -c - k + 0.2), False),
+                       Probe(f"under the chamfer at x {x:.1f}, {k}", Vector(x, at, -c - k - 0.2), True)]
+        probes += [Probe(f"ceiling at x {x:.1f}", Vector(x, y(s.back - 0.5), -c - d + 0.2), False),
+                   Probe(f"over the ceiling at x {x:.1f}", Vector(x, y(s.back - 0.5), -c - d - 0.2), True)]
+    if abs(y(s.back) - (y(floor) + toward * d)) > P.PRINT_TEARDROP_MIN_D:
+        out.append("the groove's flat ceiling overhangs more than PRINT_TEARDROP_MIN_D")
+    return out + probe_misses(femur, probes)
+
+
+def axle_screw_overlap() -> float:
+    """mm^3 the knee axle's M3 (M3_D, full length from its head seat) shares with the knee STS3215: under CLEAR_VOL."""
+    femur = build()
+    screw = Cylinder(P.M3_D / 2, femur.screws[0], align=(Align.CENTER, Align.CENTER, Align.MIN))
+    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
+    return hits(screw.moved(femur.datums["knee_axle"]), servo)
+
+
+def knee_cavity_probes() -> list[Probe]:
+    """Nothing spans between the knee plates under the knee servo (it slides in from +x, the tibia folds there)."""
+    return [Probe(f"knee cavity open below at y {y:g}, z {z:.2f}", Vector(P.FEMUR_LEN, y, z), False)
+            for y in (-15.0, 0.0, 10.0) for z in (-P.FEMUR_KNEE_UNDER - 1.0, -P.FEMUR_HALF_H + 0.25)]

@@ -1,15 +1,14 @@
 import math
 
 import pytest
-from build123d import Align, Box, Cylinder, Location, Vector
+from build123d import Align, Cylinder, Location, Vector
 
 from cad import params as P
 from cad import vendor_parts
-from cad.fasteners import NutSlot, nut_wall_violations, screw_length
+from cad.fasteners import nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, probe_misses
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
-from tests.cad.paths import housing_and_horn, path_overlaps, servo_without_centre_screw
 
 
 def _at(loc, x, y, z):
@@ -47,16 +46,10 @@ def test_femur_servo_is_the_femurs(bracket, femur):
     _same_frame(bracket.datums["femur_axle"], Location((P.COXA_LEN, 0, 0)) * femur.datums["femur_axle"])
 
 
-def test_femur_servo_fits(bracket):
-    servo = vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"])
-    assert (bracket.solid & servo).volume < 1.0
-
-
-def test_femur_servo_fits_step_stand_in(bracket):
-    """The STS3215 STEP in the STS3250's place: horn, rear horn, bottom bump and plugs clear the
-    plate hole and the back gap; its 0.18 mm longer housing still clears the spine."""
-    stand_in = vendor_parts.load("sts3215").solid.moved(bracket.datums["femur_servo"])
-    assert (bracket.solid & stand_in).volume < 1.0
+def test_femur_servo_fits():
+    """The STS3250 in its seat, and the STS3215 STEP standing in for it (horn, rear horn, bottom bump and plugs clear
+    the plate hole and the back gap; its 0.18 mm longer housing still clears the spine)."""
+    assert bracket_mod.servo_fit_overlaps() == []
 
 
 def test_prints_flat_in_bed(bracket):
@@ -81,24 +74,13 @@ def test_above_body_floor(bracket):
 
 @pytest.mark.parametrize("femur_deg", range(-60, 91, 15))
 def test_femur_clears_bracket(bracket, femur_deg):
-    femur = femur_mod.build().solid.moved(
-        Location((P.COXA_LEN, 0, 0)) * Location((0, 0, 0), (0, -femur_deg, 0)))
-    servo = vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"])
-    assert (femur & bracket.solid).volume < 1.0
-    assert (femur & servo).volume < 1.0
+    assert bracket_mod.femur_range_overlaps(femur_deg) == []
 
 
 def test_inside_clevis_radius_where_the_femur_sweeps(bracket):
     """Between the femur's cheeks the bracket keeps inside PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR
     over the femur range (the femur's bridge wall starts at PITCH_CLEVIS_R)."""
-    r_in = P.PITCH_CLEVIS_R - P.PITCH_CLEVIS_CLEAR
-    lo, hi = P.FEMUR_RANGE_DEG
-    for deg in range(int(lo), int(hi) + 1, 5):
-        a = math.radians(deg)
-        for r in (r_in + 0.2, r_in + 4, r_in + 12):
-            for y in (-20.0, 0.0, 22.0):
-                p = Vector(P.COXA_LEN + r * math.cos(a), y, r * math.sin(a))
-                assert not bracket.solid.is_inside(p), (deg, r, y)
+    assert probe_misses(bracket, bracket_mod.clevis_probes()) == []
 
 
 # --- yaw joint: the pitch stack on end, idler arm on BODY_FLOOR ---
@@ -199,30 +181,14 @@ def test_femur_axle(bracket):
     assert nut.z_axis.direction.dot(head.z_axis.direction) == pytest.approx(-1)
     along = (nut.position - head.position).dot(head.z_axis.direction)
     assert bracket.screws == [screw_length(along - P.M3_NUT_DEPTH)]
-    screw = Cylinder(1.5, bracket.screws[0], align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(head)
-    servo = vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"])
-    assert (screw & servo).volume < 0.01
+    assert bracket_mod.axle_screw_overlap() < P.CLEAR_VOL
     assert bracket.solid.is_inside(_at(head, 0, 2.5, along - P.M3_NUT_DEPTH - 1.0))
 
 
-def test_femur_nut_slot_is_captured_and_reachable(bracket):
-    """R21: the femur-axle nut sits in a slot captured on both faces; its channel runs out of the
-    arm's near end clear of the STS3250, so the nut goes in with the servo fitted and can't be
-    pushed out by the screw."""
-    nut = bracket.nut_pockets[0]
-    assert isinstance(nut, NutSlot)
-    d, w = P.M3_NUT_DEPTH, P.M3_NUT_WALL
-    r = (P.M3_CLEAR / 2 + P.M3_NUT_AF / 2) / 2                           # between bolt hole and flats
-    for z in (-w / 2, d + w / 2):                                        # both faces
-        for y in (-r, r):
-            assert bracket.solid.is_inside(_at(nut, 0, y, z))
-    assert not bracket.solid.is_inside(_at(nut, 0, r, d / 2))            # the slot
-    reach = bracket.solid.bounding_box().max.X - P.COXA_LEN
-    for x in (3.0, 6.0, reach - 0.3):                                    # channel open to the near end
-        assert not bracket.solid.is_inside(_at(nut, x, 0, d / 2))
-    path = Box(3 * P.PITCH_CLEVIS_R, P.M3_NUT_AF, d, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(nut)
-    servo = vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"])
-    assert (path & servo).volume < 0.01
+def test_femur_nut_slot_is_captured_and_reachable():
+    """R21: the femur-axle nut sits in a slot captured on both faces; its channel runs out of the arm's near end clear
+    of the STS3250, so the nut goes in with the servo fitted and can't be pushed out by the screw."""
+    assert bracket_mod.nut_slot_problems() == []
 
 
 def test_plate_hole_passes_the_femur_hub(bracket):
@@ -250,37 +216,20 @@ def test_hip_plate_slot_opens_toward_the_femur(bracket):
 
 
 @pytest.mark.parametrize("shift", [-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2])
-def test_femur_insertion_path_is_clear(bracket, shift):
-    """R19 (a), R22: the femur, at HIP_INSERT_FEMUR_DEG, slides along HIP_INSERT_DIR from clear of
-    the bracket to seated without touching the bracket or the STS3250 (housing and horn; the horn's
-    centre screw goes in last), anywhere in its axial play: shifted half of PITCH_ASSY_CLEAR either
-    way along the femur axis."""
-    femur = femur_mod.build().solid.moved(
-        Location((P.COXA_LEN, shift, 0)) * Location((0, 0, 0), (0, -P.HIP_INSERT_FEMUR_DEG, 0)))
-    servo = housing_and_horn(vendor_parts.load("sts3250").solid, P.STS3250_GEOM)
-    assert path_overlaps(femur, [bracket.solid, servo.moved(bracket.datums["femur_servo"])],
-                         P.HIP_INSERT_DIR) == []
+def test_femur_insertion_path_is_clear(shift):
+    """R19 (a), R22: the femur, at HIP_INSERT_FEMUR_DEG, slides along HIP_INSERT_DIR from clear of the bracket to
+    seated without touching the bracket or the STS3250 (housing and horn; the horn's centre screw goes in last),
+    anywhere in its axial play: shifted half of PITCH_ASSY_CLEAR either way along the femur axis."""
+    assert bracket_mod.femur_insertion_overlaps(shift) == []
 
 
 @pytest.mark.parametrize("shift", [-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2])
-def test_bracket_insertion_path_is_clear(bracket, shift):
-    """R19, R22, the contract Task 11 builds to: at zero yaw the bracket slides along COXA_INSERT_DIR
-    onto body-plate stand-ins from the yaw stack (top plate with its hub hole slotted by `hub_slot`,
-    bottom plate with the spacer boss) and the coxa STS3215 (horn on, centre screw not yet in),
-    anywhere in its axial play: shifted half of PITCH_ASSY_CLEAR either way along the yaw axis."""
-    g, s = P.STS3215_GEOM, femur_mod.pitch_stack(P.STS3215_GEOM)
-    loc = bracket.datums["coxa_servo"]
-    z = lambda v: P.COXA_SERVO_Z + v                                 # noqa: E731
-    r = P.COXA_SPINE_X - P.PITCH_AXIAL_GAP
-
-    def disc(rad, z0, z1):
-        return Cylinder(rad, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
-
-    top = disc(r, z(0), z(s.plate_out)) - femur_mod.hub_slot(s, loc, P.COXA_INSERT_DIR, reach=r + 1.0)
-    bottom = disc(r, z(s.arm_out), z(s.arm_in)) + disc(P.PITCH_SPACER_D / 2, z(s.boss_end), z(s.arm_out))
-    servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, g).moved(loc)
-    rider = bracket.solid.moved(Location((0, 0, shift)))
-    assert path_overlaps(rider, [top, bottom, servo], P.COXA_INSERT_DIR) == []
+def test_bracket_insertion_path_is_clear(shift):
+    """R19, R22, the contract Task 11 builds to: at zero yaw the bracket slides along COXA_INSERT_DIR onto body-plate
+    stand-ins from the yaw stack (top plate with its hub hole slotted by `hub_slot`, bottom plate with the spacer
+    boss) and the coxa STS3215 (horn on, centre screw not yet in), anywhere in its axial play: shifted half of
+    PITCH_ASSY_CLEAR either way along the yaw axis."""
+    assert bracket_mod.insertion_overlaps(shift) == []
 
 
 def test_case_screw_counterbores_keep_min_wall(bracket):
@@ -306,21 +255,15 @@ def test_back_case_screw_pads_fill_the_gap(bracket):
         assert bracket.solid.is_inside(Vector(p.X, p.Y, wall_z))                    # joins the wall
     # nothing in the housing's clearance: the pads stay in the back gap
     servo = vendor_parts.load("sts3250").solid.moved(loc)
-    grown = Box(g.body[0] + 2 * P.SERVO_CLEAR - 0.1, g.body[1] + 2 * P.SERVO_CLEAR - 0.1, g.body[2] - 0.1,
-                align=(Align.MIN, Align.CENTER, Align.MAX))   # housing plus its clearance, short of the walls
-    grown = grown.moved(loc * Location((-g.shaft_from_end - P.SERVO_CLEAR + 0.05, 0, -0.05)))
-    assert (bracket.solid & grown).volume < 0.01
+    grown = bracket_mod.housing_clearance_box()               # housing plus its clearance, short of the walls
+    assert bracket_mod.case_pad_overlap() < P.CLEAR_VOL
     slabs = 2 * 0.05 * g.body[0] * g.body[1]                  # the grown box stops short of top and back
     assert (servo - grown).volume < slabs + 0.01              # (it does cover the housing)
 
 
-def test_servo_slides_in_from_the_near_end(bracket):
+def test_servo_slides_in_from_the_near_end():
     """Nothing of the bracket in the STS3250's path out along +x (fitted before its horn)."""
-    g = P.STS3250_GEOM
-    far = g.body[0] - g.shaft_from_end                          # servo x of the far end
-    box = Box(g.body[0] + 2 * P.PITCH_CLEVIS_R, g.body[1], g.body[2], align=(Align.MAX, Align.CENTER, Align.MAX))
-    path = box.moved(bracket.datums["femur_servo"] * Location((far, 0, 0)))   # housing, run out past the plate
-    assert (bracket.solid & path).volume < 1.0
+    assert bracket_mod.servo_path_overlap() <= P.COLLISION_VOL
 
 
 # --- bus cable ---

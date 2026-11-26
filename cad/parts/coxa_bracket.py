@@ -44,13 +44,14 @@ from __future__ import annotations
 import functools
 import math
 
-from build123d import Align, Axis, Cylinder, Location, Part, Polygon, extrude
+from build123d import Align, Axis, Box, Cylinder, Location, Part, Polygon, Vector, extrude
 
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
-from cad.part import BuiltPart, Probe, ring
+from cad.part import BuiltPart, Probe, probe_misses, ring
 from cad.parts import femur as femur_mod
+from cad.paths import hits, housing_and_horn, path_overlaps, servo_without_centre_screw
 from cad.parts.femur import (_EPS, _OVER, _PROBE_FACE, _PROBE_IN, TiePair, _at, _box, _frame, _hole, _teardrop_roof,
                              _xz_prism, _y_dir, _ycyl, case_screw_holes, hub_slot, pitch_stack)
 
@@ -309,3 +310,130 @@ def counterbore_probes() -> list[Probe]:
 def wall_probes() -> list[Probe]:
     """Every MIN_WALL probe of the bracket."""
     return counterbore_probes()
+
+
+# --- fits and assembly paths (the bracket tests and cad.checks.run_all call them) ---
+
+def servo_fit_overlaps() -> list[tuple[str, float]]:
+    """(servo, volume) for each servo overlapping the bracket by more than COLLISION_VOL in the STS3250's seat: the
+    STS3250 itself, and the STS3215 STEP standing in for it (horn, rear horn, bottom bump and plugs clear the plate
+    hole and the back gap; its 0.18 mm longer housing still clears the spine)."""
+    b = build()
+    out = []
+    for name in ("sts3250", "sts3215"):
+        v = hits(b.solid, vendor_parts.load(name).solid.moved(b.datums["femur_servo"]))
+        if v > P.COLLISION_VOL:
+            out.append((name, round(v, 3)))
+    return out
+
+
+def servo_path_overlap() -> float:
+    """mm^3 of the bracket in the STS3250's path out of its seat along +x (it slides in from the near end, far end
+    first, before its horn goes on)."""
+    g, b = P.STS3250_GEOM, build()
+    far = g.body[0] - g.shaft_from_end                          # servo x of the far end
+    box = Box(g.body[0] + 2 * P.PITCH_CLEVIS_R, g.body[1], g.body[2], align=(Align.MAX, Align.CENTER, Align.MAX))
+    return hits(b.solid, box.moved(b.datums["femur_servo"] * Location((far, 0, 0))))
+
+
+def nut_slot_problems() -> list[str]:
+    """R21: the femur-axle nut sits in a slot captured on both faces; its channel runs out of the arm's near end
+    clear of the STS3250, so the nut goes in with the servo fitted and can't be pushed out by the screw. What
+    fails, if anything."""
+    b = build()
+    nut = b.nut_pockets[0]
+    if not isinstance(nut, NutSlot):
+        return ["the femur axle's nut has no side-loaded slot"]
+    d, w = P.M3_NUT_DEPTH, P.M3_NUT_WALL
+    r = (P.M3_CLEAR / 2 + P.M3_NUT_AF / 2) / 2                           # between bolt hole and flats
+    probes = [Probe(f"face at {z:.1f}, {y:+.1f}", _at(nut, 0, y, z), True)
+              for z in (-w / 2, d + w / 2) for y in (-r, r)]                 # both faces
+    probes.append(Probe("the slot", _at(nut, 0, r, d / 2), False))
+    reach = b.solid.bounding_box().max.X - P.COXA_LEN
+    probes += [Probe(f"channel at {x:.1f}", _at(nut, x, 0, d / 2), False)       # open to the near end
+               for x in (3.0, 6.0, reach - 0.3)]
+    out = probe_misses(b, probes)
+    path = Box(3 * P.PITCH_CLEVIS_R, P.M3_NUT_AF, d, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(nut)
+    if hits(path, vendor_parts.load("sts3250").solid.moved(b.datums["femur_servo"])) >= P.CLEAR_VOL:
+        out.append("the nut's way in meets the STS3250")
+    return out
+
+
+def femur_insertion_overlaps(shift: float) -> list[tuple[float, int, float]]:
+    """R19 (a), R22: the femur, at HIP_INSERT_FEMUR_DEG, slides along HIP_INSERT_DIR from clear of the bracket to
+    seated, shifted `shift` along the femur axis (within half of PITCH_ASSY_CLEAR either way): path_overlaps against
+    the bracket and the STS3250 (housing and horn; the horn's centre screw goes in last)."""
+    b = build()
+    femur = femur_mod.build().solid.moved(
+        Location((P.COXA_LEN, shift, 0)) * Location((0, 0, 0), (0, -P.HIP_INSERT_FEMUR_DEG, 0)))
+    servo = housing_and_horn(vendor_parts.load("sts3250").solid, P.STS3250_GEOM)
+    return path_overlaps(femur, [b.solid, servo.moved(b.datums["femur_servo"])], P.HIP_INSERT_DIR)
+
+
+def insertion_overlaps(shift: float) -> list[tuple[float, int, float]]:
+    """R19, R22, the contract Task 11 builds to: at zero yaw the bracket slides along COXA_INSERT_DIR onto body-plate
+    stand-ins from the yaw stack (top plate with its hub hole slotted by `hub_slot`, bottom plate with the spacer
+    boss) and the coxa STS3215 (horn on, centre screw not yet in), shifted `shift` along the yaw axis:
+    path_overlaps against them."""
+    b = build()
+    s = pitch_stack(P.STS3215_GEOM)
+    loc = b.datums["coxa_servo"]
+    r = P.COXA_SPINE_X - P.PITCH_AXIAL_GAP
+
+    def z(v):
+        return P.COXA_SERVO_Z + v
+
+    def disc(rad, z0, z1):
+        return Cylinder(rad, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
+
+    top = disc(r, z(0), z(s.plate_out)) - hub_slot(s, loc, P.COXA_INSERT_DIR, reach=r + 1.0)
+    bottom = disc(r, z(s.arm_out), z(s.arm_in)) + disc(P.PITCH_SPACER_D / 2, z(s.boss_end), z(s.arm_out))
+    servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, P.STS3215_GEOM).moved(loc)
+    return path_overlaps(b.solid.moved(Location((0, 0, shift))), [top, bottom, servo], P.COXA_INSERT_DIR)
+
+
+def femur_range_overlaps(femur_deg: float) -> list[tuple[str, float]]:
+    """(solid, volume) where the femur, turned to `femur_deg` about its axis, overlaps the bracket or the STS3250 by
+    more than COLLISION_VOL (the bracket and femur tests sweep FEMUR_RANGE_DEG every 15 deg, run_all every
+    JOINT_SWEEP_STEP_DEG[0])."""
+    b = build()
+    femur = femur_mod.build().solid.moved(Location((P.COXA_LEN, 0, 0)) * Location((0, 0, 0), (0, -femur_deg, 0)))
+    servo = vendor_parts.load("sts3250").solid.moved(b.datums["femur_servo"])
+    return [(name, round(v, 3)) for name, s in (("coxa_bracket", b.solid), ("sts3250", servo))
+            if (v := hits(femur, s)) > P.COLLISION_VOL]
+
+
+def clevis_probes() -> list[Probe]:
+    """Between the femur's cheeks the bracket keeps inside PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR over the femur range
+    (the femur's bridge wall starts at PITCH_CLEVIS_R): points past that radius, every 5 deg, hold no bracket."""
+    r_in = P.PITCH_CLEVIS_R - P.PITCH_CLEVIS_CLEAR
+    lo, hi = P.FEMUR_RANGE_DEG
+    out = []
+    for deg in range(int(lo), int(hi) + 1, 5):
+        a = math.radians(deg)
+        for r in (r_in + 0.2, r_in + 4, r_in + 12):
+            out += [Probe(f"clevis room at {deg} deg, r {r:.1f}, y {y:g}",
+                          Vector(P.COXA_LEN + r * math.cos(a), y, r * math.sin(a)), False) for y in (-20.0, 0.0, 22.0)]
+    return out
+
+
+def axle_screw_overlap() -> float:
+    """mm^3 the femur axle's M3 (M3_D, full length from its head seat) shares with the STS3250: under CLEAR_VOL."""
+    b = build()
+    screw = Cylinder(P.M3_D / 2, b.screws[0], align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return hits(screw.moved(b.datums["femur_axle"]), vendor_parts.load("sts3250").solid.moved(b.datums["femur_servo"]))
+
+
+def housing_clearance_box() -> Part:
+    """The STS3250's housing grown by SERVO_CLEAR round it, stopping 0.05 mm short of the walls it seats on (its top
+    and back), in the coxa frame: the room the back case-screw pads must leave free."""
+    g, loc = P.STS3250_GEOM, build().datums["femur_servo"]
+    grown = Box(g.body[0] + 2 * P.SERVO_CLEAR - 0.1, g.body[1] + 2 * P.SERVO_CLEAR - 0.1, g.body[2] - 0.1,
+                align=(Align.MIN, Align.CENTER, Align.MAX))
+    return grown.moved(loc * Location((-g.shaft_from_end - P.SERVO_CLEAR + 0.05, 0, -0.05)))
+
+
+def case_pad_overlap() -> float:
+    """mm^3 of the bracket in the STS3250's housing clearance (housing_clearance_box): the back case-screw pads fill
+    the gap behind the housing, never its clearance (under CLEAR_VOL)."""
+    return hits(build().solid, housing_clearance_box())

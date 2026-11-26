@@ -61,10 +61,12 @@ from cad.parts import coxa_bracket, foot_cap
 from cad.parts import femur as femur_mod
 from cad.parts import tibia as tibia_mod
 from cad.parts.femur import _at, _box, pitch_stack
+from cad.paths import path_overlaps
 from cad.stances import STANCES
 from hexapod.config import RobotConfig
 from hexapod.kinematics import leg_fk
 
+_REACH = 100.0     # mm, a half-space box's reach past every leg point (not a part dimension)
 LINKS = ("coxa", "femur", "tibia")    # in kinematic order: joint k sits between LINKS[k - 1] and LINKS[k]
 
 
@@ -398,6 +400,166 @@ def collisions(angles_deg: Sequence[float]) -> list[tuple[str, str, float]]:
     pairs = [(a, b) for i, a in enumerate(LINKS) for b in LINKS[i + 1:]]
     solids = [h for a, b in pairs for h in _solid_hits(a, b, _between(a, b, angles_deg))]
     return solids + keep_out_hits(angles_deg)
+
+
+# --- assembly and cable checks (the leg tests and cad.checks.run_all call them) ---
+
+def _keep_out(name: str) -> KeepOut:
+    return next(k for k in keep_out_parts() if k.name == name)
+
+
+def lay_in_problems(name: str) -> list[str]:
+    """R28, at one lay-in station: stock leads have plugs crimped on both ends, so no lead passes a closed hole. A plug
+    (BUS_PLUG as carried on the lead: its depth along the lead, its thin side across the slot) laid in sideways along a
+    straight line from the open face down to the lead clears the part and reaches the lead. What fails, if anything."""
+    st = next(s for s in lay_in_stations() if s.name == name)
+    part = dict(_link_solids()[st.link])[{"coxa": "coxa_bracket", "femur": "femur"}[st.link]]
+    plug = lay_in_plug(st)
+    out = [f"the plug meets the part {t} mm out" for t, _, _ in path_overlaps(plug, [part], tuple(st.into), step=1.0)]
+    if not plug.is_inside(Vector(*st.point)):
+        out.append("the laid-in plug doesn't reach the lead")
+    return out
+
+
+def knee_lead_lay_in_overlaps() -> list[tuple[float, int, float]]:
+    """R28: the knee lead is laid into the femur's groove from the servo cavity before the knee STS3215 goes in (its
+    plug end out through the window); the servo then slides in, far end first, past the laid lead: path_overlaps of
+    the servo against the lead's keep-out."""
+    femur = _parts()[1]
+    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
+    lead = _keep_out("knee_lead_femur").shape
+    return path_overlaps(servo, [lead], tuple(femur.datums["tibia_servo"].x_axis.direction), step=2.0)
+
+
+def _plug_joint(joint: str) -> tuple:
+    bracket, femur = _parts()[:2]
+    return {"hip": (bracket, "femur_servo"), "knee": (femur, "tibia_servo")}[joint]
+
+
+def plug_on_overlaps(joint: str) -> list[tuple[float, int, float]]:
+    """With the servo seated in its holder ("hip": the STS3250 in the bracket, "knee": the STS3215 in the femur), each
+    plug goes on straight along its pins (servo +z) through the arm's window, clear of the holder: path_overlaps of
+    both plugs, step 1 mm."""
+    part, datum = _plug_joint(joint)
+    servo = part.datums[datum]
+    out = []
+    for i in (0, 1):
+        plug = _keep_out(f"{joint}_plug_{i}").shape
+        out += path_overlaps(plug, [part.solid], tuple(servo.z_axis.direction), step=1.0)
+    return out
+
+
+def plugs_before_servo_overlap(joint: str) -> float:
+    """mm^3, the most the plugs (fitted before the servo goes in) would cut into the holder as the servo slides in far
+    end first: why the plugs go on after the servo is seated (the leg tests pin it above COLLISION_VOL)."""
+    part, datum = _plug_joint(joint)
+    plugs = _keep_out(f"{joint}_plug_0").shape + _keep_out(f"{joint}_plug_1").shape
+    slide = path_overlaps(plugs, [part.solid], tuple(part.datums[datum].x_axis.direction))
+    return max((v for _, _, v in slide), default=0.0)
+
+
+def rider_overlaps(joint: str, shift: float) -> list[tuple[float, int, float]]:
+    """Assembly order (R25): servos seated, plugs on and leads laid in their grooves, then each rider slides on (R19:
+    "hip", the femur along HIP_INSERT_DIR; "knee", the tibia along KNEE_INSERT_DIR), shifted `shift` along its axis,
+    without touching its holder's plugs or leads: path_overlaps against the holder's keep-outs."""
+    if joint == "hip":
+        a, link, holder, direction = (0.0, P.HIP_INSERT_FEMUR_DEG, 0.0), "femur", "coxa", P.HIP_INSERT_DIR
+    else:
+        a, link, holder, direction = (0.0, 0.0, P.KNEE_INSERT_DEG - 90.0), "tibia", "femur", P.KNEE_INSERT_DIR
+    loc = Location((0, shift, 0)) * link_locations(a)[link]
+    rider = _link_solids()[link][0][1].moved(loc)
+    obstacles = [s for k, s in zip(keep_out_parts(), keep_outs(a)) if k.link == holder]
+    return path_overlaps(rider, obstacles, direction)
+
+
+@functools.cache
+def keep_out_sweep_hits(joint: str) -> dict[tuple[float, float, float], list]:
+    """Pose -> keep_out_hits wherever a solid enters a plug, lead or loop keep-out over a joint's range ("femur":
+    every CABLE_SWEEP_STEP_DEG[0], "knee": every CABLE_SWEEP_STEP_DEG[1]), the other joints at the walk stance."""
+    base = list(STANCES["walk"].sim_angles_deg())
+    if joint == "femur":
+        poses = [(0.0, f, base[2]) for f in _even(*P.FEMUR_RANGE_DEG, P.CABLE_SWEEP_STEP_DEG[0])]
+    else:
+        poses = [(0.0, base[1], k - 90.0) for k in _even(*P.KNEE_RANGE_DEG, P.CABLE_SWEEP_STEP_DEG[1])]
+    return {a: h for a in poses if (h := keep_out_hits(a))}
+
+
+def _even(lo: float, hi: float, step: float) -> list[float]:
+    """lo..hi in equal steps of at most `step`, both ends included."""
+    n = math.ceil((hi - lo) / step)
+    return [lo + (hi - lo) * i / n for i in range(n + 1)]
+
+
+def knee_lead_arm_problems() -> list[str]:
+    """R25: in the knee box (from the far-end wall on) the knee plugs and the lead stay MIN_WALL inside the femur arm's
+    outer face, which the tibia's idler cheek passes PITCH_AXIAL_GAP + PITCH_ASSY_CLEAR / 2 (1.15 mm) outside, so
+    nothing of the lead sits where the cheek could pinch it. What fails, if anything."""
+    g, s = P.STS3215_GEOM, pitch_stack(P.STS3215_GEOM)
+    knee = _parts()[1].datums["tibia_servo"]
+    arm_face = _at(knee, 0, 0, s.arm_out).Y
+    x_box = _at(knee, g.body[0] - g.shaft_from_end + P.SERVO_CLEAR, 0, 0).X     # far-end wall, servo side
+    box = _box(x_box, x_box + 2 * _REACH, -_REACH, _REACH, -_REACH, _REACH)
+    out = [name for name in ("knee_plug_0", "knee_plug_1", "knee_lead_femur")
+           if (_keep_out(name).shape & box).bounding_box().max.Y + P.MIN_WALL > arm_face + 1e-9]
+    gap = _at(knee, 0, 0, s.idler_cheek_in).Y - arm_face
+    if abs(gap - (P.PITCH_AXIAL_GAP + P.PITCH_ASSY_CLEAR / 2)) > 1e-6:
+        out.append(f"the idler cheek passes {gap:.2f} mm off the arm")
+    return out
+
+
+def _tie_band(pair, s0: float, s1: float, between: bool = False) -> Part:
+    """A box over a tie pair's footprint (from one slot's outer edge to the other's, the slots' width along), from s0
+    to s1 along the pair's `out` (measured as point . out). between: only the span between the slots' facing edges."""
+    a, b = (c.bounding_box() for c in pair.slots)
+    amin, amax, bmin, bmax = (tuple(v) for v in (a.min, a.max, b.min, b.max))
+    k = max(range(3), key=lambda i: abs(pair.out[i]))
+    lo = [min(amin[i], bmin[i]) for i in range(3)]
+    hi = [max(amax[i], bmax[i]) for i in range(3)]
+    if between:
+        j = max((i for i in range(3) if i != k), key=lambda i: abs(amin[i] + amax[i] - bmin[i] - bmax[i]))
+        lo[j], hi[j] = min(amax[j], bmax[j]), max(amin[j], bmin[j])
+    lo[k], hi[k] = sorted((s0 * pair.out[k], s1 * pair.out[k]))
+    return _box(lo[0], hi[0], lo[1], hi[1], lo[2], hi[2])
+
+
+def tie_problems(link: str) -> list[str]:
+    """Each zip-tie slot pair on a link's part ("coxa": the bracket, "femur": the femur) can tie its lead: no lead
+    keep-out lies over a slot's mouth; the tie's band over the open face (1 mm deep, beyond a lead lying on that face)
+    and its run behind the wall (1 mm past the back face) are free of leads; and a lead passes under the band, between
+    the two slots. What fails, if anything."""
+    pairs = {"coxa": coxa_bracket, "femur": femur_mod}[link].tie_slot_pairs()
+    leads = [k.shape for k in keep_out_parts() if k.link == link and "lead" in k.name]
+    t = P.BUS_LEAD[1]
+    out = []
+    for pair in pairs:
+        where = tuple(round(v, 1) for v in pair.slots[0].center())
+        if any(_overlap(cut, lead) >= P.CLEAR_VOL for cut in pair.slots for lead in leads):
+            out.append(f"a lead over a slot's mouth at {where}")
+        over = _tie_band(pair, pair.face + t, pair.face + t + 1.0)
+        behind = _tie_band(pair, pair.back - 1.0, pair.back)
+        under = _tie_band(pair, pair.back, pair.face + t, between=True)
+        if any(_overlap(over, lead) >= P.CLEAR_VOL for lead in leads):
+            out.append(f"a lead crosses the band over the face at {where}")
+        if any(_overlap(behind, lead) >= P.CLEAR_VOL for lead in leads):
+            out.append(f"a lead crosses the run behind the wall at {where}")
+        if not any(_overlap(under, lead) > P.COLLISION_VOL for lead in leads):
+            out.append(f"no lead to tie at {where}")
+    return out
+
+
+def knee_lead_tie_problems() -> list[str]:
+    """The knee lead's slack loop has a tie at each end: a pair through the bracket arm in COXA_KNEE_CABLE_X, where the
+    lead leaves the arm's slot (its slots either side of the lead), and the femur's first pair in the first bay past
+    the hip box (before FEMUR_RIBS[0]). What fails, if anything."""
+    x0, x1 = P.COXA_KNEE_CABLE_X
+    out = []
+    if not any(x0 <= a.center().X <= x1 and a.center().Z * b.center().Z < 0
+               for a, b in (pair.slots for pair in coxa_bracket.tie_slot_pairs())):
+        out.append("no tie where the knee lead leaves the bracket arm")
+    first = min(pair.slots[0].center().X for pair in femur_mod.tie_slot_pairs())
+    if not P.FEMUR_HIP_BOX_END < first < P.FEMUR_RIBS[0]:
+        out.append(f"the femur's first tie at x {first:.1f} is not in the first bay")
+    return out
 
 
 # --- range of motion ---

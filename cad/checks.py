@@ -1,5 +1,7 @@
 """The robot's checks: ground clearance, the feet, adjacent legs and the legs against the body over their sweeps,
-the R27 coupled pose against the body, and `run_all`, which gathers every check of the build as CheckResults.
+the R27 coupled pose against the body, and `run_all`, which gathers the build's checks as CheckResults: every
+print, fit, assembly-path, cable, collision, clearance and placement check of Tasks 4-13 (what stays in the tests,
+and why, is listed at the end of this docstring).
 
     python -m cad.checks              prints the check table
 
@@ -38,10 +40,64 @@ boxes come closer than that minimum, and every pair whose boxes overlap is measu
 shape inside another without their faces meeting is caught by a point-in-solid test. Results are remembered per
 relative placement of two prepared shapes: a bracket on its own hip's servo at one coxa angle is measured once for
 all six legs and stances (the body's repeated parts share one solid, cad.body.body_parts).
+
+What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probes, support-free), fit_checks (the
+leg parts' fits, and each rider against its holder over its joint's range), leg_checks (FK, self-collision, range
+of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's
+checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions) and robot_checks (the
+sweeps above). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body) that the part tests
+call too, so a test and its run_all row can't drift apart.
+
+What stays in the tests of Tasks 4-12, and why:
+- Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
+  coxa sweep and the gait poses against every body solid and keep-out): test_coxa_servo_clears_bracket,
+  test_body_envelope_stays_free (Task 8's stand-in for the body, which Task 11 built), test_coxa_bracket_clears_body,
+  test_legs_clear_body_over_the_coxa_range, test_bracket_clears_the_coxa_lead. "components don't overlap":
+  test_body_keep_outs_are_clear_of_the_body. "leg self-collision over the gait" (leg.collisions counts every
+  keep-out hit, its own link's too): test_holders_leave_room_for_plugs_and_leads. "battery slides out" (on the rail,
+  against everything): test_battery_slides_out_the_back. "BODY_FLOOR": test_nothing_below_body_floor,
+  test_above_body_floor, test_still_nothing_below_body_floor. "knee floor at the femur's floor (R27)":
+  test_knee_fold_limit_at_the_femur_floor. "range of motion covers the gait": test_rom_covers_the_gait. "FK match
+  over the gait and the range corners": test_foot_matches_sim_fk_off_stance.
+- Tests of the checking code, not of the build: test_collisions_are_caught and
+  test_collisions_match_a_brute_force_check (cad.leg's collision check against planted and brute-force cases),
+  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait and
+  test_arm_blocked_sector (the measures the lidar checks use), test_lay_in_stations_cover_the_lead_paths, and the
+  cad.fasteners and vendor-part unit tests.
+- Construction tests, which pin how each part is modelled: its datums, frames and stack faces, registry entry,
+  material, print pose and screw lengths, and probes that its own holes, seats, slots, grooves, ribs and chamfers
+  are cut where the code means them to be. Every fit, path or clearance that depends on those features is a
+  run_all check; a construction test failing means the model isn't the one the spec describes, which the test
+  suite reports. They are test_axes, test_part_registry, test_femur_servo_is_the_femurs,
+  test_yaw_stack_puts_idler_arm_on_body_floor, test_coxa_datums_follow_the_stack,
+  test_bearing_datums_follow_the_stack, test_holders_centred_on_leg_plane, test_knee_frames_match_the_femur,
+  test_knee_stack_faces, test_stack_assembly_play_and_nut_slot; the bearing seats, hubs, holes and slots
+  (test_*bearing_seat*, test_idler_cheek_bearing_seat_and_lip, test_*horn_screw_holes_on_bolt_circle,
+  test_hub_and_plate_hole_contract, test_hip_hub_centre_hole_runs_through, test_hub_centre_hole_runs_through,
+  test_plate_hole_passes_the_femur_hub, test_hip_plate_slot_opens_toward_the_femur,
+  test_knee_plate_slot_opens_toward_the_tibia, test_top_plate_hub_slot_opens_outward), the axles (test_femur_axle,
+  test_knee_axle, test_cap_bolt: their screws' fits are run_all checks); the cable features (test_bus_cable_route,
+  test_bus_lead_slot_lays_in_from_outside, test_knee_lead_tie_beside_the_slot_exit,
+  test_bus_lead_tie_slots_through_the_top_flange, test_ribbed_channel, test_cable_clip: the lay-ins, ties and
+  keep-outs are run_all checks); the print shapes (test_spine_buttress_spans_the_width,
+  test_arm_round_ends_rise_at_45, test_round_ends_meet_the_bed_at_45, test_spigot_tip_chamfer_at_45,
+  test_back_case_screw_pads_fill_the_gap, test_prints_on_its_plate_face, test_prints_on_its_top_face,
+  test_prints_on_its_front_face, test_bed_plane_touches_hub_and_spigot_flat, test_cap_nut_slot_opens_upward_in_print,
+  test_print_poses); the foot (test_cap_is_tpu_and_carries_no_fasteners, test_contact_point_on_cap_surface,
+  test_cap_tip_is_hemispherical); the leg model (test_link_frames_sit_on_the_part_datums, test_link_solids,
+  test_bus_keep_outs_at_both_pitch_joints, test_keep_outs_are_posed_with_their_links); and the body
+  (test_coxa_servo_on_hip_axis, test_arm_pad_hole_pattern, test_plates_at_the_yaw_stack,
+  test_plates_one_piece_each, test_body_solids_labels, test_coxa_lead_keep_outs_per_hip,
+  test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_spacer_bolts_line_up,
+  test_component_positions, test_heights_match_the_yaw_stack, test_battery_follows_battery_x,
+  test_rail_fixing_slots_in_the_floor, test_latch_holds_the_pack_and_releases_from_the_rear,
+  test_deck_on_posts_over_the_top_plate, test_deck_bridges_the_bay, test_lidar_mast_height,
+  test_top_plate_nuts_counted).
 """
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 from dataclasses import dataclass
 from typing import Callable, Iterable, NamedTuple, Sequence
@@ -715,7 +771,7 @@ def arm_lidar_shadow_deg() -> float:
     return hi - lo
 
 
-# --- run_all: every check of the build ---
+# --- run_all: the build's checks ---
 
 def _gap_text(g: Gap) -> str:
     return f"over {g.mm:g} mm" if not g.a else f"{g.mm:.2f} mm, {g.a} to {g.b} at {g.pose}"
@@ -731,6 +787,26 @@ def _sweep_text(r: SweepReport) -> str:
 
 def _listed(hits: Sequence) -> str:
     return "clear" if not hits else f"{len(hits)} in the way: " + ", ".join(map(str, hits[:4]))
+
+
+def _path(hits: Sequence[tuple[float, int, float]]) -> str:
+    """A path_overlaps result (cad.paths): clear, or its worst step."""
+    if not hits:
+        return "clear"
+    t, i, v = max(hits, key=lambda h: h[2])
+    return f"{len(hits)} steps in the way, worst {v:.2f} mm^3 into obstacle {i} {t:g} mm out"
+
+
+def _each(found: dict, text: Callable[[Sequence], str] = _listed) -> tuple[bool, str]:
+    """One check over several cases (legs, shifts, stations): ok when every case's list is empty; the value names the
+    cases that fail, or how many came out clear."""
+    bad = {k: v for k, v in found.items() if v}
+    if not bad:
+        return True, f"clear at all {len(found)}: " + ", ".join(map(str, found))
+    return False, "; ".join(f"{k}: {text(v)}" for k, v in bad.items())
+
+
+_SHIFTS = (-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2)    # a rider anywhere in its axial play (R22)
 
 
 def part_checks() -> list[CheckResult]:
@@ -769,6 +845,85 @@ def part_checks() -> list[CheckResult]:
     return out
 
 
+def fit_checks() -> list[CheckResult]:
+    """The leg parts' fits (cad.parts): each servo in its seat (and the STEP stand-ins), the axle screws clear of the
+    servos, the bracket's case-screw pads out of the housing's clearance, the nut slots (R21), the femur's knee-lead
+    groove (R25, R28), the cap on the tibia; each rider against its holder over its joint's range (the femur in the
+    bracket, every JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the
+    clevis room and the tibia off the femur's flank."""
+    from cad.part import probe_misses
+    from cad.parts import coxa_bracket, foot_cap
+    from cad.parts import femur as femur_mod
+    from cad.parts import tibia as tibia_mod
+    bracket, femur, tibia = coxa_bracket.build(), femur_mod.build(), tibia_mod.build()
+    out = []
+    for name, mod in (("coxa_bracket", coxa_bracket), ("femur", femur_mod)):
+        out.append(CheckResult(f"servo fits: {name}", not (h := mod.servo_fit_overlaps()), _listed(h), True))
+    v = coxa_bracket.servo_path_overlap()
+    out.append(CheckResult("STS3250 slides into the bracket", v <= P.COLLISION_VOL,
+                           f"{v:.3f} mm^3 of bracket in its path out of the seat", True))
+    for name, mod in (("coxa_bracket", coxa_bracket), ("femur", femur_mod)):
+        v = mod.axle_screw_overlap()
+        out.append(CheckResult(f"axle screw clear of the servo: {name}", v < P.CLEAR_VOL,
+                               f"{v:.3f} mm^3 (M3_D {P.M3_D:g} full length)", True))
+    v = coxa_bracket.case_pad_overlap()
+    out.append(CheckResult("case-screw pads clear the STS3250's housing", v < P.CLEAR_VOL,
+                           f"{v:.3f} mm^3 of bracket within SERVO_CLEAR of it", True))
+    for name, mod in (("coxa_bracket", coxa_bracket), ("femur", femur_mod)):
+        out.append(CheckResult(f"nut slot captured and reachable (R21): {name}", not (h := mod.nut_slot_problems()),
+                               _listed(h), True))
+    out.append(CheckResult("knee lead groove (R25, R28)", not (h := femur_mod.knee_groove_problems()), _listed(h),
+                           True))
+    v, h = foot_cap.tibia_overlap(), foot_cap.fit_problems()
+    out.append(CheckResult("foot cap on the tibia", v <= P.COLLISION_VOL and not h,
+                           f"{v:.3f} mm^3 shared; press fit, bolt head and nut: {_listed(h)}", True))
+    femur_degs = leg._even(*P.FEMUR_RANGE_DEG, P.JOINT_SWEEP_STEP_DEG[0])
+    ok, text = _each({f"{round(d, 1):g}": coxa_bracket.femur_range_overlaps(d) for d in femur_degs})
+    out.append(CheckResult("femur range vs bracket and STS3250", ok, f"femur deg {text}", True))
+    knee_degs = leg._even(*P.KNEE_RANGE_DEG, P.JOINT_SWEEP_STEP_DEG[1])
+    ok, text = _each({f"{round(d, 1):g}": tibia_mod.femur_end_overlaps(d) for d in knee_degs})
+    out.append(CheckResult("knee range: tibia and cap vs femur end and STS3215 (R26)", ok, f"knee deg {text}", True))
+    for name, part, probes in (("bracket inside the femur's clevis", bracket, coxa_bracket.clevis_probes()),
+                               ("tibia off the femur's flank", tibia, tibia_mod.flank_probes()),
+                               ("knee cavity open below", femur, femur_mod.knee_cavity_probes())):
+        miss = probe_misses(part, probes)
+        out.append(CheckResult(name, not miss, f"{len(probes)} probes, " + _listed(miss), True))
+    return out
+
+
+def assembly_checks() -> list[CheckResult]:
+    """The assembly order (R19, R22, R25, R28), each step a path from clear to seated (cad.paths.path_overlaps),
+    every rider anywhere in its axial play (shifted half of PITCH_ASSY_CLEAR either way): the servos slide into their
+    holders, then the plugs go on (before the servo they would ride into the arm), the knee lead lays into its
+    groove before the knee servo, every lead lays in at each lay-in station, the riders slide on past the plugged
+    leads, the femur onto the bracket, the tibia onto the femur, the bracket onto the stand-ins and onto the body at
+    every hip, and the coxa plugs go on through the bottom plate's window."""
+    from cad.parts import coxa_bracket
+    from cad.parts import tibia as tibia_mod
+    out = []
+    for joint in ("hip", "knee"):
+        h, before = leg.plug_on_overlaps(joint), leg.plugs_before_servo_overlap(joint)
+        out.append(CheckResult(f"plugs go on after the servo: {joint}", not h and before > P.COLLISION_VOL,
+                               f"seated: {_path(h)}; plugged first they'd cut {before:.1f} mm^3 of the holder", True))
+    h = leg.knee_lead_lay_in_overlaps()
+    out.append(CheckResult("knee lead lays in before the knee servo", not h, _path(h), True))
+    ok, text = _each({st.name: leg.lay_in_problems(st.name) for st in leg.lay_in_stations()})
+    out.append(CheckResult("leads lay in from outside (R28)", ok, text, True))
+    for joint in ("hip", "knee"):
+        ok, text = _each({f"{t:+g}": leg.rider_overlaps(joint, t) for t in _SHIFTS}, _path)
+        out.append(CheckResult(f"rider slides on past the plugged leads: {joint}", ok, f"shift {text}", True))
+    for name, f in (("femur onto the bracket", coxa_bracket.femur_insertion_overlaps),
+                    ("tibia onto the femur", tibia_mod.insertion_overlaps),
+                    ("bracket onto the yaw-stack stand-ins", coxa_bracket.insertion_overlaps)):
+        ok, text = _each({f"{t:+g}": f(t) for t in _SHIFTS}, _path)
+        out.append(CheckResult(f"insertion path: {name}", ok, f"shift {text}", True))
+    ok, text = _each({f"{n} {t:+g}": body.bracket_insertion_overlaps(n, t) for n in LEG_NAMES for t in _SHIFTS}, _path)
+    out.append(CheckResult("insertion path: bracket onto the body", ok, text, True))
+    ok, text = _each({n: body.coxa_plug_overlaps(n) for n in LEG_NAMES}, _path)
+    out.append(CheckResult("coxa plugs go on through the window", ok, text, True))
+    return out
+
+
 def leg_checks() -> list[CheckResult]:
     """The leg (cad.leg): its foot where the sim puts it at each stance, no self-collision at any pose the gait asks
     for (cad.body.gait_angles), its range of motion (rom_report) covering what the gait uses, and the R27 floor."""
@@ -777,6 +932,11 @@ def leg_checks() -> list[CheckResult]:
         e = leg.fk_error(st.sim_angles_deg())
         out.append(CheckResult(f"FK match: {name}", e <= P.FK_MATCH_TOL, f"{e:.1e} mm off the sim's leg_fk", True))
     gait = body.gait_angles()
+    corners = list(itertools.product(P.COXA_RANGE_DEG, P.FEMUR_RANGE_DEG, (k - 90.0 for k in P.KNEE_RANGE_DEG)))
+    e, a = max((leg.fk_error(a), a) for a in list(gait) + corners)
+    out.append(CheckResult("FK match over the gait and the range corners", e <= P.FK_MATCH_TOL,
+                           f"{len(gait)} gait poses and {len(corners)} corners, worst {e:.1e} mm at "
+                           f"{tuple(round(v, 1) for v in a)}", True))
     bad = [(a, h) for a in gait if (h := leg.collisions(a))]
     out.append(CheckResult("leg self-collision over the gait", not bad, f"{len(gait)} poses, " + _listed(bad), True))
     rom = leg.rom_report()
@@ -789,6 +949,18 @@ def leg_checks() -> list[CheckResult]:
     out.append(CheckResult("knee floor at the femur's floor (R27)", k == P.KNEE_MIN_AT_FEMUR_MIN,
                            f"knee from {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g} (KNEE_MIN_AT_FEMUR_MIN "
                            f"{P.KNEE_MIN_AT_FEMUR_MIN:g})", False))
+    for joint, step in zip(("femur", "knee"), P.CABLE_SWEEP_STEP_DEG):
+        h = leg.keep_out_sweep_hits(joint)
+        out.append(CheckResult(f"bus keep-outs clear over the {joint} range", not h,
+                               f"every {step:g} deg: " + ("clear" if not h else
+                                                         f"{len(h)} poses, first {_listed(next(iter(h.values())))}"),
+                               True))
+    out.append(CheckResult("knee lead inside the femur arm (R25)", not (h := leg.knee_lead_arm_problems()), _listed(h),
+                           True))
+    ok, text = _each({link: leg.tie_problems(link) for link in ("coxa", "femur")})
+    out.append(CheckResult("ties close round their leads", ok, text, True))
+    out.append(CheckResult("knee lead tied both sides of the hip", not (h := leg.knee_lead_tie_problems()), _listed(h),
+                           True))
     return out
 
 
@@ -801,14 +973,43 @@ def body_checks() -> list[CheckResult]:
     out.append(CheckResult("BODY_FLOOR", z >= P.BODY_FLOOR - 1e-6,
                            f"lowest point z {z:.2f} ({label}), BODY_FLOOR {P.BODY_FLOOR:g}", True))
     out.append(CheckResult("components don't overlap", not (ov := body.component_overlaps()), _listed(ov), True))
+    out.append(CheckResult("body parts only touch", not (ov := body.body_solid_overlaps()), _listed(ov), True))
+    out.append(CheckResult("battery rail travel and limits (R29)", not (h := body.battery_travel_problems()),
+                           _listed(h), True))
     for x in (P.BATT_X_MIN, P.BATT_X_MAX):
         out.append(CheckResult(f"battery slides out: x {x:g}", not (h := body.battery_slide_hits(x)), _listed(h), True))
+        out.append(CheckResult(f"battery at the rail's end: x {x:g}", not (h := body.battery_end_problems(x)),
+                               _listed(h), True))
+        out.append(CheckResult(f"latch key turns: x {x:g}", not (h := body.latch_key_hits(x)), _listed(h), True))
     for x in (P.BATT_X_MIN, (P.BATT_X_MIN + P.BATT_X_MAX) / 2, P.BATT_X_MAX):
         out.append(CheckResult(f"XT60 unplugs from below: x {x:g}", not (h := body.xt60_reach_hits(x)), _listed(h),
                                True))
-    out.append(CheckResult("airflow over the Jetson and bucks", not (h := body.airflow_hits()), _listed(h), True))
+    out.append(CheckResult("hips match the sim's leg mounts", not (h := body.hip_problems()), _listed(h), True))
+    ok, text = _each({n: body.coxa_axle_problems(n) for n in LEG_NAMES})
+    out.append(CheckResult("coxa axle and its nut slot (R21)", ok, text, True))
+    out.append(CheckResult("nothing on the top plate under a horn arm", not (h := body.horn_arm_problems()),
+                           _listed(h), True))
+    ok, text = _each({n: body.coxa_lead_tie_problems(n) for n in LEG_NAMES})
+    out.append(CheckResult("coxa lead ties", ok, text, True))
+    out.append(CheckResult("coxa lead reaches its loop over the coxa range", not (h := body.coxa_lead_loop_problems()),
+                           _listed(h), True))
+    ok, text = _each({n: body.deck_lead_problems(n) for n in LEG_NAMES})
+    out.append(CheckResult("bus leads reach the adapter", ok, text, True))
+    out.append(CheckResult("adapter ports have room", not (h := body.adapter_port_problems()), _listed(h), True))
+    d, r, gaps = body.esp32_jetson_distance(), body.imu_centre_offset(), body.buck_gaps()
+    out.append(CheckResult("ESP32 near the Jetson", d <= P.ESP32_JETSON_MAX,
+                           f"{d:.1f} mm between centres (ESP32_JETSON_MAX {P.ESP32_JETSON_MAX:g})", True))
+    out.append(CheckResult("IMU near the centre", r <= P.IMU_CENTRE_MAX,
+                           f"{r:.1f} mm off in plan (IMU_CENTRE_MAX {P.IMU_CENTRE_MAX:g})", True))
+    out.append(CheckResult("airflow over the Jetson and bucks", not (h := body.airflow_hits())
+                           and max(gaps.values()) <= P.AIRFLOW_GAP,
+                           _listed(h) + "; bucks beside the Jetson: "
+                           + ", ".join(f"{k} {v:.1f} mm" for k, v in gaps.items()), True))
     out.append(CheckResult("kill switch reachable", not (h := body.kill_switch_problems()), _listed(h), True))
-    out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits()), _listed(h), True))
+    out.append(CheckResult("kill switch strapped down", not (h := body.kill_switch_strap_problems()), _listed(h),
+                           True))
+    out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
+                           _listed(h), True))
     scan, legs = body.lidar_scan_z(), body.leg_max_z()
     h = body.scan_plane_hits()
     out.append(CheckResult("lidar scan plane clear", scan >= legs + P.LIDAR_CLEARANCE and not h,
@@ -865,12 +1066,14 @@ def robot_checks() -> list[CheckResult]:
     return out
 
 
-CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, leg_checks, body_checks, robot_checks]
+CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
+                                                 robot_checks]
 """What run_all gathers, in order: each returns its CheckResults (Tasks 14 and 15 append theirs)."""
 
 
 def run_all() -> list[CheckResult]:
-    """Every check of the build: hard ones fail the build (cad.build), the others are reported."""
+    """The build's checks, every one of Tasks 4-13 (what stays in the tests is listed in the module docstring):
+    hard ones fail the build (cad.build), the others are reported."""
     return [r for gather in CHECKS for r in gather()]
 
 

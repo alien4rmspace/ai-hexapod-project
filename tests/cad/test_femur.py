@@ -1,12 +1,12 @@
 import math
 
 import pytest
-from build123d import Align, Box, Cylinder, Location, Vector
+from build123d import Location, Vector
 
 from cad import params as P
-from cad import vendor_parts
-from cad.fasteners import NutSlot, nut_wall_violations, screw_length
+from cad.fasteners import nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, probe_misses
+from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 
 
@@ -34,9 +34,10 @@ def test_bearing_seat_is_open(femur):
     assert femur.solid.is_inside(c + Vector(0, 0, P.BRG_OD / 2 + 1.5))
 
 
-def test_tibia_servo_fits(femur):
-    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
-    assert (femur.solid & servo).volume < 1.0
+def test_servo_fits():
+    """The knee STS3215 in its holder, and the STS3215 STEP (horn, centre screw) standing in for the STS3250 at the hip:
+    the hub and its recess clear it."""
+    assert femur_mod.servo_fit_overlaps() == []
 
 
 def test_prints_flat_in_bed(femur):
@@ -58,16 +59,9 @@ def test_part_registry(femur):
 
 @pytest.mark.parametrize("femur_deg", range(-60, 91, 15))
 def test_clears_hip_servo_over_range(femur, femur_deg):
-    """The STS3250 stays put (coxa frame) while the femur turns about -y."""
-    servo = vendor_parts.load("sts3250").solid.moved(femur.datums["femur_servo"])
-    turned = femur.solid.moved(Location((0, 0, 0), (0, -femur_deg, 0)))
-    assert (turned & servo).volume < 1.0
-
-
-def test_hip_horn_interface_fits_step(femur):
-    """The STS3215 STEP (horn, centre screw) in the STS3250's place: hub and recess clear it."""
-    stand_in = vendor_parts.load("sts3215").solid.moved(femur.datums["femur_servo"])
-    assert (femur.solid & stand_in).volume < 1.0
+    """The STS3250 stays put (coxa frame) while the femur turns about -y (coxa_bracket.femur_range_overlaps: the
+    femur at the bracket's femur axis against the STS3250 in its seat there)."""
+    assert [o for o in bracket_mod.femur_range_overlaps(femur_deg) if o[0] == "sts3250"] == []
 
 
 def test_horn_screw_holes_on_bolt_circle(femur):
@@ -172,9 +166,7 @@ def test_knee_axle(femur):
     grip = along - P.M3_NUT_DEPTH
     assert femur.screws == [screw_length(grip)]
     # the screw, full length, stays clear of the knee servo and passes through femur material
-    screw = Cylinder(1.5, femur.screws[0], align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(head)
-    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
-    assert (screw & servo).volume < 0.01
+    assert femur_mod.axle_screw_overlap() < P.CLEAR_VOL
     assert femur.solid.is_inside(_at(head, 0, 2.5, along - P.M3_NUT_DEPTH - 1.0))
 
 
@@ -221,61 +213,18 @@ def test_stack_assembly_play_and_nut_slot(geom):
     assert s.nut_seat + P.M3_NUT_H + P.M3_PROTRUDE <= tip + 1e-9 < s.back   # through the nut, short of the servo
 
 
-def test_knee_nut_slot_is_captured_and_reachable(femur):
-    """R21: the knee-axle nut sits in a slot captured on both faces; its channel runs out of the arm
-    clear of the knee servo, so the nut goes in with the servo fitted and can't be pushed out."""
-    nut = femur.nut_pockets[0]
-    assert isinstance(nut, NutSlot)
-    d, w = P.M3_NUT_DEPTH, P.M3_NUT_WALL
-    r = (P.M3_CLEAR / 2 + P.M3_NUT_AF / 2) / 2                           # between bolt hole and flats
-    for z in (-w / 2, d + w / 2):                                        # both faces
-        for y in (-r, r):
-            assert femur.solid.is_inside(_at(nut, 0, y, z))
-    assert not femur.solid.is_inside(_at(nut, 0, r, d / 2))              # the slot
-    for x in (4.0, 8.0, 12.0, P.FEMUR_HALF_H - 0.5):                     # channel open to the arm's edge
-        assert not femur.solid.is_inside(_at(nut, x, 0, d / 2))
-    path = Box(3 * P.FEMUR_HALF_H, P.M3_NUT_AF, d, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(nut)
-    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
-    assert (path & servo).volume < 0.01
+def test_knee_nut_slot_is_captured_and_reachable():
+    """R21: the knee-axle nut sits in a slot captured on both faces; its channel runs out of the arm clear of the knee
+    servo, so the nut goes in with the servo fitted and can't be pushed out."""
+    assert femur_mod.nut_slot_problems() == []
 
 
-def test_knee_lead_groove(femur):
-    """R25: the knee bus lead turns off its plug (BUS_PLUG proud, BUS_LEAD_BEND_R) into a groove
-    FEMUR_CABLE_GROOVE deep in the arm's servo-side face that runs from the plug window to the
-    far-end wall. The lead lies inside its floor, MIN_WALL of arm stays outside it (where the
-    tibia's idler cheek passes), and it is open to the housing back (no sliver of pad left).
-    R28: through the far-end wall it is a slot open to the +y side, BUS_CABLE_W wide, so the lead
-    (plugs crimped on both ends) lays in from the channel."""
-    g, s, loc = P.STS3215_GEOM, femur_mod.pitch_stack(P.STS3215_GEOM), femur.datums["tibia_servo"]
-    y = lambda z: _at(loc, 0, 0, z).Y                                    # noqa: E731
-    floor = s.arm_in - P.FEMUR_CABLE_GROOVE
-    lead_out = g.cable_exit[2] - P.BUS_PLUG[2] - P.BUS_LEAD_BEND_R - P.BUS_LEAD[1] / 2
-    assert floor < lead_out                                              # the bent lead fits
-    assert floor - s.arm_out >= P.MIN_WALL
-    assert P.BUS_CABLE_W > P.BUS_PLUG[0]                                 # a plug lays in sideways
-    x_window = femur.datums["knee_cable"].X - P.BUS_PLUG_WINDOW[0] / 2
-    x_wall = _at(loc, g.body[0] - g.shaft_from_end + P.SERVO_CLEAR + P.FEMUR_END_WALL_T / 2, 0, 0).X
-    for x in (x_wall, 90.0, x_window - 0.5):
-        assert not femur.solid.is_inside(Vector(x, y(floor + 0.2), 0)), x
-        assert not femur.solid.is_inside(Vector(x, y(s.back - 0.5), 0)), x      # open to the housing back
-    for x in (90.0, x_window - 0.5):                                     # the arm keeps its skin
-        assert femur.solid.is_inside(Vector(x, y(floor - 0.2), 0)), x
-        assert femur.solid.is_inside(Vector(x, y(s.arm_out + 0.2), 0)), x
-    c = P.BUS_CABLE_W / 2
-    for yy in (y(floor - 0.2), y(s.arm_out + 0.2)):                      # the far-end wall's slot, open to +y
-        assert not femur.solid.is_inside(Vector(x_wall, yy, 0))
-        assert not femur.solid.is_inside(Vector(x_wall, yy, c - 0.2))
-        assert femur.solid.is_inside(Vector(x_wall, yy, c + 0.2))
-    # print-up side (-z): rises at PRINT_OVERHANG_DEG from the floor by FEMUR_GROOVE_CHAMFER, then flat,
-    # so the flat ceiling overhangs no more than PRINT_TEARDROP_MIN_D off the chamfer (to the housing back)
-    d, toward = P.FEMUR_GROOVE_CHAMFER, y(floor + 1.0) - y(floor)        # unit step from the floor toward the servo
-    for x in (x_wall, 90.0):
-        for k in (0.5, d - 0.5):
-            assert not femur.solid.is_inside(Vector(x, y(floor) + toward * k, -c - k + 0.2)), (x, k)
-            assert femur.solid.is_inside(Vector(x, y(floor) + toward * k, -c - k - 0.2)), (x, k)
-        assert not femur.solid.is_inside(Vector(x, y(s.back - 0.5), -c - d + 0.2)), x
-        assert femur.solid.is_inside(Vector(x, y(s.back - 0.5), -c - d - 0.2)), x
-    assert abs(y(s.back) - (y(floor) + toward * d)) <= P.PRINT_TEARDROP_MIN_D
+def test_knee_lead_groove():
+    """R25: the knee bus lead turns off its plug into a groove FEMUR_CABLE_GROOVE deep in the arm's servo-side face
+    from the plug window to the far-end wall: the lead lies inside its floor, MIN_WALL of arm stays outside it, it is
+    open to the housing back. R28: through the far-end wall it is a slot open to +y, BUS_CABLE_W wide, so the lead
+    lays in from the channel; its print-up side is chamfered (femur.knee_groove_problems)."""
+    assert femur_mod.knee_groove_problems() == []
 
 
 def test_bus_lead_tie_slots_through_the_top_flange(femur):
@@ -296,6 +245,6 @@ def test_bus_lead_tie_slots_through_the_top_flange(femur):
 
 def test_knee_cavity_open_below(femur):
     """Nothing spans between the knee plates under the servo (it slides in from +x, the tibia folds there)."""
-    for y in (-15.0, 0.0, 10.0):
-        for z in (-P.FEMUR_KNEE_UNDER - 1.0, -P.FEMUR_HALF_H + 0.25):
-            assert not femur.solid.is_inside(Vector(P.FEMUR_LEN, y, z))
+    assert probe_misses(femur, femur_mod.knee_cavity_probes()) == []
+
+

@@ -353,6 +353,20 @@ def test_print_and_wall_checks_see_a_broken_part():
 
 # --- run_all ---
 
+LIFTED = ("servo fits: coxa_bracket", "servo fits: femur", "STS3250 slides into the bracket",
+          "nut slot captured and reachable (R21): femur", "knee lead groove (R25, R28)", "foot cap on the tibia",
+          "femur range vs bracket and STS3250", "knee range: tibia and cap vs femur end and STS3215 (R26)",
+          "plugs go on after the servo: hip", "knee lead lays in before the knee servo",
+          "leads lay in from outside (R28)",
+          "rider slides on past the plugged leads: knee", "insertion path: femur onto the bracket",
+          "insertion path: tibia onto the femur", "insertion path: bracket onto the yaw-stack stand-ins",
+          "insertion path: bracket onto the body", "coxa plugs go on through the window",
+          "bus keep-outs clear over the knee range", "ties close round their leads", "coxa lead ties",
+          "bus leads reach the adapter", "adapter ports have room", "kill switch strapped down",
+          f"battery at the rail's end: x {P.BATT_X_MIN:g}",
+          f"latch key turns: x {P.BATT_X_MAX:g}")
+"""Some of the checks Task 13's fix round lifted out of the Task 4-12 tests (their tests call the same functions)."""
+
 def test_run_all(monkeypatch, capsys):
     """Every check is gathered once, hard ones as the spec calls them, and every hard one passes; R34's coxa sweep
     against the stride extremes is reported, failing where it touches (SWEEP_TOUCHES). `python -m cad.checks` prints
@@ -368,6 +382,8 @@ def test_run_all(monkeypatch, capsys):
     assert not by["ground clearance: low"].hard
     assert not by["arm lidar shadow"].hard
     assert not by["battery travel vs target"].hard
+    for name in LIFTED:
+        assert by[name].hard, name
     for name in STANCE_NAMES:
         assert by[f"adjacent legs: {name}"].hard and by[f"legs vs body: {name}"].hard
         sweep = by[f"adjacent legs, coxa sweep vs stride extremes: {name}"]

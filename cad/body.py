@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import Sequence
 
 import numpy as np
-from build123d import Align, Box, Face, Kind, Location, Part, Shape, Vector, Wire, extrude, offset
+from build123d import Align, Box, Cylinder, Face, Kind, Location, Part, Shape, Vector, Wire, extrude, offset
 
 from cad import params as P
 from cad import vendor_parts
@@ -65,11 +65,17 @@ from cad.leg import posed as leg_posed
 from cad.parts import coxa_bracket
 from cad.parts import femur as femur_mod
 from cad.parts.femur import _at, _box, pitch_stack
+from cad.part import Probe, probe_misses
+from cad.paths import path_overlaps, servo_without_centre_screw
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, leg_mounts
 from hexapod.kinematics import leg_ik
 
 _ARC_STEP = 1.0     # deg between the vertices of arcs drawn as polygons (not a part dimension)
 _MIN_WINDOW = 400.0  # mm^2: smaller leftovers of a plate's window layout stay solid (not a part dimension)
+_FRAME_TOL = 1e-6  # mm (and unit-vector length): frames that should coincide (not a part dimension)
+_REACH = 100.0      # mm: a check box's reach past the parts it checks (not a part dimension)
+_PLUG_RISE, _PLUG_STEP = 30, 2   # mm: a lead's plug is fed up through the top plate this far, this much at a time
+_LOOP_STEP_DEG = 5.0  # the coxa lead's loop is checked at every this many deg of yaw (not a part dimension)
 
 
 # --- frames and heights ---
@@ -634,6 +640,14 @@ def component_overlaps(battery_x: float | None = None) -> list[tuple[str, str, f
     return out
 
 
+def body_solid_overlaps() -> list[tuple[str, str, float]]:
+    """(a, b, volume) for every two body solids sharing CLEAR_VOL or more: the body's parts only touch, never overlap
+    (component_overlaps counts collisions, over COLLISION_VOL, with the keep-outs too)."""
+    items = body_solids()
+    return [(la, lb, round(v, 3)) for i, (la, sa, _) in enumerate(items) for lb, sb, _ in items[i + 1:]
+            if (v := _overlap(sa, sb)) >= P.CLEAR_VOL]
+
+
 def battery_slide_hits(battery_x: float | None = None) -> list[tuple[float, str]]:
     """(distance, obstacle) wherever the pack or its XT60 (on its leads at the pack's front) touches something, by
     more than CLEAR_VOL, as they slide along -x with the latch open: from where the rail holds them, BATT_SLIDE_STEP
@@ -716,6 +730,377 @@ def scan_plane_hits() -> list[str]:
     """Body solids but the lidar reaching above its scan plane."""
     z = lidar_scan_z()
     return [label for label, s, kind in body_solids() if kind != "vendor:d500" and s.bounding_box().max.Z > z]
+
+
+# --- Task 11's assembly checks and more of Task 12's (their tests and cad.checks.run_all call them) ---
+
+def _yaw(deg: float) -> Location:
+    return Location((0, 0, 0), (0, 0, deg))
+
+
+def _named_keep_out(name: str) -> KeepOut:
+    return next(k for k in keep_out_parts() + component_keep_outs() if k.name == name)
+
+
+@functools.cache
+def _insertion_obstacles(leg: str) -> tuple[Shape, ...]:
+    """What the leg's bracket slides onto: both plates round the hip, the coxa STS3215 without its horn's centre
+    screw, and the hip's plugs and leads (not the slack loop)."""
+    from cad.parts import body_bottom, body_top          # they import this module
+    near = _box(-40.0, 120.0, -60.0, 60.0, -40.0, 60.0).moved(hip_location(leg))     # the plates round this hip
+    obstacles = [body_top.build().solid & near, body_bottom.build().solid & near,
+                 servo_without_centre_screw(vendor_parts.load("sts3215").solid, P.STS3215_GEOM).moved(
+                     coxa_servo_location(leg))]
+    return tuple(obstacles + [k.shape for k in keep_out_parts() if k.link == leg and not k.name.endswith("loop")])
+
+
+@functools.cache
+def bracket_insertion_overlaps(leg: str, shift: float) -> list[tuple[float, int, float]]:
+    """R19, R22, Task 8's contract with the real plates: at zero yaw the leg's bracket slides along COXA_INSERT_DIR onto
+    the body (both plates round the hip, the bottom one with its spacer boss, and the coxa STS3215 with its horn on,
+    centre screw not yet in, its plugs on and leads laid and tied), shifted `shift` along the yaw axis: path_overlaps
+    against them."""
+    hip = hip_location(leg)
+    rider = coxa_bracket.build().solid.moved(hip * Location((0, 0, shift)))
+    return path_overlaps(rider, list(_insertion_obstacles(leg)), tuple(hip.x_axis.direction * P.COXA_INSERT_DIR[0]))
+
+
+def coxa_plug_overlaps(leg: str) -> list[tuple[float, int, float]]:
+    """With the coxa servo seated, each of its plugs goes on straight up its pins through the bottom plate's window
+    from below: path_overlaps of both against the plate, step 1 mm."""
+    from cad.parts import body_bottom
+    bottom = body_bottom.build().solid
+    out = []
+    for i in (0, 1):
+        out += path_overlaps(_named_keep_out(f"{leg}_coxa_plug_{i}").shape, [bottom], (0, 0, 1), step=1.0)
+    return out
+
+
+@functools.cache
+def coxa_lead_tie_problems(leg: str) -> list[str]:
+    """The body-side tie of the leg's coxa lead: a slot pair through the bottom plate either side of the lead, past the
+    servo's near end; the strap runs in a TIE_STRAP_RECESS channel in the plate's underside (flush, the bracket's idler
+    arm 1.15 below), over the lead on the top face where the band is free; the nut slot's channel keeps MIN_WALL off
+    the slots. What fails, if anything."""
+    from cad.parts import body_bottom
+    bottom = body_bottom.build().solid
+    z_out, z_in = bottom_z()
+    hip = hip_location(leg)
+    slot_w, slot_h, off = P.FEMUR_TIE_SLOT
+    x, y = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y
+    out = []
+    if x - slot_w / 2 <= P.STS3215_GEOM.shaft_from_end + P.SERVO_CLEAR:
+        out.append("the tie isn't past the servo's near end")
+    for sy in (-1, 1):
+        for z in (z_out + 0.2, (z_out + z_in) / 2, z_in - 0.2):
+            if bottom.is_inside(_at(hip, x, y + sy * off, z)):
+                out.append(f"slot {sy:+d} closed at z {z:.2f}")
+    if bottom.is_inside(_at(hip, x, y, z_out + P.TIE_STRAP_RECESS - 0.2)):
+        out.append("no strap channel in the underside")
+    if not (bottom.is_inside(_at(hip, x, y, z_out + P.TIE_STRAP_RECESS + 0.3))
+            and bottom.is_inside(_at(hip, x, y, z_in - 0.3))):
+        out.append("no bar for the strap to wrap")
+    t = P.BUS_LEAD[1]
+    under = _box(x - slot_w / 2, x + slot_w / 2, y - off + slot_h / 2, y + off - slot_h / 2, z_in, z_in + t).moved(hip)
+    if _overlap(under, _named_keep_out(f"{leg}_coxa_lead").shape) <= P.COLLISION_VOL:
+        out.append("no lead to tie")
+    band = _box(x - slot_w / 2, x + slot_w / 2, y - off - slot_h / 2, y + off + slot_h / 2,
+                z_in + t, z_in + t + 1.0).moved(hip)
+    out += [f"the band meets {label}" for label, s, _ in body_solids() if _overlap(band, s) >= P.CLEAR_VOL]
+    if abs(y) - off - slot_h / 2 - P.M3_NUT_AF / 2 < P.MIN_WALL - 1e-9:
+        out.append("the axle nut's channel comes within MIN_WALL of the slots")
+    return out
+
+
+@functools.cache
+def coxa_lead_loop_problems() -> list[str]:
+    """The coxa lead runs on at every hip: the lead's run off the spine (moving with the bracket) reaches the body's
+    slack loop at every coxa angle (every _LOOP_STEP_DEG), the loop joins the body-side lead, and the run joins the
+    lead on the spine. What fails, if anything."""
+    spine_lead = next(k for k in leg_keep_out_parts() if k.name == "coxa_lead").shape
+    out = [] if _overlap(coxa_lead_exit(), spine_lead) > P.COLLISION_VOL else ["the run off the spine misses its lead"]
+    lo, hi = P.COXA_RANGE_DEG
+    n = int(round((hi - lo) / _LOOP_STEP_DEG))
+    for leg in LEG_NAMES:
+        loop = _named_keep_out(f"{leg}_coxa_loop").shape
+        if _overlap(loop, _named_keep_out(f"{leg}_coxa_lead").shape) <= P.COLLISION_VOL:
+            out.append(f"{leg}: the loop misses the body-side lead")
+        for k in range(n + 1):
+            coxa = lo + (hi - lo) * k / n
+            if _overlap(coxa_lead_exit().moved(hip_location(leg) * _yaw(coxa)), loop) <= P.COLLISION_VOL:
+                out.append(f"{leg}: the run off the spine misses the loop at coxa {coxa:g}")
+    return out
+
+
+def deck_lead_problems(leg: str) -> list[str]:
+    """The leg's body bus lead continues from its groove exit (Task 11's keep-out) up through the top plate and under
+    the deck into the bundle; where it passes the top plate the opening lets its plug through (raised from under the
+    plate _PLUG_RISE mm, _PLUG_STEP at a time). What fails, if anything."""
+    from cad.parts import body_top
+    lead = _named_keep_out(f"{leg}_deck_lead").shape
+    out = []
+    if _overlap(lead, _named_keep_out(f"{leg}_body_lead").shape) <= P.COLLISION_VOL:
+        out.append("the deck lead doesn't continue the body lead")
+    if _overlap(lead, _named_keep_out("deck_lead_bundle").shape) <= P.COLLISION_VOL:
+        out.append("the deck lead doesn't reach the bundle")
+    plug, top = lead_plug_through_top(leg), body_top.build().solid
+    out += [f"the plug meets the top plate {d} mm up" for d in range(0, _PLUG_RISE, _PLUG_STEP)
+            if _overlap(plug.moved(Location((0, 0, d))), top) >= P.CLEAR_VOL]
+    return out
+
+
+def adapter_port_problems() -> list[str]:
+    """Over both adapters' ports (ADAPTER_PORTS, ESTIMATE) there is room to push the plugs home (PLUG_FINGER): standing
+    on the board's top face, covering every port's plug and finger margin, clear of every other body solid and
+    keep-out; the legs' bundle reaches it through the deck's notch, which is open to the deck's front edge (the leads
+    lie in). What fails, if anything."""
+    items = body_solids()
+    by = {label: s for label, s, _ in items}
+    m, h = P.PLUG_FINGER
+    out = []
+    for reserved, board in ((False, by["servo_adapter"]), (True, _named_keep_out("servo_adapter_reserved").shape)):
+        which = "reserved" if reserved else "adapter"
+        k_room = _named_keep_out("servo_adapter_reserved_ports" if reserved else "servo_adapter_ports")
+        room = k_room.shape
+        out += [f"{which}: {k.name} in the port room" for k in component_keep_outs() + keep_out_parts()
+                if k.name != k_room.name and k.name not in k_room.mates and _overlap(room, k.shape) >= P.CLEAR_VOL]
+        rb, bb = room.bounding_box(), board.bounding_box()
+        if abs(rb.min.Z - bb.max.Z) > 1e-6 or abs(rb.max.Z - rb.min.Z - (P.BUS_PLUG[2] + h)) > 1e-6:
+            out.append(f"{which}: the room doesn't stand on the board, BUS_PLUG[2] + PLUG_FINGER tall")
+        for pt in adapter_ports(reserved):
+            hx, hy = P.BUS_PLUG[1] / 2 + m - 1e-6, P.BUS_PLUG[0] / 2 + m - 1e-6
+            covered = (rb.min.X <= pt.X - hx and rb.max.X >= pt.X + hx and rb.min.Y <= pt.Y - hy
+                       and rb.max.Y >= pt.Y + hy)
+            on_board = abs(pt.Z - bb.max.Z) < 1e-6 and bb.min.X < pt.X < bb.max.X and bb.min.Y < pt.Y < bb.max.Y
+            if not (covered and on_board):
+                out.append(f"{which}: the port at ({pt.X:.1f}, {pt.Y:.1f}) lacks room or board")
+        out += [f"{which}: {label} in the port room" for label, o, _ in items if _overlap(room, o) >= P.CLEAR_VOL]
+    bundle = _named_keep_out("deck_lead_bundle").shape
+    if _overlap(bundle, _named_keep_out("servo_adapter_ports").shape) <= P.COLLISION_VOL:
+        out.append("the bundle doesn't reach the port room")
+    out += [f"{label} in the bundle's way" for label, o, _ in items if _overlap(bundle, o) >= P.CLEAR_VOL]
+    x0, y0, y1 = P.DECK_LEAD_NOTCH
+    for x in (x0 + 0.5, (x0 + P.DECK_FRONT_X) / 2, P.DECK_FRONT_X - 0.2):          # open to the front edge
+        if by["deck"].is_inside(Vector(x, (y0 + y1) / 2, P.DECK_Z + P.DECK_T / 2)):
+            out.append(f"the deck's notch is closed at x {x:.1f}")
+    return out
+
+
+def kill_switch_strap_problems() -> list[str]:
+    """The strap (KILL_STRAP) holds the kill switch in its cradle: over the switch's top, down outside each side wall
+    through a slot in the mast's foot and the deck, across under the deck over the pack's path. Its envelope clears
+    every body solid, spans the cradle (MIN_WALL past both walls) and bears on the switch's top. What fails."""
+    from cad.parts import lidar_mast                     # it imports this module
+    items = body_solids()
+    by = {label: s for label, s, _ in items}
+    strap = kill_switch_strap()
+    out = [f"the strap meets {label}" for label, o, _ in items if _overlap(strap, o) >= P.CLEAR_VOL]
+    sb, kb = strap.bounding_box(), by["kill_switch"].bounding_box()
+    over = strap & _box(-2 * _REACH, 2 * _REACH, -2 * _REACH, 2 * _REACH, kb.max.Z, kb.max.Z + 0.5)
+    ob = over.bounding_box()
+    if not (ob.min.Y < kb.min.Y - P.MIN_WALL and ob.max.Y > kb.max.Y + P.MIN_WALL):
+        out.append("the strap doesn't span the switch and both walls")
+    if not (kb.min.X < ob.min.X and ob.max.X < kb.max.X):
+        out.append("the strap doesn't bear on the switch's top")
+    if sb.min.Z < by["battery"].bounding_box().max.Z + P.BATT_CLEAR:
+        out.append("the strap drops into the pack's path")
+    for f in lidar_mast.strap_slots():                                      # through the foot and the deck
+        c = f.center()
+        for z in (P.DECK_Z + 0.5, P.DECK_Z + P.DECK_T + 0.5):
+            if by["deck"].is_inside(Vector(c.X, c.Y, z)) or by["lidar_mast"].is_inside(Vector(c.X, c.Y, z)):
+                out.append(f"the strap slot at ({c.X:.1f}, {c.Y:.1f}) is closed at z {z:.2f}")
+    return out
+
+
+@functools.cache
+def battery_end_problems(battery_x: float) -> list[str]:
+    """At this end of its travel the pack, its XT60s, the rail and the latch (closed or open) clear the rest of the
+    body, every keep-out and the legs' swept footprint; the pack stays behind the bay's front; and the rail's fixing
+    bolts stand in the floor's slots. What fails, if anything."""
+    from cad.parts import battery_rail, body_bottom
+    items = body_solids(battery_x)
+    batt = {"battery", "xt60_pack", "xt60_body", "battery_rail", "battery_latch"}
+    moving = [(label, s) for label, s, _ in items if label in batt] + [("latch_open", open_latch(battery_x))]
+    rest = [(label, s) for label, s, _ in items if label not in batt]
+    rest += [(k.name, k.shape) for k in keep_out_parts() + component_keep_outs()]
+    sweep = prism(leg_sweep(), P.BODY_FLOOR, _REACH)
+    out = []
+    for la, sa in moving:
+        if _overlap(sa, sweep) >= P.CLEAR_VOL:
+            out.append(f"{la} in the legs' sweep")
+        out += [f"{la} meets {lb}" for lb, sb in rest if _overlap(sa, sb) >= P.CLEAR_VOL]
+    pack = next(s for label, s, _ in items if label == "battery").bounding_box()
+    if pack.max.X > P.BATT_BAY_FRONT_X + 1e-6:
+        out.append("the pack is past the bay's front")
+    bottom = body_bottom.build().solid
+    z0, z1 = bottom_z()
+    for x, y in battery_rail.bolt_points():
+        q = (battery_location(battery_x) * Location((x, y, 0))).position
+        for z in (z0 + 0.2, (z0 + z1) / 2, z1 - 0.2):
+            if bottom.is_inside(Vector(q.X, q.Y, z)):
+                out.append(f"the fixing bolt at ({x:g}, {y:g}) meets the floor at z {z:.2f}")
+    return out
+
+
+def latch_key_hits(battery_x: float) -> list[str]:
+    """A hex key reaches the latch's pivot screw straight from behind the robot along the screw (a rod M3_HEAD_D across
+    running 2 * _REACH back from the head): the body solids in its way at this rail position."""
+    from cad.parts import battery_latch
+    head = battery_location(battery_x) * battery_latch.build().datums["pivot_head"]
+    key = Cylinder(P.M3_HEAD_D / 2, 2 * _REACH, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(head)
+    return [label for label, s, _ in body_solids(battery_x)
+            if label != "battery_latch" and _overlap(key, s) >= P.CLEAR_VOL]
+
+
+def hip_problems() -> list[str]:
+    """The leg frames come from the sim's leg_mounts (metres -> mm): each hip at the sim's hip xy and z = 0, its x
+    along the sim's yaw, its z up. What is off, if anything."""
+    out = []
+    for m in leg_mounts(RobotConfig(mass_props=None)):
+        loc = hip_location(m.name)
+        if (loc.position - Vector(m.hip_xy[0] * 1000, m.hip_xy[1] * 1000, 0)).length > _FRAME_TOL:
+            out.append(f"{m.name}'s hip isn't the sim's")
+        if ((loc.x_axis.direction - Vector(math.cos(m.yaw), math.sin(m.yaw), 0)).length > _FRAME_TOL
+                or (loc.z_axis.direction - Vector(0, 0, 1)).length > _FRAME_TOL):
+            out.append(f"{m.name}'s hip isn't turned to the sim's yaw")
+    return out
+
+
+def head_seat(plate: Shape, x: float, y: float, z_from: float) -> float:
+    """The z of a counterbore's floor (or the plate's face) under a bolt head at (x, y): the first plate material met
+    going down from z_from in 0.05 mm steps, between the bolt's hole and the head's rim."""
+    r = (P.M3_CLEAR / 2 + P.M3_HEAD_D / 2) / 2
+    for k in range(200):
+        z = z_from - 0.05 * k
+        if plate.is_inside(Vector(x + r, y, z)) and plate.is_inside(Vector(x - r, y, z)):
+            return z
+    raise ValueError(f"no head seat under ({x}, {y})")
+
+
+def arm_pad_problems() -> list[str]:
+    """Brief section 6, past arm_keepout_hits (the solids): no spacer bolt's head (each on the first plate material
+    under it) enters the ARM_KEEPOUT box standing on the pad, and under the pad's footprint the bottom plate is whole
+    and full thickness (no window, no thinning), so the arm's loads reach it through the pad's walls. What fails."""
+    from cad.parts import body_bottom, body_spacer, body_top          # they import this module
+    s = pitch_stack(P.STS3215_GEOM)
+    z_top = P.COXA_SERVO_Z + s.plate_out
+    kx, ky, kz = P.ARM_KEEPOUT
+    box = _box(P.ARM_PAD_X - kx / 2, P.ARM_PAD_X + kx / 2, -ky / 2, ky / 2, z_top, z_top + kz)
+    top = body_top.build().solid
+    head = Cylinder(P.M3_HEAD_D / 2, P.M3_HEAD_H, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    out = []
+    for x, y in P.BODY_SPACERS:
+        for c in body_spacer.columns():
+            if abs(x + c - P.ARM_PAD_X) > (kx + P.M3_HEAD_D) / 2 or abs(y) > (ky + P.M3_HEAD_D) / 2:
+                continue                                  # the head can't reach the box in plan
+            seat = head_seat(top, x + c, y, z_top + 1.0)
+            if _overlap(box, head.moved(Location((x + c, y, seat)))) >= P.CLEAR_VOL:
+                out.append(f"the spacer bolt's head at ({x + c:g}, {y:g}) in the arm's keep-out")
+    a = P.ARM_PAD_HALF
+    under = _box(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a, P.COXA_SERVO_Z + s.arm_out, P.COXA_SERVO_Z + s.arm_in)
+    if abs(_overlap(body_bottom.build().solid, under) - under.volume) > _FRAME_TOL * under.volume:
+        out.append("the bottom plate isn't whole under the arm pad")
+    return out
+
+
+def coxa_axle_problems(leg: str) -> list[str]:
+    """The bottom plate keeps a closed M3_CLEAR axle hole on the hip axis through the stack's spacer boss
+    (PITCH_SPACER_D, boss_end .. arm_out), which bears on the 623's inner race, and the axle's nut sits in a
+    side-loaded NutSlot captured on both faces whose channel runs out to the plate's edge along the leg's +x, clear of
+    the seated coxa servo (R21). What fails, if anything."""
+    from cad.fasteners import NutSlot
+    from cad.parts import body_bottom                                  # it imports this module
+    s, bottom, hip = pitch_stack(P.STS3215_GEOM), body_bottom.build(), hip_location(leg)
+    probes = []
+    for z in (P.COXA_SERVO_Z + s.arm_out + 0.3, P.COXA_SERVO_Z + s.arm_in - 0.3):
+        probes.append(Probe(f"axle hole at z {z:.2f}", _at(hip, 0, 0, z), False))
+        r = P.M3_CLEAR / 2 + 2.5
+        probes += [Probe(f"round the axle hole at z {z:.2f}, {45 * k} deg",
+                         _at(hip, r * math.cos(math.radians(45 * k)), r * math.sin(math.radians(45 * k)), z), True)
+                   for k in range(8)]
+    z_boss = P.COXA_SERVO_Z + (s.boss_end + s.arm_out) / 2
+    for k in range(8):
+        c, n = math.cos(math.radians(45 * k)), math.sin(math.radians(45 * k))
+        r_boss, r_out = (P.M3_CLEAR / 2 + P.PITCH_SPACER_D / 2) / 2, P.PITCH_SPACER_D / 2 + 0.2
+        probes += [Probe(f"boss at {45 * k} deg", _at(hip, r_boss * c, r_boss * n, z_boss), True),
+                   Probe(f"outside the boss at {45 * k} deg", _at(hip, r_out * c, r_out * n, z_boss), False)]
+    probes.append(Probe("axle hole through the boss", _at(hip, 0, 0, z_boss), False))
+    slot = body_bottom.axle_nut_slot(leg)
+    held = any(isinstance(q, NutSlot) and (q.position - slot.position).length < _FRAME_TOL for q in bottom.nut_pockets)
+    if not (isinstance(slot, NutSlot) and held):
+        return ["the axle's nut has no side-loaded slot in the bottom plate"] + probe_misses(bottom, probes)
+    out = []
+    if (abs(slot.position.Z - (P.COXA_SERVO_Z + s.nut_slot_in)) > _FRAME_TOL
+            or math.hypot(slot.position.X - hip.position.X, slot.position.Y - hip.position.Y) > _FRAME_TOL):
+        out.append("the nut slot is off the axle")
+    if (slot.x_axis.direction - hip.x_axis.direction).length > _FRAME_TOL:
+        out.append("the nut's channel doesn't run along the leg's +x")
+    d, w = P.M3_NUT_DEPTH, P.M3_NUT_WALL
+    rr = (P.M3_CLEAR / 2 + P.M3_NUT_AF / 2) / 2                          # between bolt hole and flats
+    probes += [Probe(f"slot face at {z:.1f}, {y:+.1f}", _at(slot, 0, y, z), True)
+               for z in (-w / 2, d + w / 2) for y in (rr, -rr)]
+    reach = max(t for t in (x * 0.5 for x in range(0, 200)) if plate_outline_contains(_at(slot, t, 0, 0)))
+    probes += [Probe(f"channel at {t:.1f}", _at(slot, t, 0, d / 2), False) for t in (0.0, 5.0, reach - 0.3)]
+    path = Box(P.COXA_LOOP_R[1] + 5, P.M3_NUT_AF, d, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(slot)
+    if _overlap(path, vendor_parts.load("sts3215").solid.moved(coxa_servo_location(leg))) >= P.CLEAR_VOL:
+        out.append("the nut's way in meets the coxa servo")
+    return out + probe_misses(bottom, probes)
+
+
+def horn_arm_problems() -> list[str]:
+    """Nothing standing on the top plate is where a horn arm sweeps (under_horn_arm: over COXA_RANGE_DEG at every
+    hip): the deck's posts (DECK_POST_D, 1 mm off) and the spacer bolts' heads. What is in the way."""
+    from cad.parts import body_spacer                                  # it imports this module
+    things = [("deck post", x, y, P.DECK_POST_D / 2 + 1.0) for x, y in P.DECK_POSTS]
+    things += [("spacer bolt head", x + c, y, P.M3_HEAD_D / 2)
+               for x, y in P.BODY_SPACERS for c in body_spacer.columns()]
+    return [f"{what} at ({x:g}, {y:g}) under {n}'s horn arm" for what, x, y, margin in things for n in LEG_NAMES
+            if under_horn_arm((hip_location(n).inverse() * Location((x, y, 0))).position, margin)]
+
+
+def _centre(shape: Shape) -> Vector:
+    bb = shape.bounding_box()
+    return (bb.min + bb.max) * 0.5
+
+
+def esp32_jetson_distance() -> float:
+    """mm between the ESP32's and the Jetson's centres (Task 12: at most ESP32_JETSON_MAX)."""
+    s = {label: solid for label, solid, _ in body_solids()}
+    return (_centre(s["esp32"]) - _centre(s["jetson"])).length
+
+
+def imu_centre_offset() -> float:
+    """mm, in plan, from the body centre to the IMU's place (Task 12: at most IMU_CENTRE_MAX)."""
+    x, y, *_ = P.COMPONENT_POS["bno085"]
+    return math.hypot(x, y)
+
+
+def buck_gaps() -> dict[str, float]:
+    """mm from each buck converter's front face to the Jetson's rear face: they stand beside it, in its air (at most
+    AIRFLOW_GAP)."""
+    s = {label: solid for label, solid, _ in body_solids()}
+    jet = s["jetson"].bounding_box()
+    return {name: jet.min.X - s[name].bounding_box().max.X for name in ("buck_servo", "buck_jetson")}
+
+
+def battery_travel_problems() -> list[str]:
+    """R29: the rail's travel BATT_X_MIN .. BATT_X_MAX is at least BATT_RAIL_TRAVEL and holds BATT_X; the pack stays
+    behind the middle hips' servos (BATT_BAY_FRONT_X) and BATT_CLEAR ahead of BATT_REAR_LIMIT_X, which is where the
+    rear legs' measured sweep (leg_sweep) ends across the pack's width. What fails, if anything."""
+    out = []
+    if P.BATT_X_MAX - P.BATT_X_MIN < P.BATT_RAIL_TRAVEL:
+        out.append(f"{P.BATT_X_MAX - P.BATT_X_MIN:g} mm of travel, under BATT_RAIL_TRAVEL")
+    if not P.BATT_X_MIN <= P.BATT_X <= P.BATT_X_MAX:
+        out.append("BATT_X off the rail")
+    if P.BATT_X_MAX + P.BATT_L / 2 > P.BATT_BAY_FRONT_X:
+        out.append("the pack reaches past the bay's front")
+    if P.BATT_X_MIN - P.BATT_L / 2 < P.BATT_REAR_LIMIT_X + P.BATT_CLEAR:
+        out.append("the pack reaches into the rear legs' sweep")
+    sweep, half = leg_sweep(), P.BATT_W / 2 + P.BATT_CLEAR
+    if not (any(sweep.is_inside(Vector(P.BATT_REAR_LIMIT_X - 0.1, sy * half, 0), 1e-6) for sy in (-1, 1))
+            and not any(sweep.is_inside(Vector(P.BATT_REAR_LIMIT_X + 0.1, sy * half, 0), 1e-6) for sy in (-1, 1))):
+        out.append("BATT_REAR_LIMIT_X isn't where the rear legs' sweep ends")
+    return out
 
 
 # --- renders ---
