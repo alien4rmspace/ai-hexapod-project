@@ -1,0 +1,15 @@
+"""Printed parts: one module per part type, each with a cached build() -> BuiltPart."""
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cad.part import BuiltPart
+
+PART_COUNTS: dict[str, int] = {"femur": 6}   # copies printed per robot
+
+
+def build_all() -> dict[str, BuiltPart]:
+    """Every part type in PART_COUNTS, built once (each module caches its build)."""
+    return {name: importlib.import_module(f"cad.parts.{name}").build() for name in PART_COUNTS}
