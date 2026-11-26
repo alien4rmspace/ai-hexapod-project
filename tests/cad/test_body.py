@@ -69,7 +69,7 @@ def _leg_parts():
     return bracket.solid, vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"])
 
 
-@pytest.mark.parametrize("coxa", (-45, -20, 0, 20, 45))
+@pytest.mark.parametrize("coxa", (P.COXA_RANGE_DEG[0], -20, 0, 20, P.COXA_RANGE_DEG[1]))
 def test_coxa_bracket_clears_body(coxa, solids):
     """The bracket and STS3250 posed at each hip with this coxa angle vs plates and spacers."""
     body_parts = _printed(solids)
@@ -301,7 +301,7 @@ def test_spacers_stand_between_the_plates(solids):
 
 @pytest.mark.parametrize("stance", ["walk", "low", "tall"])
 def test_legs_clear_body_over_the_coxa_range(stance, solids):
-    """Whole legs (every link, and their bus-cable keep-outs) at the stance, coxa -45..45 every 15 deg,
+    """Whole legs (every link, and their bus-cable keep-outs) at the stance, coxa over COXA_RANGE_DEG (leg.coxa_sweep),
     against the body: nothing over COLLISION_VOL."""
     a = STANCES[stance].sim_angles_deg()
     coxa_link = {label for label, _ in leg.link_solids()["coxa"]}          # test_coxa_bracket_clears_body has them
@@ -309,7 +309,7 @@ def test_legs_clear_body_over_the_coxa_range(stance, solids):
         hip = body.hip_location(leg_name)
         near = Box(500, 500, 300).moved(hip * Location((250 + P.COXA_SPINE_X - 20, 0, 0)))
         body_items = [(label, c) for label, s, _ in solids if (c := s & near) is not None and c.volume > 0]
-        for coxa in range(-45, 46, 15):
+        for coxa in leg.coxa_sweep():
             pose = (coxa, a[1], a[2])
             moving = [(label, s.moved(hip)) for label, s in leg.posed(pose) if label not in coxa_link]
             moving += [(k.name, s.moved(hip)) for k, s in zip(leg.keep_out_parts(), leg.keep_outs(pose))]
@@ -339,7 +339,7 @@ def test_body_keep_outs_are_clear_of_the_body(solids):
             assert hits(k.shape, s) <= P.COLLISION_VOL, (k.name, label)
 
 
-@pytest.mark.parametrize("coxa", range(-45, 46, 15))
+@pytest.mark.parametrize("coxa", leg.coxa_sweep())
 def test_bracket_clears_the_coxa_lead(coxa):
     """The moving bracket and STS3250 never cut the body-side plugs, leads or slack loop, and the
     coxa lead's exit off the spine (moving with the bracket) never meets the body."""

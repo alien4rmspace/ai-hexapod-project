@@ -490,6 +490,12 @@ def _even(lo: float, hi: float, step: float) -> list[float]:
     return [lo + (hi - lo) * i / n for i in range(n + 1)]
 
 
+def coxa_sweep() -> list[float]:
+    """The coxa sweeps' angles: COXA_RANGE_DEG in equal steps of at most COXA_SWEEP_STEP_DEG, both ends included
+    (at +-42: -42, -28, -14, 0, 14, 28, 42)."""
+    return _even(*P.COXA_RANGE_DEG, P.COXA_SWEEP_STEP_DEG)
+
+
 def knee_lead_arm_problems() -> list[str]:
     """R25: in the knee box (from the far-end wall on) the knee plugs and the lead stay MIN_WALL inside the femur arm's
     outer face, which the tibia's idler cheek passes PITCH_AXIAL_GAP + PITCH_ASSY_CLEAR / 2 (1.15 mm) outside, so

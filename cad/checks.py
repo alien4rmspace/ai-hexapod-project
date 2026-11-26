@@ -11,15 +11,16 @@ pose that produced them. Names are the robot's labels (cad.assembly): "LF_femur"
 "LF_knee_lead_femur" on a leg, the body's own names (cad.body) on the body.
 
 Sweeps (the brief's, Task 13):
-- adjacent legs (R34), hard: (i) each leg sweeps its coxa over COXA_RANGE_DEG every COXA_SWEEP_STEP_DEG at the
-  stance with its neighbours round the body (`neighbour_pairs`) at the stance; (ii) both legs at the gait's stride
-  extremes (`stride_extremes`: +-max_stride / 2 along and across the leg at the stance reach, as hexapod.controller
-  checks the gait's workspace; angles from leg_ik), each of one leg's four against each of its neighbour's four.
-  Neighbours are always of the other tripod. Every solid and bus-cable keep-out of one leg against every one of the
-  other: a neighbour's link in another leg's lead keep-out is a collision.
-- adjacent legs, reported (R34): the full coxa sweep against a neighbour at a stride extreme, and the coxa angle
-  where contact starts. A documented limit under R34: at walk and tall a middle leg swung to the top of its range
-  meets a neighbour at its across-the-leg extreme, a pairing the gait never makes.
+- adjacent legs (R34, R36), hard: (i) each leg sweeps its coxa over COXA_RANGE_DEG (`coxa_sweep`: equal steps of
+  at most COXA_SWEEP_STEP_DEG, both ends) at the stance with its neighbours round the body (`neighbour_pairs`) at
+  the stance; (ii) both legs at the gait's stride extremes (`stride_extremes`: +-max_stride / 2 along and across the
+  leg at the stance reach, as hexapod.controller checks the gait's workspace; angles from leg_ik), each of one leg's
+  four against each of its neighbour's four; (iii) the full coxa sweep against a neighbour at each of its stride
+  extremes. Neighbours are always of the other tripod. Every solid and bus-cable keep-out of one leg against every
+  one of the other: a neighbour's link in another leg's lead keep-out is a collision.
+- adjacent legs, reported margin: how far past COXA_RANGE_DEG (up to COXA_MARGIN_SEARCH_DEG, the brief's +-45) a
+  leg could swing before it touches a neighbour at a stride extreme. At the brief's +-45 a middle leg at the top of
+  its range met a corner neighbour at its across-the-leg extreme (R34); R36 narrowed the range to +-42 below that.
 - legs vs body: each leg over the same coxa sweep and at every pose the gait asks for at the stance's height
   (`gait_poses`: cad.body.gait_angles, the sim's and the brief's reaches, the stride's ends along and across the
   leg and the top of a step), against the whole body (`body_obstacles`): plates, spacers and pads, the six coxa
@@ -503,9 +504,8 @@ def gait_poses(stance: str) -> list[tuple[float, float, float]]:
 
 
 def coxa_sweep() -> list[float]:
-    lo, hi = P.COXA_RANGE_DEG
-    n = int(round((hi - lo) / P.COXA_SWEEP_STEP_DEG))
-    return [lo + (hi - lo) * k / n for k in range(n + 1)]
+    """The sweeps' coxa angles (cad.leg.coxa_sweep): COXA_RANGE_DEG, both ends, steps of at most COXA_SWEEP_STEP_DEG."""
+    return leg.coxa_sweep()
 
 
 def neighbour_pairs() -> list[tuple[str, str]]:
@@ -603,15 +603,16 @@ def adjacent_extremes_report(stance: str) -> SweepReport:
 
 @functools.cache
 def adjacent_leg_report(stance: str) -> SweepReport:
-    """The hard adjacent-leg check (R34): (i) adjacent_stance_report and (ii) adjacent_extremes_report together, the
-    closest pair of both and every collision."""
-    i, ii = adjacent_stance_report(stance), adjacent_extremes_report(stance)
-    return SweepReport(min(i.closest, ii.closest, key=lambda g: g.mm), i.collisions + ii.collisions)
+    """The hard adjacent-leg check (R34, R36): (i) adjacent_stance_report, (ii) adjacent_extremes_report and (iii)
+    adjacent_sweep_report together, the closest pair of the three and every collision."""
+    parts = (adjacent_stance_report(stance), adjacent_extremes_report(stance), adjacent_sweep_report(stance))
+    return SweepReport(min((r.closest for r in parts), key=lambda g: g.mm), [c for r in parts for c in r.collisions])
 
 
 def adjacent_leg_clearance(stance: str) -> float:
-    """mm, the minimum of R34's two parts: each leg's coxa sweep against its neighbours at the stance, and both legs at
-    their stride extremes. 0 when they touch, CLEARANCE_CAP when nothing comes that close."""
+    """mm, the minimum of the three parts: each leg's coxa sweep against its neighbours at the stance, both legs at
+    their stride extremes, and each leg's coxa sweep against its neighbours at their stride extremes. 0 when they
+    touch, CLEARANCE_CAP when nothing comes that close."""
     return adjacent_leg_report(stance).closest.mm
 
 
@@ -621,9 +622,9 @@ def _adjacent_sweep(stance: str) -> tuple[SweepReport, dict[str, _Posed]]:
 
 
 def adjacent_sweep_report(stance: str) -> SweepReport:
-    """Reported, not hard (R34): each leg sweeping its whole coxa range against its neighbours at each stride extreme.
-    A documented limit under R34: at the walk and tall stances a middle leg swung to the top of its range meets a
-    neighbour standing at its across-the-leg extreme; the gait never puts the two there together."""
+    """Part (iii) of the hard adjacent-leg check (R36): each leg sweeping its whole coxa range against its neighbours
+    at each of their stride extremes. Under R34 (coxa +-45) it was reported: at walk and tall a middle leg at the top
+    of its range met a neighbour at its across-the-leg extreme."""
     return _adjacent_sweep(stance)[0]
 
 
@@ -636,21 +637,18 @@ def _touching(mover: str, a: Sequence[float], other: str, b: Sequence[float]) ->
 
 @functools.cache
 def adjacent_contact_coxa(stance: str) -> float | None:
-    """Where the reported sweep's contact starts: the smallest coxa angle (magnitude, deg) at which a swept leg first
-    touches a neighbour at a stride extreme, found by stepping each touching pose back toward coxa 0 by
-    ROM_RESOLUTION_DEG until it clears; None when the sweep is clear."""
-    report, posed = _adjacent_sweep(stance)
-    poses = {c.pose for c in report.collisions} | ({report.closest.pose} if report.closest.mm <= _TOUCH else set())
-    starts = []
-    for pose in poses:
-        q = posed[pose]
-        step = math.copysign(P.ROM_RESOLUTION_DEG, q.a[0])
-        c = q.a[0]
-        while abs(c) > P.ROM_RESOLUTION_DEG / 2 and _touching(q.mover, assembly.leg_angles(stance, c - step), q.other,
-                                                             q.b):
-            c -= step
-        starts.append(abs(c))
-    return min(starts) if starts else None
+    """The reported margin: the smallest coxa angle (magnitude, deg) past COXA_RANGE_DEG, stepping out from its ends
+    by ROM_RESOLUTION_DEG up to COXA_MARGIN_SEARCH_DEG past them, at which a leg first touches a neighbour at one of
+    its stride extremes; None when none does that far out. Within the range part (iii) of the hard check holds."""
+    ext, lo, hi = stride_extremes(stance), *P.COXA_RANGE_DEG
+    pairs = [pq for p, q in neighbour_pairs() for pq in ((p, q), (q, p))]
+    for k in range(1, math.ceil(P.COXA_MARGIN_SEARCH_DEG / P.ROM_RESOLUTION_DEG - 1e-9) + 1):
+        d = k * P.ROM_RESOLUTION_DEG
+        for c in (lo - d, hi + d):
+            a = assembly.leg_angles(stance, c)
+            if any(_touching(mover, a, other, b) for mover, other in pairs for b in ext.values()):
+                return abs(c)
+    return None
 
 
 # --- legs against the body ---
@@ -1041,14 +1039,17 @@ def robot_checks() -> list[CheckResult]:
                                f"contacts within {off:.1e} mm of z {-st.height:g}, robot's lowest point {lowest:.2f}",
                                True))
     for name in STANCES:
-        r, i, ii = adjacent_leg_report(name), adjacent_stance_report(name), adjacent_extremes_report(name)
+        r, parts = adjacent_leg_report(name), (adjacent_stance_report(name), adjacent_extremes_report(name),
+                                               adjacent_sweep_report(name))
         out.append(CheckResult(f"adjacent legs: {name}", r.closest.mm > 0 and not r.collisions,
-                               f"coxa sweep, neighbours at the stance: {_sweep_text(i)}; both at stride extremes: "
-                               f"{_sweep_text(ii)}", True))
-        s, c = adjacent_sweep_report(name), adjacent_contact_coxa(name)
-        limit = "" if c is None else f"contact from coxa {c:g} deg (R34 limit), clear to {c - P.ROM_RESOLUTION_DEG:g}; "
-        out.append(CheckResult(f"adjacent legs, coxa sweep vs stride extremes: {name}", c is None and s.closest.mm > 0,
-                               limit + _sweep_text(s), False))
+                               "; ".join(f"{what}: {_sweep_text(p)}" for what, p in zip(
+                                   ("coxa sweep, neighbours at the stance", "both at stride extremes",
+                                    "coxa sweep, neighbours at stride extremes"), parts)), True))
+        c, hi = adjacent_contact_coxa(name), P.COXA_RANGE_DEG[1]
+        far = hi + P.COXA_MARGIN_SEARCH_DEG
+        out.append(CheckResult(f"adjacent legs, coxa margin: {name}", True,
+                               f"no contact out to coxa {far:g} deg" if c is None else
+                               f"contact would start at coxa {c:g} deg ({c - hi:g} past the range)", False))
     for name in STANCES:
         rep = leg_body_report(name)
         out.append(CheckResult(f"legs vs body: {name}", all(not r.collisions for r in rep.values()),

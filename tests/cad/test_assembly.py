@@ -14,7 +14,8 @@ from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, leg_mounts
 from hexapod.kinematics import leg_fk, leg_to_body
 
 STANCE_NAMES = ("walk", "low", "tall")
-SWEEP_TOUCHES = ("walk", "tall")   # R34's documented limit: see test_adjacent_legs_meet_only_at_the_coxa_limit
+ADJACENT_SWEEP_CLOSEST = {"walk": 2.63, "low": 7.91, "tall": 2.32}   # mm, part (iii) at coxa +-42 (R36)
+ADJACENT_MARGIN = {"walk": 43.5, "low": None, "tall": 43.0}           # deg, where contact would start past the range
 
 
 # --- the brief's tests ---
@@ -73,7 +74,7 @@ def test_legs_stand_where_the_sim_puts_them():
     give (body frame), and the femur axis sits COXA_LEN out from the hip along the yawed leg, at z = 0."""
     cfg = RobotConfig(mass_props=None)
     mounts = {m.name: m for m in leg_mounts(cfg)}
-    coxa = dict(zip(LEG_NAMES, (30.0, -20.0, 10.0, -45.0, 0.0, 45.0)))
+    coxa = dict(zip(LEG_NAMES, (30.0, -20.0, 10.0, *P.COXA_RANGE_DEG, 0.0)))
     for name in STANCE_NAMES:
         parts = {p.label: p for p in assembly.robot(name, coxa_deg=coxa)}
         for n in LEG_NAMES:
@@ -164,16 +165,18 @@ def test_stride_extremes_put_the_feet_on_the_ground():
 
 
 def test_adjacent_check_is_the_sweep_and_the_stride_extremes():
-    """R34's hard check, both parts clear at every stance: (i) each leg's whole coxa sweep with its neighbours at the
-    stance, (ii) both legs at their stride extremes, each of one leg's four against each of its neighbour's four; the
-    clearance is the smaller of the two."""
+    """The hard check (R34, R36), its three parts clear at every stance: (i) each leg's whole coxa sweep with its
+    neighbours at the stance, (ii) both legs at their stride extremes, each of one leg's four against each of its
+    neighbour's four, (iii) each leg's whole coxa sweep against its neighbours at their stride extremes; the
+    clearance is the smallest of the three."""
     for name in STANCE_NAMES:
-        i, ii = checks.adjacent_stance_report(name), checks.adjacent_extremes_report(name)
-        for part in (i, ii):
+        parts = (checks.adjacent_stance_report(name), checks.adjacent_extremes_report(name),
+                 checks.adjacent_sweep_report(name))
+        for part in parts:
             assert part.collisions == [] and part.closest.mm > 0, (name, part.closest)
-        assert checks.adjacent_leg_clearance(name) == min(i.closest.mm, ii.closest.mm)
+        assert checks.adjacent_leg_clearance(name) == min(p.closest.mm for p in parts)
         r = checks.adjacent_leg_report(name)
-        assert r.closest == min(i.closest, ii.closest, key=lambda g: g.mm) and r.collisions == []
+        assert r.closest == min((p.closest for p in parts), key=lambda g: g.mm) and r.collisions == []
 
 
 def test_adjacent_extremes_check_sees_legs_yawed_into_each_other(monkeypatch):
@@ -185,27 +188,28 @@ def test_adjacent_extremes_check_sees_legs_yawed_into_each_other(monkeypatch):
     assert r.closest.mm == 0.0 and any(c.volume > P.COLLISION_VOL for c in r.collisions)
 
 
-def test_adjacent_legs_meet_only_at_the_coxa_limit():
-    """R34's reported sweep (each leg's whole coxa sweep against its neighbours at the stride extremes), a documented
-    limit: at walk and tall every collision has a middle leg at the top of its coxa range against a corner neighbour
-    at an across-the-leg extreme, contact starting a few degrees short of the range's end; low clears."""
-    hi = P.COXA_RANGE_DEG[1]
+def test_adjacent_legs_clear_with_their_margins():
+    """R36 (coxa +-42): every part of the adjacent check clears at every stance, by these closest distances (mm):
+    (i) the coxa sweep against the neighbours at the stance, (iii) the coxa sweep against the neighbours at their
+    stride extremes ((ii), extremes against extremes, stays over CLEARANCE_CAP); the reported margin, where a leg
+    swung past the range would first touch a neighbour at a stride extreme: 43.5 deg at walk, 43 at tall, none out to
+    45 at low."""
     for name in STANCE_NAMES:
-        r, start = checks.adjacent_sweep_report(name), checks.adjacent_contact_coxa(name)
-        assert bool(r.collisions) == (name in SWEEP_TOUCHES) == (start is not None), name
-        for c in r.collisions:
-            mover, other = c.pose.split(" / ")
-            assert mover.startswith(("LM ", "RM ")) and f"({hi:.1f}," in mover, c
-            assert other.split(" ")[1] in ("across+", "across-"), c
-            assert c.a.startswith(mover[:2]) and c.b.startswith(other[:2])
-        if start is not None:
-            assert hi - 5.0 < start <= hi, (name, start)
+        i, ii, iii = (checks.adjacent_stance_report(name), checks.adjacent_extremes_report(name),
+                      checks.adjacent_sweep_report(name))
+        assert i.closest.mm == pytest.approx(11.31, abs=0.01), name
+        assert ii.closest.mm == P.CLEARANCE_CAP and not ii.closest.a, name
+        assert iii.closest.mm == pytest.approx(ADJACENT_SWEEP_CLOSEST[name], abs=0.01), name
+        assert iii.closest.a.startswith(("LM_", "RM_")), iii.closest
+        assert checks.adjacent_contact_coxa(name) == ADJACENT_MARGIN[name], name
 
 
 def test_adjacent_check_catches_legs_yawed_into_each_other():
-    """The check is not blind: LF turned to 85 deg (past its range) toward LM, LM at -45 toward LF, meet."""
-    a = assembly.leg_angles("walk", 45.0)
-    b = assembly.leg_angles("walk", -45.0)
+    """The check is not blind: LF turned 40 deg past its range toward LM, LM at the bottom of its range toward LF,
+    meet."""
+    lo, hi = P.COXA_RANGE_DEG
+    a = assembly.leg_angles("walk", hi)
+    b = assembly.leg_angles("walk", lo)
     r = checks.leg_pair_report("LF", (a[0] + 40.0, a[1], a[2]), "LM", b)
     assert r.closest.mm == 0.0 and r.collisions
     assert all(c.volume > P.COLLISION_VOL for c in r.collisions)
@@ -369,7 +373,7 @@ LIFTED = ("servo fits: coxa_bracket", "servo fits: femur", "STS3250 slides into 
 
 def test_run_all(monkeypatch, capsys):
     """Every check is gathered once, hard ones as the spec calls them, and every hard one passes; R34's coxa sweep
-    against the stride extremes is reported, failing where it touches (SWEEP_TOUCHES). `python -m cad.checks` prints
+    margin past the coxa range is reported. `python -m cad.checks` prints
     the table and exits 0."""
     results = checks.run_all()
     names = [r.name for r in results]
@@ -386,9 +390,9 @@ def test_run_all(monkeypatch, capsys):
         assert by[name].hard, name
     for name in STANCE_NAMES:
         assert by[f"adjacent legs: {name}"].hard and by[f"legs vs body: {name}"].hard
-        sweep = by[f"adjacent legs, coxa sweep vs stride extremes: {name}"]
-        assert not sweep.hard and sweep.ok == (name not in SWEEP_TOUCHES)
-        assert ("contact from coxa" in sweep.value) == (name in SWEEP_TOUCHES)
+        margin = by[f"adjacent legs, coxa margin: {name}"]
+        assert not margin.hard and margin.ok
+        assert ("contact would start" in margin.value) == (ADJACENT_MARGIN[name] is not None)
     assert [r.name for r in results if r.hard and not r.ok] == []
     monkeypatch.setattr(checks, "run_all", lambda: results)
     assert checks.main() == 0

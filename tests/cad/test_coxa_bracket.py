@@ -3,6 +3,7 @@ import math
 import pytest
 from build123d import Align, Cylinder, Location, Vector
 
+from cad import leg
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import nut_wall_violations, screw_length
@@ -104,7 +105,7 @@ def test_coxa_datums_follow_the_stack(bracket):
     _same_frame(bracket.datums["coxa_axle"], servo * Location((0, 0, s.axle_head)))
 
 
-@pytest.mark.parametrize("coxa_deg", range(-45, 46, 15))
+@pytest.mark.parametrize("coxa_deg", leg.coxa_sweep())
 def test_coxa_servo_clears_bracket(bracket, coxa_deg):
     """The coxa STS3215 (STEP) is body-fixed; the bracket turns about the yaw axis."""
     servo = vendor_parts.load("sts3215").solid.moved(bracket.datums["coxa_servo"])
@@ -112,7 +113,7 @@ def test_coxa_servo_clears_bracket(bracket, coxa_deg):
     assert (turned & servo).volume < 1.0
 
 
-@pytest.mark.parametrize("coxa_deg", [-45, 0, 45])
+@pytest.mark.parametrize("coxa_deg", [P.COXA_RANGE_DEG[0], 0, P.COXA_RANGE_DEG[1]])
 def test_body_envelope_stays_free(bracket, coxa_deg):
     """Body plates and everything between them may fill r < COXA_SPINE_X - PITCH_AXIAL_GAP from the
     bottom plate's underside to the top plate's top, except the top plate's hole round the hub."""

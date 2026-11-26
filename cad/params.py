@@ -20,7 +20,8 @@ BODY_LENGTH = 180.0        # body envelope front to back
 CORNER_SPLAY = 60.0        # corner leg yaw, deg from sideways
 
 # --- Joint ranges (brief section 5), brief convention ---
-COXA_RANGE_DEG = (-45.0, 45.0)    # coxa swing about vertical
+COXA_RANGE_DEG = (-42.0, 42.0)    # coxa swing about vertical. R36 (the user's call): the brief's +-45 put a middle
+                                  # leg at the top of its range into a neighbour at a stride extreme from 43 deg
 FEMUR_RANGE_DEG = (-60.0, 90.0)   # femur angle from level
 KNEE_RANGE_DEG = (28.0, 160.0)    # knee included angle. R26: the CAD brief section 5 default was (20, 160);
                                   # the tibia clears the femur and knee servo from 27.1 (Task 9), 28 leaves
@@ -72,11 +73,12 @@ ARM_COM_OFFSET = (100.0, 0.0, 80.0)  # arm centre of mass from the mount pad cen
 # --- Battery (brief section 6) ---
 BATT_W, BATT_L, BATT_H = 110.0, 70.0, 56.0   # battery pack envelope
 BATT_MASS_G = 690.0
-BATT_RAIL_TRAVEL = 31.5    # battery slide travel for balancing (R29): the body's rear structure limits it, not the
-                           # spec's 60 target. Forward, the middle hips' coxa servos and pads stop the pack's front at
-                           # BATT_BAY_FRONT_X; rearward, the rear legs' swept brackets and femurs at full backward yaw
-                           # reach the bay's half-width at x -119.7 (BATT_REAR_LIMIT_X): 31.7 at most with BATT_CLEAR,
-                           # rounded down. The rail's floor slots give exactly this (Task 12)
+BATT_RAIL_TRAVEL = 34.0    # battery slide travel for balancing (R29, R37): the body's rear structure limits it, not
+                           # the spec's 60 target. Forward, the middle hips' coxa servos and pads stop the pack's front
+                           # at BATT_BAY_FRONT_X; rearward, the rear legs' swept brackets and femurs at full backward
+                           # yaw reach the bay's half-width at x -122.45 (BATT_REAR_LIMIT_X): 34.45 at most with
+                           # BATT_CLEAR, rounded down (31.5 at the brief's +-45 coxa range). The rail's floor slots give
+                           # exactly this (Task 12)
 
 # --- Other design calls ---
 MASS_WIRING_ALLOWANCE_G = 150.0   # wiring, fasteners, bearings (estimate)
@@ -443,7 +445,8 @@ TIE_STRAP_RECESS = 1.5     # strap channel in a plate's underside between a tie 
 COXA_LOOP_R = (18.0, COXA_SPINE_X - PITCH_AXIAL_GAP)  # the slack loop's annular sector about the yaw axis, between
                            # the plates: outside the coxa servo's SERVO_CLEAR envelope, inside the spine's sweep
 COXA_LOOP_DEG = (-75.0, 35.0)  # its span from the leg's direction: from past the tie to past the spine's lead at
-                               # +45 deg yaw (27.4 deg, plus its width)
+                               # +45 deg yaw (27.4 deg, plus its width); sized at the brief's +-45, so R36's +-42 coxa
+                               # range stays inside it
 BODY_LEAD_EXIT_X = -42.0   # the body bus lead (plug 1) runs inward in a groove under the coxa servo to here (leg
                            # frame, past the far end and its pads), where it rises into the body (Task 12 routes it)
 
@@ -461,9 +464,10 @@ BATT_RAIL_H = 11.0         # the pack's underside above the floor: the latch's p
                            # (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 5.66 under the pivot) fits under the pack, and the
                            # open latch (LATCH_W across its pivot) lies under it with LATCH_CLEAR to spare
 BATT_X_MAX = BATT_BAY_FRONT_X - BATT_L / 2   # = -52: the pack's front at the bay's front end
-BATT_REAR_LIMIT_X = -119.7  # measured (cad.body.leg_sweep()): the rear legs' swept brackets and femurs reach the
-                            # bay's half-width (BATT_W / 2 + BATT_CLEAR) here at full backward yaw (RR; LR -119.8)
-BATT_X_MIN = BATT_X_MAX - BATT_RAIL_TRAVEL   # = -83.5: the pack's rear 1.2 mm clear of them (>= BATT_CLEAR)
+BATT_REAR_LIMIT_X = -122.45  # measured (cad.body.leg_sweep()): the rear legs' swept brackets and femurs reach the
+                             # bay's half-width (BATT_W / 2 + BATT_CLEAR) here at full backward yaw (RR at -122.50; LR
+                             # -127.31). R37: -119.7 at the brief's +-45
+BATT_X_MIN = BATT_X_MAX - BATT_RAIL_TRAVEL   # = -86: the pack's rear 1.45 mm clear of them (>= BATT_CLEAR)
 BATT_X = BATT_X_MAX        # default: fully forward, the robot's CoM as near the body centre as the bay allows
 BATT_RAIL_Y = 44.0         # the rail's two ribs (and its fixing bolts), centre lines y +-, under the pack's edges:
                            # their floor slots, full-thickness zones and webs stay off the XT60's line (XT60_Y), so
@@ -595,7 +599,10 @@ COXA_INSERT_DIR = (-1.0, 0.0, 0.0)  # coxa bracket onto the body (leg frame, zer
 # --- Whole robot (Task 13, cad.assembly and cad.checks) ---
 FK_MATCH_TOL = 0.5            # mm: the CAD foot at a stance matches the sim's forward kinematics within this (spec)
 FOOT_GROUND_TOL = 0.5         # mm: every foot's contact point at the stance lies this close to the ground (brief)
-COXA_SWEEP_STEP_DEG = 15.0    # the coxa sweeps (adjacent legs, legs vs body) step this far over COXA_RANGE_DEG
+COXA_SWEEP_STEP_DEG = 15.0    # the coxa sweeps (adjacent legs, legs vs body) step at most this far over
+                              # COXA_RANGE_DEG in equal steps, both ends included (cad.leg.coxa_sweep)
+COXA_MARGIN_SEARCH_DEG = 3.0  # reported: how far past COXA_RANGE_DEG (to the brief's +-45) the adjacent-leg margin
+                              # looks for where a leg would first touch a neighbour at a stride extreme
 CLEARANCE_CAP = 25.0          # mm: the sweeps measure clearances up to this; a minimum farther off is reported as
                               # "over CLEARANCE_CAP" (measuring far pairs exactly costs minutes and decides nothing)
 ESP32_JETSON_MAX = 60.0   # mm: the ESP32's centre at most this far from the Jetson's (Task 12 brief)

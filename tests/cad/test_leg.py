@@ -20,7 +20,8 @@ def test_foot_matches_sim_fk(name):
     assert leg.fk_error(STANCES[name].sim_angles_deg()) <= P.FK_MATCH_TOL
 
 
-@pytest.mark.parametrize("a", [(30.0, 10.0, -20.0), (-45.0, -60.0, 70.0), (45.0, 90.0, -62.0), (-20.0, 68.0, -57.0)])
+@pytest.mark.parametrize("a", [(30.0, 10.0, -20.0), (P.COXA_RANGE_DEG[0], -60.0, 70.0),
+                               (P.COXA_RANGE_DEG[1], 90.0, -62.0), (-20.0, 68.0, -57.0)])
 def test_foot_matches_sim_fk_off_stance(a):
     """Yawed and at the range ends too."""
     assert leg.fk_error(a) <= P.FK_MATCH_TOL
