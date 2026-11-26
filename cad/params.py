@@ -90,6 +90,7 @@ class ServoGeom(NamedTuple):
     horn_h: float                      # horn top above the housing top
     horn_bolt_circle: float
     horn_bolts: int
+    horn_bolt_angle: float             # deg, first horn bolt hole from servo +x (the rest evenly spaced)
     idler_boss_d: float                # back-side boss, 0 if none
     idler_boss_h: float
     case_holes: tuple[tuple[float, float, float], ...]   # in the servo frame
@@ -105,6 +106,7 @@ STS3215_GEOM = ServoGeom(
     horn_h=1.7,                    # STEP: horn face; the centre screw head (dia 5.4) stands 1.5 above it
     horn_bolt_circle=14.0,         # STEP: holes dia 2.5, at 45 deg to x in the STEP
     horn_bolts=4,                  # STEP
+    horn_bolt_angle=45.0,          # STEP: holes on the 45 deg diagonals of the servo frame
     idler_boss_d=6.0,              # STEP: rear passive-shaft boss on the output axis
     idler_boss_h=1.2,              # STEP: proud of the back face at the output end, z = -31.4 (the
                                    # bottom cover stops short of it); the STEP's rear idler horn
@@ -128,6 +130,7 @@ STS3250_GEOM = ServoGeom(
     horn_h=STS3215_GEOM.horn_h,                      # UNVERIFIED (STS3215 value): awaits the STS3250-C002 spec drawing or caliper measurements
     horn_bolt_circle=STS3215_GEOM.horn_bolt_circle,  # UNVERIFIED (STS3215 value): awaits the STS3250-C002 spec drawing or caliper measurements
     horn_bolts=STS3215_GEOM.horn_bolts,              # UNVERIFIED (STS3215 value): awaits the STS3250-C002 spec drawing or caliper measurements
+    horn_bolt_angle=STS3215_GEOM.horn_bolt_angle,    # UNVERIFIED (STS3215 value): awaits the STS3250-C002 spec drawing or caliper measurements
     idler_boss_d=STS3215_GEOM.idler_boss_d,          # UNVERIFIED (STS3215 value; rear passive shaft): awaits the STS3250-C002 spec drawing or caliper measurements
     idler_boss_h=STS3215_GEOM.idler_boss_h,          # UNVERIFIED (STS3215 value; rear passive shaft): awaits the STS3250-C002 spec drawing or caliper measurements
     case_holes=STS3215_GEOM.case_holes,              # UNVERIFIED (STS3215 value): awaits the STS3250-C002 spec drawing or caliper measurements
@@ -193,10 +196,14 @@ HORN_SCREW_CLEAR = M3_CLEAR  # supplied horn screws, assumed M3 (horn holes dia 
 HORN_HUB_RECESS_D = 6.0    # recess in the rider's hub for the horn's centre screw head
 HORN_HUB_RECESS_H = 2.0    # (STS3215 STEP: dia 5.4, 1.5 proud of the horn face; STS3250 assumed the same)
 PITCH_PLATE_T = 4.0        # holder plate on the housing top, servo z 0 .. 4
-PITCH_HORN_CLEAR = 0.5     # radial gap from the horn and the rider's hub to the plate's hole
+PITCH_HUB_D = 24.0         # rider hub on the horn face: horn_bolt_circle 14 + HORN_SCREW_CLEAR 3.4
+                           # + 2 MIN_WALL = 23.4, rounded up; overhangs the 20 mm horn
+PITCH_HORN_CLEAR = 0.5     # radial gap from the rider's hub (and the horn) to the holder plate's hole
 PITCH_AXIAL_GAP = 1.0      # running gap between holder and rider faces; also the height of the
                            # holder's spacer boss under the bearing's inner race
-PITCH_SPACER_D = 5.0       # that spacer boss: bears on the 623 inner race only
+PITCH_SPACER_D = 5.0       # that spacer boss: bears on the 623 inner race only. Deliberate MIN_WALL
+                           # exception (R15): its wall round the M3 hole is 0.8 mm because its OD
+                           # is bounded by the inner race
 PITCH_CHEEK_T = 5.0        # rider cheeks; the idler cheek seats the bearing BRG_W deep from its
                            # inner face and keeps a lip of PITCH_CHEEK_T - BRG_W on the outside
 PITCH_LIP_D = 7.0          # hole in that lip: passes the axle screw head, retains the outer race
@@ -217,5 +224,21 @@ KNEE_SERVO_Z_DIR = (0.0, -1.0, 0.0)    # knee STS3215 horn on -y, so the femur's
 
 # --- Femur (Task 7) ---
 FEMUR_HALF_H = 17.0        # hip cheek radius; the femur's top is flat at z = +17
-FEMUR_KNEE_UNDER = 14.5    # knee holder underside below the knee axis (housing 12.35; leaves 2 mm
-                           # below the lower case-screw counterbores)
+FEMUR_KNEE_UNDER = abs(STS3215_GEOM.case_holes[0][1]) + SERVO_SCREW_CBORE_D / 2 + MIN_WALL
+                           # = 15.5: knee holder underside below the knee axis, MIN_WALL below the
+                           # lower case-screw counterbores (housing at 12.35)
+FEMUR_END_WALL_T = 4.0     # far-end wall behind the knee servo
+FEMUR_BRIDGE_T = 4.0       # wall joining the hip cheeks, from x = PITCH_CLEVIS_R
+FEMUR_HIP_BOX_END = 40.0   # x where the horn cheek and the full-width flanges end
+FEMUR_RIBS = (37.0, 57.0, 69.0)      # rib start x, MIN_WALL thick; the first closes the hip box. In
+                                     # the print pose the bottom flange bridges <= 17 mm between them
+FEMUR_RIB_NOTCH = (7.0, 4.5)         # bus-cable notch in each rib at the web: height off the web, half-width
+FEMUR_CABLE_ENTRY = (44.0, 52.0, 4.0)  # web hole the bus cable enters by: x from, x to, half-height
+FEMUR_TIE_SLOTS = (64.5, 76.0)       # zip-tie slot pairs through the web (the clip points), centre x
+FEMUR_TIE_SLOT = (2.0, 4.0, 6.5)     # slot width (x), height (z), centre offset from the axis (z)
+FEMUR_CABLE_GROOVE = 2.0   # bus-cable groove depth in the knee arm's servo-side face
+BUS_CABLE_W = 6.0          # square passage for the bus lead (3-wire, about 3.5 thick; estimate)
+
+# --- Print pose (Task 7, R14) ---
+PRINT_OVERHANG_DEG = 45.0  # steepest unsupported overhang, from vertical
+PRINT_TEARDROP_MIN_D = 6.0  # horizontal holes this size and up get a teardrop roof (bridged flat at r)

@@ -1,7 +1,7 @@
 import math
 
 import pytest
-from build123d import Align, Cylinder, Location, Vector
+from build123d import Align, Box, Cylinder, Location, Vector
 
 from cad import params as P
 from cad import vendor_parts
@@ -75,12 +75,70 @@ def test_horn_screw_holes_on_bolt_circle(femur):
     g, loc = P.STS3250_GEOM, femur.datums["femur_servo"]
     s = femur_mod.pitch_stack(g)
     for k in range(g.horn_bolts):
-        a = math.radians(45 + 360 / g.horn_bolts * k)
+        a = math.radians(g.horn_bolt_angle + 360 / g.horn_bolts * k)
         r = g.horn_bolt_circle / 2
         hole = lambda rr, z: _at(loc, rr * math.cos(a), rr * math.sin(a), z)
         assert not femur.solid.is_inside(hole(r, g.horn_h + 0.5))            # through the hub
         assert not femur.solid.is_inside(hole(r, s.horn_cheek_out - 0.5))     # counterbore
-        assert femur.solid.is_inside(hole(r + 2.5, g.horn_h + 0.5))           # hub material beside it
+        # hub wall outboard of the hole: MIN_WALL, and the hub ends at hub_d
+        wall_r = r + P.HORN_SCREW_CLEAR / 2 + P.MIN_WALL
+        assert femur.solid.is_inside(hole(wall_r - 0.2, g.horn_h + 0.5))
+        assert not femur.solid.is_inside(hole(s.hub_d / 2 + 0.2, g.horn_h + 0.5))
+
+
+def test_hub_and_plate_hole_contract():
+    """Task 8's plate hole comes from pitch_stack: it clears the hub, which keeps MIN_WALL."""
+    for g in (P.STS3215_GEOM, P.STS3250_GEOM):
+        s = femur_mod.pitch_stack(g)
+        assert s.hub_d >= g.horn_bolt_circle + P.HORN_SCREW_CLEAR + 2 * P.MIN_WALL
+        assert s.plate_hole_d == pytest.approx(max(s.hub_d, g.horn_d) + 2 * P.PITCH_HORN_CLEAR)
+
+
+def test_case_screw_counterbores_keep_min_wall(femur):
+    g, loc = P.STS3215_GEOM, femur.datums["tibia_servo"]
+    s = femur_mod.pitch_stack(g)
+    holes = femur_mod.case_screw_holes(g)
+    assert len(holes) == 4
+    for x, y, z in holes:
+        top = z > -g.body[2] / 2
+        out, face_out = (1.0, s.plate_out) if top else (-1.0, s.arm_out)
+        z_mid = (z + out * P.SERVO_SCREW_GRIP + face_out) / 2       # half-way up the counterbore
+        assert not femur.solid.is_inside(_at(loc, x, y, z_mid))
+        r = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL - 0.25
+        for k in range(8):
+            a = math.radians(45 * k)
+            assert femur.solid.is_inside(_at(loc, x + r * math.cos(a), y + r * math.sin(a), z_mid))
+
+
+# --- print pose (R14): on the +z face, no supports ---
+
+def test_prints_on_its_top_face(femur):
+    pl = femur.print_location
+    down = (pl * Location((0, 0, 1))).position - pl.position
+    assert tuple(down) == pytest.approx((0, 0, -1))          # femur +z faces the bed
+    posed = femur.solid.moved(pl)
+    first_layer = posed & Box(400, 400, 0.2, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    assert first_layer.volume / 0.2 > 2000                    # mm^2 on the bed
+
+
+def test_round_ends_meet_the_bed_at_45(femur):
+    """The hip cheeks' and knee box's round ends get fills, so nothing near the bed overhangs."""
+    H, L = P.FEMUR_HALF_H, P.FEMUR_LEN
+    x, z = 0.3 * H, H - 0.3                                   # outside the r = H disc, inside the fill
+    assert math.hypot(x, z) > H
+    for y in (-21.5, 33.5):                                   # idler and horn cheeks
+        assert femur.solid.is_inside(Vector(-x, y, z))
+    assert femur.solid.is_inside(Vector(L + x, 0, z))
+
+
+def test_bearing_seat_teardrop_roof(femur):
+    """The seat is open 22.5 deg either side of its roof (print up = femur -z), press fit below."""
+    c = femur.datums["femur_bearing"].position
+    r = (P.BRG_OD + P.FIT_PRESS) / 2 + 0.2
+    a = math.radians(22.5)
+    for sx in (-1, 1):
+        assert not femur.solid.is_inside(c + Vector(sx * r * math.sin(a), 0, -r * math.cos(a)))
+        assert femur.solid.is_inside(c + Vector(sx * r * math.sin(a), 0, r * math.cos(a)))
 
 
 def test_knee_axle(femur):
@@ -106,3 +164,10 @@ def test_knee_stack_centred_on_leg_plane(femur):
     idler_out = _at(loc, 0, 0, s.idler_cheek_out).Y
     assert horn_out == pytest.approx(-idler_out)
     assert femur.datums["knee_bearing"].position.Y == pytest.approx(_at(loc, 0, 0, s.bearing_centre).Y)
+
+
+def test_knee_cavity_open_below(femur):
+    """Nothing spans between the knee plates under the servo (it slides in from +x, the tibia folds there)."""
+    for y in (-15.0, 0.0, 10.0):
+        for z in (-P.FEMUR_KNEE_UNDER - 1.0, -P.FEMUR_HALF_H + 0.25):
+            assert not femur.solid.is_inside(Vector(P.FEMUR_LEN, y, z))

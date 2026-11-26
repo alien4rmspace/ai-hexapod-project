@@ -4,19 +4,24 @@ Femur frame (the sim's femur link frame at zero angle): origin on the femur axis
 x along the link to the knee axis at (FEMUR_LEN, 0, 0), z up. The femur turns about -y.
 
 Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the params comment).
-- Hip, femur = rider: a horn cheek whose hub passes the coxa bracket's plate onto the STS3250
-  horn (supplied screws on the horn bolt circle), and an idler cheek holding a 623 bearing on
-  the bracket's M3 axle. The STS3250 interface is provisional: STS3250_GEOM is a placeholder
-  seeded from the STS3215, every value unverified.
+- Hip, femur = rider: a horn cheek whose hub (PITCH_HUB_D) passes the coxa bracket's plate onto
+  the STS3250 horn (supplied screws on the horn bolt circle), and an idler cheek holding a 623
+  bearing on the bracket's M3 axle. The STS3250 interface is provisional: STS3250_GEOM is a
+  placeholder seeded from the STS3215, every value unverified.
 - Knee, femur = holder: a box around the STS3215 (plate on the horn side, arm across the back,
   top plate, far-end wall), open below and at the near end so the servo slides in from +x
   before its horn goes on. The arm carries the knee idler axle: the femur's M3 screw, head on
-  the tibia bearing's inner race, nut captive in a pocket on the arm's servo side.
-- Between them a U channel (top and bottom flanges, web on the -y face, two ribs) carries the
-  bus cable from a web hole near the hip to the knee servo's connector, through the far-end
-  wall and a groove in the arm. Zip-tie slot pairs in the web are the clip points.
+  the tibia bearing's inner race, nut captive in a pocket on the arm's servo side. Four
+  supplied case screws (the far-end pair on each face) sit in pads that grow from the top plate.
+- Between them a U channel (top and bottom flanges, web on the -y face, ribs) carries the bus
+  cable from a web hole near the hip to the knee servo's connector, through a square passage in
+  the far-end wall and the arm. Zip-tie slot pairs in the web are the clip points.
 
-The -y face is flat from end to end; the part prints on it.
+Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
+PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
+their radius; the round ends of the hip cheeks and the knee box meet the bed through
+PRINT_OVERHANG_DEG fills. The horn hub, standing 3.3 mm off its cheek, is the one short
+overhang left.
 """
 from __future__ import annotations
 
@@ -31,16 +36,9 @@ from cad import vendor_parts
 from cad.fasteners import bearing_seat, clearance_hole, counterbore, nut_pocket, screw_length
 from cad.part import BuiltPart
 
-_EPS = 0.01
-_BRIDGE_T = 4.0                     # wall joining the hip cheeks, from x = PITCH_CLEVIS_R
-_HIP_BOX_END = 40.0                 # the horn cheek and the full-width flanges run to here
-_RIBS = (57.0, 69.0)                # rib start x, MIN_WALL thick
-_RIB_NOTCH = (7.0, 4.5)             # cable notch at the web: height above the web, half-width
-_CABLE_ENTRY = (44.0, 52.0, 4.0)    # web hole for the bus cable: x0, x1, half-height
-_TIE_SLOTS = (64.5, 76.0)           # zip-tie slot pairs through the web (clip points), centre x
-_TIE_SLOT = (2.0, 4.0, 6.5)         # slot width (x), height (z), centre offset from the axis (z)
-_CABLE_W, _CABLE_GROOVE = 6.0, 2.0  # bus-cable passage at the knee: width, groove depth in the arm
-_BOSS_WALL = 1.25                   # around a case-screw counterbore
+_EPS = 0.01    # cutter overlap for clean booleans (not a part dimension)
+_OVER = 1.0    # cutters run this far past the faces they open (not a part dimension)
+_UP = -1.0     # femur z of "up" in the print pose: the femur prints on its +z face
 
 
 class PitchStack(NamedTuple):
@@ -57,6 +55,8 @@ class PitchStack(NamedTuple):
     axle_head: float        # bearing outer face: the axle screw's head seat
     idler_cheek_out: float
     nut_seat: float         # bottom of the holder's nut pocket
+    hub_d: float            # rider hub, horn_face .. horn_cheek_in
+    plate_hole_d: float     # hole in the holder plate that the hub (and the horn) pass
 
     @property
     def axle_grip(self) -> float:
@@ -70,6 +70,9 @@ class PitchStack(NamedTuple):
 
 
 def pitch_stack(g: P.ServoGeom) -> PitchStack:
+    need = g.horn_bolt_circle + P.HORN_SCREW_CLEAR + 2 * P.MIN_WALL
+    if P.PITCH_HUB_D < need:
+        raise ValueError(f"PITCH_HUB_D {P.PITCH_HUB_D} leaves under MIN_WALL round the horn screws (need {need})")
     horn_in = P.PITCH_PLATE_T + P.PITCH_AXIAL_GAP
     back = -g.body[2]
     arm_in = back - P.PITCH_BACK_GAP
@@ -81,7 +84,19 @@ def pitch_stack(g: P.ServoGeom) -> PitchStack:
         back=back, arm_in=arm_in, arm_out=arm_out,
         idler_cheek_in=idler_in, bearing_centre=idler_in - P.BRG_W / 2, axle_head=idler_in - P.BRG_W,
         idler_cheek_out=idler_in - P.PITCH_CHEEK_T, nut_seat=arm_in - P.M3_NUT_DEPTH,
+        hub_d=P.PITCH_HUB_D, plate_hole_d=max(P.PITCH_HUB_D, g.horn_d) + 2 * P.PITCH_HORN_CLEAR,
     )
+
+
+def case_screw_holes(g: P.ServoGeom) -> list[tuple[float, float, float]]:
+    """The case holes a holder uses: the far-end pair on each face. The near ones sit inside
+    the plate hole's counterbore reach, by the bus plugs and by the STEP's rear horn."""
+    used = []
+    for top in (True, False):
+        side = [h for h in g.case_holes if (h[2] > -g.body[2] / 2) == top]
+        x_far = max(h[0] for h in side)
+        used += [h for h in side if h[0] == x_far]
+    return used
 
 
 def _frame(origin, z_dir, x_dir=(1.0, 0.0, 0.0)) -> Location:
@@ -109,9 +124,43 @@ def _ycyl(r: float, y0: float, y1: float, x: float = 0.0, z: float = 0.0) -> Par
 def _xz_prism(pts: list[tuple[float, float]], y0: float, y1: float) -> Part:
     """Polygon of (x, z) points extruded along y between y0 and y1."""
     lo, hi = sorted((y0, y1))
-    face = Polygon(*[(x, -z) for x, z in pts], align=None)   # the frame's local y is world -z
-    face = face.moved(_frame((0, lo, 0), (0, 1, 0)))
+    local = [(x, -z) for x, z in pts]                         # the frame's local y is world -z
+    area2 = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(local, local[1:] + local[:1]))
+    if area2 < 0:
+        local.reverse()                                       # keep the face counter-clockwise
+    face = Polygon(*local, align=None).moved(_frame((0, lo, 0), (0, 1, 0)))
     return Part(extrude(face, amount=hi - lo, dir=(0, 1, 0)).wrapped)
+
+
+def _overhang(r: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """For a round edge of radius r: (sideways, along) offsets of the tangent point where the
+    surface reaches PRINT_OVERHANG_DEG from vertical, and of the corner where that tangent meets
+    a flat at distance r (the bed, or a teardrop's bridged roof)."""
+    a = math.radians(90.0 - P.PRINT_OVERHANG_DEG)
+    t = r * (1 - math.cos(a)) / math.sin(a)
+    return (r * math.sin(a), r * math.cos(a)), (r * math.sin(a) - t * math.cos(a), r)
+
+
+def _hole(r: float, y0: float, y1: float, x: float = 0.0, z: float = 0.0) -> Part:
+    """Horizontal round hole along y; teardrop roof (toward print-up) from PRINT_TEARDROP_MIN_D."""
+    cut = _ycyl(r, y0, y1, x, z)
+    if 2 * r >= P.PRINT_TEARDROP_MIN_D:
+        cut += _teardrop_roof(r, y0, y1, x, z)
+    return cut
+
+
+def _teardrop_roof(r: float, y0: float, y1: float, x: float = 0.0, z: float = 0.0) -> Part:
+    (ts, ta), (fs, fa) = _overhang(r)
+    pts = [(x, z), (x + ts, z + _UP * ta), (x + fs, z + _UP * fa), (x - fs, z + _UP * fa), (x - ts, z + _UP * ta)]
+    return _xz_prism(pts, y0, y1)
+
+
+def _bed_fill(r: float, y0: float, y1: float, x: float, side: float) -> Part:
+    """Fill where a round end of radius r about (x, 0) meets the bed at z = -_UP * r, on the
+    +x (side 1) or -x (side -1) side, so it rises from the bed at PRINT_OVERHANG_DEG."""
+    (ts, ta), (fs, fa) = _overhang(r)
+    d = -_UP
+    return _xz_prism([(x, 0), (x + side * ts, d * ta), (x + side * fs, d * fa), (x, d * fa)], y0, y1)
 
 
 def _y_dir(d: tuple[float, float, float]) -> float:
@@ -128,12 +177,13 @@ def build() -> BuiltPart:
     sh, sk = pitch_stack(gh), pitch_stack(gk)
     zh, zk = _y_dir(P.FEMUR_SERVO_Z_DIR), _y_dir(P.KNEE_SERVO_Z_DIR)
     L, H, T, R = P.FEMUR_LEN, P.FEMUR_HALF_H, P.MIN_WALL, P.PITCH_CLEVIS_R
+    hip_end = P.FEMUR_HIP_BOX_END
 
     # Axial layout: knee holder centred on the leg plane; the hip rider's outer face flush with
-    # the knee holder's on the bed side.
+    # the knee holder's on the -y side.
     y0k = -sk.mid * zk
     yk = lambda s: y0k + s * zk                                          # noqa: E731
-    bed, y_top = sorted((yk(sk.plate_out), yk(sk.arm_out)))
+    bed, y_top = sorted((yk(sk.plate_out), yk(sk.arm_out)))              # femur's -y and +y faces
     y0h = bed - min(sh.idler_cheek_out * zh, sh.horn_cheek_out * zh)
     yh = lambda s: y0h + s * zh                                          # noqa: E731
     y_hip_top = max(yh(sh.idler_cheek_out), yh(sh.horn_cheek_out))
@@ -142,68 +192,65 @@ def build() -> BuiltPart:
 
     # Knee box extents along x and z.
     x_far_in = L - (gk.body[0] - gk.shaft_from_end + P.SERVO_CLEAR)      # far-end wall, servo side
-    x_far_out = x_far_in - P.PITCH_PLATE_T
+    x_far_out = x_far_in - P.FEMUR_END_WALL_T
     z_under, z_top_in = -P.FEMUR_KNEE_UNDER, gk.body[1] / 2 + P.SERVO_CLEAR
-    slope = (H - P.FEMUR_KNEE_UNDER) / (x_far_in - _HIP_BOX_END)
-    z_bot = lambda x: -H + max(0.0, x - _HIP_BOX_END) * slope            # noqa: E731
+    slope = (H - P.FEMUR_KNEE_UNDER) / (x_far_in - hip_end)
+    z_bot = lambda x: -H + max(0.0, x - hip_end) * slope                 # noqa: E731
 
-    # --- hip: two cheeks, the bridge wall, the hub ---
+    # --- hip: two cheeks (round ends filled to the bed), the hub ---
     def cheek(y0, y1, x_end):
-        return _ycyl(H, y0, y1) + _box(0, x_end, y0, y1, -H, H)
+        return _ycyl(H, y0, y1) + _box(0, x_end, y0, y1, -H, H) + _bed_fill(H, y0, y1, 0.0, -1.0)
 
-    body = cheek(yh(sh.idler_cheek_out), yh(sh.idler_cheek_in), R + _BRIDGE_T)
-    body += cheek(yh(sh.horn_cheek_in), yh(sh.horn_cheek_out), _HIP_BOX_END)
-    body += _ycyl(gh.horn_d / 2, yh(gh.horn_h), yh(sh.horn_cheek_in))
+    body = cheek(yh(sh.idler_cheek_out), yh(sh.idler_cheek_in), R + P.FEMUR_BRIDGE_T)
+    body += cheek(yh(sh.horn_cheek_in), yh(sh.horn_cheek_out), hip_end)
+    body += _ycyl(sh.hub_d / 2, yh(gh.horn_h), yh(sh.horn_cheek_in))
 
     # --- beam: U channel open toward +y, full height to the knee box ---
-    outer = [(R, H), (x_far_in, H), (x_far_in, z_under), (_HIP_BOX_END, -H), (R, -H)]
+    outer = [(R, H), (x_far_in, H), (x_far_in, z_under), (hip_end, -H), (R, -H)]
     body += _xz_prism(outer, bed, y_top)
-    body += _box(R, _HIP_BOX_END, y_top, y_hip_top, -H, H)
-    xi = R + _BRIDGE_T
+    body += _box(R, hip_end, y_top, y_hip_top, -H, H)
+    xi = R + P.FEMUR_BRIDGE_T
     inner = [(xi, H - T), (x_far_out, H - T), (x_far_out, z_bot(x_far_out) + T),
-             (_HIP_BOX_END, -H + T), (xi, -H + T)]
+             (hip_end, -H + T), (xi, -H + T)]
     body -= _xz_prism(inner, bed + T, y_hip_top - P.PITCH_CHEEK_T)
 
     # --- knee box around the tibia STS3215 ---
     body += _box(x_far_out, L, bed, y_top, z_under, H) + _ycyl(H, bed, y_top, x=L)
-    body -= _box(x_far_in, L + H + 5, yk(0), yk(sk.arm_in), z_under - 10, z_top_in)
+    body += _bed_fill(H, bed, y_top, L, 1.0)
+    body -= _box(x_far_in, L + H + _OVER, yk(0), yk(sk.arm_in), -H - _OVER, z_top_in)
 
-    # case-screw bosses at the far-end holes (top: on the plate; bottom: on the arm), trimmed
-    # to the servo; through-holes and counterbores come after the union
+    # case-screw pads: from the hole down (print: up) to the top plate, MIN_WALL round the
+    # counterbore, trimmed to the servo; through-holes and counterbores come after the union
     servo = vendor_parts.load("sts3215").solid.moved(knee)
-    holes, bosses = [], []
-    for top in (True, False):
-        side = [h for h in gk.case_holes if (h[2] > -gk.body[2] / 2) == top]
-        x_far = max(h[0] for h in side)
-        for x_s, y_s, z_s in (h for h in side if h[0] == x_far):
-            out = 1.0 if top else -1.0                         # servo z away from the housing
-            face_in, face_out = (0.0, sk.plate_out) if top else (sk.arm_in, sk.arm_out)
-            p = _at(knee, x_s, y_s, z_s)
-            r_boss = P.SERVO_SCREW_CBORE_D / 2 + _BOSS_WALL
-            bosses.append(_ycyl(r_boss, yk(z_s), yk(face_in), p.X, p.Z))
-            holes.append(_ycyl(P.SERVO_SCREW_CLEAR / 2, yk(z_s - out * _EPS), yk(face_out + out), p.X, p.Z))
-            holes.append(_ycyl(P.SERVO_SCREW_CBORE_D / 2, yk(z_s + out * P.SERVO_SCREW_GRIP),
-                               yk(face_out + out), p.X, p.Z))
+    holes, pads = [], []
+    r_pad = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL
+    for x_s, y_s, z_s in case_screw_holes(gk):
+        top = z_s > -gk.body[2] / 2
+        out = 1.0 if top else -1.0                             # servo z away from the housing
+        face_in, face_out = (0.0, sk.plate_out) if top else (sk.arm_in, sk.arm_out)
+        p = _at(knee, x_s, y_s, z_s)
+        pads.append(_box(p.X - r_pad, p.X + r_pad, yk(z_s), yk(face_in), p.Z - r_pad, z_top_in))
+        holes.append(_ycyl(P.SERVO_SCREW_CLEAR / 2, yk(z_s - out * _EPS), yk(face_out + out * _OVER), p.X, p.Z))
+        holes.append(_ycyl(P.SERVO_SCREW_CBORE_D / 2, yk(z_s + out * P.SERVO_SCREW_GRIP),
+                           yk(face_out + out * _OVER), p.X, p.Z))
     keep = _box(x_far_out, L + H, bed, y_top, z_under, H)
-    body += (Part(sum(bosses[1:], bosses[0]).wrapped) & keep) - servo
+    body += (Part(sum(pads[1:], pads[0]).wrapped) & keep) - servo
 
-    # horn hole in the plate; bus-plug window (open below) and cable groove in the arm, and the
-    # cable's way through the far-end wall
-    body -= _ycyl(gk.horn_d / 2 + P.PITCH_HORN_CLEAR, yk(-_EPS), yk(sk.plate_out + 1), x=L)
+    # horn hole in the plate; bus-plug window in the arm (open below); square cable passage
+    # from the window along the arm's servo-side face (a groove) and through the far-end wall
+    body -= _hole(sk.plate_hole_d / 2, yk(-_EPS), yk(sk.plate_out + _OVER), x=L)
     xc = L - gk.cable_exit[0]
     wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
-    body -= _box(xc - wx, xc + wx, yk(sk.arm_in + 1), yk(sk.arm_out - 1), z_under - 10, wy)
-    body -= _box(x_far_in - _EPS, xc - wx + _EPS, yk(sk.arm_in + 1), yk(sk.arm_in - _CABLE_GROOVE),
-                 -_CABLE_W / 2, _CABLE_W / 2)
-    body -= _box(x_far_out - 1, x_far_in + 1, yk(sk.back + 1), yk(sk.arm_in - _CABLE_GROOVE),
-                 -_CABLE_W / 2, _CABLE_W / 2)
+    body -= _box(xc - wx, xc + wx, yk(sk.arm_in + _OVER), yk(sk.arm_out - _OVER), -H - _OVER, wy)
+    groove_floor = sk.arm_in - P.FEMUR_CABLE_GROOVE
+    body -= _box(x_far_out - _OVER, xc - wx + _EPS, yk(groove_floor), yk(groove_floor + P.BUS_CABLE_W),
+                 -P.BUS_CABLE_W / 2, P.BUS_CABLE_W / 2)
     for h in holes:
         body -= h
 
     # knee idler axle: spacer boss under the tibia bearing's inner race, bolt hole, nut pocket
     body += _ycyl(P.PITCH_SPACER_D / 2, yk(sk.arm_out), yk(sk.idler_cheek_in), x=L)
-    toward_servo = (0.0, float(zk), 0.0)
-    away = (0.0, -float(zk), 0.0)
+    toward_servo, away = (0.0, float(zk), 0.0), (0.0, -float(zk), 0.0)
     depth = sk.arm_in - sk.idler_cheek_in
     body -= clearance_hole(depth + 2 * _EPS).moved(_frame(_at(knee, 0, 0, sk.idler_cheek_in - _EPS), toward_servo))
     nut_loc = _frame(_at(knee, 0, 0, sk.arm_in), away)
@@ -211,34 +258,39 @@ def build() -> BuiltPart:
 
     # --- hip: horn screw holes and counterbores, centre-screw recess, bearing seat and lip ---
     up = (0.0, float(zh), 0.0)
+    r_bolt = gh.horn_bolt_circle / 2
     for k in range(gh.horn_bolts):
-        a = math.radians(45 + 360 / gh.horn_bolts * k)    # the horn's holes sit at 45 deg to x
-        p = _at(hip, gh.horn_bolt_circle / 2 * math.cos(a), gh.horn_bolt_circle / 2 * math.sin(a), 0)
-        body -= _ycyl(P.HORN_SCREW_CLEAR / 2, yh(gh.horn_h - _EPS), yh(sh.horn_cheek_out + 1), p.X, p.Z)
-        cb_depth = sh.horn_cheek_out - sh.horn_cheek_in + 1
+        a = math.radians(gh.horn_bolt_angle + 360 / gh.horn_bolts * k)
+        p = _at(hip, r_bolt * math.cos(a), r_bolt * math.sin(a), 0)
+        body -= _ycyl(P.HORN_SCREW_CLEAR / 2, yh(gh.horn_h - _EPS), yh(sh.horn_cheek_out + _OVER), p.X, p.Z)
+        cb_depth = sh.horn_cheek_out - sh.horn_cheek_in + _OVER
         body -= counterbore(cb_depth).moved(_frame((p.X, yh(sh.horn_cheek_in), p.Z), up))
-    body -= _ycyl(P.HORN_HUB_RECESS_D / 2, yh(gh.horn_h - _EPS), yh(gh.horn_h + P.HORN_HUB_RECESS_H))
+    body -= _hole(P.HORN_HUB_RECESS_D / 2, yh(gh.horn_h - _EPS), yh(gh.horn_h + P.HORN_HUB_RECESS_H))
     down = (0.0, -float(zh), 0.0)
-    body -= bearing_seat(P.BRG_W + _EPS).moved(_frame((0, yh(sh.idler_cheek_in + _EPS), 0), down))
-    body -= _ycyl(P.PITCH_LIP_D / 2, yh(sh.axle_head + _EPS), yh(sh.idler_cheek_out - 1))
+    seat_y0, seat_y1 = yh(sh.idler_cheek_in + _EPS), yh(sh.axle_head)
+    body -= bearing_seat(P.BRG_W + _EPS).moved(_frame((0, seat_y0, 0), down))
+    body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_y0, seat_y1)
+    body -= _hole(P.PITCH_LIP_D / 2, yh(sh.axle_head + _EPS), yh(sh.idler_cheek_out - _OVER))
 
     # --- channel: ribs with cable notches, cable entry hole, zip-tie slots ---
-    for x_r in _RIBS:
-        rib = _box(x_r, x_r + T, bed + T - _EPS, y_top, z_bot(x_r + T) + T - _EPS, H - T + _EPS)
-        notch = _box(x_r - 1, x_r + T + 1, bed + T - 1, bed + T + _RIB_NOTCH[0], -_RIB_NOTCH[1], _RIB_NOTCH[1])
+    for x_r in P.FEMUR_RIBS:
+        y_hi = y_hip_top - P.PITCH_CHEEK_T if x_r + T <= hip_end else y_top
+        rib = _box(x_r, x_r + T, bed + T - _EPS, y_hi + _EPS, z_bot(x_r + T) + T - _EPS, H - T + _EPS)
+        nh, nw = P.FEMUR_RIB_NOTCH
+        notch = _box(x_r - _OVER, x_r + T + _OVER, bed + T - _OVER, bed + T + nh, -nw, nw)
         body += rib - notch
-    x0, x1, ez = _CABLE_ENTRY
-    body -= _box(x0, x1, bed - 1, bed + T + 1, -ez, ez)
-    slot_w, slot_h, slot_z = _TIE_SLOT
-    for xs in _TIE_SLOTS:
+    x0, x1, ez = P.FEMUR_CABLE_ENTRY
+    body -= _box(x0, x1, bed - _OVER, bed + T + _OVER, -ez, ez)
+    slot_w, slot_h, slot_z = P.FEMUR_TIE_SLOT
+    for xs in P.FEMUR_TIE_SLOTS:
         for s in (-1, 1):
-            body -= _box(xs - slot_w / 2, xs + slot_w / 2, bed - 1, bed + T + 1,
+            body -= _box(xs - slot_w / 2, xs + slot_w / 2, bed - _OVER, bed + T + _OVER,
                          s * slot_z - slot_h / 2, s * slot_z + slot_h / 2)
 
     solid = Part(body.wrapped)
 
-    # print pose: the -y face down on the bed
-    turn = Location((0, 0, 0), (90, 0, 0))
+    # print pose: the +z face down on the bed (turn half a revolution about x)
+    turn = Location((0, 0, 0), (180, 0, 0))
     bb = solid.moved(turn).bounding_box()
     print_location = Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn
 
