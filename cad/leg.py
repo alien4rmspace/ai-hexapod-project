@@ -22,15 +22,16 @@ crosses the hip and none crosses the knee. Keep-outs, each built in the link it 
   no lead passes a closed hole (R28): it lies in slots open to an accessible face, where a plug
   laid in sideways fits too (`lay_in_stations`, `lay_in_plug`).
   * knee lead, coxa part: STS3250 plug 0 -> the bracket arm's lay-in slot (open on its -y face,
-    outside the femur cheek's sweep) -> out at COXA_KNEE_CABLE_X to the slack-loop plane -> the
-    hip axis;
-  * knee lead, femur part: the hip axis -> along the femur in the loop plane -> onto the web's
-    outer face past the hip box (tied at FEMUR_TIE_SLOTS) -> up, over the top flange and into the
-    channel's last bay from its open +y side -> the far-end wall's slot (open to +y) -> the arm's
-    groove (FEMUR_CABLE_GROOVE, under MIN_WALL of arm; laid from the servo cavity before the
-    knee servo goes in) -> knee plug 0;
-  * coxa lead: STS3250 plug 1 (stacked on the knee lead) -> the arm and spine slots -> up the
-    spine's inner face to the clip points (the yaw-joint crossing is Task 11's).
+    outside the femur cheek's sweep) -> out at COXA_KNEE_CABLE_X, tied there (COXA_KNEE_TIE_Z),
+    to the slack-loop plane -> the hip axis;
+  * knee lead, femur part: the hip axis -> along the femur in the loop plane -> in to the -y face
+    past the hip box and up it -> along the top face, tied at FEMUR_TIE_SLOTS (the first just past
+    the hip box: the hip loop's femur end) -> over the +y edge into the channel's last bay -> the
+    far-end wall's slot (open to +y) -> the arm's groove (FEMUR_CABLE_GROOVE, under MIN_WALL of
+    arm; laid from the servo cavity before the knee servo goes in) -> knee plug 0;
+  * coxa lead: STS3250 plug 1 (stacked on the knee lead) -> the arm and spine slots -> along the
+    spine's inner face to the tie line and up it between the clip points (the yaw-joint crossing
+    is Task 11's).
   A lead's envelope is the box spanning each pair of consecutive stations' cross-sections, so
   its corners are square and cover the real bends and twists.
 - slack loops: a CABLE_LOOP_D cylinder on each pitch joint's axis, CABLE_LOOP_GAP outboard of
@@ -181,10 +182,11 @@ def _loop_plane(servo: Location, s) -> tuple[float, float]:
 class _FemurRoute(NamedTuple):
     """Where the knee lead runs on the femur (femur frame; the lead's centre line)."""
     axis: Vector        # the femur axis datum
-    x_in: float         # leaves the loop plane for the web's outer face, CABLE_LOOP_GAP past the hip box
-    y_web: float        # on the web's outer (-y) face
-    x_cross: float      # crosses over the top flange: mid-way along the channel's last bay
-    z_over: float       # on the top flange
+    x_up: float         # leaves the loop plane, CABLE_LOOP_GAP past the hip box, and rises up the -y face
+    y_web: float        # on the -y (web) face
+    z_over: float       # on the top face
+    y_top: float        # its line along the top face: the beam's centre, between the tie slot pairs
+    x_drop: float       # drops over the +y edge into the last bay, between the last tie pair and the far-end wall
     y_open: float       # outside the channel's open (+y) side
     z_under: float      # under the top flange, inside the channel
 
@@ -194,13 +196,13 @@ def _femur_route() -> _FemurRoute:
     femur = _parts()[1]
     g, s = P.STS3215_GEOM, pitch_stack(P.STS3215_GEOM)
     knee = femur.datums["tibia_servo"]
-    t = P.BUS_LEAD[1]
+    w, t = P.BUS_LEAD
     faces = (_at(knee, 0, 0, s.plate_out).Y, _at(knee, 0, 0, s.arm_out).Y)     # the beam's -y and +y faces
     far_wall = _at(knee, g.body[0] - g.shaft_from_end + P.SERVO_CLEAR + P.FEMUR_END_WALL_T, 0, 0).X
-    last_rib = max(P.FEMUR_RIBS) + P.MIN_WALL                                  # ribs and flanges are MIN_WALL
+    last_tie = max(P.FEMUR_TIE_SLOTS) + P.FEMUR_TIE_SLOT[0] / 2
     return _FemurRoute(axis=femur.datums["femur_axis"].position,
-                       x_in=P.FEMUR_HIP_BOX_END + P.CABLE_LOOP_GAP + t / 2, y_web=min(faces) - t / 2,
-                       x_cross=(last_rib + far_wall) / 2, z_over=P.FEMUR_HALF_H + t / 2,
+                       x_up=P.FEMUR_HIP_BOX_END + P.CABLE_LOOP_GAP + w / 2, y_web=min(faces) - t / 2,
+                       z_over=P.FEMUR_HALF_H + t / 2, y_top=sum(faces) / 2, x_drop=(last_tie + far_wall) / 2,
                        y_open=max(faces) + t / 2, z_under=P.FEMUR_HALF_H - P.MIN_WALL - t / 2)
 
 
@@ -215,10 +217,11 @@ class LayIn(NamedTuple):
 
 @functools.cache
 def lay_in_stations() -> tuple[LayIn, ...]:
-    """One station wherever a lead crosses or runs along its part: the bracket's arm slot (knee
-    lead) and spine slot (coxa lead), open on their -y face; on the femur, the web's outer face,
-    the top flange, the channel's last bay and the far-end wall's slot, open on the +y side. The
-    femur's arm groove is laid from the servo cavity before the knee servo goes in."""
+    """One station wherever a lead crosses, runs along or is tied to its part: on the bracket the
+    arm's slot (knee lead), its tie by the slot's exit and the spine's slot (coxa lead), open on
+    their -y face; on the femur the rise up its -y face, each tie pair along its top face, the drop
+    into the channel's last bay and the far-end wall's slot, open on the +y side. The femur's arm
+    groove is laid from the servo cavity before the knee servo goes in."""
     gh, gk = P.STS3250_GEOM, P.STS3215_GEOM
     hip, knee = _parts()[0].datums["femur_servo"], _parts()[1].datums["tibia_servo"]
     t = P.BUS_LEAD[1]
@@ -226,21 +229,23 @@ def lay_in_stations() -> tuple[LayIn, ...]:
     _, _, b2 = _port_run(hip, gh, 1, lift=t)             # coxa lead, stacked on it
     _, _, k2 = _port_run(knee, gk, 0)                    # knee lead along the femur's groove line
     r = _femur_route()
+    x_notch = sum(P.COXA_KNEE_CABLE_X) / 2
     x_window = a2.X - t / 2                              # the bracket window's edge toward the spine
-    x_slot = (sum(P.COXA_KNEE_CABLE_X) / 2 + x_window) / 2   # between the knee lead's exit and the window
     x_far_in = _at(knee, gk.body[0] - gk.shaft_from_end + P.SERVO_CLEAR, 0, 0).X   # far-end wall, servo side
     from_minus_y, from_plus_y, from_above = (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0)
+    along_x, down = (1.0, 0.0, 0.0), (0.0, 0.0, -1.0)
+    ties = [LayIn(f"femur_tie_{i}", "femur", Vector(x, r.y_top, r.z_over), along_x, from_above)
+            for i, x in enumerate(P.FEMUR_TIE_SLOTS)]
     return (
-        LayIn("bracket_arm_slot", "coxa", Vector(x_slot, a2.Y, a2.Z), (-1.0, 0.0, 0.0), from_minus_y),
+        LayIn("bracket_arm_slot", "coxa", Vector((x_notch + x_window) / 2, a2.Y, a2.Z), (-1.0, 0.0, 0.0),
+              from_minus_y),
+        LayIn("bracket_tie", "coxa", Vector(x_notch, a2.Y, a2.Z), (-1.0, 0.0, 0.0), from_minus_y),
         LayIn("bracket_spine_slot", "coxa", Vector(P.COXA_SPINE_X + P.COXA_SPINE_T / 2, b2.Y, b2.Z),
               (-1.0, 0.0, 0.0), from_minus_y),
-        LayIn("femur_web", "femur", Vector((r.x_in + r.x_cross) / 2, r.y_web, r.axis.Z), (1.0, 0.0, 0.0),
-              from_minus_y),
-        LayIn("femur_over_top", "femur", Vector(r.x_cross, r.axis.Y, r.z_over), (0.0, 1.0, 0.0), from_above),
-        LayIn("femur_bay", "femur", Vector(r.x_cross, k2.Y, (r.z_under + k2.Z) / 2), (0.0, 0.0, -1.0),
-              from_plus_y),
-        LayIn("femur_far_wall", "femur", Vector(x_far_in - P.BUS_PLUG[2] / 2, k2.Y, k2.Z), (1.0, 0.0, 0.0),
-              from_plus_y),
+        LayIn("femur_rise", "femur", Vector(r.x_up, r.y_web, r.z_over / 2), (0.0, 0.0, 1.0), from_minus_y),
+        *ties,
+        LayIn("femur_bay", "femur", Vector(r.x_drop, k2.Y, (r.z_under + k2.Z) / 2), down, from_plus_y),
+        LayIn("femur_far_wall", "femur", Vector(x_far_in - P.BUS_PLUG[2] / 2, k2.Y, k2.Z), along_x, from_plus_y),
     )
 
 
@@ -288,25 +293,27 @@ def keep_out_parts() -> tuple[KeepOut, ...]:
         [(p0, flat_z), (p1, flat_z), (p2, flat_z), (p3, flat_z), (p4, flat_y), (p5, flat_y)]), ()))
 
     # knee lead, femur part (R28, no closed holes): hip axis -> along the femur in the loop plane ->
-    # onto the web's outer face past the hip box, tied at FEMUR_TIE_SLOTS -> up the -y face, over the
-    # top flange and down the +y side into the last bay of the channel (open to +y) -> along the groove
-    # line through the far-end wall's slot and the arm's groove -> plug 0
+    # in to the -y face past the hip box and up it -> along the top face's centre line, tied at
+    # FEMUR_TIE_SLOTS -> over the +y edge and down into the channel's last bay (open to +y) -> along
+    # the groove line through the far-end wall's slot and the arm's groove -> plug 0
     r = _femur_route()
     k0, k1, k2 = _port_run(knee, gk, 0)
     out.append(KeepOut("knee_lead_femur", "femur", _ribbon(
-        [(Vector(r.axis.X, y_hip, r.axis.Z), flat_y), (Vector(r.x_in, y_hip, r.axis.Z), flat_y),
-         (Vector(r.x_in, r.y_web, r.axis.Z), flat_z), (Vector(r.x_cross, r.y_web, r.axis.Z), flat_z),
-         (Vector(r.x_cross, r.y_web, r.z_over), flat_x), (Vector(r.x_cross, r.y_open, r.z_over), flat_x),
-         (Vector(r.x_cross, r.y_open, r.z_under), flat_x), (Vector(r.x_cross, k2.Y, r.z_under), flat_x),
-         (Vector(r.x_cross, k2.Y, k2.Z), flat_z), (k2, flat_z), (k1, flat_z), (k0, flat_z)]), ()))
+        [(Vector(r.axis.X, y_hip, r.axis.Z), flat_y), (Vector(r.x_up, y_hip, r.axis.Z), flat_y),
+         (Vector(r.x_up, r.y_web, r.axis.Z), flat_x), (Vector(r.x_up, r.y_web, r.z_over), flat_x),
+         (Vector(r.x_up, r.y_top, r.z_over), flat_x), (Vector(r.x_drop, r.y_top, r.z_over), flat_y),
+         (Vector(r.x_drop, r.y_open, r.z_over), flat_x), (Vector(r.x_drop, r.y_open, r.z_under), flat_x),
+         (Vector(r.x_drop, k2.Y, r.z_under), flat_x), (Vector(r.x_drop, k2.Y, k2.Z), flat_z),
+         (k2, flat_z), (k1, flat_z), (k0, flat_z)]), ()))
 
-    # coxa lead: plug 1, stacked one lead thickness nearer the servo -> arm and spine slots -> spine face
+    # coxa lead: plug 1, stacked one lead thickness nearer the servo -> arm and spine slots -> along the
+    # spine's inner face to the tie line (COXA_TIE_Y) -> up it between the tie slot pairs
     r0, r1, r2 = _port_run(hip, gh, 1, lift=t)
     x_face = P.COXA_SPINE_X - t / 2
-    r3 = Vector(x_face, r2.Y, r2.Z)
-    r4 = Vector(x_face, P.COXA_TIE_Y, max(P.COXA_TIE_Z) + P.FEMUR_TIE_SLOT[0])
+    r3, r4 = Vector(x_face, r2.Y, r2.Z), Vector(x_face, P.COXA_TIE_Y, r2.Z)
+    r5 = Vector(x_face, P.COXA_TIE_Y, max(P.COXA_TIE_Z) + P.FEMUR_TIE_SLOT[0])
     out.append(KeepOut("coxa_lead", "coxa", _ribbon(
-        [(r0, flat_z), (r1, flat_z), (r2, flat_z), (r3, flat_z), (r4, flat_y)]), ()))
+        [(r0, flat_z), (r1, flat_z), (r2, flat_z), (r3, flat_z), (r4, flat_z), (r5, flat_y)]), ()))
 
     # slack loops on both pitch axes
     hip_loop = _loop(bracket.datums["femur_axis"], hip_face, hip_face + hip_side * w)

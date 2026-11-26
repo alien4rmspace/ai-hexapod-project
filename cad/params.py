@@ -251,12 +251,13 @@ FEMUR_BRIDGE_T = 4.0       # wall joining the hip cheeks, from x = PITCH_CLEVIS_
 FEMUR_HIP_BOX_END = 40.0   # x where the closed box joining the hip cheeks ends (MIN_WALL end wall)
 FEMUR_RIBS = (57.0, 69.0)  # beam rib start x, MIN_WALL thick. In the print pose the bottom flange
                            # bridges <= 17 mm between walls (bridge wall, hip box end wall, ribs)
-FEMUR_TIE_SLOTS = (64.5, 76.0)       # zip-tie slot pairs through the web (the clip points of the bus lead on the
-                                     # web's outer face, R28), centre x. The ribs and the web have no cable holes:
-                                     # stock leads have plugs crimped on both ends (R28 replaced the rib notches and
-                                     # the web entry hole of Task 7)
-FEMUR_TIE_SLOT = (2.0, 4.0, 6.5)     # slot width (x), height (z), centre offset from the axis (z);
-                                     # the coxa bracket's slots use the same size and spread
+FEMUR_TIE_SLOTS = (47.5, 64.5, 74.0)  # zip-tie slot pairs through the top flange into the channel's bays (clear of
+                                     # the ribs), centre x: the clip points of the bus lead along the femur's top
+                                     # face (R28). The first sits just past the hip box (the hip slack loop's femur
+                                     # end), the last just short of where the lead drops into the last bay. The ribs
+                                     # and the web have no cable holes (R28 replaced Task 7's notches and entry hole)
+FEMUR_TIE_SLOT = (2.0, 4.0, 6.5)     # slot width (along the lead), length (across it), centre offset from the lead's
+                                     # line (across); the coxa bracket's slots use the same size and spread
 FEMUR_CABLE_GROOVE = 4.0   # bus-cable groove depth in a holder arm's servo-side face (femur knee, coxa bracket).
                            # R25: the lead turns off its plug (BUS_PLUG proud, BUS_LEAD_BEND_R) into it, so it runs
                            # 0.35 inside the floor; PITCH_ARM_T - 4 = MIN_WALL of arm stays outside it, between the
@@ -302,6 +303,9 @@ COXA_FLOOR_T = 4.0         # idler arm plate beyond its bearing boss, and the fl
 COXA_ROOF_T = MIN_WALL     # roof over the STS3250
 COXA_KNEE_CABLE_X = (52.0, 58.0)  # x span where the knee-bound bus lead leaves the arm's lay-in slot outward (R28):
                                   # >= 22 from the femur axis, clear of the femur idler cheek's sweep (r 18.4)
+COXA_KNEE_TIE_Z = 8.0      # zip-tie slot pair (FEMUR_TIE_SLOT size) through the arm at COXA_KNEE_CABLE_X, centred
+                           # this far either side of the lead line (z): the hip slack loop's coxa end. MIN_WALL of
+                           # arm stays between each slot and the lead slot (BUS_CABLE_W)
 COXA_TIE_Y = -12.0         # cable line of the clip points on the spine's inner face (the lead leaves the
                            # spine passage at y -17)
 COXA_TIE_Z = (20.0, 28.0)  # zip-tie slot pairs through the spine above the roof (the clip points), centre z;

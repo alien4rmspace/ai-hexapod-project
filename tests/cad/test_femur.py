@@ -296,6 +296,22 @@ def test_knee_lead_groove(femur):
     assert abs(y(s.back) - (y(floor) + toward * d)) <= P.PRINT_TEARDROP_MIN_D
 
 
+def test_bus_lead_tie_slots_through_the_top_flange(femur):
+    """R28: the knee lead runs along the femur's top face, tied through FEMUR_TIE_SLOT pairs in the
+    top flange at FEMUR_TIE_SLOTS (into the channel's bays, clear of the ribs); the web is whole."""
+    slot_w, slot_h, off = P.FEMUR_TIE_SLOT
+    y_lo, _ = femur_mod._beam_faces()
+    ribs = [(x, x + P.MIN_WALL) for x in P.FEMUR_RIBS]
+    for x in P.FEMUR_TIE_SLOTS:
+        assert P.FEMUR_HIP_BOX_END <= x - slot_w / 2 and all(x + slot_w / 2 <= r0 or x - slot_w / 2 >= r1
+                                                            for r0, r1 in ribs)
+        for s in (-1, 1):
+            for z in (P.FEMUR_HALF_H - 0.2, P.FEMUR_HALF_H - P.MIN_WALL + 0.2):
+                assert not femur.solid.is_inside(Vector(x, s * off, z)), (x, s, z)
+            assert femur.solid.is_inside(Vector(x + slot_w / 2 + 0.3, s * off, P.FEMUR_HALF_H - 1.0)), (x, s)
+            assert femur.solid.is_inside(Vector(x, y_lo + P.MIN_WALL / 2, s * off)), (x, s)   # web whole
+
+
 def test_knee_cavity_open_below(femur):
     """Nothing spans between the knee plates under the servo (it slides in from +x, the tibia folds there)."""
     for y in (-15.0, 0.0, 10.0):

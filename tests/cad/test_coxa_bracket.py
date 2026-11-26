@@ -385,6 +385,22 @@ def test_bus_lead_slot_lays_in_from_outside(bracket):
         assert bracket.solid.is_inside(Vector(x, y_out, c + 0.2)), x
 
 
+def test_knee_lead_tie_beside_the_slot_exit(bracket):
+    """A zip-tie slot pair through the arm at COXA_KNEE_CABLE_X, COXA_KNEE_TIE_Z either side of
+    the lead line, anchors the knee lead where it leaves the arm's slot for the hip loop. MIN_WALL
+    of arm stays between each tie slot and the lead slot."""
+    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), bracket.datums["femur_servo"]
+    x = sum(P.COXA_KNEE_CABLE_X) / 2
+    slot_w, slot_h, _ = P.FEMUR_TIE_SLOT
+    c = P.BUS_CABLE_W / 2
+    assert P.COXA_KNEE_TIE_Z - slot_h / 2 - c >= P.MIN_WALL
+    for y in (_at(loc, 0, 0, s.arm_in - 0.2).Y, _at(loc, 0, 0, s.arm_out + 0.2).Y):   # right through the arm
+        for sz in (-1, 1):
+            assert not bracket.solid.is_inside(Vector(x, y, sz * P.COXA_KNEE_TIE_Z)), (y, sz)
+            assert bracket.solid.is_inside(Vector(x, y, sz * (c + P.MIN_WALL / 2))), (y, sz)   # the ligament
+            assert bracket.solid.is_inside(Vector(x + slot_w / 2 + 0.3, y, sz * P.COXA_KNEE_TIE_Z)), (y, sz)
+
+
 def _buttress_x(z):
     """x of the spine buttress's sloping outer face at height z (above the roof)."""
     s = femur_mod.pitch_stack(P.STS3215_GEOM)

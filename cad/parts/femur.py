@@ -24,13 +24,14 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
   downward (KNEE_INSERT_DIR: the tibia slides on from below).
 - From there a U channel (top and bottom flanges, web on the -y face, ribs) runs to the knee.
   Bus cable (R25, R28; cad.leg models and sweeps it): stock leads have plugs crimped on both
-  ends, so the lead passes no closed hole. It lies on the web's outer face, tied through the
-  zip-tie slot pairs in the web (the clip points), crosses over the top flange into the
-  channel's last bay from its open +y side, and lays into a slot through the far-end wall, open
-  to +y. At the knee (R25) it lies in a groove FEMUR_CABLE_GROOVE deep in the arm, under MIN_WALL
-  of arm, laid from the servo cavity before the knee servo goes in, and turns off its plug inside
-  the arm's window, so nothing of it reaches the arm's outer face that the tibia's idler cheek
-  passes 1.15 mm outside. The plug goes on through the window once the servo is seated: fitted
+  ends, so the lead passes no closed hole. Past the hip box it rises up the -y face and runs
+  along the top face, tied through zip-tie slot pairs in the top flange (`tie_slot_cutters`, the
+  clip points; the first is the hip slack loop's femur end), drops over the +y edge into the
+  channel's last bay, and lays into a slot through the far-end wall, open to +y. At the knee
+  (R25) it lies in a groove FEMUR_CABLE_GROOVE deep in the arm, under MIN_WALL of arm, laid from
+  the servo cavity before the knee servo goes in, and turns off its plug inside the arm's window,
+  so nothing of it reaches the arm's outer face that the tibia's idler cheek passes 1.15 mm
+  outside. The plug goes on through the window once the servo is seated: fitted
   first, it would ride into the arm.
 
 Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
@@ -224,6 +225,26 @@ def _y_dir(d: tuple[float, float, float]) -> float:
     return d[1]
 
 
+def _beam_faces() -> tuple[float, float]:
+    """The beam's -y and +y faces: the knee holder's plate and arm outer faces."""
+    sk, zk = pitch_stack(P.STS3215_GEOM), _y_dir(P.KNEE_SERVO_Z_DIR)
+    y0k = -sk.mid * zk
+    return tuple(sorted((y0k + sk.plate_out * zk, y0k + sk.arm_out * zk)))
+
+
+def tie_slot_cutters() -> list[Part]:
+    """The zip-tie slot pairs (FEMUR_TIE_SLOT at FEMUR_TIE_SLOTS), the bus lead's clip points: through
+    the top flange (MIN_WALL) into the channel, either side of the lead's line along the top face
+    (the beam's centre, y mid-way between its faces). Cutters run _OVER past the faces they open,
+    femur frame, in pairs."""
+    y_mid = sum(_beam_faces()) / 2
+    slot_w, slot_h, off = P.FEMUR_TIE_SLOT
+    H = P.FEMUR_HALF_H
+    return [_box(xs - slot_w / 2, xs + slot_w / 2, y_mid + s * off - slot_h / 2, y_mid + s * off + slot_h / 2,
+                 H - P.MIN_WALL - _OVER, H + _OVER)
+            for xs in P.FEMUR_TIE_SLOTS for s in (-1, 1)]
+
+
 @functools.cache
 def build() -> BuiltPart:
     if P.FEMUR_SERVO_X_DIR != (-1.0, 0.0, 0.0) or P.KNEE_SERVO_X_DIR != (-1.0, 0.0, 0.0):
@@ -346,15 +367,12 @@ def build() -> BuiltPart:
     body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_y0, seat_y1)
     body -= _hole(P.PITCH_LIP_D / 2, yh(sh.lip_in + _EPS), yh(sh.idler_cheek_out - _OVER))
 
-    # --- channel: ribs; zip-tie slot pairs through the web, the clip points of the bus lead on
-    # the web's outer face (R28: it passes no closed hole, so the ribs and the web are whole) ---
+    # --- channel: ribs; zip-tie slot pairs, the clip points of the bus lead (R28: it passes no
+    # closed hole, so the ribs and the web are whole) ---
     for x_r in P.FEMUR_RIBS:
         body += _box(x_r, x_r + T, y_lo + T - _EPS, y_hi, z_bot(x_r + T) + T - _EPS, H - T + _EPS)
-    slot_w, slot_h, slot_z = P.FEMUR_TIE_SLOT
-    for xs in P.FEMUR_TIE_SLOTS:
-        for s in (-1, 1):
-            body -= _box(xs - slot_w / 2, xs + slot_w / 2, y_lo - _OVER, y_lo + T + _OVER,
-                         s * slot_z - slot_h / 2, s * slot_z + slot_h / 2)
+    for cut in tie_slot_cutters():
+        body -= cut
 
     solid = Part(body.wrapped)
 

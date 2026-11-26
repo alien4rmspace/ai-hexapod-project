@@ -12,7 +12,7 @@ from cad.parts import femur as femur_mod
 from cad.stances import STANCES
 from hexapod.config import RobotConfig
 from hexapod.kinematics import leg_fk
-from tests.cad.paths import path_overlaps
+from tests.cad.paths import hits, path_overlaps
 
 WALK = STANCES["walk"]
 
@@ -216,7 +216,8 @@ def test_knee_lead_stays_inside_the_femur_arm():
     assert gap == pytest.approx(P.PITCH_AXIAL_GAP + P.PITCH_ASSY_CLEAR / 2)   # the 1.15 mm
 
 
-_LAY_INS = ("bracket_arm_slot", "bracket_spine_slot", "femur_web", "femur_over_top", "femur_bay", "femur_far_wall")
+_LAY_INS = ("bracket_arm_slot", "bracket_tie", "bracket_spine_slot", "femur_rise", "femur_tie_0", "femur_tie_1",
+            "femur_tie_2", "femur_bay", "femur_far_wall")
 
 
 def test_lay_in_stations_cover_the_lead_paths():
@@ -234,6 +235,45 @@ def test_leads_lay_in_from_outside(name):
     plug = leg.lay_in_plug(st)
     assert path_overlaps(plug, [part], tuple(st.into), step=1.0) == []
     assert plug.is_inside(Vector(*st.point))                                    # it reaches the lead
+
+
+def _tie_pairs(link):
+    """A part's zip-tie slot cutters in pairs (the two slots one tie passes), link frame."""
+    cuts = {"coxa": bracket_mod, "femur": femur_mod}[link].tie_slot_cutters()
+    return [(cuts[i], cuts[i + 1]) for i in range(0, len(cuts), 2)]
+
+
+def _leads(link):
+    return [k.shape for k in leg.keep_out_parts() if k.link == link and "lead" in k.name]
+
+
+@pytest.mark.parametrize("link", ["coxa", "femur"])
+def test_no_lead_covers_a_tie_slot(link):
+    """No lead keep-out lies over a tie slot's mouth: a tie threaded through the slot comes out
+    beside the lead and can wrap it."""
+    for a, b in _tie_pairs(link):
+        for cut in (a, b):
+            for lead in _leads(link):
+                assert hits(cut, lead) < 0.01, cut.center()
+
+
+@pytest.mark.parametrize("link", ["coxa", "femur"])
+def test_every_tie_wraps_a_lead(link):
+    """Each slot pair has a lead between its slots, so the tie closes round it."""
+    for a, b in _tie_pairs(link):
+        bb = a.bounding_box().add(b.bounding_box())
+        between = Box(bb.size.X, bb.size.Y, bb.size.Z).moved(Location(tuple(bb.center())))
+        assert any(hits(between, lead) > P.COLLISION_VOL for lead in _leads(link)), a.center()
+
+
+def test_knee_lead_is_tied_on_both_sides_of_the_hip():
+    """The knee lead's slack loop has a tie at each end: a pair through the bracket arm at
+    COXA_KNEE_CABLE_X, where the lead leaves the arm's slot, and the femur's first pair in the
+    first bay past the hip box (before FEMUR_RIBS[0])."""
+    x0, x1 = P.COXA_KNEE_CABLE_X
+    assert any(x0 <= a.center().X <= x1 and a.center().Z * b.center().Z < 0 for a, b in _tie_pairs("coxa"))
+    first = min(a.center().X for a, _ in _tie_pairs("femur"))
+    assert P.FEMUR_HIP_BOX_END < first < P.FEMUR_RIBS[0]
 
 
 def test_knee_lead_lies_in_before_the_knee_servo():

@@ -29,8 +29,9 @@ about +z.
   idler cheek passes (R25). Stock leads have plugs crimped on both ends, so they pass no closed
   hole (R28): from the window a lay-in slot runs right through the arm and the spine, open on
   their -y face and outside the femur cheek's sweep. The knee lead leaves it at
-  COXA_KNEE_CABLE_X; the coxa lead passes the spine and is tied to its inner face (zip-tie slot
-  pairs above the roof, where the spine's outer face is free: the clip points).
+  COXA_KNEE_CABLE_X, tied there through a slot pair in the arm (COXA_KNEE_TIE_Z: the hip slack
+  loop's coxa end); the coxa lead passes the spine and is tied to its inner face (zip-tie slot
+  pairs above the roof, where the spine's outer face is free). `tie_slot_cutters` has them all.
 
 Print pose: on the plate's outer face (+y). Every wall is a prism across y except the yaw
 joint's arms: their holes along z get teardrop roofs toward -y (print up) from
@@ -111,6 +112,27 @@ def _clevis_keepout(y0: float, y1: float) -> Part:
         strip = _box(r_in, _FAR, y0, y1, -half, half)
         keep += strip.moved(Location((x0, 0, 0)) * Location((0, 0, 0), (0, -deg, 0)))
     return keep
+
+
+def tie_slot_cutters() -> list[Part]:
+    """The zip-tie slot pairs, the bus leads' clip points, as cutters running _OVER past the faces
+    they open (coxa frame), in pairs: through the spine and its buttress above the roof (coxa lead,
+    COXA_TIE_Y / COXA_TIE_Z, size and spread from FEMUR_TIE_SLOT), and through the arm at
+    COXA_KNEE_CABLE_X, COXA_KNEE_TIE_Z either side of the lead line (the knee lead where it leaves
+    the arm's slot for the hip loop)."""
+    gf, sf = P.STS3250_GEOM, pitch_stack(P.STS3250_GEOM)
+    hip = Location((P.COXA_LEN, 0, 0)) * femur_mod.build().datums["femur_servo"]
+    x_far = P.COXA_LEN - (gf.body[0] - gf.shaft_from_end) - P.SERVO_CLEAR   # the spine's outer face
+    slot_w, slot_h, slot_off = P.FEMUR_TIE_SLOT
+    cuts = [_box(P.COXA_SPINE_X - _OVER, x_far + P.COXA_SPINE_BRACE + _OVER,
+                 P.COXA_TIE_Y + s * slot_off - slot_h / 2, P.COXA_TIE_Y + s * slot_off + slot_h / 2,
+                 zt - slot_w / 2, zt + slot_w / 2)
+            for zt in P.COXA_TIE_Z for s in (-1, 1)]
+    x_knee = sum(P.COXA_KNEE_CABLE_X) / 2
+    y_in, y_out = _at(hip, 0, 0, sf.arm_in + _OVER).Y, _at(hip, 0, 0, sf.arm_out - _OVER).Y
+    cuts += [_box(x_knee - slot_w / 2, x_knee + slot_w / 2, y_in, y_out,
+                  s * P.COXA_KNEE_TIE_Z - slot_h / 2, s * P.COXA_KNEE_TIE_Z + slot_h / 2) for s in (-1, 1)]
+    return cuts
 
 
 @functools.cache
@@ -204,14 +226,12 @@ def build() -> BuiltPart:
     body -= _box(xc - wx, xc + wx, yh(sf.arm_in + _OVER), yh(sf.arm_out - _OVER), -wz, wz)
     groove_floor, c = sf.arm_in - P.FEMUR_CABLE_GROOVE, P.BUS_CABLE_W / 2
     body -= _box(x_spine - _OVER, xc - wx + _EPS, yh(groove_floor + P.BUS_CABLE_W), yh(sf.arm_out - _OVER), -c, c)
-    slot_w, slot_h, slot_off = P.FEMUR_TIE_SLOT
+    slot_w = P.FEMUR_TIE_SLOT[0]
     for zt in P.COXA_TIE_Z:
         if not z_roof + slot_w / 2 < zt < z_horn_in - slot_w / 2:
             raise ValueError(f"clip slots at z {zt} must sit above the roof, below the horn arm")
-        for s in (-1, 1):
-            yt = P.COXA_TIE_Y + s * slot_off
-            body -= _box(x_spine - _OVER, x_far + P.COXA_SPINE_BRACE + _OVER, yt - slot_h / 2, yt + slot_h / 2,
-                         zt - slot_w / 2, zt + slot_w / 2)
+    for cut in tie_slot_cutters():
+        body -= cut
     for h in holes:
         body -= h
 
