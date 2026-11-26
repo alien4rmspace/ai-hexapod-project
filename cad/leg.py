@@ -22,8 +22,8 @@ crosses the hip and none crosses the knee. Keep-outs, each built in the link it 
   no lead passes a closed hole (R28): it lies in slots open to an accessible face, where a plug
   laid in sideways fits too (`lay_in_stations`, `lay_in_plug`).
   * knee lead, coxa part: STS3250 plug 0 -> the bracket arm's lay-in slot (open on its -y face,
-    outside the femur cheek's sweep) -> out at COXA_KNEE_CABLE_X, tied there (COXA_KNEE_TIE_Z),
-    to the slack-loop plane -> the hip axis;
+    outside the femur cheek's sweep), under its tie pair (COXA_KNEE_TIE_X, COXA_KNEE_TIE_Z) -> out
+    at COXA_KNEE_EXIT_X to the slack-loop plane -> the hip axis;
   * knee lead, femur part: the hip axis -> along the femur in the loop plane -> in to the -y face
     past the hip box and up it -> along the top face, tied at FEMUR_TIE_SLOTS (the first just past
     the hip box: the hip loop's femur end) -> over the +y edge into the channel's last bay -> the
@@ -229,7 +229,7 @@ def lay_in_stations() -> tuple[LayIn, ...]:
     _, _, b2 = _port_run(hip, gh, 1, lift=t)             # coxa lead, stacked on it
     _, _, k2 = _port_run(knee, gk, 0)                    # knee lead along the femur's groove line
     r = _femur_route()
-    x_notch = sum(P.COXA_KNEE_CABLE_X) / 2
+    x_exit = P.COXA_KNEE_EXIT_X
     x_window = a2.X - t / 2                              # the bracket window's edge toward the spine
     x_far_in = _at(knee, gk.body[0] - gk.shaft_from_end + P.SERVO_CLEAR, 0, 0).X   # far-end wall, servo side
     from_minus_y, from_plus_y, from_above = (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0)
@@ -237,9 +237,9 @@ def lay_in_stations() -> tuple[LayIn, ...]:
     ties = [LayIn(f"femur_tie_{i}", "femur", Vector(x, r.y_top, r.z_over), along_x, from_above)
             for i, x in enumerate(P.FEMUR_TIE_SLOTS)]
     return (
-        LayIn("bracket_arm_slot", "coxa", Vector((x_notch + x_window) / 2, a2.Y, a2.Z), (-1.0, 0.0, 0.0),
+        LayIn("bracket_arm_slot", "coxa", Vector((x_exit + x_window) / 2, a2.Y, a2.Z), (-1.0, 0.0, 0.0),
               from_minus_y),
-        LayIn("bracket_tie", "coxa", Vector(x_notch, a2.Y, a2.Z), (-1.0, 0.0, 0.0), from_minus_y),
+        LayIn("bracket_tie", "coxa", Vector(P.COXA_KNEE_TIE_X, a2.Y, a2.Z), (-1.0, 0.0, 0.0), from_minus_y),
         LayIn("bracket_spine_slot", "coxa", Vector(P.COXA_SPINE_X + P.COXA_SPINE_T / 2, b2.Y, b2.Z),
               (-1.0, 0.0, 0.0), from_minus_y),
         LayIn("femur_rise", "femur", Vector(r.x_up, r.y_web, r.z_over / 2), (0.0, 0.0, 1.0), from_minus_y),
@@ -284,11 +284,11 @@ def keep_out_parts() -> tuple[KeepOut, ...]:
     for i, box in enumerate(_plug_boxes(knee, gk)):
         out.append(KeepOut(f"knee_plug_{i}", "femur", box, ("sts3215",)))
 
-    # knee lead, coxa part: plug 0 -> the arm's lay-in slot -> out at COXA_KNEE_CABLE_X -> loop plane -> hip axis
-    x_notch = sum(P.COXA_KNEE_CABLE_X) / 2
+    # knee lead, coxa part: plug 0 -> the arm's slot, under its tie -> out at COXA_KNEE_EXIT_X -> loop plane -> hip axis
+    x_exit = P.COXA_KNEE_EXIT_X
     p0, p1, p2 = _port_run(hip, gh, 0)
-    p3 = Vector(x_notch, p2.Y, p2.Z)
-    p4, p5 = Vector(x_notch, y_hip, hip_axis.Z), Vector(hip_axis.X, y_hip, hip_axis.Z)
+    p3 = Vector(x_exit, p2.Y, p2.Z)
+    p4, p5 = Vector(x_exit, y_hip, hip_axis.Z), Vector(hip_axis.X, y_hip, hip_axis.Z)
     out.append(KeepOut("knee_lead_hip", "coxa", _ribbon(
         [(p0, flat_z), (p1, flat_z), (p2, flat_z), (p3, flat_z), (p4, flat_y), (p5, flat_y)]), ()))
 

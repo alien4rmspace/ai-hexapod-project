@@ -386,11 +386,15 @@ def test_bus_lead_slot_lays_in_from_outside(bracket):
 
 
 def test_knee_lead_tie_beside_the_slot_exit(bracket):
-    """A zip-tie slot pair through the arm at COXA_KNEE_CABLE_X, COXA_KNEE_TIE_Z either side of
-    the lead line, anchors the knee lead where it leaves the arm's slot for the hip loop. MIN_WALL
-    of arm stays between each tie slot and the lead slot."""
+    """A zip-tie slot pair through the arm at COXA_KNEE_TIE_X, COXA_KNEE_TIE_Z either side of the
+    lead line, anchors the knee lead just before it leaves the arm's slot at COXA_KNEE_EXIT_X for the
+    hip loop (both in COXA_KNEE_CABLE_X). MIN_WALL of arm stays between each tie slot and the lead
+    slot."""
     s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), bracket.datums["femur_servo"]
-    x = sum(P.COXA_KNEE_CABLE_X) / 2
+    x = P.COXA_KNEE_TIE_X
+    x0, x1 = P.COXA_KNEE_CABLE_X
+    lead, tie = P.BUS_LEAD[1] / 2, P.FEMUR_TIE_SLOT[0] / 2
+    assert x0 <= P.COXA_KNEE_EXIT_X - lead and P.COXA_KNEE_EXIT_X + lead <= x - tie and x + tie <= x1
     slot_w, slot_h, _ = P.FEMUR_TIE_SLOT
     c = P.BUS_CABLE_W / 2
     assert P.COXA_KNEE_TIE_Z - slot_h / 2 - c >= P.MIN_WALL

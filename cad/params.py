@@ -301,8 +301,13 @@ COXA_ARM_END_R = PITCH_HUB_D / 2 + MIN_WALL   # = 15: round end of the horn and 
 COXA_FLOOR_T = 4.0         # idler arm plate beyond its bearing boss, and the floor under the STS3250 (top at
                            # the stack's idler cheek face, z -13). The boss keeps the full PITCH_IDLER_CHEEK_T
 COXA_ROOF_T = MIN_WALL     # roof over the STS3250
-COXA_KNEE_CABLE_X = (52.0, 58.0)  # x span where the knee-bound bus lead leaves the arm's lay-in slot outward (R28):
-                                  # >= 22 from the femur axis, clear of the femur idler cheek's sweep (r 18.4)
+COXA_KNEE_CABLE_X = (52.0, 58.0)  # x span on the arm for the knee-bound bus lead's exit from the lay-in slot and
+                                  # its tie (R28): >= 22 from the femur axis, clear of the femur idler cheek's
+                                  # sweep (r 18.4)
+COXA_KNEE_EXIT_X = 53.0    # where the knee lead leaves the arm's lay-in slot outward, toward the hip loop: on the
+                           # spine side of its tie pair (BUS_LEAD[1] / 2 + 0.25 clear of it), so it runs under the
+                           # tie in the slot first and the tie closes round it
+COXA_KNEE_TIE_X = 55.0     # centre x of the zip-tie slot pair through the arm that anchors the knee lead there
 COXA_KNEE_TIE_Z = 8.0      # zip-tie slot pair (FEMUR_TIE_SLOT size) through the arm at COXA_KNEE_CABLE_X, centred
                            # this far either side of the lead line (z): the hip slack loop's coxa end. MIN_WALL of
                            # arm stays between each slot and the lead slot (BUS_CABLE_W)

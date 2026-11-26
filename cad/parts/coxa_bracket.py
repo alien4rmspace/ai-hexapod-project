@@ -28,9 +28,9 @@ about +z.
   leads turn off them inside the window, MIN_WALL inside the arm's outer face that the femur's
   idler cheek passes (R25). Stock leads have plugs crimped on both ends, so they pass no closed
   hole (R28): from the window a lay-in slot runs right through the arm and the spine, open on
-  their -y face and outside the femur cheek's sweep. The knee lead leaves it at
-  COXA_KNEE_CABLE_X, tied there through a slot pair in the arm (COXA_KNEE_TIE_Z: the hip slack
-  loop's coxa end); the coxa lead passes the spine and is tied to its inner face (zip-tie slot
+  their -y face and outside the femur cheek's sweep. The knee lead runs in it under a tie slot
+  pair through the arm (COXA_KNEE_TIE_X, COXA_KNEE_TIE_Z: the hip slack loop's coxa end) and
+  leaves it just past, at COXA_KNEE_EXIT_X; the coxa lead passes the spine and is tied to its inner face (zip-tie slot
   pairs above the roof, where the spine's outer face is free). `tie_slot_cutters` has them all.
 
 Print pose: on the plate's outer face (+y). Every wall is a prism across y except the yaw
@@ -51,7 +51,7 @@ from cad import vendor_parts
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
 from cad.part import BuiltPart
 from cad.parts import femur as femur_mod
-from cad.parts.femur import (_EPS, _OVER, _at, _box, _frame, _hole, _teardrop_roof, _xz_prism,
+from cad.parts.femur import (_EPS, _OVER, TiePair, _at, _box, _frame, _hole, _teardrop_roof, _xz_prism,
                              _y_dir, _ycyl, case_screw_holes, hub_slot, pitch_stack)
 
 _FAR = 2 * P.COXA_LEN   # keep-out reach, past every bracket point (not a part dimension)
@@ -114,25 +114,33 @@ def _clevis_keepout(y0: float, y1: float) -> Part:
     return keep
 
 
-def tie_slot_cutters() -> list[Part]:
-    """The zip-tie slot pairs, the bus leads' clip points, as cutters running _OVER past the faces
-    they open (coxa frame), in pairs: through the spine and its buttress above the roof (coxa lead,
-    COXA_TIE_Y / COXA_TIE_Z, size and spread from FEMUR_TIE_SLOT), and through the arm at
-    COXA_KNEE_CABLE_X, COXA_KNEE_TIE_Z either side of the lead line (the knee lead where it leaves
-    the arm's slot for the hip loop)."""
+def tie_slot_pairs() -> list[TiePair]:
+    """The zip-tie slot pairs, the bus leads' clip points (coxa frame): through the spine and its
+    buttress above the roof (coxa lead, on the spine's inner face; COXA_TIE_Y / COXA_TIE_Z, size and
+    spread from FEMUR_TIE_SLOT), and through the arm at COXA_KNEE_TIE_X, COXA_KNEE_TIE_Z either side
+    of the lead line (the knee lead, which runs under it in the arm's slot before it leaves the arm
+    at COXA_KNEE_EXIT_X for the hip loop)."""
     gf, sf = P.STS3250_GEOM, pitch_stack(P.STS3250_GEOM)
     hip = Location((P.COXA_LEN, 0, 0)) * femur_mod.build().datums["femur_servo"]
     x_far = P.COXA_LEN - (gf.body[0] - gf.shaft_from_end) - P.SERVO_CLEAR   # the spine's outer face
     slot_w, slot_h, slot_off = P.FEMUR_TIE_SLOT
-    cuts = [_box(P.COXA_SPINE_X - _OVER, x_far + P.COXA_SPINE_BRACE + _OVER,
-                 P.COXA_TIE_Y + s * slot_off - slot_h / 2, P.COXA_TIE_Y + s * slot_off + slot_h / 2,
-                 zt - slot_w / 2, zt + slot_w / 2)
-            for zt in P.COXA_TIE_Z for s in (-1, 1)]
-    x_knee = sum(P.COXA_KNEE_CABLE_X) / 2
-    y_in, y_out = _at(hip, 0, 0, sf.arm_in + _OVER).Y, _at(hip, 0, 0, sf.arm_out - _OVER).Y
-    cuts += [_box(x_knee - slot_w / 2, x_knee + slot_w / 2, y_in, y_out,
-                  s * P.COXA_KNEE_TIE_Z - slot_h / 2, s * P.COXA_KNEE_TIE_Z + slot_h / 2) for s in (-1, 1)]
-    return cuts
+    pairs = [TiePair(tuple(_box(P.COXA_SPINE_X - _OVER, x_far + P.COXA_SPINE_BRACE + _OVER,
+                                P.COXA_TIE_Y + s * slot_off - slot_h / 2, P.COXA_TIE_Y + s * slot_off + slot_h / 2,
+                                zt - slot_w / 2, zt + slot_w / 2) for s in (-1, 1)),
+                     (-1.0, 0.0, 0.0), -P.COXA_SPINE_X, -(x_far + P.COXA_SPINE_BRACE))
+             for zt in P.COXA_TIE_Z]
+    y_in, y_out = _at(hip, 0, 0, sf.arm_in).Y, _at(hip, 0, 0, sf.arm_out).Y
+    x = P.COXA_KNEE_TIE_X
+    pairs.append(TiePair(tuple(_box(x - slot_w / 2, x + slot_w / 2, y_in + _OVER, y_out - _OVER,
+                                    s * P.COXA_KNEE_TIE_Z - slot_h / 2, s * P.COXA_KNEE_TIE_Z + slot_h / 2)
+                               for s in (-1, 1)),
+                         (0.0, -1.0, 0.0), -y_out, -y_in))
+    return pairs
+
+
+def tie_slot_cutters() -> list[Part]:
+    """Every tie slot's cutter (`tie_slot_pairs`)."""
+    return [cut for pair in tie_slot_pairs() for cut in pair.slots]
 
 
 @functools.cache

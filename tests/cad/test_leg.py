@@ -238,9 +238,8 @@ def test_leads_lay_in_from_outside(name):
 
 
 def _tie_pairs(link):
-    """A part's zip-tie slot cutters in pairs (the two slots one tie passes), link frame."""
-    cuts = {"coxa": bracket_mod, "femur": femur_mod}[link].tie_slot_cutters()
-    return [(cuts[i], cuts[i + 1]) for i in range(0, len(cuts), 2)]
+    """A part's zip-tie slot pairs (link frame)."""
+    return {"coxa": bracket_mod, "femur": femur_mod}[link].tie_slot_pairs()
 
 
 def _leads(link):
@@ -251,19 +250,44 @@ def _leads(link):
 def test_no_lead_covers_a_tie_slot(link):
     """No lead keep-out lies over a tie slot's mouth: a tie threaded through the slot comes out
     beside the lead and can wrap it."""
-    for a, b in _tie_pairs(link):
-        for cut in (a, b):
+    for pair in _tie_pairs(link):
+        for cut in pair.slots:
             for lead in _leads(link):
                 assert hits(cut, lead) < 0.01, cut.center()
 
 
+def _tie_band(pair, s0, s1, between=False):
+    """A box over a tie pair's footprint (from one slot's outer edge to the other's, the slots' width
+    along), from s0 to s1 along the pair's `out` (measured as point . out). between: only the span
+    between the two slots' facing edges."""
+    a, b = (c.bounding_box() for c in pair.slots)
+    amin, amax, bmin, bmax = (tuple(v) for v in (a.min, a.max, b.min, b.max))
+    k = max(range(3), key=lambda i: abs(pair.out[i]))
+    lo = [min(amin[i], bmin[i]) for i in range(3)]
+    hi = [max(amax[i], bmax[i]) for i in range(3)]
+    if between:
+        j = max((i for i in range(3) if i != k), key=lambda i: abs(amin[i] + amax[i] - bmin[i] - bmax[i]))
+        lo[j], hi[j] = min(amax[j], bmax[j]), max(amin[j], bmin[j])
+    lo[k], hi[k] = sorted((s0 * pair.out[k], s1 * pair.out[k]))
+    return Box(*(h - l for l, h in zip(lo, hi))).moved(Location(tuple((l + h) / 2 for l, h in zip(lo, hi))))
+
+
 @pytest.mark.parametrize("link", ["coxa", "femur"])
-def test_every_tie_wraps_a_lead(link):
-    """Each slot pair has a lead between its slots, so the tie closes round it."""
-    for a, b in _tie_pairs(link):
-        bb = a.bounding_box().add(b.bounding_box())
-        between = Box(bb.size.X, bb.size.Y, bb.size.Z).moved(Location(tuple(bb.center())))
-        assert any(hits(between, lead) > P.COLLISION_VOL for lead in _leads(link)), a.center()
+def test_ties_close_round_their_leads(link):
+    """Each tie can close round its lead: its band over the open face (1 mm deep, beyond a lead
+    lying on that face, BUS_LEAD[1] out) and its run behind the wall (1 mm past the back face) span
+    the pair and no lead enters them, and a lead passes under the band, between it and the wall,
+    between the two slots."""
+    t = P.BUS_LEAD[1]
+    for pair in _tie_pairs(link):
+        where = pair.slots[0].center()
+        over = _tie_band(pair, pair.face + t, pair.face + t + 1.0)
+        behind = _tie_band(pair, pair.back - 1.0, pair.back)
+        under = _tie_band(pair, pair.back, pair.face + t, between=True)
+        for lead in _leads(link):
+            assert hits(over, lead) < 0.01, ("a lead crosses the band over the face", where)
+            assert hits(behind, lead) < 0.01, ("a lead crosses the run behind the wall", where)
+        assert any(hits(under, lead) > P.COLLISION_VOL for lead in _leads(link)), ("no lead to tie", where)
 
 
 def test_knee_lead_is_tied_on_both_sides_of_the_hip():
@@ -271,8 +295,9 @@ def test_knee_lead_is_tied_on_both_sides_of_the_hip():
     COXA_KNEE_CABLE_X, where the lead leaves the arm's slot, and the femur's first pair in the
     first bay past the hip box (before FEMUR_RIBS[0])."""
     x0, x1 = P.COXA_KNEE_CABLE_X
-    assert any(x0 <= a.center().X <= x1 and a.center().Z * b.center().Z < 0 for a, b in _tie_pairs("coxa"))
-    first = min(a.center().X for a, _ in _tie_pairs("femur"))
+    assert any(x0 <= a.center().X <= x1 and a.center().Z * b.center().Z < 0
+               for a, b in (pair.slots for pair in _tie_pairs("coxa")))
+    first = min(pair.slots[0].center().X for pair in _tie_pairs("femur"))
     assert P.FEMUR_HIP_BOX_END < first < P.FEMUR_RIBS[0]
 
 

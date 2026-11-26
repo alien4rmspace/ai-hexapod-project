@@ -232,17 +232,31 @@ def _beam_faces() -> tuple[float, float]:
     return tuple(sorted((y0k + sk.plate_out * zk, y0k + sk.arm_out * zk)))
 
 
-def tie_slot_cutters() -> list[Part]:
+class TiePair(NamedTuple):
+    """A zip-tie slot pair through a wall (a lead's clip point): the tie comes out of one slot, over
+    the lead on the wall's open side, back through the other, and closes behind the wall."""
+    slots: tuple[Part, Part]            # cutters, running _OVER past both faces
+    out: tuple[float, float, float]     # unit normal of the open face, toward the lead's side
+    face: float                         # the open face's position along `out` (point . out)
+    back: float                         # the wall's other face, the same measure
+
+
+def tie_slot_pairs() -> list[TiePair]:
     """The zip-tie slot pairs (FEMUR_TIE_SLOT at FEMUR_TIE_SLOTS), the bus lead's clip points: through
     the top flange (MIN_WALL) into the channel, either side of the lead's line along the top face
-    (the beam's centre, y mid-way between its faces). Cutters run _OVER past the faces they open,
-    femur frame, in pairs."""
+    (the beam's centre, y mid-way between its faces). Femur frame."""
     y_mid = sum(_beam_faces()) / 2
     slot_w, slot_h, off = P.FEMUR_TIE_SLOT
     H = P.FEMUR_HALF_H
-    return [_box(xs - slot_w / 2, xs + slot_w / 2, y_mid + s * off - slot_h / 2, y_mid + s * off + slot_h / 2,
-                 H - P.MIN_WALL - _OVER, H + _OVER)
-            for xs in P.FEMUR_TIE_SLOTS for s in (-1, 1)]
+    return [TiePair(tuple(_box(xs - slot_w / 2, xs + slot_w / 2, y_mid + s * off - slot_h / 2,
+                               y_mid + s * off + slot_h / 2, H - P.MIN_WALL - _OVER, H + _OVER) for s in (-1, 1)),
+                    (0.0, 0.0, 1.0), H, H - P.MIN_WALL)
+            for xs in P.FEMUR_TIE_SLOTS]
+
+
+def tie_slot_cutters() -> list[Part]:
+    """Every tie slot's cutter (`tie_slot_pairs`)."""
+    return [cut for pair in tie_slot_pairs() for cut in pair.slots]
 
 
 @functools.cache
