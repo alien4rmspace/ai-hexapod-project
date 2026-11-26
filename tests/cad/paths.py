@@ -14,8 +14,11 @@ def _apart(a, b) -> bool:
 
 
 def hits(a, b) -> float:
-    """Intersection volume, with a bounding-box prefilter."""
-    return 0.0 if _apart(a, b) else (a & b).volume
+    """Intersection volume, with a bounding-box prefilter (a Solid's empty intersection is None)."""
+    if _apart(a, b):
+        return 0.0
+    common = a & b
+    return 0.0 if common is None else common.volume
 
 
 def path_overlaps(rider, obstacles, direction, step: float = 2.0) -> list[tuple[float, int, float]]:

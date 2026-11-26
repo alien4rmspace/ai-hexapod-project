@@ -369,6 +369,22 @@ def test_bus_cable_route(bracket):
                 assert not bracket.solid.is_inside(Vector(x, P.COXA_TIE_Y + sy * off, z))
 
 
+def test_bus_lead_slot_lays_in_from_outside(bracket):
+    """R28: stock leads have plugs crimped on both ends, so from the plug window to the spine's
+    inner face the leads' slot runs right through the arm and the spine, open on their -y face,
+    BUS_CABLE_W wide (a plug lays in sideways)."""
+    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), bracket.datums["femur_servo"]
+    y_out = _at(loc, 0, 0, s.arm_out + 0.2).Y                            # just inside the outer face
+    x_window = bracket.datums["femur_cable"].X - P.BUS_PLUG_WINDOW[0] / 2
+    c = P.BUS_CABLE_W / 2
+    assert P.BUS_CABLE_W > P.BUS_PLUG[0]
+    for x in (P.COXA_SPINE_X + 0.5, P.COXA_SPINE_X + P.COXA_SPINE_T / 2, sum(P.COXA_KNEE_CABLE_X) / 2,
+              x_window - 0.5):
+        assert not bracket.solid.is_inside(Vector(x, y_out, 0)), x
+        assert not bracket.solid.is_inside(Vector(x, y_out, c - 0.2)), x
+        assert bracket.solid.is_inside(Vector(x, y_out, c + 0.2)), x
+
+
 def _buttress_x(z):
     """x of the spine buttress's sloping outer face at height z (above the roof)."""
     s = femur_mod.pitch_stack(P.STS3215_GEOM)

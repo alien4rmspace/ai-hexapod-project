@@ -2,10 +2,11 @@ import math
 
 import numpy as np
 import pytest
-from build123d import Location
+from build123d import Align, Box, Location, Vector
 
 from cad import leg
 from cad import params as P
+from cad import vendor_parts
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from cad.stances import STANCES
@@ -64,16 +65,13 @@ def test_link_solids():
 
 # --- self-collision ---
 
-_FOLDED_UNDER = ("femur -60 with the knee folded to 33 puts the foot cap under the yaw axis, about 210 mm^3 into "
-                 "the bracket's yaw idler arm (the body is there too); at femur -60 the knee clears from about "
-                 "34.5. The gait keeps the femur above about 16, so this corner of the grid is not a gait pose")
-
-
 def _gait_grid():
+    """The grid less its one pose past the coupled limit (R27: femur -60 with the knee under
+    KNEE_MIN_AT_FEMUR_MIN), which test_knee_fold_limit_at_the_femur_floor pins instead."""
     for f in (-60, -20, 30, 68, 90):
         for k in (33, 60, 100, 160):
-            marks = [pytest.mark.xfail(strict=True, reason=_FOLDED_UNDER)] if (f, k) == (-60, 33) else []
-            yield pytest.param(f, k, marks=marks)
+            if not (f == P.FEMUR_RANGE_DEG[0] and k < P.KNEE_MIN_AT_FEMUR_MIN):
+                yield f, k
 
 
 @pytest.mark.parametrize("femur,knee", list(_gait_grid()))
@@ -83,10 +81,17 @@ def test_no_self_collision_over_gait_range(femur, knee):
     assert leg.collisions((0, femur, knee - 90)) == []
 
 
-def test_folded_under_collision_is_the_cap_on_the_bracket():
-    """The one grid pose that collides (see _FOLDED_UNDER) does so foot cap against bracket only."""
-    assert [(a, b) for a, b, _ in leg.collisions((0, -60, 33 - 90))] == [("coxa_bracket", "foot_cap")]
-    assert leg.collisions((0, -60, 35 - 90)) == []
+def test_knee_fold_limit_at_the_femur_floor():
+    """R27: with the femur at the bottom of its range the knee folds only to KNEE_MIN_AT_FEMUR_MIN:
+    one ROM_RESOLUTION_DEG below it the foot cap runs into the bracket's yaw idler arm under the yaw
+    axis (and only that); from it up the leg is clear. rom_report() reports it."""
+    f, k0 = P.FEMUR_RANGE_DEG[0], P.KNEE_MIN_AT_FEMUR_MIN
+    below = leg.collisions((0, f, k0 - P.ROM_RESOLUTION_DEG - 90))
+    assert [(a, b) for a, b, _ in below] == [("coxa_bracket", "foot_cap")]
+    assert [(a, b) for a, b, _ in leg.collisions((0, f, 33 - 90))] == [("coxa_bracket", "foot_cap")]
+    for k in (k0, k0 + P.ROM_RESOLUTION_DEG, 40.0, 60.0, 100.0, P.KNEE_RANGE_DEG[1]):
+        assert leg.collisions((0, f, k - 90)) == [], k
+    assert leg.rom_report()["knee_min_at_femur_min"] == pytest.approx(k0)
 
 
 def test_collisions_are_caught():
@@ -128,8 +133,10 @@ def test_rom_covers_the_gait():
 
 def test_rom_is_capped_at_the_parameter_ranges():
     r = leg.rom_report()
+    assert set(r) == {"femur_min", "femur_max", "knee_min", "knee_max", "knee_min_at_femur_min"}
     assert P.FEMUR_RANGE_DEG[0] <= r["femur_min"] < r["femur_max"] <= P.FEMUR_RANGE_DEG[1]
     assert P.KNEE_RANGE_DEG[0] <= r["knee_min"] < r["knee_max"] <= P.KNEE_RANGE_DEG[1]
+    assert r["knee_min"] <= r["knee_min_at_femur_min"] <= r["knee_max"]
 
 
 # --- bus cable (R25) ---
@@ -187,7 +194,7 @@ def _knee_idler_face():
 
 def test_holders_leave_room_for_plugs_and_leads():
     """Each link's own solids stay out of its keep-outs: the bracket and the femur hold their
-    plugs in the arm window and their leads in the arm groove, passages, notch and channel."""
+    plugs in the arm window and their leads in their lay-in slots, groove and channel."""
     hits = leg.keep_out_hits(WALK.sim_angles_deg())
     links = {k.name: k.link for k in leg.keep_out_parts()}
     own = {label: link for link, items in leg.link_solids().items() for label, _ in items}
@@ -195,15 +202,48 @@ def test_holders_leave_room_for_plugs_and_leads():
 
 
 def test_knee_lead_stays_inside_the_femur_arm():
-    """R25: at the knee the plugs and the lead's bend stay MIN_WALL inside the femur arm's outer
-    face, which the tibia's idler cheek passes 1.15 mm outside: nothing of the lead sits where the
-    cheek could pinch it."""
-    s, knee = femur_mod.pitch_stack(P.STS3215_GEOM), femur_mod.build().datums["tibia_servo"]
+    """R25: in the knee box (from the far-end wall on) the plugs and the lead stay MIN_WALL inside
+    the femur arm's outer face, which the tibia's idler cheek passes 1.15 mm outside: nothing of
+    the lead sits where the cheek could pinch it."""
+    g, s = P.STS3215_GEOM, femur_mod.pitch_stack(P.STS3215_GEOM)
+    knee = femur_mod.build().datums["tibia_servo"]
     arm_face = _at(knee, 0, 0, s.arm_out).Y
+    x_box = _at(knee, g.body[0] - g.shaft_from_end + P.SERVO_CLEAR, 0, 0).X     # far-end wall, servo side
+    box = Box(200, 200, 200, align=(Align.MIN, Align.CENTER, Align.CENTER)).moved(Location((x_box, 0, 0)))
     for name in ("knee_plug_0", "knee_plug_1", "knee_lead_femur"):
-        assert _keep_out(name).shape.bounding_box().max.Y + P.MIN_WALL <= arm_face + 1e-9, name
+        assert (_keep_out(name).shape & box).bounding_box().max.Y + P.MIN_WALL <= arm_face + 1e-9, name
     gap = _at(knee, 0, 0, s.idler_cheek_in).Y - arm_face
     assert gap == pytest.approx(P.PITCH_AXIAL_GAP + P.PITCH_ASSY_CLEAR / 2)   # the 1.15 mm
+
+
+_LAY_INS = ("bracket_arm_slot", "bracket_spine_slot", "femur_web", "femur_over_top", "femur_bay", "femur_far_wall")
+
+
+def test_lay_in_stations_cover_the_lead_paths():
+    assert tuple(s.name for s in leg.lay_in_stations()) == _LAY_INS
+
+
+@pytest.mark.parametrize("name", _LAY_INS)
+def test_leads_lay_in_from_outside(name):
+    """R28: stock leads have plugs crimped on both ends, so no lead passes a closed hole: where a
+    lead crosses or runs along its part, it lies in a slot open to an accessible face, and a plug
+    (BUS_PLUG, as carried on the lead: its depth along the lead, its thin side across the slot)
+    laid in sideways along a straight line from that face down to the lead clears the part."""
+    st = next(s for s in leg.lay_in_stations() if s.name == name)
+    part = {label: s for label, s in leg.link_solids()[st.link]}[{"coxa": "coxa_bracket", "femur": "femur"}[st.link]]
+    plug = leg.lay_in_plug(st)
+    assert path_overlaps(plug, [part], tuple(st.into), step=1.0) == []
+    assert plug.is_inside(Vector(*st.point))                                    # it reaches the lead
+
+
+def test_knee_lead_lies_in_before_the_knee_servo():
+    """R28: the knee lead is laid into the femur's groove from the servo cavity before the knee
+    STS3215 goes in (its plug end out through the window); the servo then slides in, far end
+    first, past the laid lead."""
+    femur = femur_mod.build()
+    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
+    lead = _keep_out("knee_lead_femur").shape
+    assert path_overlaps(servo, [lead], tuple(femur.datums["tibia_servo"].x_axis.direction), step=2.0) == []
 
 
 def _sweep(lo, hi, step):

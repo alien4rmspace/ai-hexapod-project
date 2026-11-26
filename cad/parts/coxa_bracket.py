@@ -24,12 +24,13 @@ about +z.
   below MIN_WALL. The yaw hub has the centre_hole_d hole through it, so the coxa horn's centre
   screw goes in last; the bracket itself slides onto the body along COXA_INSERT_DIR (the body's
   top plate has its own hub slot, open outward).
-- Bus cable: both STS3250 leads leave its plugs along a groove in the arm's servo-side face.
-  The coxa lead passes the spine and is tied to its inner face (zip-tie slot pairs above the
-  roof, where the spine's outer face is free: the clip points); the knee lead leaves through a
-  notch in the arm, outside the femur idler cheek's sweep. The groove (FEMUR_CABLE_GROOVE, R25)
-  holds the leads where they turn off the plugs, MIN_WALL inside the arm's outer face that the
-  femur's idler cheek passes; the plugs go on through the window once the STS3250 is seated.
+- Bus cable: the plugs go on through the arm's window once the STS3250 is seated, and both
+  leads turn off them inside the window, MIN_WALL inside the arm's outer face that the femur's
+  idler cheek passes (R25). Stock leads have plugs crimped on both ends, so they pass no closed
+  hole (R28): from the window a lay-in slot runs right through the arm and the spine, open on
+  their -y face and outside the femur cheek's sweep. The knee lead leaves it at
+  COXA_KNEE_CABLE_X; the coxa lead passes the spine and is tied to its inner face (zip-tie slot
+  pairs above the roof, where the spine's outer face is free: the clip points).
 
 Print pose: on the plate's outer face (+y). Every wall is a prism across y except the yaw
 joint's arms: their holes along z get teardrop roofs toward -y (print up) from
@@ -194,15 +195,15 @@ def build() -> BuiltPart:
     nut_loc = NutSlot(_frame(_at(hip, 0, 0, sf.nut_slot_in), away, tuple(-c for c in P.HIP_INSERT_DIR)))
     body -= nut_slot(x_end - x0 + _OVER).moved(nut_loc)
 
-    # bus cable: plug window in the arm, groove on its servo side out through the spine, notch
-    # for the knee lead, zip-tie slot pairs through the spine above the roof
+    # bus cable: plug window in the arm; from it a lay-in slot (R28: stock leads have plugs crimped
+    # on both ends) runs right through the arm and the spine, open on their -y face: the leads lay
+    # in sideways, the knee lead leaving it at COXA_KNEE_CABLE_X, all of it outside the femur
+    # cheek's sweep. Zip-tie slot pairs through the spine above the roof
     xc = _at(hip, *gf.cable_exit).X
     wx, wz = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
     body -= _box(xc - wx, xc + wx, yh(sf.arm_in + _OVER), yh(sf.arm_out - _OVER), -wz, wz)
     groove_floor, c = sf.arm_in - P.FEMUR_CABLE_GROOVE, P.BUS_CABLE_W / 2
-    body -= _box(x_spine - _OVER, xc - wx + _EPS, yh(groove_floor), yh(groove_floor + P.BUS_CABLE_W), -c, c)
-    n0, n1 = P.COXA_KNEE_CABLE_X
-    body -= _box(n0, n1, yh(groove_floor + P.BUS_CABLE_W), yh(sf.arm_out - _OVER), -c, c)
+    body -= _box(x_spine - _OVER, xc - wx + _EPS, yh(groove_floor + P.BUS_CABLE_W), yh(sf.arm_out - _OVER), -c, c)
     slot_w, slot_h, slot_off = P.FEMUR_TIE_SLOT
     for zt in P.COXA_TIE_Z:
         if not z_roof + slot_w / 2 < zt < z_horn_in - slot_w / 2:

@@ -251,17 +251,22 @@ FEMUR_BRIDGE_T = 4.0       # wall joining the hip cheeks, from x = PITCH_CLEVIS_
 FEMUR_HIP_BOX_END = 40.0   # x where the closed box joining the hip cheeks ends (MIN_WALL end wall)
 FEMUR_RIBS = (57.0, 69.0)  # beam rib start x, MIN_WALL thick. In the print pose the bottom flange
                            # bridges <= 17 mm between walls (bridge wall, hip box end wall, ribs)
-FEMUR_RIB_NOTCH = (7.0, 4.5)         # bus-cable notch in each rib at the web: height off the web, half-width
-FEMUR_CABLE_ENTRY = (44.0, 52.0, 4.0)  # web hole the bus cable enters by: x from, x to, half-height
-FEMUR_TIE_SLOTS = (64.5, 76.0)       # zip-tie slot pairs through the web (the clip points), centre x
+FEMUR_TIE_SLOTS = (64.5, 76.0)       # zip-tie slot pairs through the web (the clip points of the bus lead on the
+                                     # web's outer face, R28), centre x. The ribs and the web have no cable holes:
+                                     # stock leads have plugs crimped on both ends (R28 replaced the rib notches and
+                                     # the web entry hole of Task 7)
 FEMUR_TIE_SLOT = (2.0, 4.0, 6.5)     # slot width (x), height (z), centre offset from the axis (z);
                                      # the coxa bracket's slots use the same size and spread
 FEMUR_CABLE_GROOVE = 4.0   # bus-cable groove depth in a holder arm's servo-side face (femur knee, coxa bracket).
                            # R25: the lead turns off its plug (BUS_PLUG proud, BUS_LEAD_BEND_R) into it, so it runs
                            # 0.35 inside the floor; PITCH_ARM_T - 4 = MIN_WALL of arm stays outside it, between the
-                           # lead and the rider's idler cheek (was 2, which the bent lead would not fit)
-BUS_CABLE_W = 6.0          # square passage for the bus lead (3-wire, about 3.5 thick; estimate). It holds a BUS_LEAD
-                           # flat (two stacked in the coxa bracket's groove, R25)
+                           # lead and the rider's idler cheek (was 2, which the bent lead would not fit). In the coxa
+                           # bracket it runs right through the arm, outside the femur cheek's sweep (R28)
+BUS_CABLE_W = 6.0          # bus-lead slot width: BUS_PLUG[0] + 1, so a plug lays in sideways (R28); the groove and
+                           # slots hold a BUS_LEAD flat (two stacked in the coxa bracket's)
+FEMUR_GROOVE_CHAMFER = 2.0  # the femur knee groove's print-up side rises at PRINT_OVERHANG_DEG this far from its floor,
+                            # so its flat ceiling overhangs at most 5 mm off that chamfer (<= PRINT_TEARDROP_MIN_D)
+                            # and the lower case-screw counterbores keep MIN_WALL above it
 
 # --- Print pose (Task 7, R14) ---
 PRINT_OVERHANG_DEG = 45.0  # steepest unsupported overhang, from vertical
@@ -295,7 +300,7 @@ COXA_ARM_END_R = PITCH_HUB_D / 2 + MIN_WALL   # = 15: round end of the horn and 
 COXA_FLOOR_T = 4.0         # idler arm plate beyond its bearing boss, and the floor under the STS3250 (top at
                            # the stack's idler cheek face, z -13). The boss keeps the full PITCH_IDLER_CHEEK_T
 COXA_ROOF_T = MIN_WALL     # roof over the STS3250
-COXA_KNEE_CABLE_X = (52.0, 58.0)  # x span of the arm notch where the knee-bound bus lead leaves the groove:
+COXA_KNEE_CABLE_X = (52.0, 58.0)  # x span where the knee-bound bus lead leaves the arm's lay-in slot outward (R28):
                                   # >= 22 from the femur axis, clear of the femur idler cheek's sweep (r 18.4)
 COXA_TIE_Y = -12.0         # cable line of the clip points on the spine's inner face (the lead leaves the
                            # spine passage at y -17)
@@ -349,6 +354,11 @@ BUS_LEAD_BEND_R = 2.0         # centreline radius where a lead turns off its plu
                               # about one wire diameter)
 CABLE_LOOP_GAP = 1.0          # the slack loop keep-out (CABLE_LOOP_D) off the rider's idler cheek outer face
 COLLISION_VOL = 1.0           # mm^3: intersection volume above this is a collision (plan, Global Constraints)
+ROM_RESOLUTION_DEG = 0.5      # cad.leg.rom_report refines a coupled limit to this
+KNEE_MIN_AT_FEMUR_MIN = 34.5  # R27, measured (Task 10, cad.leg): with the femur at FEMUR_RANGE_DEG[0] the knee
+                              # folds only to this; below it the foot cap runs into the coxa bracket's yaw idler arm
+                              # under the yaw axis (the body is there too). Not a gait pose; the sim's per-joint
+                              # ranges can't express it
 
 # --- Assembly (R19) ---
 # Each rider slides onto its holder at its seated axial position: its hub enters the holder

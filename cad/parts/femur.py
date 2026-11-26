@@ -22,13 +22,16 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
   centre screw goes in last through the rider's hub. The femur slides onto the bracket along
   HIP_INSERT_DIR; its hip hub has the centre_hole_d hole through it. The knee plate's slot opens
   downward (KNEE_INSERT_DIR: the tibia slides on from below).
-- From there a U channel (top and bottom flanges, web on the -y face, ribs) carries the bus
-  cable from a web hole near the hip to the knee servo's connector, through a square passage in
-  the far-end wall and the arm. Zip-tie slot pairs in the web are the clip points. At the knee
-  (R25) the lead lies in a groove FEMUR_CABLE_GROOVE deep in the arm, under MIN_WALL of arm, and
-  turns off its plug inside the arm's window, so nothing of it reaches the arm's outer face that
-  the tibia's idler cheek passes 1.15 mm outside (cad.leg models and sweeps it). The plug goes
-  on through the window once the servo is seated: fitted first, it would ride into the arm.
+- From there a U channel (top and bottom flanges, web on the -y face, ribs) runs to the knee.
+  Bus cable (R25, R28; cad.leg models and sweeps it): stock leads have plugs crimped on both
+  ends, so the lead passes no closed hole. It lies on the web's outer face, tied through the
+  zip-tie slot pairs in the web (the clip points), crosses over the top flange into the
+  channel's last bay from its open +y side, and lays into a slot through the far-end wall, open
+  to +y. At the knee (R25) it lies in a groove FEMUR_CABLE_GROOVE deep in the arm, under MIN_WALL
+  of arm, laid from the servo cavity before the knee servo goes in, and turns off its plug inside
+  the arm's window, so nothing of it reaches the arm's outer face that the tibia's idler cheek
+  passes 1.15 mm outside. The plug goes on through the window once the servo is seated: fitted
+  first, it would ride into the arm.
 
 Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
 PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
@@ -176,6 +179,14 @@ def _xz_prism(pts: list[tuple[float, float]], y0: float, y1: float) -> Part:
     return Part(extrude(face, amount=hi - lo, dir=(0, 1, 0)).wrapped)
 
 
+def _yz_prism(pts: list[tuple[float, float]], x0: float, x1: float) -> Part:
+    """Polygon of (y, z) points extruded along x between x0 and x1."""
+    lo, hi = sorted((x0, x1))
+    area2 = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+    face = Polygon(*(pts if area2 > 0 else pts[::-1]), align=None).moved(_frame((lo, 0, 0), (1, 0, 0), (0, 1, 0)))
+    return Part(extrude(face, amount=hi - lo, dir=(1, 0, 0)).wrapped)
+
+
 def _overhang(r: float) -> tuple[tuple[float, float], tuple[float, float]]:
     """For a round edge of radius r: (sideways, along) offsets of the tangent point where the
     surface reaches PRINT_OVERHANG_DEG from vertical, and of the corner where that tangent meets
@@ -287,7 +298,8 @@ def build() -> BuiltPart:
     # seated; the lead turns off it into a groove FEMUR_CABLE_GROOVE deep in the arm's servo-side
     # face (R25: under MIN_WALL of arm, away from the tibia's idler cheek), which runs open to
     # the housing back, so no sliver of the case-screw pads is left beside it, and on through the
-    # far-end wall
+    # far-end wall. There it is a slot open to the +y side (R28: the lead, plugs crimped on both
+    # ends, lays in from the channel; the groove from the servo cavity, before the servo goes in)
     body -= hub_slot(sk, knee, P.KNEE_INSERT_DIR)
     r_slot = sk.plate_hole_d / 2
     t_end = math.sqrt(H ** 2 - (r_slot + T) ** 2)
@@ -295,10 +307,17 @@ def build() -> BuiltPart:
     xc = L - gk.cable_exit[0]
     wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
     body -= _box(xc - wx, xc + wx, yk(sk.arm_in + _OVER), yk(sk.arm_out - _OVER), -H - _OVER, wy)
+    # groove and slot section (y, z): BUS_CABLE_W tall at the floor, its print-up side (-z) rising
+    # at PRINT_OVERHANG_DEG by FEMUR_GROOVE_CHAMFER, so its flat ceiling overhangs only from there
     groove_floor = sk.arm_in - P.FEMUR_CABLE_GROOVE
     groove_top = max(groove_floor + P.BUS_CABLE_W, sk.back + _OVER)
-    body -= _box(x_far_out - _OVER, xc - wx + _EPS, yk(groove_floor), yk(groove_top),
-                 -P.BUS_CABLE_W / 2, P.BUS_CABLE_W / 2)
+    c, d = P.BUS_CABLE_W / 2, P.FEMUR_GROOVE_CHAMFER
+    y_fl, y_tp = yk(groove_floor), yk(groove_top)
+    step = math.copysign(d, y_tp - y_fl)                         # from the floor toward the servo
+    ceiling = [(y_tp, c), (y_tp, -c - d), (y_fl + step, -c - d)]
+    body -= _yz_prism(ceiling + [(y_fl, -c), (y_fl, c)], x_far_out - _OVER, xc - wx + _EPS)
+    y_open = y_hi + _OVER if y_fl > 0 else y_lo - _OVER          # the slot through the far-end wall opens to +y
+    body -= _yz_prism(ceiling + [(y_fl, -c), (y_open, -c), (y_open, c)], x_far_out - _OVER, x_far_in)
     for h in holes:
         body -= h
 
@@ -327,14 +346,10 @@ def build() -> BuiltPart:
     body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_y0, seat_y1)
     body -= _hole(P.PITCH_LIP_D / 2, yh(sh.lip_in + _EPS), yh(sh.idler_cheek_out - _OVER))
 
-    # --- channel: ribs with cable notches, cable entry hole, zip-tie slots ---
+    # --- channel: ribs; zip-tie slot pairs through the web, the clip points of the bus lead on
+    # the web's outer face (R28: it passes no closed hole, so the ribs and the web are whole) ---
     for x_r in P.FEMUR_RIBS:
-        rib = _box(x_r, x_r + T, y_lo + T - _EPS, y_hi, z_bot(x_r + T) + T - _EPS, H - T + _EPS)
-        nh, nw = P.FEMUR_RIB_NOTCH
-        notch = _box(x_r - _OVER, x_r + T + _OVER, y_lo + T - _OVER, y_lo + T + nh, -nw, nw)
-        body += rib - notch
-    x0, x1, ez = P.FEMUR_CABLE_ENTRY
-    body -= _box(x0, x1, y_lo - _OVER, y_lo + T + _OVER, -ez, ez)
+        body += _box(x_r, x_r + T, y_lo + T - _EPS, y_hi, z_bot(x_r + T) + T - _EPS, H - T + _EPS)
     slot_w, slot_h, slot_z = P.FEMUR_TIE_SLOT
     for xs in P.FEMUR_TIE_SLOTS:
         for s in (-1, 1):

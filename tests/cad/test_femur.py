@@ -259,22 +259,41 @@ def test_knee_nut_slot_is_captured_and_reachable(femur):
 
 def test_knee_lead_groove(femur):
     """R25: the knee bus lead turns off its plug (BUS_PLUG proud, BUS_LEAD_BEND_R) into a groove
-    FEMUR_CABLE_GROOVE deep in the arm's servo-side face that runs from the plug window through
-    the far-end wall. The lead lies inside its floor, MIN_WALL of arm stays outside it (where the
-    tibia's idler cheek passes), and it is open to the housing back (no sliver of pad left)."""
+    FEMUR_CABLE_GROOVE deep in the arm's servo-side face that runs from the plug window to the
+    far-end wall. The lead lies inside its floor, MIN_WALL of arm stays outside it (where the
+    tibia's idler cheek passes), and it is open to the housing back (no sliver of pad left).
+    R28: through the far-end wall it is a slot open to the +y side, BUS_CABLE_W wide, so the lead
+    (plugs crimped on both ends) lays in from the channel."""
     g, s, loc = P.STS3215_GEOM, femur_mod.pitch_stack(P.STS3215_GEOM), femur.datums["tibia_servo"]
     y = lambda z: _at(loc, 0, 0, z).Y                                    # noqa: E731
     floor = s.arm_in - P.FEMUR_CABLE_GROOVE
     lead_out = g.cable_exit[2] - P.BUS_PLUG[2] - P.BUS_LEAD_BEND_R - P.BUS_LEAD[1] / 2
     assert floor < lead_out                                              # the bent lead fits
     assert floor - s.arm_out >= P.MIN_WALL
+    assert P.BUS_CABLE_W > P.BUS_PLUG[0]                                 # a plug lays in sideways
     x_window = femur.datums["knee_cable"].X - P.BUS_PLUG_WINDOW[0] / 2
     x_wall = _at(loc, g.body[0] - g.shaft_from_end + P.SERVO_CLEAR + P.FEMUR_END_WALL_T / 2, 0, 0).X
     for x in (x_wall, 90.0, x_window - 0.5):
         assert not femur.solid.is_inside(Vector(x, y(floor + 0.2), 0)), x
         assert not femur.solid.is_inside(Vector(x, y(s.back - 0.5), 0)), x      # open to the housing back
+    for x in (90.0, x_window - 0.5):                                     # the arm keeps its skin
         assert femur.solid.is_inside(Vector(x, y(floor - 0.2), 0)), x
         assert femur.solid.is_inside(Vector(x, y(s.arm_out + 0.2), 0)), x
+    c = P.BUS_CABLE_W / 2
+    for yy in (y(floor - 0.2), y(s.arm_out + 0.2)):                      # the far-end wall's slot, open to +y
+        assert not femur.solid.is_inside(Vector(x_wall, yy, 0))
+        assert not femur.solid.is_inside(Vector(x_wall, yy, c - 0.2))
+        assert femur.solid.is_inside(Vector(x_wall, yy, c + 0.2))
+    # print-up side (-z): rises at PRINT_OVERHANG_DEG from the floor by FEMUR_GROOVE_CHAMFER, then flat,
+    # so the flat ceiling overhangs no more than PRINT_TEARDROP_MIN_D off the chamfer (to the housing back)
+    d, toward = P.FEMUR_GROOVE_CHAMFER, y(floor + 1.0) - y(floor)        # unit step from the floor toward the servo
+    for x in (x_wall, 90.0):
+        for k in (0.5, d - 0.5):
+            assert not femur.solid.is_inside(Vector(x, y(floor) + toward * k, -c - k + 0.2)), (x, k)
+            assert femur.solid.is_inside(Vector(x, y(floor) + toward * k, -c - k - 0.2)), (x, k)
+        assert not femur.solid.is_inside(Vector(x, y(s.back - 0.5), -c - d + 0.2)), x
+        assert femur.solid.is_inside(Vector(x, y(s.back - 0.5), -c - d - 0.2)), x
+    assert abs(y(s.back) - (y(floor) + toward * d)) <= P.PRINT_TEARDROP_MIN_D
 
 
 def test_knee_cavity_open_below(femur):
