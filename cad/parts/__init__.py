@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from cad.part import BuiltPart
 
-PART_COUNTS: dict[str, int] = {"femur": 6}   # copies printed per robot
+PART_COUNTS: dict[str, int] = {"femur": 6, "coxa_bracket": 6}   # copies printed per robot
 
 
 def build_all() -> dict[str, BuiltPart]:

@@ -219,7 +219,9 @@ PITCH_BACK_GAP = 3.0       # housing back (-body[2]) to the holder arm: room for
                            # boss (and the STEP's rear horn, hub at -35.3), the axle tip and the bus plugs
 PITCH_ARM_T = 6.0          # holder arm across the back (nut pocket 2.8 + 2.0 wall + margin)
 PITCH_CLEVIS_R = 20.0      # rider material between its cheeks stays this far from the joint axis;
-                           # the holder keeps inside PITCH_CLEVIS_R - 1 wherever the rider sweeps
+                           # the holder keeps inside PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR wherever the rider sweeps
+PITCH_CLEVIS_CLEAR = 1.0   # that running gap; the holder also keeps this far off the rider's flanks
+                           # (FEMUR_HALF_H) at the ends of its range
 BUS_PLUG_WINDOW = (9.0, 24.0)  # holder-arm window around a servo's cable_exit, servo x by y
                                # (connector pocket 5 x 20.2 plus the plugs; estimate)
 
@@ -243,10 +245,45 @@ FEMUR_RIBS = (57.0, 69.0)  # beam rib start x, MIN_WALL thick. In the print pose
 FEMUR_RIB_NOTCH = (7.0, 4.5)         # bus-cable notch in each rib at the web: height off the web, half-width
 FEMUR_CABLE_ENTRY = (44.0, 52.0, 4.0)  # web hole the bus cable enters by: x from, x to, half-height
 FEMUR_TIE_SLOTS = (64.5, 76.0)       # zip-tie slot pairs through the web (the clip points), centre x
-FEMUR_TIE_SLOT = (2.0, 4.0, 6.5)     # slot width (x), height (z), centre offset from the axis (z)
-FEMUR_CABLE_GROOVE = 2.0   # bus-cable groove depth in the knee arm's servo-side face
+FEMUR_TIE_SLOT = (2.0, 4.0, 6.5)     # slot width (x), height (z), centre offset from the axis (z);
+                                     # the coxa bracket's slots use the same size and spread
+FEMUR_CABLE_GROOVE = 2.0   # bus-cable groove depth in a holder arm's servo-side face (femur knee, coxa bracket)
 BUS_CABLE_W = 6.0          # square passage for the bus lead (3-wire, about 3.5 thick; estimate)
 
 # --- Print pose (Task 7, R14) ---
 PRINT_OVERHANG_DEG = 45.0  # steepest unsupported overhang, from vertical
 PRINT_TEARDROP_MIN_D = 6.0  # horizontal holes this size and up get a teardrop roof (bridged flat at r)
+
+# --- Coxa bracket (Task 8) ---
+# Coxa frame = leg frame at zero yaw: origin on the yaw axis at the femur-axis height, x out to
+# the femur axis, z up. The yaw joint is the pitch stack on end (pitch_stack(STS3215_GEOM),
+# servo z = coxa z): the coxa STS3215 stands horn up on the yaw axis. The body is its holder
+# (Task 11): the top plate lies on the housing top with the stack's plate hole round the
+# bracket's hub; the bottom plate (PITCH_ARM_T, PITCH_BACK_GAP below the housing) spans the
+# back and anchors the coxa idler axle, nut pocket opening toward the servo (Task 11 owns that M3
+# screw and nut). The bracket is the rider: a horn arm on the horn above the top plate, an idler
+# arm holding a 623 on that axle below the bottom plate, the axle head sitting in its lip. This
+# puts the idler arm's underside on BODY_FLOOR; body z: bottom plate -12..-6, its spacer boss
+# -13..-12, coxa housing -3..32, top plate 32..36, horn arm 37..42.
+COXA_SERVO_X_DIR = (-1.0, 0.0, 0.0)  # coxa STS3215 servo +x (toward its far end) at zero yaw: into the body
+COXA_SERVO_Z_DIR = (0.0, 0.0, 1.0)   # coxa STS3215 horn up
+COXA_SERVO_Z = (BODY_FLOOR + PITCH_IDLER_CHEEK_T + PITCH_AXIAL_GAP + PITCH_ARM_T + PITCH_BACK_GAP
+                + STS3215_GEOM.body[2])   # = 32: coxa STS3215 housing top (its servo-frame origin) above the
+                                          # femur axis; the yaw stack's idler cheek underside lands on BODY_FLOOR
+COXA_SPINE_T = 6.0         # the C's back joining the horn and idler arms; it is also the STS3250's far-end wall
+COXA_SPINE_BRACE = 8.0     # buttress on the spine's outer face above the roof: this much extra thickness at the
+                           # roof, tapering to nothing at the horn arm's top. Full width, so it prints off the bed
+                           # as a prism across y; the clip slots run through it
+COXA_SPINE_X = (COXA_LEN - (STS3250_GEOM.body[0] - STS3250_GEOM.shaft_from_end) - SERVO_CLEAR
+                - COXA_SPINE_T)   # = 38.48: spine inner face. Between the arms the body keeps inside
+                                  # r = COXA_SPINE_X - PITCH_AXIAL_GAP of the yaw axis wherever the spine swings
+COXA_ARM_END_R = PITCH_HUB_D / 2 + MIN_WALL   # = 15: round end of the horn and idler arms about the yaw axis
+COXA_FLOOR_T = 4.0         # idler arm plate beyond its bearing boss, and the floor under the STS3250 (top at
+                           # the stack's idler cheek face, z -13). The boss keeps the full PITCH_IDLER_CHEEK_T
+COXA_ROOF_T = MIN_WALL     # roof over the STS3250
+COXA_KNEE_CABLE_X = (52.0, 58.0)  # x span of the arm notch where the knee-bound bus lead leaves the groove:
+                                  # >= 22 from the femur axis, clear of the femur idler cheek's sweep (r 18.4)
+COXA_TIE_Y = -12.0         # cable line of the clip points on the spine's inner face (the lead leaves the
+                           # spine passage at y -17)
+COXA_TIE_Z = (20.0, 28.0)  # zip-tie slot pairs through the spine above the roof (the clip points), centre z;
+                           # slot size and spread from FEMUR_TIE_SLOT (slot width along the cable)
