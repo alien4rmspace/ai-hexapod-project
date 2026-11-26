@@ -256,8 +256,12 @@ FEMUR_CABLE_ENTRY = (44.0, 52.0, 4.0)  # web hole the bus cable enters by: x fro
 FEMUR_TIE_SLOTS = (64.5, 76.0)       # zip-tie slot pairs through the web (the clip points), centre x
 FEMUR_TIE_SLOT = (2.0, 4.0, 6.5)     # slot width (x), height (z), centre offset from the axis (z);
                                      # the coxa bracket's slots use the same size and spread
-FEMUR_CABLE_GROOVE = 2.0   # bus-cable groove depth in a holder arm's servo-side face (femur knee, coxa bracket)
-BUS_CABLE_W = 6.0          # square passage for the bus lead (3-wire, about 3.5 thick; estimate)
+FEMUR_CABLE_GROOVE = 4.0   # bus-cable groove depth in a holder arm's servo-side face (femur knee, coxa bracket).
+                           # R25: the lead turns off its plug (BUS_PLUG proud, BUS_LEAD_BEND_R) into it, so it runs
+                           # 0.35 inside the floor; PITCH_ARM_T - 4 = MIN_WALL of arm stays outside it, between the
+                           # lead and the rider's idler cheek (was 2, which the bent lead would not fit)
+BUS_CABLE_W = 6.0          # square passage for the bus lead (3-wire, about 3.5 thick; estimate). It holds a BUS_LEAD
+                           # flat (two stacked in the coxa bracket's groove, R25)
 
 # --- Print pose (Task 7, R14) ---
 PRINT_OVERHANG_DEG = 45.0  # steepest unsupported overhang, from vertical
@@ -331,6 +335,20 @@ TIBIA_CLIP_Z = -30.0       # cable clip: a zip-tie tunnel (FEMUR_TIE_SLOT width 
                            # idler wall's outer face, MIN_WALL bar outside it; centre z
 FOOT_CAP_WALL_MIN = 2.0    # TPU foot cap walls round its socket (Task 9 brief: >= 2 mm). Deliberate exception to
                            # MIN_WALL, which is for PETG: the cap is TPU and is sized by FOOT_R round the spigot
+
+# --- Bus cable and the leg sweep (Task 10, R25) ---
+# Keep-out envelopes for the daisy-chained bus (cad.leg): a plug on each servo connector, the leads
+# along the leg, a slack loop beside each pitch joint. None of these are measured.
+BUS_PLUG = (5.0, 10.1, 6.0)   # one 3-pin bus plug, servo frame: across the connector pocket (x), along it (y; two
+                              # side by side fill the 20.2 pocket from cable_exit), proud of the pocket's mouth along
+                              # -z, the lead's strain relief included. ESTIMATE, unmeasured: a 2.5 mm pitch crimp
+                              # housing (Molex 5264 style), about 7.5 long with 1.5 of it in the pocket
+BUS_LEAD = (4.2, 1.5)         # flat 3-wire bus lead, width x thickness: three ~1.4 mm 24 AWG wires side by side
+                              # (estimate)
+BUS_LEAD_BEND_R = 2.0         # centreline radius where a lead turns off its plug's rear (estimate: inner radius
+                              # about one wire diameter)
+CABLE_LOOP_GAP = 1.0          # the slack loop keep-out (CABLE_LOOP_D) off the rider's idler cheek outer face
+COLLISION_VOL = 1.0           # mm^3: intersection volume above this is a collision (plan, Global Constraints)
 
 # --- Assembly (R19) ---
 # Each rider slides onto its holder at its seated axial position: its hub enters the holder

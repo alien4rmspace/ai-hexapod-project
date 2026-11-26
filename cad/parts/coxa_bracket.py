@@ -27,7 +27,9 @@ about +z.
 - Bus cable: both STS3250 leads leave its plugs along a groove in the arm's servo-side face.
   The coxa lead passes the spine and is tied to its inner face (zip-tie slot pairs above the
   roof, where the spine's outer face is free: the clip points); the knee lead leaves through a
-  notch in the arm, outside the femur idler cheek's sweep.
+  notch in the arm, outside the femur idler cheek's sweep. The groove (FEMUR_CABLE_GROOVE, R25)
+  holds the leads where they turn off the plugs, MIN_WALL inside the arm's outer face that the
+  femur's idler cheek passes; the plugs go on through the window once the STS3250 is seated.
 
 Print pose: on the plate's outer face (+y). Every wall is a prism across y except the yaw
 joint's arms: their holes along z get teardrop roofs toward -y (print up) from

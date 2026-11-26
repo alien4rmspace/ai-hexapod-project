@@ -257,6 +257,26 @@ def test_knee_nut_slot_is_captured_and_reachable(femur):
     assert (path & servo).volume < 0.01
 
 
+def test_knee_lead_groove(femur):
+    """R25: the knee bus lead turns off its plug (BUS_PLUG proud, BUS_LEAD_BEND_R) into a groove
+    FEMUR_CABLE_GROOVE deep in the arm's servo-side face that runs from the plug window through
+    the far-end wall. The lead lies inside its floor, MIN_WALL of arm stays outside it (where the
+    tibia's idler cheek passes), and it is open to the housing back (no sliver of pad left)."""
+    g, s, loc = P.STS3215_GEOM, femur_mod.pitch_stack(P.STS3215_GEOM), femur.datums["tibia_servo"]
+    y = lambda z: _at(loc, 0, 0, z).Y                                    # noqa: E731
+    floor = s.arm_in - P.FEMUR_CABLE_GROOVE
+    lead_out = g.cable_exit[2] - P.BUS_PLUG[2] - P.BUS_LEAD_BEND_R - P.BUS_LEAD[1] / 2
+    assert floor < lead_out                                              # the bent lead fits
+    assert floor - s.arm_out >= P.MIN_WALL
+    x_window = femur.datums["knee_cable"].X - P.BUS_PLUG_WINDOW[0] / 2
+    x_wall = _at(loc, g.body[0] - g.shaft_from_end + P.SERVO_CLEAR + P.FEMUR_END_WALL_T / 2, 0, 0).X
+    for x in (x_wall, 90.0, x_window - 0.5):
+        assert not femur.solid.is_inside(Vector(x, y(floor + 0.2), 0)), x
+        assert not femur.solid.is_inside(Vector(x, y(s.back - 0.5), 0)), x      # open to the housing back
+        assert femur.solid.is_inside(Vector(x, y(floor - 0.2), 0)), x
+        assert femur.solid.is_inside(Vector(x, y(s.arm_out + 0.2), 0)), x
+
+
 def test_knee_cavity_open_below(femur):
     """Nothing spans between the knee plates under the servo (it slides in from +x, the tibia folds there)."""
     for y in (-15.0, 0.0, 10.0):

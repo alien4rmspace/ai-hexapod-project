@@ -24,7 +24,11 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
   downward (KNEE_INSERT_DIR: the tibia slides on from below).
 - From there a U channel (top and bottom flanges, web on the -y face, ribs) carries the bus
   cable from a web hole near the hip to the knee servo's connector, through a square passage in
-  the far-end wall and the arm. Zip-tie slot pairs in the web are the clip points.
+  the far-end wall and the arm. Zip-tie slot pairs in the web are the clip points. At the knee
+  (R25) the lead lies in a groove FEMUR_CABLE_GROOVE deep in the arm, under MIN_WALL of arm, and
+  turns off its plug inside the arm's window, so nothing of it reaches the arm's outer face that
+  the tibia's idler cheek passes 1.15 mm outside (cad.leg models and sweeps it). The plug goes
+  on through the window once the servo is seated: fitted first, it would ride into the arm.
 
 Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
 PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
@@ -279,8 +283,11 @@ def build() -> BuiltPart:
 
     # hub slot in the plate, open downward for the tibia (R19; in print it opens upward). Past
     # the point where the round end's prong beside it would drop below MIN_WALL, the prong ends
-    # square. Bus-plug window in the arm (open below); square cable passage from the window
-    # along the arm's servo-side face (a groove) and through the far-end wall
+    # square. Bus-plug window in the arm (open below), where the plug goes on with the servo
+    # seated; the lead turns off it into a groove FEMUR_CABLE_GROOVE deep in the arm's servo-side
+    # face (R25: under MIN_WALL of arm, away from the tibia's idler cheek), which runs open to
+    # the housing back, so no sliver of the case-screw pads is left beside it, and on through the
+    # far-end wall
     body -= hub_slot(sk, knee, P.KNEE_INSERT_DIR)
     r_slot = sk.plate_hole_d / 2
     t_end = math.sqrt(H ** 2 - (r_slot + T) ** 2)
@@ -289,7 +296,8 @@ def build() -> BuiltPart:
     wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
     body -= _box(xc - wx, xc + wx, yk(sk.arm_in + _OVER), yk(sk.arm_out - _OVER), -H - _OVER, wy)
     groove_floor = sk.arm_in - P.FEMUR_CABLE_GROOVE
-    body -= _box(x_far_out - _OVER, xc - wx + _EPS, yk(groove_floor), yk(groove_floor + P.BUS_CABLE_W),
+    groove_top = max(groove_floor + P.BUS_CABLE_W, sk.back + _OVER)
+    body -= _box(x_far_out - _OVER, xc - wx + _EPS, yk(groove_floor), yk(groove_top),
                  -P.BUS_CABLE_W / 2, P.BUS_CABLE_W / 2)
     for h in holes:
         body -= h
