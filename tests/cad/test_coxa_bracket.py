@@ -5,7 +5,7 @@ from build123d import Align, Box, Cylinder, Location, Vector
 
 from cad import params as P
 from cad import vendor_parts
-from cad.fasteners import nut_wall_violations, screw_length
+from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from tests.cad.paths import housing_and_horn, path_overlaps, servo_without_centre_screw
@@ -154,10 +154,10 @@ def test_coxa_bearing_seat(bracket):
     assert not bracket.solid.is_inside(c)
     assert bracket.solid.is_inside(c + Vector(P.BRG_OD / 2 + 1.5, 0, 0))
     r = (P.PITCH_LIP_D / 2 + (P.BRG_OD + P.FIT_PRESS) / 2) / 2       # in the lip ring
-    for z in (s.axle_head - 0.2, s.idler_cheek_out + 0.2):
+    for z in (s.lip_in - 0.2, s.idler_cheek_out + 0.2):
         assert bracket.solid.is_inside(_at(servo, r, 0, z))
         assert not bracket.solid.is_inside(_at(servo, 0, 0, z))       # the lip hole
-    assert not bracket.solid.is_inside(_at(servo, r, 0, s.axle_head + 0.2))   # the seat
+    assert not bracket.solid.is_inside(_at(servo, r, 0, s.lip_in + 0.2))     # the seat
     assert not bracket.solid.is_inside(_at(servo, r, 0, s.idler_cheek_in + 0.2))  # open toward the plate
 
 
@@ -206,6 +206,26 @@ def test_femur_axle(bracket):
     assert bracket.solid.is_inside(_at(head, 0, 2.5, along - P.M3_NUT_DEPTH - 1.0))
 
 
+def test_femur_nut_slot_is_captured_and_reachable(bracket):
+    """R21: the femur-axle nut sits in a slot captured on both faces; its channel runs out of the
+    arm's near end clear of the STS3250, so the nut goes in with the servo fitted and can't be
+    pushed out by the screw."""
+    nut = bracket.nut_pockets[0]
+    assert isinstance(nut, NutSlot)
+    d, w = P.M3_NUT_DEPTH, P.M3_NUT_WALL
+    r = (P.M3_CLEAR / 2 + P.M3_NUT_AF / 2) / 2                           # between bolt hole and flats
+    for z in (-w / 2, d + w / 2):                                        # both faces
+        for y in (-r, r):
+            assert bracket.solid.is_inside(_at(nut, 0, y, z))
+    assert not bracket.solid.is_inside(_at(nut, 0, r, d / 2))            # the slot
+    reach = bracket.solid.bounding_box().max.X - P.COXA_LEN
+    for x in (3.0, 6.0, reach - 0.3):                                    # channel open to the near end
+        assert not bracket.solid.is_inside(_at(nut, x, 0, d / 2))
+    path = Box(3 * P.PITCH_CLEVIS_R, P.M3_NUT_AF, d, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(nut)
+    servo = vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"])
+    assert (path & servo).volume < 0.01
+
+
 def test_plate_hole_passes_the_femur_hub(bracket):
     s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), bracket.datums["femur_servo"]
     for z in (0.2, s.plate_out - 0.2):
@@ -230,21 +250,25 @@ def test_hip_plate_slot_opens_toward_the_femur(bracket):
         assert not bracket.solid.is_inside(axis - d * (t_end + 0.5) + side * (sgn * (r_hole + 1.5)))
 
 
-def test_femur_insertion_path_is_clear(bracket):
-    """R19 (a): the femur, at HIP_INSERT_FEMUR_DEG, slides along HIP_INSERT_DIR from clear of the
-    bracket to seated without touching the bracket or the STS3250 (housing and horn; the horn's
-    centre screw goes in last)."""
+@pytest.mark.parametrize("shift", [-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2])
+def test_femur_insertion_path_is_clear(bracket, shift):
+    """R19 (a), R22: the femur, at HIP_INSERT_FEMUR_DEG, slides along HIP_INSERT_DIR from clear of
+    the bracket to seated without touching the bracket or the STS3250 (housing and horn; the horn's
+    centre screw goes in last), anywhere in its axial play: shifted half of PITCH_ASSY_CLEAR either
+    way along the femur axis."""
     femur = femur_mod.build().solid.moved(
-        Location((P.COXA_LEN, 0, 0)) * Location((0, 0, 0), (0, -P.HIP_INSERT_FEMUR_DEG, 0)))
+        Location((P.COXA_LEN, shift, 0)) * Location((0, 0, 0), (0, -P.HIP_INSERT_FEMUR_DEG, 0)))
     servo = housing_and_horn(vendor_parts.load("sts3250").solid, P.STS3250_GEOM)
     assert path_overlaps(femur, [bracket.solid, servo.moved(bracket.datums["femur_servo"])],
                          P.HIP_INSERT_DIR) == []
 
 
-def test_bracket_insertion_path_is_clear(bracket):
-    """R19, the contract Task 11 builds to: at zero yaw the bracket slides along COXA_INSERT_DIR onto
-    body-plate stand-ins from the yaw stack (top plate with its hub hole slotted by `hub_slot`,
-    bottom plate with the spacer boss) and the coxa STS3215 (horn on, centre screw not yet in)."""
+@pytest.mark.parametrize("shift", [-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2])
+def test_bracket_insertion_path_is_clear(bracket, shift):
+    """R19, R22, the contract Task 11 builds to: at zero yaw the bracket slides along COXA_INSERT_DIR
+    onto body-plate stand-ins from the yaw stack (top plate with its hub hole slotted by `hub_slot`,
+    bottom plate with the spacer boss) and the coxa STS3215 (horn on, centre screw not yet in),
+    anywhere in its axial play: shifted half of PITCH_ASSY_CLEAR either way along the yaw axis."""
     g, s = P.STS3215_GEOM, femur_mod.pitch_stack(P.STS3215_GEOM)
     loc = bracket.datums["coxa_servo"]
     z = lambda v: P.COXA_SERVO_Z + v                                 # noqa: E731
@@ -254,9 +278,10 @@ def test_bracket_insertion_path_is_clear(bracket):
         return Cylinder(rad, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
 
     top = disc(r, z(0), z(s.plate_out)) - femur_mod.hub_slot(s, loc, P.COXA_INSERT_DIR, reach=r + 1.0)
-    bottom = disc(r, z(s.arm_out), z(s.arm_in)) + disc(P.PITCH_SPACER_D / 2, z(s.idler_cheek_in), z(s.arm_out))
+    bottom = disc(r, z(s.arm_out), z(s.arm_in)) + disc(P.PITCH_SPACER_D / 2, z(s.boss_end), z(s.arm_out))
     servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, g).moved(loc)
-    assert path_overlaps(bracket.solid, [top, bottom, servo], P.COXA_INSERT_DIR) == []
+    rider = bracket.solid.moved(Location((0, 0, shift)))
+    assert path_overlaps(rider, [top, bottom, servo], P.COXA_INSERT_DIR) == []
 
 
 def test_case_screw_counterbores_keep_min_wall(bracket):

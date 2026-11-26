@@ -68,6 +68,6 @@ def rider_stand_in(s, direction: tuple[float, float], half_h: float = P.FEMUR_HA
 
     rider = cheek(s.horn_cheek_in, s.horn_cheek_out) + cheek(s.idler_cheek_out, s.idler_cheek_in)
     rider += slab(s.idler_cheek_out, s.horn_cheek_out, P.PITCH_CLEVIS_R, reach)
-    hub = Cylinder(s.hub_d / 2, s.horn_cheek_in - s.horn_face, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    rider += hub.moved(Location((0, 0, s.horn_face)))
+    hub = Cylinder(s.hub_d / 2, s.horn_cheek_in - s.hub_face, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    rider += hub.moved(Location((0, 0, s.hub_face)))
     return Part(rider.moved(Location((0, 0, 0), (0, 0, ang))).wrapped)

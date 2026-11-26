@@ -14,7 +14,7 @@ def screw_length(grip: float) -> int:
     """Smallest stocked M3 length that spans grip + nut + protrusion."""
     need = grip + P.M3_NUT_H + P.M3_PROTRUDE
     for n in P.M3_LENGTHS:
-        if n >= need:
+        if n >= need - 1e-6:    # float noise in stack sums (not a dimension)
             return n
     raise ValueError(f"no stocked M3 screw reaches {need:.1f} mm")
 
@@ -56,13 +56,29 @@ def nut_slot(length: float) -> Part:
     return Part((pocket + chan).wrapped)
 
 
+class NutSlot(Location):
+    """Marks a side-loaded nut slot (R21) where a part lists its nut pockets. Same z sense as a
+    pocket: origin on the slot's face toward the bolt's free end, +z through the slot toward the
+    head, the nut bearing on the far face (z = M3_NUT_DEPTH); +x along the channel to its opening.
+    The cutter is `nut_slot(length).moved(slot)`; the nut is captured on both faces."""
+
+
 def nut_wall_violations(solid: Part, pockets: list[Location]) -> list[int]:
-    """Indices of pockets with < M3_NUT_WALL of material around them (open face ignored)."""
+    """Indices of pockets with < M3_NUT_WALL of material around them. A plain pocket's open face
+    (z = 0) is ignored; a NutSlot must have the wall on both faces and beside its channel, which
+    alone is open. The coaxial bolt hole is ignored."""
+    w, d = P.M3_NUT_WALL, P.M3_NUT_DEPTH
     bad = []
     for i, loc in enumerate(pockets):
-        grown = _hex(P.M3_NUT_AF + 2 * P.M3_NUT_WALL, P.M3_NUT_DEPTH + P.M3_NUT_WALL).moved(loc)
-        bolt = _cyl(P.M3_CLEAR, P.M3_NUT_DEPTH + P.M3_NUT_WALL).moved(loc)  # coaxial bolt hole
-        missing = grown - nut_pocket().moved(loc) - bolt - solid
+        if isinstance(loc, NutSlot):
+            grown = _hex(P.M3_NUT_AF + 2 * w, d + 2 * w, corners_on_y=False, z0=-w).moved(loc)
+            bolt = _cyl(P.M3_CLEAR, d + 2 * w).moved(loc * Location((0, 0, -w)))
+            cut = nut_slot(P.M3_NUT_AF + 2 * w).moved(loc)     # pocket and channel, out past the grown hex
+        else:
+            grown = _hex(P.M3_NUT_AF + 2 * w, d + w).moved(loc)
+            bolt = _cyl(P.M3_CLEAR, d + w).moved(loc)
+            cut = nut_pocket().moved(loc)
+        missing = grown - cut - bolt - solid
         if missing.volume >= 0.01:
             bad.append(i)
     return bad

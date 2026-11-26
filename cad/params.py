@@ -37,8 +37,8 @@ BRG_ID, BRG_OD, BRG_W = 3.0, 10.0, 4.0   # bore, outer diameter, width
 # --- Fasteners and fits (brief section 7) ---
 M3_CLEAR = 3.4             # M3 clearance hole diameter
 M3_NUT_AF = 5.8            # nut pocket across flats
-M3_NUT_DEPTH = 2.8         # nut pocket depth
-M3_NUT_WALL = 2.0          # wall left behind a nut pocket
+M3_NUT_DEPTH = 2.8         # nut pocket depth; a side-loaded nut slot's thickness (>= M3_NUT_H + FIT_SLIP)
+M3_NUT_WALL = 2.0          # wall left behind a nut pocket; on both faces of a nut slot
 M3_NUT_H = 2.4             # nut height
 M3_HEAD_D = 5.5            # screw head diameter
 M3_HEAD_H = 3.0            # screw head height
@@ -182,7 +182,7 @@ VENDOR: dict[str, VendorSpec] = {
 # along the servo's +z (out of the shaft). The servo's holder (coxa bracket at the hip, femur at
 # the knee) has a plate on the housing top with a hole around the horn, slotted toward where the
 # rider comes from (R19, the Assembly section), and an arm across the housing back that anchors
-# the M3 idler axle (its nut pocket opens toward the servo). The rider (femur at the hip, tibia at
+# the M3 idler axle (its nut in a side-loaded slot inside the arm, R21). The rider (femur at the hip, tibia at
 # the knee) bolts a horn cheek to the horn through a hub that passes the plate's hole, and runs an
 # idler cheek on a 623 bearing on that axle. The screw head sits on the bearing's inner race; the
 # holder owns the screw and nut. The yaw joint (coxa bracket on the body) uses the same stack.
@@ -207,6 +207,10 @@ PITCH_PLATE_T = 4.0        # holder plate on the housing top, servo z 0 .. 4
 PITCH_HUB_D = 24.0         # rider hub on the horn face: horn_bolt_circle 14 + HORN_SCREW_CLEAR 3.4
                            # + 2 MIN_WALL = 23.4, rounded up; overhangs the 20 mm horn
 PITCH_HORN_CLEAR = 0.5     # radial gap from the rider's hub (and the horn) to the holder plate's hole
+PITCH_ASSY_CLEAR = 0.3     # rider's axial play when slid on (R22), modelled mid-play: half of it stands the hub
+                           # face off the horn face, half stands the idler cheek (bearing flush) off the holder's
+                           # spacer boss. The axle screw draws the inner race onto the boss, leaving the hub the
+                           # whole play off the horn; the horn screws, tightened after the axle, close it
 PITCH_AXIAL_GAP = 1.0      # running gap between holder and rider faces; also the height of the
                            # holder's spacer boss under the bearing's inner race
 PITCH_SPACER_D = 5.0       # that spacer boss: bears on the 623 inner race only. Deliberate MIN_WALL
@@ -219,7 +223,8 @@ PITCH_LIP_D = 7.0          # hole in that lip: passes the axle screw head (it si
                            # retains the outer race
 PITCH_BACK_GAP = 3.0       # housing back (-body[2]) to the holder arm: room for the STS3215's rear
                            # boss (and the STEP's rear horn, hub at -35.3), the axle tip and the bus plugs
-PITCH_ARM_T = 6.0          # holder arm across the back (nut pocket 2.8 + 2.0 wall + margin)
+PITCH_ARM_T = 7.0          # holder arm across the back (R21): a side-loaded nut slot M3_NUT_DEPTH thick
+                           # (>= M3_NUT_H + FIT_SLIP) captured by M3_NUT_WALL on each face = 6.8, rounded up
 PITCH_CLEVIS_R = 20.0      # rider material between its cheeks stays this far from the joint axis;
                            # the holder keeps inside PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR wherever the rider sweeps
 PITCH_CLEVIS_CLEAR = 1.0   # that running gap; the holder also keeps this far off the rider's flanks
@@ -262,15 +267,16 @@ PRINT_TEARDROP_MIN_D = 6.0  # horizontal holes this size and up get a teardrop r
 # servo z = coxa z): the coxa STS3215 stands horn up on the yaw axis. The body is its holder
 # (Task 11): the top plate lies on the housing top with the stack's plate hole round the
 # bracket's hub; the bottom plate (PITCH_ARM_T, PITCH_BACK_GAP below the housing) spans the
-# back and anchors the coxa idler axle, nut pocket opening toward the servo (Task 11 owns that M3
+# back and anchors the coxa idler axle, its nut in a side-loaded slot (R21; Task 11 owns that M3
 # screw and nut). The bracket is the rider: a horn arm on the horn above the top plate, an idler
 # arm holding a 623 on that axle below the bottom plate, the axle head sitting in its lip. This
-# puts the idler arm's underside on BODY_FLOOR; body z: bottom plate -12..-6, its spacer boss
-# -13..-12, coxa housing -3..32, top plate 32..36, horn arm 37..42.
+# puts the idler arm's underside on BODY_FLOOR (bracket modelled mid-way through its PITCH_ASSY_CLEAR
+# of play); body z: bottom plate -11.85..-4.85, its spacer boss -12.85..-11.85, coxa housing
+# -1.85..33.15, top plate 33.15..37.15, horn arm 38.15..43.15.
 COXA_SERVO_X_DIR = (-1.0, 0.0, 0.0)  # coxa STS3215 servo +x (toward its far end) at zero yaw: into the body
 COXA_SERVO_Z_DIR = (0.0, 0.0, 1.0)   # coxa STS3215 horn up
-COXA_SERVO_Z = (BODY_FLOOR + PITCH_IDLER_CHEEK_T + PITCH_AXIAL_GAP + PITCH_ARM_T + PITCH_BACK_GAP
-                + STS3215_GEOM.body[2])   # = 32: coxa STS3215 housing top (its servo-frame origin) above the
+COXA_SERVO_Z = (BODY_FLOOR + PITCH_IDLER_CHEEK_T + PITCH_ASSY_CLEAR / 2 + PITCH_AXIAL_GAP + PITCH_ARM_T
+                + PITCH_BACK_GAP + STS3215_GEOM.body[2])   # = 33.15: coxa STS3215 housing top (its servo-frame origin) above the
                                           # femur axis; the yaw stack's idler cheek underside lands on BODY_FLOOR
 COXA_SPINE_T = 6.0         # the C's back joining the horn and idler arms; it is also the STS3250's far-end wall
 COXA_SPINE_BRACE = 8.0     # buttress on the spine's outer face above the roof: this much extra thickness at the

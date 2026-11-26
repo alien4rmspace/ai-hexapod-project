@@ -11,7 +11,8 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
 - Knee, femur = holder: a box around the STS3215 (plate on the horn side, arm across the back,
   top plate, far-end wall), open below and at the near end so the servo slides in from +x
   before its horn goes on. The arm carries the knee idler axle: the femur's M3 screw, head on
-  the tibia bearing's inner race, nut captive in a pocket on the arm's servo side. Four
+  the tibia bearing's inner race, nut in a side-loaded slot inside the arm (R21, captured on
+  both faces, its channel open downward so it goes in with the servo fitted). Four
   supplied case screws (the far-end pair on each face) sit in pads that grow from the top plate.
 - At both joints the holder is centred on the leg plane (y = 0), so the femur is symmetric at
   the knee and the hip clevis straddles the STS3250 and its bracket. A closed box joins the two
@@ -28,7 +29,7 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
 Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
 PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
 their radius; the round ends of the hip cheeks and the knee box meet the bed through
-PRINT_OVERHANG_DEG fills. The horn hub, standing 3.3 mm off its cheek, is the one short
+PRINT_OVERHANG_DEG fills. The horn hub, standing 3.15 mm off its cheek, is the one short
 overhang left. The knee plate's hub slot opens upward in the print.
 """
 from __future__ import annotations
@@ -41,7 +42,7 @@ from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Polygon
 
 from cad import params as P
 from cad import vendor_parts
-from cad.fasteners import bearing_seat, clearance_hole, counterbore, nut_pocket, screw_length
+from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
 from cad.part import BuiltPart
 
 _EPS = 0.01    # cutter overlap for clean booleans (not a part dimension)
@@ -50,20 +51,25 @@ _UP = -1.0     # femur z of "up" in the print pose: the femur prints on its +z f
 
 
 class PitchStack(NamedTuple):
-    """Axial positions of a pitch joint in the servo frame (z, mm; +z out of the shaft)."""
-    horn_face: float        # horn top: the rider's hub sits on it
+    """Axial positions of a pitch joint in the servo frame (z, mm; +z out of the shaft). The rider
+    is modelled mid-way through its PITCH_ASSY_CLEAR of axial play (R22)."""
+    horn_face: float        # horn top: the rider's hub closes onto it when the horn screws are tightened
+    hub_face: float         # rider's hub face, PITCH_ASSY_CLEAR / 2 off the horn face
     plate_out: float        # holder plate spans 0 .. plate_out on the housing top
     horn_cheek_in: float    # rider horn cheek
     horn_cheek_out: float
     back: float             # housing back face
-    arm_in: float           # holder arm across the back; its nut pocket opens here, toward the servo
-    arm_out: float          # the holder's spacer boss stands from here to idler_cheek_in
-    idler_cheek_in: float   # rider idler cheek; the bearing's inner face is flush with it
+    arm_in: float           # holder arm across the back, its face toward the servo
+    nut_slot_in: float      # the arm's side-loaded nut slot (R21): its face toward the servo ...
+    nut_seat: float         # ... to its face toward the rider, which the nut bears on
+    arm_out: float          # the holder's spacer boss stands from here to boss_end
+    boss_end: float         # spacer boss end: the 623's inner race is clamped on it
+    idler_cheek_in: float   # rider idler cheek, PITCH_ASSY_CLEAR / 2 off boss_end; the bearing's inner face is flush
     bearing_centre: float
-    axle_head: float        # bearing outer face: the axle screw's head seat
+    lip_in: float           # bearing's outer face: the cheek's MIN_WALL lip starts here
+    axle_head: float        # the axle screw's head seat once clamped (inner race on the boss)
     idler_cheek_out: float
-    nut_seat: float         # bottom of the holder's nut pocket
-    hub_d: float            # rider hub, horn_face .. horn_cheek_in
+    hub_d: float            # rider hub, hub_face .. horn_cheek_in
     plate_hole_d: float     # hub hole in the holder plate that the hub (and the horn) pass; slotted
                             # at that width toward where the rider comes from (`hub_slot`, R19)
     centre_hole_d: float    # through the rider's hub and horn cheek: the horn's centre screw goes in last
@@ -83,17 +89,23 @@ def pitch_stack(g: P.ServoGeom) -> PitchStack:
     need = g.horn_bolt_circle + P.HORN_SCREW_CLEAR + 2 * P.MIN_WALL
     if P.PITCH_HUB_D < need:
         raise ValueError(f"PITCH_HUB_D {P.PITCH_HUB_D} leaves under MIN_WALL round the horn screws (need {need})")
+    slot_wall = (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2          # nut slot centred in the arm
+    if slot_wall < P.M3_NUT_WALL:
+        raise ValueError(f"PITCH_ARM_T {P.PITCH_ARM_T} leaves under M3_NUT_WALL on the nut slot's faces")
+    half = P.PITCH_ASSY_CLEAR / 2
     horn_in = P.PITCH_PLATE_T + P.PITCH_AXIAL_GAP
     back = -g.body[2]
     arm_in = back - P.PITCH_BACK_GAP
     arm_out = arm_in - P.PITCH_ARM_T
-    idler_in = arm_out - P.PITCH_AXIAL_GAP
+    boss_end = arm_out - P.PITCH_AXIAL_GAP
+    idler_in = boss_end - half
     return PitchStack(
-        horn_face=g.horn_h, plate_out=P.PITCH_PLATE_T,
+        horn_face=g.horn_h, hub_face=g.horn_h + half, plate_out=P.PITCH_PLATE_T,
         horn_cheek_in=horn_in, horn_cheek_out=horn_in + P.PITCH_CHEEK_T,
-        back=back, arm_in=arm_in, arm_out=arm_out,
-        idler_cheek_in=idler_in, bearing_centre=idler_in - P.BRG_W / 2, axle_head=idler_in - P.BRG_W,
-        idler_cheek_out=idler_in - P.PITCH_IDLER_CHEEK_T, nut_seat=arm_in - P.M3_NUT_DEPTH,
+        back=back, arm_in=arm_in, nut_slot_in=arm_in - slot_wall,
+        nut_seat=arm_in - slot_wall - P.M3_NUT_DEPTH, arm_out=arm_out, boss_end=boss_end,
+        idler_cheek_in=idler_in, bearing_centre=idler_in - P.BRG_W / 2, lip_in=idler_in - P.BRG_W,
+        axle_head=boss_end - P.BRG_W, idler_cheek_out=idler_in - P.PITCH_IDLER_CHEEK_T,
         hub_d=P.PITCH_HUB_D, plate_hole_d=max(P.PITCH_HUB_D, g.horn_d) + 2 * P.PITCH_HORN_CLEAR,
         centre_hole_d=P.HORN_CENTRE_HOLE_D,
     )
@@ -233,7 +245,7 @@ def build() -> BuiltPart:
 
     body = cheek(yh(sh.idler_cheek_out), yh(sh.idler_cheek_in))
     body += cheek(yh(sh.horn_cheek_in), yh(sh.horn_cheek_out))
-    body += _ycyl(sh.hub_d / 2, yh(gh.horn_h), yh(sh.horn_cheek_in))
+    body += _ycyl(sh.hub_d / 2, yh(sh.hub_face), yh(sh.horn_cheek_in))
     body += _box(R, hip_end, hip_lo, hip_hi, -H, H)
     body -= _box(R + P.FEMUR_BRIDGE_T, hip_end - T, hip_in_lo, hip_in_hi, -H + T, H - T)
 
@@ -282,13 +294,14 @@ def build() -> BuiltPart:
     for h in holes:
         body -= h
 
-    # knee idler axle: spacer boss under the tibia bearing's inner race, bolt hole, nut pocket
-    body += _ycyl(P.PITCH_SPACER_D / 2, yk(sk.arm_out), yk(sk.idler_cheek_in), x=L)
+    # knee idler axle: spacer boss under the tibia bearing's inner race, bolt hole, nut slot
+    body += _ycyl(P.PITCH_SPACER_D / 2, yk(sk.arm_out), yk(sk.boss_end), x=L)
     toward_servo, away = (0.0, float(zk), 0.0), (0.0, -float(zk), 0.0)
     depth = sk.arm_in - sk.idler_cheek_in
     body -= clearance_hole(depth + 2 * _EPS).moved(_frame(_at(knee, 0, 0, sk.idler_cheek_in - _EPS), toward_servo))
-    nut_loc = _frame(_at(knee, 0, 0, sk.arm_in), away)
-    body -= nut_pocket().moved(nut_loc)
+    # side-loaded nut slot (R21), its channel opening downward where the tibia comes from
+    nut_loc = NutSlot(_frame(_at(knee, 0, 0, sk.nut_slot_in), away, tuple(-c for c in P.KNEE_INSERT_DIR)))
+    body -= nut_slot(H + _OVER).moved(nut_loc)
 
     # --- hip: horn screw holes and counterbores, centre-screw hole, bearing seat and lip ---
     up = (0.0, float(zh), 0.0)
@@ -301,10 +314,10 @@ def build() -> BuiltPart:
         body -= counterbore(cb_depth).moved(_frame((p.X, yh(sh.horn_cheek_in), p.Z), up))
     body -= _hole(sh.centre_hole_d / 2, yh(gh.horn_h - _EPS), yh(sh.horn_cheek_out + _OVER))  # R19: through
     down = (0.0, -float(zh), 0.0)
-    seat_y0, seat_y1 = yh(sh.idler_cheek_in + _EPS), yh(sh.axle_head)
+    seat_y0, seat_y1 = yh(sh.idler_cheek_in + _EPS), yh(sh.lip_in)
     body -= bearing_seat(P.BRG_W + _EPS).moved(_frame((0, seat_y0, 0), down))
     body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_y0, seat_y1)
-    body -= _hole(P.PITCH_LIP_D / 2, yh(sh.axle_head + _EPS), yh(sh.idler_cheek_out - _OVER))
+    body -= _hole(P.PITCH_LIP_D / 2, yh(sh.lip_in + _EPS), yh(sh.idler_cheek_out - _OVER))
 
     # --- channel: ribs with cable notches, cable entry hole, zip-tie slots ---
     for x_r in P.FEMUR_RIBS:

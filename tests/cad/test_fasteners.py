@@ -3,7 +3,9 @@ import math
 import pytest
 from build123d import Align, Box, Location
 
+from cad import params as P
 from cad.fasteners import (
+    NutSlot,
     bearing_seat,
     clearance_hole,
     counterbore,
@@ -18,6 +20,9 @@ def test_screw_length():
     assert screw_length(5.0) == 8 and screw_length(10.0) == 16
     with pytest.raises(ValueError):
         screw_length(40.0)
+    # a grip that needs exactly a stocked length takes it, despite float noise in the stack sums
+    exact = 10 - P.M3_NUT_H - P.M3_PROTRUDE
+    assert screw_length(exact + 1e-12) == 10 and screw_length(-42.9 + 50.0) == 10
 
 
 def test_nut_pocket_size():
@@ -58,3 +63,34 @@ def test_nut_wall_check_ignores_coaxial_bolt_hole():
     for loc, expected in ((centred, []), (near_edge, [0])):
         cut = block - nut_pocket().moved(loc) - clearance_hole(10.0).moved(loc)
         assert nut_wall_violations(cut, [loc]) == expected
+
+
+def _slotted_block(face_wall: float, side_wall: float, slot: NutSlot):
+    """A block holding a side-loaded nut slot (channel along +x out of the block) and its bolt hole,
+    with `face_wall` of material on each face of the slot and `side_wall` beside the channel."""
+    d, af = P.M3_NUT_DEPTH, P.M3_NUT_AF
+    block = Box(20, af + 2 * side_wall, d + 2 * face_wall, align=(Align.MAX, Align.CENTER, Align.MIN))
+    block = block.moved(Location((8, 0, -face_wall)))
+    bolt = clearance_hole(d + 2 * face_wall + 2).moved(Location((0, 0, -face_wall - 1)))
+    return block - nut_slot(10.0).moved(slot) - bolt
+
+
+def test_nut_slot_wall_check():
+    """R21: a slot needs M3_NUT_WALL on both faces and beside its channel; its channel is open."""
+    slot = NutSlot(Location((0, 0, 0)))
+    w = P.M3_NUT_WALL
+    assert P.M3_NUT_DEPTH >= P.M3_NUT_H + P.FIT_SLIP                      # the nut slides in
+    assert nut_wall_violations(_slotted_block(w + 0.1, w + 0.1, slot), [slot]) == []
+    assert nut_wall_violations(_slotted_block(w - 0.5, w + 0.1, slot), [slot]) == [0]   # thin face
+    assert nut_wall_violations(_slotted_block(w + 0.1, w - 0.5, slot), [slot]) == [0]   # thin side
+    # judged as a plain pocket, the same slot fails: its channel side is open
+    plain = Location((0, 0, 0))
+    assert nut_wall_violations(_slotted_block(w + 0.1, w + 0.1, slot), [plain]) == [0]
+
+
+def test_nut_slot_marks_a_location():
+    base = Location((1, 2, 3), (0, 90, 0))
+    slot = NutSlot(base)
+    assert isinstance(slot, Location)
+    assert tuple(slot.position) == pytest.approx(tuple(base.position))
+    assert tuple(slot.z_axis.direction) == pytest.approx(tuple(base.z_axis.direction))

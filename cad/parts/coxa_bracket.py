@@ -13,7 +13,7 @@ about +z.
   its lip. The idler arm's underside is the bracket's lowest point, on BODY_FLOOR.
 - The spine joins the arms outside the plates (inner face at COXA_SPINE_X) and is the far-end
   wall of a box round the STS3250: plate on the housing top (stack plate, hole round the femur's
-  hub), arm across the back (femur idler axle with its nut pocket opening toward the servo, plug
+  hub), arm across the back (femur idler axle with its nut in a side-loaded slot inside the arm, plug
   window), roof, and floor (the idler arm running on). Open at the near end: the servo slides in
   from +x before its horn goes on. Four supplied case screws, the far-end pair on each face. The
   STS3250 interface is provisional: STS3250_GEOM is a placeholder, every value unverified.
@@ -33,7 +33,7 @@ Print pose: on the plate's outer face (+y). Every wall is a prism across y excep
 joint's arms: their holes along z get teardrop roofs toward -y (print up) from
 PRINT_TEARDROP_MIN_D, and their round ends rise from the bed through PRINT_OVERHANG_DEG
 chamfers. Left to bridging and short overhangs: the arm spans the STS3250 cavity floor to roof
-(about 26 mm), and the hub and the bearing boss stand 3.3 and 3 mm off their arms.
+(about 26 mm), and the hub and the bearing boss stand 3.15 and 3 mm off their arms.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ from build123d import Align, Axis, Cylinder, Location, Part, Polygon, extrude
 
 from cad import params as P
 from cad import vendor_parts
-from cad.fasteners import bearing_seat, clearance_hole, counterbore, nut_pocket, screw_length
+from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
 from cad.part import BuiltPart
 from cad.parts import femur as femur_mod
 from cad.parts.femur import (_EPS, _OVER, _at, _box, _frame, _hole, _teardrop_roof, _xz_prism,
@@ -141,12 +141,14 @@ def build() -> BuiltPart:
     z_roof = w + P.COXA_ROOF_T
     if z_idler_in > -w:
         raise ValueError("the floor (idler arm top) would cut into the STS3250 pocket")
+    r_in = P.PITCH_CLEVIS_R - P.PITCH_CLEVIS_CLEAR                  # the near end stops square where the prongs
+    x_end = x0 + math.sqrt(r_in ** 2 - (sf.plate_hole_d / 2 + P.MIN_WALL) ** 2)   # beside the hub slot reach MIN_WALL
 
     # --- the C: horn arm, idler arm running on as the floor, spine and its buttress; bearing boss, hub ---
     body = _arm(x_far, half_w, z_horn_in, z_horn_out, bed=zh)
     body += _arm(x0 + P.PITCH_CLEVIS_R, half_w, z_floor, z_idler_in, bed=zh)
     body += _zcyl((P.BRG_OD + P.FIT_PRESS) / 2 + P.MIN_WALL, z_idler_out, z_idler_in)
-    body += _zcyl(sc.hub_d / 2, zc(gc.horn_h), z_horn_in)
+    body += _zcyl(sc.hub_d / 2, zc(sc.hub_face), z_horn_in)
     body += _box(x_spine, x_far, y_lo, y_hi, z_floor, z_horn_out)
     body += _xz_prism([(x_far, z_roof), (x_far + P.COXA_SPINE_BRACE, z_roof), (x_far, z_horn_out)], y_lo, y_hi)
 
@@ -179,15 +181,16 @@ def build() -> BuiltPart:
     body += (Part(sum(pads[1:], pads[0]).wrapped) & pocket) - servo
 
     # hub slot round the femur's hub, open toward the near end for the femur sliding on (R19);
-    # femur idler axle (spacer boss under the bearing's inner race, bolt hole, nut pocket opening
-    # toward the servo)
+    # femur idler axle (spacer boss under the bearing's inner race, bolt hole, nut slot captured
+    # on both faces)
     body -= hub_slot(sf, hip, P.HIP_INSERT_DIR)
-    body += _ycyl(P.PITCH_SPACER_D / 2, yh(sf.arm_out), yh(sf.idler_cheek_in), x=x0)
+    body += _ycyl(P.PITCH_SPACER_D / 2, yh(sf.arm_out), yh(sf.boss_end), x=x0)
     toward_servo, away = (0.0, float(zh), 0.0), (0.0, -float(zh), 0.0)
     depth = sf.arm_in - sf.idler_cheek_in
     body -= clearance_hole(depth + 2 * _EPS).moved(_frame(_at(hip, 0, 0, sf.idler_cheek_in - _EPS), toward_servo))
-    nut_loc = _frame(_at(hip, 0, 0, sf.arm_in), away)
-    body -= nut_pocket().moved(nut_loc)
+    # side-loaded nut slot (R21), its channel running out of the near end, where the femur comes from
+    nut_loc = NutSlot(_frame(_at(hip, 0, 0, sf.nut_slot_in), away, tuple(-c for c in P.HIP_INSERT_DIR)))
+    body -= nut_slot(x_end - x0 + _OVER).moved(nut_loc)
 
     # bus cable: plug window in the arm, groove on its servo side out through the spine, notch
     # for the knee lead, zip-tie slot pairs through the spine above the roof
@@ -217,16 +220,14 @@ def build() -> BuiltPart:
         body -= _zhole(P.HORN_SCREW_CLEAR / 2, zc(gc.horn_h - _EPS), zc(sc.horn_cheek_out + _OVER), up, p.X, p.Y)
         body -= counterbore(sc.horn_cheek_out - sc.horn_cheek_in + _OVER).moved(Location((p.X, p.Y, z_horn_in)))
     body -= _zhole(sc.centre_hole_d / 2, zc(gc.horn_h - _EPS), zc(sc.horn_cheek_out + _OVER), up)  # R19: through
-    seat_z0, seat_z1 = zc(sc.idler_cheek_in + _EPS), zc(sc.axle_head)
+    seat_z0, seat_z1 = zc(sc.idler_cheek_in + _EPS), zc(sc.lip_in)
     body -= bearing_seat(P.BRG_W + _EPS).moved(_frame((0, 0, seat_z0), (0, 0, -1)))
     body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_z0, seat_z1).moved(_zframe(0, 0, up))
-    body -= _zhole(P.PITCH_LIP_D / 2, zc(sc.axle_head + _EPS), zc(sc.idler_cheek_out - _OVER), up)
+    body -= _zhole(P.PITCH_LIP_D / 2, zc(sc.lip_in + _EPS), zc(sc.idler_cheek_out - _OVER), up)
 
     # --- stay out of the femur's clevis sweep; end the near end square where the prongs beside
     # the hub slot would drop below MIN_WALL inside that sweep ---
     body -= _clevis_keepout(y_lo - _OVER, y_hi + _OVER)
-    r_in = P.PITCH_CLEVIS_R - P.PITCH_CLEVIS_CLEAR
-    x_end = x0 + math.sqrt(r_in ** 2 - (sf.plate_hole_d / 2 + P.MIN_WALL) ** 2)
     body -= _box(x_end, x0 + _FAR, y_lo - _OVER, y_hi + _OVER, -_FAR, _FAR)
     solid = Part(body.wrapped)
 
