@@ -55,6 +55,21 @@ def _local_nut_slot() -> NutSlot:
     return NutSlot(_frame((0, 0, P.COXA_SERVO_Z + s.nut_slot_in), (0, 0, -1), out))
 
 
+def tie_slots(leg: str) -> list[Face]:
+    """The body-side coxa lead tie's two slots through the plate at a hip, plan rectangles in the body frame."""
+    slot_w, slot_h, off = P.FEMUR_TIE_SLOT
+    x, y = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y
+    return [body._rect(x - slot_w / 2, x + slot_w / 2, y + sy * off - slot_h / 2, y + sy * off + slot_h / 2)
+            .moved(body.hip_location(leg)) for sy in (-1, 1)]
+
+
+def tie_slot_edge_wall(leg: str) -> float:
+    """mm of plate between the hip's tie slots and the plates' outer edge (negative: a slot off the plate); it must be
+    MIN_WALL (LF's -y side faces the bed-trimmed front edge). test_body and cad.checks.run_all check it."""
+    edge = body.plate_outline().outer_wire()
+    return min(s.distance_to(edge) * (1.0 if body.plate_outline_contains(s.center()) else -1.0) for s in tie_slots(leg))
+
+
 def axle_nut_slot(leg: str) -> NutSlot:
     """The coxa axle's nut slot at that hip, body frame."""
     return NutSlot(body.hip_location(leg) * _local_nut_slot())

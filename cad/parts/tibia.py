@@ -47,9 +47,10 @@ from build123d import Align, Axis, Cylinder, Location, Part, Plane, Polygon, Vec
 
 from cad import params as P
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
-from cad.part import BuiltPart
+from cad.part import BuiltPart, Probe
 from cad.parts import femur as femur_mod
-from cad.parts.femur import _EPS, _OVER, _at, _box, _frame, _teardrop_roof, _xz_prism, _y_dir, _ycyl, pitch_stack
+from cad.parts.femur import (_EPS, _OVER, _PROBE_FACE, _at, _box, _frame, _teardrop_roof, _xz_prism, _y_dir, _ycyl,
+                             pitch_stack)
 
 _FAR = 2 * P.TIBIA_LEN       # keep-out and half-space reach, past every tibia point (not a part dimension)
 _FAN_STEP_DEG = 15.0         # keep-out fan polygon step (not a part dimension)
@@ -305,3 +306,22 @@ def build() -> BuiltPart:
         print_location=print_location, datums=datums,
         screws=[screw], nuts=1, nut_pockets=[nut_loc],
     )
+
+
+def lip_probes() -> list[Probe]:
+    """R17: the knee idler cheek seats the 623 behind a MIN_WALL lip: material in the lip ring (servo -y = tibia +z,
+    away from the roof), the lip's hole, the seat and the cheek's open side toward the femur open. The tibia tests
+    and cad.checks.run_all check them."""
+    s, loc = pitch_stack(P.STS3215_GEOM), build().datums["knee_servo"]
+    r = (P.PITCH_LIP_D / 2 + (P.BRG_OD + P.FIT_PRESS) / 2) / 2
+    out = []
+    for z in (s.lip_in - _PROBE_FACE, s.idler_cheek_out + _PROBE_FACE):
+        out += [Probe(f"lip at {z:.2f}", _at(loc, 0, -r, z), True),
+                Probe(f"lip hole at {z:.2f}", _at(loc, 0, 0, z), False)]
+    return out + [Probe("bearing seat", _at(loc, 0, -r, s.lip_in + _PROBE_FACE), False),
+                  Probe("open toward the femur", _at(loc, 0, -r, s.idler_cheek_in + _PROBE_FACE), False)]
+
+
+def wall_probes() -> list[Probe]:
+    """Every MIN_WALL probe of the tibia."""
+    return lip_probes()

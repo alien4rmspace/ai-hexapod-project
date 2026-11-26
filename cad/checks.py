@@ -1,0 +1,809 @@
+"""The robot's checks: ground clearance, the feet, adjacent legs and the legs against the body over their sweeps,
+the R27 coupled pose against the body, and `run_all`, which gathers every check of the build as CheckResults.
+
+    python -m cad.checks              prints the check table
+
+Collision means intersection volume > COLLISION_VOL; clearance is the distance between two shapes (what
+Shape.distance_to measures, BRepExtrema). Minimum clearances come with the pair of solids (or keep-outs) and the
+pose that produced them. Names are the robot's labels (cad.assembly): "LF_femur", "body_top", and for keep-outs
+"LF_knee_lead_femur" on a leg, the body's own names (cad.body) on the body.
+
+Sweeps (the brief's, Task 13):
+- adjacent legs: each leg sweeps its coxa over COXA_RANGE_DEG every COXA_SWEEP_STEP_DEG at the stance, with its
+  neighbours round the body (`neighbour_pairs`) at the stance, then at each stride extreme (`stride_extremes`:
+  +-max_stride / 2 along and across the leg at the stance reach, as hexapod.controller checks the gait's
+  workspace; angles from leg_ik). Neighbours are always of the other tripod. Every solid and bus-cable keep-out
+  of one leg against every one of the other: a neighbour's link in another leg's lead keep-out is a collision.
+- legs vs body: each leg over the same coxa sweep and at every pose the gait asks for at the stance's height
+  (`gait_poses`: cad.body.gait_angles, the sim's and the brief's reaches, the stride's ends along and across the
+  leg and the top of a step), against the whole body (`body_obstacles`): plates, spacers and pads, the six coxa
+  STS3215s, every Task 12 component and keep-out, the Task 11 per-hip cable keep-outs, the battery's parts at both
+  ends of its rail and the latch open. A leg's cable keep-outs don't count against the body's keep-outs at its own
+  hip (one cable running on).
+- R27: the coupled boundary pose (femur FEMUR_RANGE_DEG[0], knee KNEE_MIN_AT_FEMUR_MIN, the foot folded under the
+  yaw axis) at every leg and coxa angle against the body.
+- femur and knee ranges vs body: each joint stepped over its range from the stance (the other at the stance, as
+  cad.leg.rom_report does for the leg itself) at every leg, stance and coxa angle of the sweep, until the femur
+  or tibia link (or a keep-out on it) meets the body: how far the full femur and knee ranges get.
+
+Speed: each shape is prepared once in its own frame (its faces with their axis-aligned and oriented bounding
+boxes); a placement moves those boxes (numpy) and, where needed, the faces (OCCT locations, no copies). A check
+gathers its candidate pairs over all its poses and measures them in order of their boxes' gap, keeping its running
+minimum from CLEARANCE_CAP down (branch and bound): a pair, then a face pair, is measured exactly only where its
+boxes come closer than that minimum, and every pair whose boxes overlap is measured, so no collision is missed. A
+shape inside another without their faces meeting is caught by a point-in-solid test. Results are remembered per
+relative placement of two prepared shapes: a bracket on its own hip's servo at one coxa angle is measured once for
+all six legs and stances (the body's repeated parts share one solid, cad.body.body_parts).
+"""
+from __future__ import annotations
+
+import functools
+import math
+from dataclasses import dataclass
+from typing import Callable, Iterable, NamedTuple, Sequence
+
+import numpy as np
+from build123d import Location, Shape, Vector
+from OCP.Bnd import Bnd_Box, Bnd_OBB
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepGProp import BRepGProp
+from OCP.BRep import BRep_Tool
+from OCP.GProp import GProp_GProps
+from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
+
+from cad import assembly, body, leg
+from cad import params as P
+from cad.stances import STANCES
+from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
+from hexapod.kinematics import leg_ik
+
+_TOUCH = 1e-6        # mm: a distance this small is contact (not a part dimension)
+_OBB_PAD = 1e-3      # mm: oriented face boxes are grown this much for round-off (not a part dimension)
+_AXIS_MIN = 1e-6     # a cross product of two box axes this short (parallel axes) separates nothing (not a dimension)
+
+
+@dataclass
+class CheckResult:
+    name: str
+    ok: bool
+    value: str
+    hard: bool
+
+
+class Gap(NamedTuple):
+    """A minimum clearance (mm) and where it was found."""
+    mm: float
+    a: str
+    b: str
+    pose: str
+
+
+class Collision(NamedTuple):
+    a: str
+    b: str
+    volume: float        # mm^3
+    pose: str
+
+
+class SweepReport(NamedTuple):
+    closest: Gap
+    collisions: list[Collision]
+
+
+# --- the sweep kernel ---
+
+def _explore(topo, kind) -> list:
+    out, ex = [], TopExp_Explorer(topo, kind)
+    while ex.More():
+        out.append(ex.Current())
+        ex.Next()
+    return out
+
+
+def _corners(topo) -> list[tuple[float, float, float]]:
+    b = Bnd_Box()
+    BRepBndLib.AddOptimal_s(topo, b, False, False)
+    lo, hi = b.CornerMin(), b.CornerMax()
+    return [(x, y, z) for x in (lo.X(), hi.X()) for y in (lo.Y(), hi.Y()) for z in (lo.Z(), hi.Z())]
+
+
+def _obb(topo) -> tuple[tuple[float, float, float], tuple[tuple[float, float, float], ...], tuple[float, ...]]:
+    """A face's oriented bounding box: centre, unit axes (rows) and half sizes, grown by _OBB_PAD."""
+    o = Bnd_OBB()
+    BRepBndLib.AddOBB_s(topo, o, False, True, True)
+    c = o.Center()
+    axes = tuple((d.X(), d.Y(), d.Z()) for d in (o.XDirection(), o.YDirection(), o.ZDirection()))
+    return (c.X(), c.Y(), c.Z()), axes, tuple(h + _OBB_PAD for h in (o.XHSize(), o.YHSize(), o.ZHSize()))
+
+
+class _Prep:
+    """A shape ready for the sweeps, in its own frame: its faces, the corners of their bounding boxes and their
+    oriented bounding boxes."""
+
+    def __init__(self, shape: Shape):
+        self.topo = shape.wrapped
+        self.faces = [TopoDS.Face(f) for f in _explore(self.topo, TopAbs_FACE)]
+        self.face_corners = np.array([_corners(f) for f in self.faces])          # (n, 8, 3)
+        obbs = [_obb(f) for f in self.faces]
+        self.obb_c = np.array([o[0] for o in obbs])                              # (n, 3)
+        self.obb_axes = np.array([o[1] for o in obbs])                           # (n, 3, 3), axes as rows
+        self.obb_h = np.array([o[2] for o in obbs])                              # (n, 3)
+        self.corners = np.array(_corners(self.topo))                             # (8, 3)
+        self.solids = [TopoDS.Solid(s) for s in _explore(self.topo, TopAbs_SOLID)]
+        v = _explore(self.topo, TopAbs_VERTEX)[0]
+        p = BRep_Tool.Pnt_s(TopoDS.Vertex(v))
+        self.vertex = np.array([p.X(), p.Y(), p.Z()])
+
+
+_PREPS: dict[int, tuple[Shape, _Prep]] = {}
+
+
+def _prep(shape: Shape) -> _Prep:
+    """The shape's _Prep, made once (the shape is kept so its id stays its own)."""
+    hit = _PREPS.get(id(shape))
+    if hit is None:
+        hit = _PREPS[id(shape)] = (shape, _Prep(shape))
+    return hit[1]
+
+
+def _matrix(loc: Location) -> np.ndarray:
+    t = loc.wrapped.Transformation()
+    return np.array([[t.Value(i, j) for j in (1, 2, 3, 4)] for i in (1, 2, 3)])
+
+
+def _aabb(corners: np.ndarray, m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    p = corners @ m[:, :3].T + m[:, 3]
+    return p.min(axis=-2), p.max(axis=-2)
+
+
+def _gap(a0, a1, b0, b1) -> np.ndarray:
+    """Distance between axis-aligned boxes (0 where they overlap), broadcast over leading axes."""
+    d = np.maximum(0.0, np.maximum(a0 - b1, b0 - a1))
+    return np.sqrt((d * d).sum(axis=-1))
+
+
+class _Item:
+    """A prepared shape placed in the body frame. group: the leg it belongs to, or "torso"; part: the link
+    ("coxa", "femur", "tibia") or "torso"; hip: the leg whose hip a body keep-out belongs to (Task 11's)."""
+
+    def __init__(self, name: str, prep: _Prep, loc: Location, group: str, part: str, keep_out: bool,
+                 mates: tuple[str, ...] = (), hip: str = ""):
+        self.name, self.prep, self.loc = name, prep, loc
+        self.group, self.part, self.keep_out, self.mates, self.hip = group, part, keep_out, mates, hip
+        self.m = _matrix(loc)
+        self.box = _aabb(prep.corners, self.m)
+        self._face_boxes = self._obbs = None
+        self._faces: dict[int, object] = {}
+
+    @property
+    def face_boxes(self):
+        if self._face_boxes is None:
+            self._face_boxes = _aabb(self.prep.face_corners, self.m)
+        return self._face_boxes
+
+    @property
+    def obbs(self):
+        """The faces' oriented boxes placed: centres (n, 3), axes (n, 3, 3) and half sizes (n, 3)."""
+        if self._obbs is None:
+            r = self.m[:, :3]
+            self._obbs = (self.prep.obb_c @ r.T + self.m[:, 3], self.prep.obb_axes @ r.T, self.prep.obb_h)
+        return self._obbs
+
+    def face(self, i: int):
+        f = self._faces.get(i)
+        if f is None:
+            f = self._faces[i] = self.prep.faces[i].Moved(self.loc.wrapped)
+        return f
+
+    def contains(self, point: np.ndarray) -> bool:
+        from OCP.gp import gp_Pnt
+        p = gp_Pnt(*map(float, point))
+        for s in self.prep.solids:
+            c = BRepClass3d_SolidClassifier(s.Moved(self.loc.wrapped), p, 1e-7)
+            if c.State() == TopAbs_IN:
+                return True
+        return False
+
+    def vertex(self) -> np.ndarray:
+        return self.m[:, :3] @ self.prep.vertex + self.m[:, 3]
+
+
+def _obbs_apart(a: _Item, i: np.ndarray, b: _Item, j: np.ndarray, bound: float) -> np.ndarray:
+    """For face pairs (a's faces i, b's faces j): whether their oriented boxes lie more than `bound` apart along
+    one of the 15 separating axes (so the faces do too)."""
+    (ca, ra, ha), (cb, rb, hb) = a.obbs, b.obbs
+    ca, ra, ha, cb, rb, hb = ca[i], ra[i], ha[i], cb[j], rb[j], hb[j]
+    t = cb - ca
+    axes = [ra[:, k] for k in range(3)] + [rb[:, k] for k in range(3)]
+    axes += [np.cross(ra[:, k], rb[:, m]) for k in range(3) for m in range(3)]
+    apart = np.zeros(len(i), dtype=bool)
+    for ax in axes:
+        n = np.linalg.norm(ax, axis=1)
+        r_a = (ha * np.abs(np.einsum("nkd,nd->nk", ra, ax))).sum(axis=1)
+        r_b = (hb * np.abs(np.einsum("nkd,nd->nk", rb, ax))).sum(axis=1)
+        apart |= (n > _AXIS_MIN) & (np.abs((t * ax).sum(axis=1)) > r_a + r_b + bound * n)
+    return apart
+
+
+def _relative(a: _Item, b: _Item) -> tuple:
+    """A key for b's placement relative to a's, with their shapes: pairs with the same key are the same geometry
+    (a bracket on its own hip's servo at one coxa angle, whichever leg and stance)."""
+    ra, rb = a.m[:, :3], b.m[:, :3]
+    rel = np.hstack([ra.T @ rb, (ra.T @ (b.m[:, 3] - a.m[:, 3]))[:, None]])
+    return id(a.prep), id(b.prep), tuple(np.round(rel, 6).ravel())
+
+
+_MEMO: dict[tuple, tuple[float, float]] = {}       # _relative -> (distance, the bound it was measured to)
+_VOLUMES: dict[tuple, float] = {}
+
+
+def _distance(a: _Item, b: _Item, bound: float) -> float:
+    """The distance between two items if it is at most `bound`, else inf (remembered per relative placement)."""
+    key = _relative(a, b)
+    hit = _MEMO.get(key)
+    if hit is not None:
+        d, measured_to = hit
+        if d <= measured_to:                               # exact
+            return d if d <= bound else math.inf
+        if bound <= measured_to:                           # known to be farther than this bound
+            return math.inf
+    d = _measure(a, b, bound)
+    _MEMO[key] = (d, bound)
+    return d
+
+
+def _measure(a: _Item, b: _Item, bound: float) -> float:
+    """The distance between two items if it is at most `bound`, else inf: the face pairs whose boxes (axis-aligned,
+    then oriented) come within `bound`, in order of their axis-aligned boxes' gap, measured until the next gap
+    exceeds the best found; a shape inside the other counts as contact."""
+    (a0, a1), (b0, b1) = a.face_boxes, b.face_boxes
+    g = _gap(a0[:, None, :], a1[:, None, :], b0[None, :, :], b1[None, :, :])
+    flat = g.ravel()
+    near = np.flatnonzero(flat <= bound)
+    if len(near) and math.isfinite(bound):
+        near = near[~_obbs_apart(a, near // g.shape[1], b, near % g.shape[1], bound)]
+    best = math.inf
+    for k in near[np.argsort(flat[near], kind="stable")]:
+        if flat[k] > min(best, bound):
+            break
+        i, j = divmod(int(k), g.shape[1])
+        d = BRepExtrema_DistShapeShape(a.face(i), b.face(j)).Value()
+        if d < best:
+            best = d
+            if best <= _TOUCH:
+                return 0.0
+    if _inside(a.box, b.box) and b.contains(a.vertex()) or _inside(b.box, a.box) and a.contains(b.vertex()):
+        return 0.0
+    return best if best <= bound else math.inf
+
+
+def _inside(a, b) -> bool:
+    """Whether box a lies inside box b (so its shape could lie inside b's without their faces meeting)."""
+    return bool(np.all(a[0] >= b[0] - _TOUCH) and np.all(a[1] <= b[1] + _TOUCH))
+
+
+def _volume(a: _Item, b: _Item) -> float:
+    """mm^3 the two items' solids share (remembered per relative placement)."""
+    key = _relative(a, b)
+    if key not in _VOLUMES:
+        _VOLUMES[key] = _common_volume(a, b)
+    return _VOLUMES[key]
+
+
+def _common_volume(a: _Item, b: _Item) -> float:
+    total = 0.0
+    for sa in a.prep.solids:
+        for sb in b.prep.solids:
+            common = BRepAlgoAPI_Common(sa.Moved(a.loc.wrapped), sb.Moved(b.loc.wrapped)).Shape()
+            props = GProp_GProps()
+            BRepGProp.VolumeProperties_s(common, props)
+            total += props.Mass()
+    return total
+
+
+class _Sweep:
+    """A check's candidate pairs, gathered over all its poses, then measured together in order of their boxes' gap:
+    the running minimum (from `cap`: nothing farther is measured, the closest is then reported as the cap) prunes
+    every pair whose boxes are farther apart, and every pair whose boxes overlap is measured for contact."""
+
+    def __init__(self, cap: float = math.inf):
+        self.cap = cap
+        self.pairs: list[tuple[str, _Item, _Item]] = []
+
+    def add(self, pose: str, pairs: Iterable[tuple[_Item, _Item]]) -> None:
+        self.pairs += [(pose, a, b) for a, b in pairs]
+
+    def run(self) -> SweepReport:
+        best, collisions = Gap(self.cap, "", "", ""), []
+        if not self.pairs:
+            return SweepReport(best, collisions)
+        a0, a1 = np.array([a.box[0] for _, a, _ in self.pairs]), np.array([a.box[1] for _, a, _ in self.pairs])
+        b0, b1 = np.array([b.box[0] for _, _, b in self.pairs]), np.array([b.box[1] for _, _, b in self.pairs])
+        gaps = _gap(a0, a1, b0, b1)
+        for k in np.argsort(gaps, kind="stable"):
+            if gaps[k] > best.mm:
+                break
+            pose, a, b = self.pairs[k]
+            d = _distance(a, b, best.mm)
+            if d < best.mm:
+                best = Gap(d, a.name, b.name, pose)
+            if d <= _TOUCH:
+                v = _volume(a, b)
+                if v > P.COLLISION_VOL:
+                    collisions.append(Collision(a.name, b.name, round(v, 3), pose))
+        return SweepReport(best, collisions)
+
+
+# --- the robot's parts as sweep items ---
+
+@functools.cache
+def _leg_templates() -> tuple[tuple[str, str, _Prep, bool, tuple[str, ...]], ...]:
+    """(name, link, prep, keep_out, mates) in the link frames: the leg's solids, its bus-cable keep-outs and the
+    coxa lead's run off the bracket spine into the body's loop (cad.body.coxa_lead_exit, moving with the bracket)."""
+    out = [(label, link, _prep(s), False, ()) for link, items in leg.link_solids().items() for label, s in items]
+    out += [(k.name, k.link, _prep(k.shape), True, k.mates) for k in leg.keep_out_parts()]
+    out.append(("coxa_lead_exit", "coxa", _prep(body.coxa_lead_exit()), True, ()))
+    return tuple(out)
+
+
+def _key(angles: Sequence[float]) -> tuple[float, float, float]:
+    return tuple(round(float(a), 6) for a in angles)
+
+
+@functools.lru_cache(maxsize=4096)
+def _leg_items(leg_name: str, angles: tuple[float, float, float]) -> tuple[_Item, ...]:
+    locs = leg.link_locations(angles)
+    hip = body.hip_location(leg_name)
+    return tuple(_Item(f"{leg_name}_{name}", prep, hip * locs[link], leg_name, link, ko,
+                       tuple(f"{leg_name}_{m}" for m in mates))
+                 for name, link, prep, ko, mates in _leg_templates())
+
+
+def _pose(leg_name: str, angles: Sequence[float], tag: str = "") -> str:
+    a = ", ".join(f"{v:.1f}" for v in angles)
+    return f"{leg_name}{' ' + tag if tag else ''} ({a})"
+
+
+@functools.cache
+def _obstacles() -> tuple[tuple[str, Shape, Location, bool, str], ...]:
+    """(name, solid in its own frame, placement, keep_out, hip) for everything of the body a leg must clear (see
+    body_obstacles); hip is the leg a Task 11 keep-out belongs to."""
+    from cad.parts import battery_latch
+    latch = battery_latch.build().solid
+    parts = body.body_parts()
+    out = [(label, s, Location() if loc is None else loc, False, "") for label, s, loc, _ in parts]
+    out.append(("battery_latch_open", latch, body.open_latch_location(), False, ""))
+    at_x = {label: loc for label, _, loc, _ in parts}
+    for x in sorted({P.BATT_X_MIN, P.BATT_X_MAX} - {P.BATT_X}):
+        for label, s, loc, _ in body.body_parts(x):
+            if loc is not None and not np.allclose(_matrix(loc), _matrix(at_x[label])):
+                out.append((f"{label}_at_{x:g}", s, loc, False, ""))
+        out.append((f"battery_latch_open_at_{x:g}", latch, body.open_latch_location(x), False, ""))
+    out += [(k.name, k.shape, Location(), True, k.link) for k in body.keep_out_parts()]
+    out += [(k.name, k.shape, Location(), True, "") for k in body.component_keep_outs()]
+    return tuple(out)
+
+
+@functools.cache
+def body_obstacles() -> dict[str, Shape]:
+    """Everything of the body a leg must clear (body frame): body_solids at BATT_X, the battery's moving parts
+    also at the rail's other ends ("<label>_at_<x>"), the latch swung open at each end ("battery_latch_open",
+    "battery_latch_open_at_<x>"), Task 11's per-hip keep-outs and Task 12's keep-outs."""
+    return {name: s.moved(loc) for name, s, loc, _, _ in _obstacles()}
+
+
+@functools.cache
+def _body_items() -> tuple[_Item, ...]:
+    return tuple(_Item(name, _prep(s), loc, "torso", "torso", keep_out, hip=hip)
+                 for name, s, loc, keep_out, hip in _obstacles())
+
+
+def _against_body(a: _Item, b: _Item) -> bool:
+    """Whether a leg item counts against a body item: not a leg's cable against the body's cable at its own hip
+    (one cable running on), nor mates."""
+    if a.keep_out and b.keep_out and b.hip == a.group:
+        return False
+    return b.name not in a.mates and a.name not in b.mates
+
+
+def _category(a: _Item) -> str:
+    return "keep-outs" if a.keep_out else a.part
+
+
+# --- stances, strides and neighbours ---
+
+def stride_extremes(stance: str) -> dict[str, tuple[float, float, float]]:
+    """A leg's joint angles (sim convention, deg) at the four stride extremes: the foot max_stride / 2 out and in
+    along the leg ("along+", "along-") and to either side across it ("across+" toward the leg's +y), at the
+    stance's reach and on the ground; angles from leg_ik, which must reach them."""
+    st, cfg = STANCES[stance], RobotConfig(mass_props=None)
+    h, r, z = GaitParams().max_stride * 1000.0 / 2, P.COXA_LEN + st.reach, -st.height + P.FOOT_R
+    out = {}
+    for label, (x, y) in (("along+", (r + h, 0.0)), ("along-", (r - h, 0.0)), ("across+", (r, h)),
+                          ("across-", (r, -h))):
+        a, ok = leg_ik(np.array([x, y, z]) / 1000.0, cfg)
+        if not ok:
+            raise ValueError(f"{stance}: the stride extreme {label} is out of the leg's reach")
+        out[label] = tuple(math.degrees(v) for v in a)
+    return out
+
+
+def gait_poses(stance: str) -> list[tuple[float, float, float]]:
+    """The gait's poses (cad.body.gait_angles) at the stance's height: the foot on the ground or at the top of a
+    step there."""
+    st, step = STANCES[stance], GaitParams().step_height * 1000.0
+    ground = -st.height + P.FOOT_R
+    return [a for a in body.gait_angles()
+            if min(abs(leg.foot_centre(a).Z - z) for z in (ground, ground + step)) < 1e-6]
+
+
+def coxa_sweep() -> list[float]:
+    lo, hi = P.COXA_RANGE_DEG
+    n = int(round((hi - lo) / P.COXA_SWEEP_STEP_DEG))
+    return [lo + (hi - lo) * k / n for k in range(n + 1)]
+
+
+def neighbour_pairs() -> list[tuple[str, str]]:
+    """Each pair of legs next to each other round the body (by the hips' azimuth from the body centre)."""
+    ring = sorted(LEG_NAMES, key=lambda n: math.atan2(body.hip_location(n).position.Y, body.hip_location(n).position.X))
+    return [(ring[i], ring[(i + 1) % len(ring)]) for i in range(len(ring))]
+
+
+# --- ground, feet, floor ---
+
+def ground_clearance(stance: str) -> float:
+    """mm, the ground (z = -height) to the torso's lowest point (the body's solids, the latch closed)."""
+    return STANCES[stance].height + min(p.solid.bounding_box().min.Z for p in assembly.torso())
+
+
+def foot_contacts(stance: str) -> dict[str, Vector]:
+    """Each foot's contact point (FOOT_R below its sphere centre) in the body frame at the stance."""
+    return {n: assembly.foot_centre(n, assembly.leg_angles(stance)) - Vector(0, 0, P.FOOT_R) for n in LEG_NAMES}
+
+
+def body_floor() -> tuple[float, str]:
+    """The lowest point (z, label) of the body's solids, the coxa links (they only yaw) and the battery's parts at
+    either end of the rail with the latch closed or open: nothing may go below BODY_FLOOR."""
+    keep = {name for name, _, _, keep_out, _ in _obstacles() if keep_out}
+    shapes = {name: s for name, s in body_obstacles().items() if name not in keep}
+    for n in LEG_NAMES:
+        shapes.update((p.label, p.solid) for p in assembly.leg_parts(n, assembly.leg_angles("walk"))
+                      if p.link == f"{n}_coxa")
+    label = min(shapes, key=lambda k: shapes[k].bounding_box().min.Z)
+    return shapes[label].bounding_box().min.Z, label
+
+
+# --- adjacent legs ---
+
+def _cross(a_items: Iterable[_Item], b_items: Iterable[_Item]) -> list[tuple[_Item, _Item]]:
+    b_items = list(b_items)
+    return [(a, b) for a in a_items for b in b_items]
+
+
+def leg_pair_report(a_leg: str, a_angles: Sequence[float], b_leg: str, b_angles: Sequence[float]) -> SweepReport:
+    """Two legs at one pose each: their closest pair and collisions (every solid and keep-out of one against
+    every one of the other)."""
+    sweep = _Sweep()
+    sweep.add(f"{_pose(a_leg, a_angles)} / {_pose(b_leg, b_angles)}",
+              _cross(_leg_items(a_leg, _key(a_angles)), _leg_items(b_leg, _key(b_angles))))
+    return sweep.run()
+
+
+@functools.cache
+def adjacent_leg_report(stance: str, extremes: bool = True) -> SweepReport:
+    """Each leg sweeping its coxa (coxa_sweep) at the stance, its neighbours at the stance and, with extremes, at
+    each stride extreme: the closest pair over all of it and every collision."""
+    nb_poses = {"stance": assembly.leg_angles(stance)}
+    if extremes:
+        nb_poses.update(stride_extremes(stance))
+    sweep = _Sweep(P.CLEARANCE_CAP)
+    for p, q in neighbour_pairs():
+        for mover, other in ((p, q), (q, p)):
+            for coxa in coxa_sweep():
+                a = assembly.leg_angles(stance, coxa)
+                items = _leg_items(mover, _key(a))
+                for tag, b in nb_poses.items():
+                    sweep.add(f"{_pose(mover, a)} / {_pose(other, b, tag)}", _cross(items, _leg_items(other, _key(b))))
+    return sweep.run()
+
+
+def adjacent_leg_clearance(stance: str) -> float:
+    """mm, the minimum over the coxa sweeps of each leg against its neighbours (at the stance and at the stride
+    extremes): 0 when they touch, CLEARANCE_CAP when nothing comes that close."""
+    return adjacent_leg_report(stance).closest.mm
+
+
+# --- legs against the body ---
+
+def _leg_body_pairs(leg_name: str, angles: Sequence[float]) -> list[tuple[_Item, _Item]]:
+    return [(a, b) for a in _leg_items(leg_name, _key(angles)) for b in _body_items() if _against_body(a, b)]
+
+
+def leg_body_collisions(leg_name: str, angles: Sequence[float]) -> list[Collision]:
+    """A leg at one pose against the body: its collisions."""
+    sweep = _Sweep(cap=0.0)                              # contact only
+    sweep.add(_pose(leg_name, angles), _leg_body_pairs(leg_name, angles))
+    return sweep.run().collisions
+
+
+def _body_sweep(poses: Iterable[tuple[str, Sequence[float], str]]) -> dict[str, SweepReport]:
+    """Legs at these poses against the body: per category (_category) the closest pair under CLEARANCE_CAP and
+    every collision."""
+    sweeps = {c: _Sweep(P.CLEARANCE_CAP) for c in ("coxa", "femur", "tibia", "keep-outs")}
+    for leg_name, angles, tag in poses:
+        pose = _pose(leg_name, angles, tag)
+        by: dict[str, list] = {c: [] for c in sweeps}
+        for a, b in _leg_body_pairs(leg_name, angles):
+            by[_category(a)].append((a, b))
+        for c, pairs in by.items():
+            sweeps[c].add(pose, pairs)
+    return {c: sw.run() for c, sw in sweeps.items()}
+
+
+@functools.cache
+def leg_body_report(stance: str) -> dict[str, SweepReport]:
+    """Every leg over its coxa sweep at the stance and at every gait pose at its height (gait_poses: the stride's
+    ends at the stance reach among them), against the whole body (body_obstacles): per category (the coxa, femur and
+    tibia links' solids, and the leg's keep-outs) the closest pair and every collision."""
+    poses = []
+    for n in LEG_NAMES:
+        poses += [(n, assembly.leg_angles(stance, c), "") for c in coxa_sweep()]
+        poses += [(n, a, "gait") for a in gait_poses(stance)]
+    return _body_sweep(poses)
+
+
+# --- the femur's and the knee's ranges against the body ---
+
+def _meets_body(leg_name: str, angles: Sequence[float]) -> list[Collision]:
+    """The femur and tibia links' (and their keep-outs') collisions with the body at this pose."""
+    sweep = _Sweep(cap=0.0)
+    sweep.add(_pose(leg_name, angles),
+              [(a, b) for a, b in _leg_body_pairs(leg_name, angles) if a.part in ("femur", "tibia")])
+    return sweep.run().collisions
+
+
+@functools.cache
+def body_rom_report(step_deg: float = 10.0) -> dict[str, tuple[float, str]]:
+    """How far each pitch joint gets before the leg meets the body (brief convention: femur from level, knee included
+    angle): "femur_min", "femur_max", "knee_min", "knee_max" -> (limit, what stopped it, or "" at the range's end).
+    Each joint steps from its stance angle toward each end of its range (every step_deg on cad.leg's grid, and the
+    end), the other at the stance, at every leg, stance and coxa angle of the sweep; a limit is the last clear angle
+    before the first collision, the most restrictive over all of them."""
+    out = {"femur_min": (P.FEMUR_RANGE_DEG[0], ""), "femur_max": (P.FEMUR_RANGE_DEG[1], ""),
+           "knee_min": (P.KNEE_RANGE_DEG[0], ""), "knee_max": (P.KNEE_RANGE_DEG[1], "")}
+    for name, rng, idx, offset in (("femur", P.FEMUR_RANGE_DEG, 1, 0.0), ("knee", P.KNEE_RANGE_DEG, 2, 90.0)):
+        grid = leg._grid(*rng, step_deg)
+        for stance in STANCES:
+            for n in LEG_NAMES:
+                for c in coxa_sweep():
+                    base = list(assembly.leg_angles(stance, c))
+                    here = base[idx] + offset
+                    runs = (("min", [v for v in grid if v < here][::-1]), ("max", [v for v in grid if v > here]))
+                    for end, run in runs:
+                        last = here
+                        for v in run:
+                            a = list(base)
+                            a[idx] = v - offset
+                            hits = _meets_body(n, a)
+                            if hits:
+                                key = f"{name}_{end}"
+                                closer = last > out[key][0] if end == "min" else last < out[key][0]
+                                if closer:
+                                    h = hits[0]
+                                    out[key] = (last, f"{h.a} into {h.b} at {h.pose}")
+                                break
+                            last = v
+    return out
+
+
+# --- R27: the coupled pose against the body ---
+
+def _r27_poses(knee_deg: float) -> list[tuple[str, tuple[float, float, float], str]]:
+    return [(n, (c, P.FEMUR_RANGE_DEG[0], knee_deg - 90.0), "R27") for n in LEG_NAMES for c in coxa_sweep()]
+
+
+@functools.cache
+def r27_body_report(knee_deg: float = P.KNEE_MIN_AT_FEMUR_MIN) -> SweepReport:
+    """The R27 boundary pose (femur FEMUR_RANGE_DEG[0], knee knee_deg) at every leg and coxa angle against the
+    body: the closest pair of the folded tibia (its foot under the yaw axis; the coxa and femur links stand as in
+    the sweeps) and every collision of the leg's solids and keep-outs."""
+    r = _body_sweep(_r27_poses(knee_deg))
+    return SweepReport(r["tibia"].closest, [c for s in r.values() for c in s.collisions])
+
+
+def r27_knee_floor() -> float:
+    """The smallest knee angle at femur FEMUR_RANGE_DEG[0] that clears the leg itself (KNEE_MIN_AT_FEMUR_MIN, R27)
+    and the body at every leg and coxa angle, to ROM_RESOLUTION_DEG."""
+    k = P.KNEE_MIN_AT_FEMUR_MIN
+    while r27_body_report(k).collisions:
+        k += P.ROM_RESOLUTION_DEG
+        if k > P.KNEE_RANGE_DEG[1]:
+            raise ValueError("no knee angle clears the body at the femur's floor")
+    return k
+
+
+# --- reported ---
+
+def arm_lidar_shadow_deg() -> float:
+    """The azimuth span (deg) the arm's ARM_KEEPOUT box would block in the lidar's scan plane (0 if it stays
+    under it): reported, not solved."""
+    lo, hi = body.arm_blocked_azimuth()
+    return hi - lo
+
+
+# --- run_all: every check of the build ---
+
+def _gap_text(g: Gap) -> str:
+    return f"over {g.mm:g} mm" if not g.a else f"{g.mm:.2f} mm, {g.a} to {g.b} at {g.pose}"
+
+
+def _sweep_text(r: SweepReport) -> str:
+    if not r.collisions:
+        return f"clear, closest {_gap_text(r.closest)}"
+    worst = max(r.collisions, key=lambda c: c.volume)
+    return (f"{len(r.collisions)} collisions, worst {worst.a} into {worst.b} {worst.volume:.1f} mm^3 at {worst.pose}; "
+            f"closest {_gap_text(r.closest)}")
+
+
+def _listed(hits: Sequence) -> str:
+    return "clear" if not hits else f"{len(hits)} in the way: " + ", ".join(map(str, hits[:4]))
+
+
+def part_checks() -> list[CheckResult]:
+    """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
+    walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
+    cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap) and the bottom plate's tie slots MIN_WALL off its edge; the
+    support-free scan for the parts printed without supports or bridges (the tibia and its cap; the other parts carry
+    short bridges the part tests accept)."""
+    from cad.fasteners import nut_wall_violations
+    from cad.part import first_layer_area, fits_bed, overhangs, print_bbox, probe_misses
+    from cad.parts import body_bottom, build_all, coxa_bracket, foot_cap
+    from cad.parts import femur as femur_mod
+    from cad.parts import tibia as tibia_mod
+    out = []
+    parts = build_all()
+    for name, part in parts.items():
+        bb, area = print_bbox(part), first_layer_area(part)
+        out.append(CheckResult(f"bed fit: {name}", fits_bed(part) and area >= P.PRINT_FIRST_LAYER_MIN,
+                               f"{bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} mm, lowest z {bb.min.Z:.2f}, "
+                               f"{area:.0f} mm^2 on the bed", True))
+        bad = nut_wall_violations(part.solid, part.nut_pockets)
+        out.append(CheckResult(f"nut walls: {name}", not bad and part.nuts == len(part.nut_pockets),
+                               f"{len(part.nut_pockets)} pockets, {len(bad)} under M3_NUT_WALL, {part.nuts} nuts",
+                               True))
+    for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap):              # their walls round holes, lips, the cap's
+        probes, part = mod.wall_probes(), mod.build()
+        miss = probe_misses(part, probes)
+        out.append(CheckResult(f"walls: {part.name}", not miss, f"{len(probes)} wall probes, " + _listed(miss), True))
+    walls = {n: body_bottom.tie_slot_edge_wall(n) for n in LEG_NAMES}
+    n = min(walls, key=walls.get)
+    out.append(CheckResult("walls: body_bottom tie slots", walls[n] >= P.MIN_WALL,
+                           f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
+    for name in ("tibia", "foot_cap"):
+        bad = overhangs(parts[name])
+        out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
+    return out
+
+
+def leg_checks() -> list[CheckResult]:
+    """The leg (cad.leg): its foot where the sim puts it at each stance, no self-collision at any pose the gait asks
+    for (cad.body.gait_angles), its range of motion (rom_report) covering what the gait uses, and the R27 floor."""
+    out = []
+    for name, st in STANCES.items():
+        e = leg.fk_error(st.sim_angles_deg())
+        out.append(CheckResult(f"FK match: {name}", e <= P.FK_MATCH_TOL, f"{e:.1e} mm off the sim's leg_fk", True))
+    gait = body.gait_angles()
+    bad = [(a, h) for a in gait if (h := leg.collisions(a))]
+    out.append(CheckResult("leg self-collision over the gait", not bad, f"{len(gait)} poses, " + _listed(bad), True))
+    rom = leg.rom_report()
+    femur_need, knee_need = max(a[1] for a in gait), min(a[2] + 90.0 for a in gait)
+    out.append(CheckResult("range of motion covers the gait",
+                           rom["femur_max"] >= femur_need and rom["knee_min"] <= knee_need,
+                           f"femur {rom['femur_min']:g}..{rom['femur_max']:g} deg (the gait up to {femur_need:.1f}), "
+                           f"knee {rom['knee_min']:g}..{rom['knee_max']:g} (the gait down to {knee_need:.1f})", True))
+    k = rom["knee_min_at_femur_min"]
+    out.append(CheckResult("knee floor at the femur's floor (R27)", k == P.KNEE_MIN_AT_FEMUR_MIN,
+                           f"knee from {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g} (KNEE_MIN_AT_FEMUR_MIN "
+                           f"{P.KNEE_MIN_AT_FEMUR_MIN:g})", False))
+    return out
+
+
+def body_checks() -> list[CheckResult]:
+    """The body floor (the body, the coxa brackets, the battery's parts) and Task 12's component checks (cad.body),
+    the lidar's scan plane, and what is reported: the battery's travel against its first target, the arm's future
+    lidar shadow."""
+    out = []
+    z, label = body_floor()
+    out.append(CheckResult("BODY_FLOOR", z >= P.BODY_FLOOR - 1e-6,
+                           f"lowest point z {z:.2f} ({label}), BODY_FLOOR {P.BODY_FLOOR:g}", True))
+    out.append(CheckResult("components don't overlap", not (ov := body.component_overlaps()), _listed(ov), True))
+    for x in (P.BATT_X_MIN, P.BATT_X_MAX):
+        out.append(CheckResult(f"battery slides out: x {x:g}", not (h := body.battery_slide_hits(x)), _listed(h), True))
+    for x in (P.BATT_X_MIN, (P.BATT_X_MIN + P.BATT_X_MAX) / 2, P.BATT_X_MAX):
+        out.append(CheckResult(f"XT60 unplugs from below: x {x:g}", not (h := body.xt60_reach_hits(x)), _listed(h),
+                               True))
+    out.append(CheckResult("airflow over the Jetson and bucks", not (h := body.airflow_hits()), _listed(h), True))
+    out.append(CheckResult("kill switch reachable", not (h := body.kill_switch_problems()), _listed(h), True))
+    out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits()), _listed(h), True))
+    scan, legs = body.lidar_scan_z(), body.leg_max_z()
+    h = body.scan_plane_hits()
+    out.append(CheckResult("lidar scan plane clear", scan >= legs + P.LIDAR_CLEARANCE and not h,
+                           f"scan plane z {scan:.2f}, legs up to {legs:.2f} (LIDAR_CLEARANCE {P.LIDAR_CLEARANCE:g}); "
+                           f"body above it: {_listed(h)}", True))
+    travel = P.BATT_X_MAX - P.BATT_X_MIN
+    out.append(CheckResult("battery travel vs target", travel >= P.BATT_RAIL_TRAVEL_TARGET,
+                           f"{travel:g} mm (target {P.BATT_RAIL_TRAVEL_TARGET:g}, R29)", False))
+    lo, hi = body.arm_blocked_azimuth()
+    out.append(CheckResult("arm lidar shadow", arm_lidar_shadow_deg() == 0.0,
+                           f"{arm_lidar_shadow_deg():.1f} deg ({lo:.1f} .. {hi:.1f}) if the arm reaches the scan plane",
+                           False))
+    return out
+
+
+def robot_checks() -> list[CheckResult]:
+    """The robot at each stance (cad.assembly): ground clearance (hard walking), the feet on the ground, adjacent
+    legs and the legs against the body over their sweeps, and the R27 pose against the body."""
+    out = []
+    for name in STANCES:
+        c = ground_clearance(name)
+        out.append(CheckResult(f"ground clearance: {name}", c >= P.GROUND_CLEARANCE_MIN,
+                               f"{c:.2f} mm (GROUND_CLEARANCE_MIN {P.GROUND_CLEARANCE_MIN:g})", name == "walk"))
+    for name, st in STANCES.items():
+        off = max(abs(p.Z + st.height) for p in foot_contacts(name).values())
+        lowest = min(p.solid.bounding_box().min.Z for p in assembly.robot(name))
+        out.append(CheckResult(f"feet on the ground: {name}",
+                               off <= P.FOOT_GROUND_TOL and abs(lowest + st.height) <= P.FOOT_GROUND_TOL,
+                               f"contacts within {off:.1e} mm of z {-st.height:g}, robot's lowest point {lowest:.2f}",
+                               True))
+    for name in STANCES:
+        r = adjacent_leg_report(name)
+        out.append(CheckResult(f"adjacent legs: {name}", r.closest.mm > 0 and not r.collisions, _sweep_text(r), True))
+        r = adjacent_leg_report(name, extremes=False)
+        out.append(CheckResult(f"adjacent legs, neighbours at the stance: {name}",
+                               r.closest.mm > 0 and not r.collisions, _sweep_text(r), False))
+    for name in STANCES:
+        rep = leg_body_report(name)
+        out.append(CheckResult(f"legs vs body: {name}", all(not r.collisions for r in rep.values()),
+                               "; ".join(f"{c} {_sweep_text(r)}" for c, r in rep.items()), True))
+    rom = body_rom_report()
+    full = all(not why for _, why in rom.values())
+    out.append(CheckResult("femur and knee ranges vs body", full,
+                           "; ".join(f"{k} {v:g}" + (f" ({why})" if why else "") for k, (v, why) in rom.items()),
+                           False))
+    r = r27_body_report()
+    floor = "" if not r.collisions else f"; the body clears from knee {r27_knee_floor():g}"
+    out.append(CheckResult("R27 boundary pose vs body", not r.collisions,
+                           f"femur {P.FEMUR_RANGE_DEG[0]:g}, knee {P.KNEE_MIN_AT_FEMUR_MIN:g}, every leg and coxa "
+                           f"angle: {_sweep_text(r)}{floor}", False))
+    return out
+
+
+CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, leg_checks, body_checks, robot_checks]
+"""What run_all gathers, in order: each returns its CheckResults (Tasks 14 and 15 append theirs)."""
+
+
+def run_all() -> list[CheckResult]:
+    """Every check of the build: hard ones fail the build (cad.build), the others are reported."""
+    return [r for gather in CHECKS for r in gather()]
+
+
+def table(results: Sequence[CheckResult]) -> str:
+    """The results as a plain-text table: PASS / FAIL, hard or reported, name, value."""
+    w = max(len(r.name) for r in results)
+    return "\n".join(f"{'PASS' if r.ok else 'FAIL'}  {'hard' if r.hard else '    '}  {r.name:<{w}}  {r.value}"
+                     for r in results)
+
+
+def main() -> int:
+    results = run_all()
+    print(table(results))
+    return 1 if any(r.hard and not r.ok for r in results) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,139 @@
+"""The whole robot at a stance: the body (cad.body) with a leg (cad.leg) on each hip.
+
+    python -m cad.assembly [--out DIR]    renders the robot at walk (iso, front, top, side), low and tall (iso)
+                                          into DIR/renders (default cad/out)
+
+Robot frame = the body frame (x forward, y left, z up, z = 0 at the femur axes); the ground is at z = -height of
+the stance. Each leg's links sit at hip_location(leg) * cad.leg.link_locations(angles), the angles in the sim's
+convention (coxa, femur, tibia) from the stance (cad.stances), each leg at its own coxa angle.
+
+Placed parts: `label` is unique and usable as a STEP name (the body's labels as cad.body.body_solids gives them,
+"{LEG}_{part}" on the legs: LF_coxa_bracket, LF_sts3250, LF_femur, LF_sts3215, LF_tibia, LF_foot_cap); `link` is
+"torso" or "{LEG}_{coxa|femur|tibia}" (the sim's joint names); `kind` is "printed:<part>" or "vendor:<name>".
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping, Sequence
+
+from build123d import Compound, Location, Shape, Vector
+
+from cad import body, leg
+from cad import params as P
+from cad.parts import PART_COUNTS
+from cad.stances import STANCES
+from hexapod.config import LEG_NAMES
+
+
+@dataclass(frozen=True)
+class Placed:
+    label: str
+    solid: Shape          # body frame
+    link: str             # "torso" | "{LEG}_{coxa|femur|tibia}"
+    kind: str             # "printed:<part>" | "vendor:<name>"
+
+
+def leg_angles(stance: str, coxa_deg: float = 0.0) -> tuple[float, float, float]:
+    """A leg's joint angles (sim convention, degrees) at the stance, its coxa at coxa_deg."""
+    return STANCES[stance].sim_angles_deg(coxa_deg)
+
+
+def link_location(leg_name: str, link: str, angles: Sequence[float]) -> Location:
+    """A leg link's frame in the body frame."""
+    return body.hip_location(leg_name) * leg.link_locations(angles)[link]
+
+
+def foot_centre(leg_name: str, angles: Sequence[float]) -> Vector:
+    """The leg's foot sphere centre in the body frame (its contact point is FOOT_R straight below)."""
+    return (body.hip_location(leg_name) * Location(tuple(leg.foot_centre(angles)))).position
+
+
+def _kind(label: str) -> str:
+    if label in PART_COUNTS:
+        return f"printed:{label}"
+    if label in P.VENDOR:
+        return f"vendor:{label}"
+    raise ValueError(f"{label}: neither a printed part nor a bought one")
+
+
+def leg_parts(leg_name: str, angles: Sequence[float]) -> list[Placed]:
+    """One leg's solids at these joint angles, in the body frame."""
+    locs = leg.link_locations(angles)
+    hip = body.hip_location(leg_name)
+    return [Placed(f"{leg_name}_{label}", solid.moved(hip * locs[link]), f"{leg_name}_{link}", _kind(label))
+            for link, items in leg.link_solids().items() for label, solid in items]
+
+
+@functools.cache
+def _torso(battery_x: float | None) -> tuple[Placed, ...]:
+    return tuple(Placed(label, solid, "torso", kind) for label, solid, kind in body.body_solids(battery_x))
+
+
+def torso(battery_x: float | None = None) -> list[Placed]:
+    """The body's solids (link "torso"), the battery at battery_x (default BATT_X)."""
+    return list(_torso(battery_x))
+
+
+def robot(stance: str = "walk", coxa_deg: Mapping[str, float] | None = None,
+          battery_x: float | None = None) -> list[Placed]:
+    """The body's solids (battery at battery_x, default BATT_X) and the six legs at the stance, each leg's coxa at
+    coxa_deg[leg] (default 0)."""
+    coxa_deg = dict(coxa_deg or {})
+    unknown = set(coxa_deg) - set(LEG_NAMES)
+    if unknown:
+        raise ValueError(f"no such legs: {sorted(unknown)}")
+    out = torso(battery_x)
+    for n in LEG_NAMES:
+        out += leg_parts(n, leg_angles(stance, coxa_deg.get(n, 0.0)))
+    return out
+
+
+def assembly_compound(stance: str = "walk") -> Compound:
+    """The robot at the stance as a compound whose children carry the Placed labels (the STEP names)."""
+    children = []
+    for p in robot(stance):
+        child = p.solid.moved(Location())          # a copy: the body's cached part solids keep their own labels
+        child.label = p.label
+        children.append(child)
+    return Compound(children=children, label=f"hexapod_{stance}")
+
+
+# --- renders ---
+
+RENDERS = (("walk", "iso"), ("walk", "front"), ("walk", "top"), ("walk", "side"), ("low", "iso"), ("tall", "iso"))
+_VIEWS = {"iso": "iso", "top": "top", "front": "side", "side": "front"}   # cad.render's views are named for a leg
+                                                                          # (x outward): the robot's front is seen
+                                                                          # along -x, its side along +y
+_ZOOM = 1.35      # the robot fills the frame (not a part dimension)
+
+
+def _colour(p: Placed) -> tuple[float, float, float, float]:
+    return body.colour(p.kind) if p.link == "torso" else leg.colour(p.label.split("_", 1)[1])
+
+
+def render(out_dir: Path, views: Sequence[tuple[str, str]] = RENDERS) -> list[Path]:
+    """out_dir/robot_<stance>_<view>.png per (stance, view): iso, top, front (from ahead of the robot, along -x) or
+    side (its right side, along +y); body colours as cad.body's renders, legs as cad.leg's."""
+    from cad.render import render_png                                  # mujoco only when rendering
+    paths = []
+    for stance, view in views:
+        items = [(p.solid, _colour(p)) for p in robot(stance)]
+        paths.append(render_png(items, Path(out_dir) / f"robot_{stance}_{view}.png", view=_VIEWS[view],
+                                size=(1200, 900), zoom=_ZOOM))
+    return paths
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m cad.assembly")
+    ap.add_argument("--out", type=Path, default=Path(__file__).parent / "out")
+    args = ap.parse_args(argv)
+    for p in render(args.out / "renders"):
+        print(p)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -6,6 +6,7 @@ from build123d import Align, Box, Cylinder, Location, Vector
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
+from cad.part import first_layer_area, fits_bed, probe_misses
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from tests.cad.paths import housing_and_horn, path_overlaps, servo_without_centre_screw
@@ -59,9 +60,7 @@ def test_femur_servo_fits_step_stand_in(bracket):
 
 
 def test_prints_flat_in_bed(bracket):
-    bb = bracket.solid.moved(bracket.print_location).bounding_box()
-    assert bb.min.Z == pytest.approx(0, abs=1e-6)
-    assert max(bb.size.X, bb.size.Y, bb.size.Z) <= P.BED[0] - P.BED_MARGIN * 2
+    assert fits_bed(bracket)
 
 
 def test_nut_walls_and_bom(bracket):
@@ -285,27 +284,8 @@ def test_bracket_insertion_path_is_clear(bracket, shift):
 
 
 def test_case_screw_counterbores_keep_min_wall(bracket):
-    g, loc = P.STS3250_GEOM, bracket.datums["femur_servo"]
-    s = femur_mod.pitch_stack(g)
-    holes = femur_mod.case_screw_holes(g)
-    assert len(holes) == 4
-    for x, y, z in holes:
-        top = z > -g.body[2] / 2
-        out, face_out = (1.0, s.plate_out) if top else (-1.0, s.arm_out)
-        face = 0.0 if top else -g.body[2]                  # housing face the screw passes
-        seat = face + out * P.SERVO_SCREW_GRIP
-        z_mid = (seat + face_out) / 2
-        assert not bracket.solid.is_inside(_at(loc, x, y, z_mid))
-        assert not bracket.solid.is_inside(_at(loc, x, y, face_out - out * 0.2))     # opens at the face
-        r = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL - 0.25
-        for k in range(8):
-            a = math.radians(45 * k)
-            assert bracket.solid.is_inside(_at(loc, x + r * math.cos(a), y + r * math.sin(a), z_mid))
-        # SERVO_SCREW_GRIP of print under the head, measured from the housing face (the placeholder
-        # housing models no recess at the hole mouths)
-        r_under = (P.SERVO_SCREW_CLEAR + P.SERVO_SCREW_CBORE_D) / 4
-        for depth in (0.2, P.SERVO_SCREW_GRIP - 0.2):
-            assert bracket.solid.is_inside(_at(loc, x + r_under, y, face + out * depth))
+    assert len(femur_mod.case_screw_holes(P.STS3250_GEOM)) == 4
+    assert probe_misses(bracket, bracket_mod.counterbore_probes()) == []
 
 
 def test_back_case_screw_pads_fill_the_gap(bracket):
@@ -428,9 +408,7 @@ def test_prints_on_its_plate_face(bracket):
     pl = bracket.print_location
     down = (pl * Location((0, 1, 0))).position - pl.position
     assert tuple(down) == pytest.approx((0, 0, -1))          # coxa +y faces the bed
-    posed = bracket.solid.moved(pl)
-    first_layer = posed & Box(400, 400, 0.2, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    assert first_layer.volume / 0.2 > 1500                    # mm^2 on the bed
+    assert first_layer_area(bracket) > 1500                   # mm^2 on the bed
 
 
 def test_arm_round_ends_rise_at_45(bracket):

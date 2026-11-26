@@ -7,6 +7,7 @@ from cad import body, leg
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
+from cad.part import first_layer_area, fits_bed
 from cad.parts import body_bottom, body_servo_pad, body_spacer, body_top
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
@@ -123,22 +124,11 @@ def test_bottom_plate_whole_under_the_arm_pad():
     assert (body_bottom.build().solid & under).volume == pytest.approx(under.volume, rel=1e-6)
 
 
-def _tie_slots(leg_name):
-    """The body-side coxa lead tie's two slots, plan rectangles in the body frame."""
-    slot_w, slot_h, off = P.FEMUR_TIE_SLOT
-    x, y = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y
-    return [body._rect(x - slot_w / 2, x + slot_w / 2, y + sy * off - slot_h / 2, y + sy * off + slot_h / 2)
-            .moved(body.hip_location(leg_name)) for sy in (-1, 1)]
-
-
 @pytest.mark.parametrize("leg_name", LEG_NAMES)
 def test_tie_slots_keep_min_wall_to_the_plate_edge(leg_name):
     """Every coxa-lead tie slot lies on the bottom plate with MIN_WALL of plate between it and the
     plate's edge (LF's -y side faces the bed-trimmed front edge)."""
-    edge = body.plate_outline().outer_wire()
-    for slot in _tie_slots(leg_name):
-        assert body.plate_outline_contains(slot.center())
-        assert slot.distance_to(edge) >= P.MIN_WALL, (leg_name, slot.center(), slot.distance_to(edge))
+    assert body_bottom.tie_slot_edge_wall(leg_name) >= P.MIN_WALL
 
 
 def _body_parts():
@@ -148,9 +138,7 @@ def _body_parts():
 def test_plates_fit_bed_and_nut_walls():
     """Every body part: print pose within the bed (flat face on z = 0), nut_wall_violations == []."""
     for part in _body_parts():
-        bb = part.solid.moved(part.print_location).bounding_box()
-        assert bb.min.Z == pytest.approx(0, abs=1e-6), part.name
-        assert max(bb.size.X, bb.size.Y, bb.size.Z) <= P.BED[0] - 2 * P.BED_MARGIN, part.name
+        assert fits_bed(part), part.name
         assert nut_wall_violations(part.solid, part.nut_pockets) == [], part.name
         assert part.nuts == len(part.nut_pockets), part.name
 
@@ -514,11 +502,9 @@ def test_battery_slides_out_the_back(solids):
 def test_print_poses():
     """Both plates print on their flat top faces (z -4.85 and 37.15: everything else on them opens or
     stands upward in print), spacers on their flat +y face, servo pads on their underside."""
-    bed = Box(400, 400, 0.2, align=(Align.MIN, Align.MIN, Align.MIN))
     for part, down, area in ((body_bottom.build(), (0, 0, 1), 20000), (body_top.build(), (0, 0, 1), 20000),
                              (body_spacer.build(), (0, 1, 0), 400), (body_servo_pad.build(), (0, 0, -1), 200)):
         pl = part.print_location
         d = (pl * Location(down)).position - pl.position
         assert tuple(d) == pytest.approx((0, 0, -1)), part.name
-        first = part.solid.moved(pl) & bed
-        assert first.volume / 0.2 > area, part.name
+        assert first_layer_area(part) > area, part.name

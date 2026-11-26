@@ -52,6 +52,7 @@ import math
 from pathlib import Path
 from typing import NamedTuple, Sequence
 
+import numpy as np
 from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Shape, Vector
 
 from cad import params as P
@@ -61,6 +62,8 @@ from cad.parts import femur as femur_mod
 from cad.parts import tibia as tibia_mod
 from cad.parts.femur import _at, _box, pitch_stack
 from cad.stances import STANCES
+from hexapod.config import RobotConfig
+from hexapod.kinematics import leg_fk
 
 LINKS = ("coxa", "femur", "tibia")    # in kinematic order: joint k sits between LINKS[k - 1] and LINKS[k]
 
@@ -120,6 +123,12 @@ def posed(angles_deg: Sequence[float]) -> list[tuple[str, Shape]]:
 
 def foot_centre(angles_deg: Sequence[float]) -> Vector:
     return (link_locations(angles_deg)["tibia"] * Location(tuple(_parts()[2].datums["foot_centre"]))).position
+
+
+def fk_error(angles_deg: Sequence[float]) -> float:
+    """mm, the largest coordinate difference between the CAD foot centre and the sim's leg_fk at these angles."""
+    sim = leg_fk(np.radians(angles_deg), RobotConfig(mass_props=None)) * 1000.0
+    return float(max(abs(a - b) for a, b in zip(tuple(foot_centre(angles_deg)), sim)))
 
 
 # --- bus-cable keep-outs (R25) ---
@@ -463,6 +472,11 @@ _COLOURS = {"coxa_bracket": (0.55, 0.65, 0.8, 1.0), "sts3250": (0.15, 0.15, 0.18
 _KEEP_OUT_RGBA = (0.1, 0.8, 0.9, 0.7)
 
 
+def colour(label: str) -> tuple[float, float, float, float]:
+    """A leg solid's render colour by its label (link_solids)."""
+    return _COLOURS[label]
+
+
 def render(out_dir: Path, stances: Sequence[str] = ("walk", "low", "tall"),
            views: Sequence[str] = ("iso", "side", "front")) -> list[Path]:
     """The posed leg (keep-outs in cyan) per stance and view: out_dir/leg_<stance>_<view>.png.
@@ -471,7 +485,7 @@ def render(out_dir: Path, stances: Sequence[str] = ("walk", "low", "tall"),
     paths = []
     for name in stances:
         a = STANCES[name].sim_angles_deg()
-        items = [(s, _COLOURS[label]) for label, s in posed(a)] + [(k, _KEEP_OUT_RGBA) for k in keep_outs(a)]
+        items = [(s, colour(label)) for label, s in posed(a)] + [(k, _KEEP_OUT_RGBA) for k in keep_outs(a)]
         for view in views:
             paths.append(render_png(items, Path(out_dir) / f"leg_{name}_{view}.png", view=view))
     return paths

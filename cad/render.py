@@ -27,7 +27,9 @@ VIEWS = {  # name -> (azimuth, elevation) in MuJoCo free-camera convention
 
 
 def render_png(items: Sequence[tuple[Shape, tuple[float, float, float, float]]],
-               path: Path, view: str = "iso", size: tuple[int, int] = (900, 700)) -> Path:
+               path: Path, view: str = "iso", size: tuple[int, int] = (900, 700), zoom: float = 1.0) -> Path:
+    """Render the shapes (with their RGBA colours) to a PNG; the camera frames their bounding sphere, `zoom` times
+    closer than the default."""
     if view not in VIEWS:
         raise ValueError(f"unknown view {view!r}; choose from {sorted(VIEWS)}")
     width, height = size
@@ -60,7 +62,7 @@ def render_png(items: Sequence[tuple[Shape, tuple[float, float, float, float]]],
     cam = mujoco.MjvCamera()
     cam.type = mujoco.mjtCamera.mjCAMERA_FREE
     cam.lookat[:] = center
-    cam.distance = max(radius, 1e-3) * 3.0
+    cam.distance = max(radius, 1e-3) * 3.0 / zoom
     cam.azimuth, cam.elevation = az, el
     with mujoco.Renderer(model, height, width) as renderer:
         renderer.update_scene(data, cam)

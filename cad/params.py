@@ -590,3 +590,25 @@ KNEE_INSERT_DIR = (0.0, 0.0, 1.0)   # tibia onto the femur's knee holder (femur 
 KNEE_INSERT_DEG = 90.0              # knee angle (brief convention) while it slides on: tibia hanging straight down
 COXA_INSERT_DIR = (-1.0, 0.0, 0.0)  # coxa bracket onto the body (leg frame, zero yaw): in along -x, toward the
                                     # yaw axis; the body top plate's hub slot opens outward along the leg
+
+# --- Whole robot (Task 13, cad.assembly and cad.checks) ---
+FK_MATCH_TOL = 0.5            # mm: the CAD foot at a stance matches the sim's forward kinematics within this (spec)
+FOOT_GROUND_TOL = 0.5         # mm: every foot's contact point at the stance lies this close to the ground (brief)
+COXA_SWEEP_STEP_DEG = 15.0    # the coxa sweeps (adjacent legs, legs vs body) step this far over COXA_RANGE_DEG
+CLEARANCE_CAP = 25.0          # mm: the sweeps measure clearances up to this; a minimum farther off is reported as
+                              # "over CLEARANCE_CAP" (measuring far pairs exactly costs minutes and decides nothing)
+BATT_RAIL_TRAVEL_TARGET = 60.0  # the spec's first battery travel target (>= 60), reported against the travel the
+                                # structure allows (BATT_RAIL_TRAVEL, R29)
+# Print checks shared by every part (cad.part, lifted from the part tests)
+PRINT_LAYER_H = 0.2           # the first layer the print-pose checks slice at the bed
+PRINT_FIRST_LAYER_MIN = 100.0  # mm^2: run_all's least first-layer area for a part to stand on a flat face (the part
+                               # tests ask more of the big parts)
+PRINT_OVERHANG_SLACK_DEG = 1.0  # the overhang scan's slack over PRINT_OVERHANG_DEG for tessellation
+# Task 12's checks, lifted from its tests into cad.body for run_all (the tests' numbers)
+CLEAR_VOL = 0.01              # mm^3: an overlap no bigger than this is no contact, for parts that must not touch
+REACH_MARGIN = 1.0            # a check's reach box starts this far outside what it tests (below BODY_FLOOR, past
+                              # the body's rear edge, round the kill switch's height)
+BATT_SLIDE_STEP = 4.0         # the battery slide-out check moves the pack this far per step
+XT60_PULL = 10.0              # room ahead of the body's XT60 socket to pull it off the pack's plug
+KILL_FACE_TOL = 1.0           # the kill switch's operating face lies this close to the body's outer bounding box
+KILL_REACH = 50.0             # free room behind the kill switch's operating face for a hand

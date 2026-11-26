@@ -6,6 +6,7 @@ from build123d import Align, Box, Cylinder, Location, Vector
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
+from cad.part import first_layer_area, fits_bed, probe_misses
 from cad.parts import femur as femur_mod
 
 
@@ -39,9 +40,7 @@ def test_tibia_servo_fits(femur):
 
 
 def test_prints_flat_in_bed(femur):
-    bb = femur.solid.moved(femur.print_location).bounding_box()
-    assert bb.min.Z == pytest.approx(0, abs=1e-6)
-    assert max(bb.size.X, bb.size.Y, bb.size.Z) <= P.BED[0] - P.BED_MARGIN * 2
+    assert fits_bed(femur)
 
 
 def test_nut_walls_and_bom(femur):
@@ -127,19 +126,8 @@ def test_knee_plate_slot_opens_toward_the_tibia(femur):
 
 
 def test_case_screw_counterbores_keep_min_wall(femur):
-    g, loc = P.STS3215_GEOM, femur.datums["tibia_servo"]
-    s = femur_mod.pitch_stack(g)
-    holes = femur_mod.case_screw_holes(g)
-    assert len(holes) == 4
-    for x, y, z in holes:
-        top = z > -g.body[2] / 2
-        out, face_out = (1.0, s.plate_out) if top else (-1.0, s.arm_out)
-        z_mid = (z + out * P.SERVO_SCREW_GRIP + face_out) / 2       # half-way up the counterbore
-        assert not femur.solid.is_inside(_at(loc, x, y, z_mid))
-        r = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL - 0.25
-        for k in range(8):
-            a = math.radians(45 * k)
-            assert femur.solid.is_inside(_at(loc, x + r * math.cos(a), y + r * math.sin(a), z_mid))
+    assert len(femur_mod.case_screw_holes(P.STS3215_GEOM)) == 4
+    assert probe_misses(femur, femur_mod.counterbore_probes()) == []
 
 
 # --- print pose (R14): on the +z face, no supports ---
@@ -148,9 +136,7 @@ def test_prints_on_its_top_face(femur):
     pl = femur.print_location
     down = (pl * Location((0, 0, 1))).position - pl.position
     assert tuple(down) == pytest.approx((0, 0, -1))          # femur +z faces the bed
-    posed = femur.solid.moved(pl)
-    first_layer = posed & Box(400, 400, 0.2, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    assert first_layer.volume / 0.2 > 2000                    # mm^2 on the bed
+    assert first_layer_area(femur) > 2000                     # mm^2 on the bed
 
 
 def test_round_ends_meet_the_bed_at_45(femur):
@@ -209,14 +195,10 @@ def test_bearing_datums_follow_the_stack(femur):
 
 def test_idler_cheek_lip_keeps_min_wall(femur):
     """R17: the idler cheek seats the bearing and keeps a MIN_WALL lip outboard of it."""
-    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), femur.datums["femur_servo"]
+    s = femur_mod.pitch_stack(P.STS3250_GEOM)
     assert s.lip_in - s.idler_cheek_out == pytest.approx(P.MIN_WALL)
     assert s.idler_cheek_in - s.lip_in == pytest.approx(P.BRG_W)
-    r = (P.PITCH_LIP_D / 2 + (P.BRG_OD + P.FIT_PRESS) / 2) / 2           # in the lip ring
-    for z in (s.lip_in - 0.2, s.idler_cheek_out + 0.2):
-        assert femur.solid.is_inside(_at(loc, 0, r, z))                   # servo +y = femur +z: below the roof
-        assert not femur.solid.is_inside(_at(loc, 0, 0, z))               # the lip hole
-    assert not femur.solid.is_inside(_at(loc, 0, r, s.lip_in + 0.2))     # the seat
+    assert probe_misses(femur, femur_mod.lip_probes()) == []
 
 
 @pytest.mark.parametrize("geom", [P.STS3215_GEOM, P.STS3250_GEOM])

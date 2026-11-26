@@ -15,11 +15,12 @@ is under PRINT_TEARDROP_MIN_D: no supports.
 from __future__ import annotations
 
 import functools
+import math
 
 from build123d import Align, Cylinder, Location, Part, Sphere, Vector
 
 from cad import params as P
-from cad.part import BuiltPart
+from cad.part import BuiltPart, Probe
 from cad.parts import tibia as tibia_mod
 from cad.parts.femur import _OVER, _ycyl
 
@@ -47,3 +48,19 @@ def build() -> BuiltPart:
         print_location=print_location, datums={"foot_centre": Vector(0, 0, zc)},
         screws=[], nuts=0, nut_pockets=[],
     )
+
+
+def wall_probes() -> list[Probe]:
+    """Along rays from the foot axis: TPU from the outer surface to FOOT_CAP_WALL_MIN in, round the tip (every 20 deg
+    from the axis, eight ways round) and the sleeve (eight ways round, just above the foot centre and just under the
+    shoulder, clear of the cross-bolt's head hole). The cap tests and cad.checks.run_all check them."""
+    c = build().datums["foot_centre"]
+    rays = []
+    round_ = [math.radians(45 * k) for k in range(8)]
+    for deg in range(0, 81, 20):
+        a = math.radians(deg)
+        rays += [(c, Vector(math.sin(a) * math.cos(b), math.sin(a) * math.sin(b), -math.cos(a))) for b in round_]
+    for z in (c.Z + 2.0, tibia_mod.shoulder_z() - 1.0):
+        rays += [(Vector(0, 0, z), Vector(math.cos(b), math.sin(b), 0)) for b in round_]
+    return [Probe(f"wall {i} at {depth:.2f}", o + d * (P.FOOT_R - depth), True)
+            for i, (o, d) in enumerate(rays) for depth in (0.2, P.FOOT_CAP_WALL_MIN / 2, P.FOOT_CAP_WALL_MIN - 0.1)]

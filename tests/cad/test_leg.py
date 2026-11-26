@@ -1,6 +1,5 @@
 import math
 
-import numpy as np
 import pytest
 from build123d import Align, Box, Location, Vector
 
@@ -10,30 +9,22 @@ from cad import vendor_parts
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from cad.stances import STANCES
-from hexapod.config import RobotConfig
-from hexapod.kinematics import leg_fk
 from tests.cad.paths import hits, path_overlaps
 
 WALK = STANCES["walk"]
-
-
-def _sim_foot(a):
-    return tuple(leg_fk(np.radians(a), RobotConfig(mass_props=None)) * 1000)
 
 
 # --- forward kinematics: the CAD leg puts its foot where the sim does ---
 
 @pytest.mark.parametrize("name", ["walk", "low", "tall"])
 def test_foot_matches_sim_fk(name):
-    a = STANCES[name].sim_angles_deg()
-    sim = leg_fk(np.radians(a), RobotConfig(mass_props=None)) * 1000
-    assert tuple(leg.foot_centre(a)) == pytest.approx(tuple(sim), abs=0.5)
+    assert leg.fk_error(STANCES[name].sim_angles_deg()) <= P.FK_MATCH_TOL
 
 
 @pytest.mark.parametrize("a", [(30.0, 10.0, -20.0), (-45.0, -60.0, 70.0), (45.0, 90.0, -62.0), (-20.0, 68.0, -57.0)])
 def test_foot_matches_sim_fk_off_stance(a):
     """Yawed and at the range ends too."""
-    assert tuple(leg.foot_centre(a)) == pytest.approx(_sim_foot(a), abs=0.5)
+    assert leg.fk_error(a) <= P.FK_MATCH_TOL
 
 
 def test_link_frames_sit_on_the_part_datums():

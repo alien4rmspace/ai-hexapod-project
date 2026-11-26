@@ -51,11 +51,13 @@ from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Polygon
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
-from cad.part import BuiltPart
+from cad.part import BuiltPart, Probe, ring
 
 _EPS = 0.01    # cutter overlap for clean booleans (not a part dimension)
 _OVER = 1.0    # cutters run this far past the faces they open (not a part dimension)
 _UP = -1.0     # femur z of "up" in the print pose: the femur prints on its +z face
+_PROBE_IN = 0.25  # wall probes sit this far inside the wall they check (not a part dimension)
+_PROBE_FACE = 0.2  # probes this far off the face they check (not a part dimension)
 
 
 class PitchStack(NamedTuple):
@@ -412,3 +414,35 @@ def build() -> BuiltPart:
         print_location=print_location, datums=datums,
         screws=[screw_length(sk.axle_grip)], nuts=1, nut_pockets=[nut_loc],
     )
+
+
+def counterbore_probes() -> list[Probe]:
+    """MIN_WALL round the knee servo's case-screw counterbores: each open half-way up, MIN_WALL of print round it
+    there (the femur tests and cad.checks.run_all check them)."""
+    g, loc = P.STS3215_GEOM, build().datums["tibia_servo"]
+    s = pitch_stack(g)
+    out = []
+    for n, (x, y, z) in enumerate(case_screw_holes(g)):
+        top = z > -g.body[2] / 2
+        up, face_out = (1.0, s.plate_out) if top else (-1.0, s.arm_out)
+        mid = loc * Location((x, y, (z + up * P.SERVO_SCREW_GRIP + face_out) / 2))
+        out.append(Probe(f"counterbore {n}", mid.position, False))
+        out += ring(f"counterbore {n} wall", mid, P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL - _PROBE_IN)
+    return out
+
+
+def lip_probes() -> list[Probe]:
+    """R17: the hip idler cheek keeps a MIN_WALL lip outboard of its bearing seat: material in the lip ring (servo +y
+    = femur +z, below the roof), the lip's hole and the seat open."""
+    s, loc = pitch_stack(P.STS3250_GEOM), build().datums["femur_servo"]
+    r = (P.PITCH_LIP_D / 2 + (P.BRG_OD + P.FIT_PRESS) / 2) / 2
+    out = []
+    for z in (s.lip_in - _PROBE_FACE, s.idler_cheek_out + _PROBE_FACE):
+        out += [Probe(f"lip at {z:.2f}", _at(loc, 0, r, z), True),
+                Probe(f"lip hole at {z:.2f}", _at(loc, 0, 0, z), False)]
+    return out + [Probe("bearing seat", _at(loc, 0, r, s.lip_in + _PROBE_FACE), False)]
+
+
+def wall_probes() -> list[Probe]:
+    """Every MIN_WALL probe of the femur."""
+    return counterbore_probes() + lip_probes()

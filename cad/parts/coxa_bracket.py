@@ -49,10 +49,10 @@ from build123d import Align, Axis, Cylinder, Location, Part, Polygon, extrude
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
-from cad.part import BuiltPart
+from cad.part import BuiltPart, Probe, ring
 from cad.parts import femur as femur_mod
-from cad.parts.femur import (_EPS, _OVER, TiePair, _at, _box, _frame, _hole, _teardrop_roof, _xz_prism,
-                             _y_dir, _ycyl, case_screw_holes, hub_slot, pitch_stack)
+from cad.parts.femur import (_EPS, _OVER, _PROBE_FACE, _PROBE_IN, TiePair, _at, _box, _frame, _hole, _teardrop_roof,
+                             _xz_prism, _y_dir, _ycyl, case_screw_holes, hub_slot, pitch_stack)
 
 _FAR = 2 * P.COXA_LEN   # keep-out reach, past every bracket point (not a part dimension)
 
@@ -283,3 +283,29 @@ def build() -> BuiltPart:
         print_location=print_location, datums=datums,
         screws=[screw_length(sf.axle_grip)], nuts=1, nut_pockets=[nut_loc],
     )
+
+
+def counterbore_probes() -> list[Probe]:
+    """MIN_WALL round the STS3250's case-screw counterbores: each open half-way up and at the face, MIN_WALL of print
+    round it there, and SERVO_SCREW_GRIP of print under the head, measured from the housing face (the placeholder
+    housing models no recess at the hole mouths). The bracket tests and cad.checks.run_all check them."""
+    g, loc = P.STS3250_GEOM, build().datums["femur_servo"]
+    s = pitch_stack(g)
+    out = []
+    for n, (x, y, z) in enumerate(case_screw_holes(g)):
+        top = z > -g.body[2] / 2
+        up, face_out = (1.0, s.plate_out) if top else (-1.0, s.arm_out)
+        face = 0.0 if top else -g.body[2]                  # housing face the screw passes
+        mid = loc * Location((x, y, (face + up * P.SERVO_SCREW_GRIP + face_out) / 2))
+        out += [Probe(f"counterbore {n}", mid.position, False),
+                Probe(f"counterbore {n} mouth", _at(loc, x, y, face_out - up * _PROBE_FACE), False)]
+        out += ring(f"counterbore {n} wall", mid, P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL - _PROBE_IN)
+        r_under = (P.SERVO_SCREW_CLEAR + P.SERVO_SCREW_CBORE_D) / 4
+        out += [Probe(f"counterbore {n} seat {depth:.1f}", _at(loc, x + r_under, y, face + up * depth), True)
+                for depth in (_PROBE_FACE, P.SERVO_SCREW_GRIP - _PROBE_FACE)]
+    return out
+
+
+def wall_probes() -> list[Probe]:
+    """Every MIN_WALL probe of the bracket."""
+    return counterbore_probes()

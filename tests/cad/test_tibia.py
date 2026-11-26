@@ -1,12 +1,12 @@
 import math
 
 import pytest
-from build123d import Align, Box, GeomType, Location, Vector
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from build123d import Align, Box, Location, Vector
 
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
+from cad.part import first_layer_area, fits_bed, overhangs, probe_misses
 from cad.parts import femur as femur_mod
 from cad.parts import foot_cap as cap_mod
 from cad.parts import tibia as tibia_mod
@@ -62,10 +62,7 @@ def test_axes(tibia, cap):
 
 @pytest.mark.parametrize("which", ["tibia", "cap"])
 def test_prints_flat_in_bed(tibia, cap, which):
-    part = {"tibia": tibia, "cap": cap}[which]
-    bb = part.solid.moved(part.print_location).bounding_box()
-    assert bb.min.Z == pytest.approx(0, abs=1e-6)
-    assert max(bb.size.X, bb.size.Y, bb.size.Z) <= P.BED[0] - P.BED_MARGIN * 2
+    assert fits_bed({"tibia": tibia, "cap": cap}[which])
 
 
 def test_nut_walls_and_bom(tibia):
@@ -113,21 +110,9 @@ def test_cap_walls_at_least_2mm(cap):
     """Along rays from the foot axis: TPU from the outer surface to FOOT_CAP_WALL_MIN in, round the
     tip and the sleeve (clear of the cross-bolt's head hole)."""
     assert P.FOOT_CAP_WALL_MIN == pytest.approx(2.0)                    # the brief's cap rule
-    c = cap.datums["foot_centre"]
-    rays = []
-    for deg in (0, 20, 40, 60, 80):                                     # round the tip
-        a = math.radians(deg)
-        for k in range(8):
-            b = math.radians(45 * k)
-            d = Vector(math.sin(a) * math.cos(b), math.sin(a) * math.sin(b), -math.cos(a))
-            rays.append((c, d))
-    for z in (c.Z + 2.0, tibia_mod.shoulder_z() - 1.0):                 # round the sleeve
-        for k in range(8):
-            b = math.radians(45 * k)
-            rays.append((Vector(0, 0, z), Vector(math.cos(b), math.sin(b), 0)))
-    for o, d in rays:
-        for depth in (0.2, P.FOOT_CAP_WALL_MIN / 2, P.FOOT_CAP_WALL_MIN - 0.1):
-            assert cap.solid.is_inside(o + d * (P.FOOT_R - depth)), (o, d, depth)
+    probes = cap_mod.wall_probes()
+    assert len(probes) == (5 * 8 + 2 * 8) * 3
+    assert probe_misses(cap, probes) == []
 
 
 def test_cap_press_fits_the_spigot(tibia, cap):
@@ -230,17 +215,12 @@ def test_hub_centre_hole_runs_through(tibia):
 def test_idler_cheek_bearing_seat_and_lip(tibia):
     """R17: the idler cheek seats the 623 flush with its inner face, BRG_W deep, behind a
     MIN_WALL lip whose hole passes the femur's axle head."""
-    s, loc = femur_mod.pitch_stack(P.STS3215_GEOM), tibia.datums["knee_servo"]
+    s = femur_mod.pitch_stack(P.STS3215_GEOM)
     c = tibia.datums["knee_bearing"].position
     assert not tibia.solid.is_inside(c)
     assert tibia.solid.is_inside(c + Vector(0, 0, -(P.BRG_OD / 2 + 1.5)))
     assert s.lip_in - s.idler_cheek_out == pytest.approx(P.MIN_WALL)
-    r = (P.PITCH_LIP_D / 2 + (P.BRG_OD + P.FIT_PRESS) / 2) / 2           # in the lip ring
-    for z in (s.lip_in - 0.2, s.idler_cheek_out + 0.2):
-        assert tibia.solid.is_inside(_at(loc, 0, -r, z))                 # servo -y = tibia +z: away from the roof
-        assert not tibia.solid.is_inside(_at(loc, 0, 0, z))              # the lip hole
-    assert not tibia.solid.is_inside(_at(loc, 0, -r, s.lip_in + 0.2))    # the seat
-    assert not tibia.solid.is_inside(_at(loc, 0, -r, s.idler_cheek_in + 0.2))   # open toward the femur
+    assert probe_misses(tibia, tibia_mod.lip_probes()) == []
     axle_head = (Location((-P.FEMUR_LEN, 0, 0)) * femur_mod.build().datums["knee_axle"]).position
     assert not tibia.solid.is_inside(axle_head + Vector(0, P.M3_HEAD_H / 2, 0))  # the head's room
 
@@ -348,9 +328,7 @@ def test_prints_on_its_front_face(tibia):
     ux, uz = _up()
     down = (pl * Location((-ux, 0, -uz))).position - pl.position
     assert tuple(down) == pytest.approx((0, 0, -1))                      # the front face's normal faces the bed
-    posed = tibia.solid.moved(pl)
-    first_layer = posed & Box(400, 400, 0.2, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    assert first_layer.volume / 0.2 > 2000                               # mm^2 on the bed
+    assert first_layer_area(tibia) > 2000                                # mm^2 on the bed
 
 
 def test_bed_plane_touches_hub_and_spigot_flat(tibia):
@@ -373,36 +351,10 @@ def test_bed_plane_touches_hub_and_spigot_flat(tibia):
     assert P.TIBIA_HALF_D / P.TIBIA_KNEE_R <= math.cos(math.radians(P.PRINT_OVERHANG_DEG)) + 1e-9
 
 
-def _overhangs(part, slack_deg=1.0):
-    """Faces of the print-posed part, off the bed, facing down more than PRINT_OVERHANG_DEG from
-    vertical (slack for tessellation), other than the precedents (femur R14): round roofs of
-    horizontal holes under PRINT_TEARDROP_MIN_D, the horn hub resting on the bed along a line, and
-    flat bridges no wider than PRINT_TEARDROP_MIN_D (the teardrop roofs' tops)."""
-    posed = part.solid.moved(part.print_location)
-    lim = math.cos(math.radians(90.0 - P.PRINT_OVERHANG_DEG - slack_deg))
-    bad = []
-    for f in posed.faces():
-        if f.geom_type == GeomType.CYLINDER and abs(f.axis_of_rotation.direction.Z) < 0.1:
-            r = BRepAdaptor_Surface(f.wrapped).Cylinder().Radius()      # (Face.radius is None when trimmed)
-            if r < P.PRINT_TEARDROP_MIN_D / 2 or abs(r - P.PITCH_HUB_D / 2) < 1e-6:
-                continue
-        if f.geom_type == GeomType.PLANE and f.normal_at().Z < -0.999:
-            bb = f.bounding_box()
-            if bb.min.Z < 0.05 or min(bb.size.X, bb.size.Y) <= P.PRINT_TEARDROP_MIN_D:
-                continue
-        verts, tris = f.tessellate(0.02, 0.05)
-        for t in tris:
-            c = (verts[t[0]] + verts[t[1]] + verts[t[2]]) / 3
-            if c.Z > 0.05 and -f.normal_at(c).Z > lim:
-                bad.append((f.geom_type, tuple(round(v, 1) for v in c)))
-                break
-    return bad
-
-
 @pytest.mark.parametrize("which", ["tibia", "cap"])
 def test_prints_without_supports(tibia, cap, which):
     part = {"tibia": tibia, "cap": cap}[which]
-    assert _overhangs(part) == []
+    assert overhangs(part) == []
 
 
 def test_cap_nut_slot_opens_upward_in_print(tibia):

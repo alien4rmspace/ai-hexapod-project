@@ -40,6 +40,10 @@ top plate carrying the Jetson, the bucks, the servo adapter (its reserved twin s
 the ESP32, and the lidar mast on the deck carrying the D500 and the kill switch. `component_keep_outs` reserves
 the twin's box, the room to plug both adapters' ports, the air over the Jetson and the bucks, the bus leads'
 runs and the kill switch's strap. The lidar's scan plane clears `leg_max_z`.
+
+Task 12's checks live here too (`component_overlaps`, `battery_slide_hits`, `xt60_reach_hits`, `airflow_hits`,
+`kill_switch_problems`, `arm_keepout_hits`, `scan_plane_hits`): its tests and cad.checks.run_all call them.
+`body_parts` gives each body solid with its placement, unplaced, for the whole robot's sweeps (cad.checks).
 """
 from __future__ import annotations
 
@@ -54,7 +58,7 @@ from build123d import Align, Box, Face, Kind, Location, Part, Shape, Vector, Wir
 
 from cad import params as P
 from cad import vendor_parts
-from cad.leg import KeepOut, _plug_boxes, _ribbon
+from cad.leg import KeepOut, _overlap, _plug_boxes, _ribbon
 from cad.leg import keep_out_parts as leg_keep_out_parts
 from cad.leg import keep_outs as leg_keep_outs
 from cad.leg import posed as leg_posed
@@ -459,6 +463,19 @@ def battery_location(battery_x: float | None = None) -> Location:
     return Location((x, 0.0, P.COMPONENT_POS["battery"][2]))
 
 
+def open_latch_location(battery_x: float | None = None) -> Location:
+    """Where the battery latch's solid lies swung open (a quarter turn about its pivot, under the pack), at
+    battery_x."""
+    from cad.parts import battery_latch                  # it imports this module
+    return battery_location(battery_x) * battery_latch.open_location()
+
+
+def open_latch(battery_x: float | None = None) -> Shape:
+    """The battery latch swung open, body frame, at battery_x."""
+    from cad.parts import battery_latch
+    return battery_latch.build().solid.moved(open_latch_location(battery_x))
+
+
 _ON_BATTERY = ("battery", "xt60")      # COMPONENT_POS entries that move with the pack
 
 
@@ -499,25 +516,35 @@ def component_keep_outs() -> tuple[KeepOut, ...]:
 # --- Task 12: the lidar's height ---
 
 @functools.cache
-def leg_max_z() -> float:
-    """The highest point of a leg (its parts and bus-cable keep-outs, body z) over the gait: at the low, walk
-    and tall heights, at the sim's stance reach (GaitParams.stance_reach) and the brief's reaches, each at the
-    stride's ends (+-max_stride / 2 along and across the leg) and at the top of a step_height step. Angles from
-    hexapod.kinematics.leg_ik; the coxa's yaw doesn't change a height."""
+def gait_angles() -> tuple[tuple[float, float, float], ...]:
+    """Every leg pose (sim convention, deg) the gait asks for: at the low, walk and tall heights, at the sim's
+    stance reach (GaitParams.stance_reach) and the brief's reaches, each at the stride's ends (+-max_stride / 2
+    along and across the leg) and at the top of a step_height step. Angles from hexapod.kinematics.leg_ik."""
     cfg, gait = RobotConfig(mass_props=None), GaitParams()
     half = gait.max_stride * 1000.0 / 2
     step = gait.step_height * 1000.0
     reaches = sorted({round(gait.stance_reach * 1000.0, 6)} |
                      {P.COXA_LEN + r for r in (P.LOW_REACH, P.WALK_REACH, P.TALL_REACH)})
     offsets = ((half, 0.0, 0.0), (-half, 0.0, 0.0), (0.0, half, 0.0), (0.0, -half, 0.0), (0.0, 0.0, step))
-    top = -math.inf
+    out = []
     for h in (P.LOW_HEIGHT, P.WALK_HEIGHT, P.TALL_HEIGHT):
         for r in reaches:
             for dx, dy, lift in offsets:
-                angles, _ = leg_ik(np.array([r + dx, dy, -h + P.FOOT_R + lift]) / 1000.0, cfg)
-                deg = [math.degrees(a) for a in angles]
-                top = max([top] + [s.bounding_box().max.Z for _, s in leg_posed(deg)] +
-                          [k.bounding_box().max.Z for k in leg_keep_outs(deg)])
+                angles, ok = leg_ik(np.array([r + dx, dy, -h + P.FOOT_R + lift]) / 1000.0, cfg)
+                if not ok:
+                    raise ValueError(f"the gait's foot at reach {r}, height {h} ({dx}, {dy}, {lift}) is out of reach")
+                out.append(tuple(math.degrees(a) for a in angles))
+    return tuple(out)
+
+
+@functools.cache
+def leg_max_z() -> float:
+    """The highest point of a leg (its parts and bus-cable keep-outs, body z) over the gait (`gait_angles`); the
+    coxa's yaw doesn't change a height."""
+    top = -math.inf
+    for deg in gait_angles():
+        top = max([top] + [s.bounding_box().max.Z for _, s in leg_posed(deg)] +
+                  [k.bounding_box().max.Z for k in leg_keep_outs(deg)])
     return top
 
 
@@ -546,37 +573,149 @@ def arm_blocked_azimuth() -> tuple[float, float]:
 
 # --- the assembled body ---
 
+def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Location | None, str]]:
+    """(label, solid, placement, kind) for every body solid: the part's own solid (a printed part's build frame, a
+    bought part's VENDOR frame) and where it goes in the body frame (None: built in place). `body_solids` places
+    them; the sweeps (cad.checks) place them without copying, so the six coxa servos share one solid."""
+    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad,  # they import this module
+                           body_spacer, body_top, deck, lidar_mast)
+    out: list[tuple[str, Shape, Location | None, str]] = [
+        ("body_bottom", body_bottom.build().solid, None, "printed:body_bottom"),
+        ("body_top", body_top.build().solid, None, "printed:body_top")]
+    spacer = body_spacer.build().solid
+    for i, loc in enumerate(spacer_locations()):
+        out.append((f"body_spacer_{i}", spacer, loc, "printed:body_spacer"))
+    pad = body_servo_pad.build().solid
+    servo = vendor_parts.load("sts3215").solid
+    for n in LEG_NAMES:
+        out.append((f"body_servo_pad_{n}", pad, hip_location(n), "printed:body_servo_pad"))
+        out.append((f"coxa_servo_{n}", servo, coxa_servo_location(n), "vendor:sts3215"))
+    batt = battery_location(battery_x)
+    out += [("battery_rail", battery_rail.build().solid, batt, "printed:battery_rail"),
+            ("battery_latch", battery_latch.build().solid, batt, "printed:battery_latch"),
+            ("deck", deck.build().solid, None, "printed:deck"),
+            ("lidar_mast", lidar_mast.build().solid, lidar_mast.location(), "printed:lidar_mast")]
+    for name in P.COMPONENT_POS:
+        loc = component_location(name, battery_x)
+        solid = vendor_parts.load(name).solid
+        if name == "xt60":
+            out.append(("xt60_pack", solid, loc, "vendor:xt60"))
+            out.append(("xt60_body", solid, Location((P.VENDOR["xt60"].size[0], 0, 0)) * loc, "vendor:xt60"))
+        else:
+            out.append((name, solid, loc, f"vendor:{name}"))
+    return out
+
+
 def body_solids(battery_x: float | None = None) -> list[tuple[str, Shape, str]]:
     """(label, solid, kind) in the body frame: the plates, the spacer walls, at each hip a coxa STS3215 and its
     pad; the pack on its rail with the latch closed and its XT60s (the pack's plug, the body's socket mated
     ahead of it) at battery_x (default BATT_X), the deck, the lidar mast and every other bought part at
     COMPONENT_POS."""
-    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad,  # they import this module
-                           body_spacer, body_top, deck, lidar_mast)
-    out: list[tuple[str, Shape, str]] = [("body_bottom", body_bottom.build().solid, "printed:body_bottom"),
-                                         ("body_top", body_top.build().solid, "printed:body_top")]
-    spacer = body_spacer.build().solid
-    for i, loc in enumerate(spacer_locations()):
-        out.append((f"body_spacer_{i}", spacer.moved(loc), "printed:body_spacer"))
-    pad = body_servo_pad.build().solid
-    servo = vendor_parts.load("sts3215").solid
-    for n in LEG_NAMES:
-        out.append((f"body_servo_pad_{n}", pad.moved(hip_location(n)), "printed:body_servo_pad"))
-        out.append((f"coxa_servo_{n}", servo.moved(coxa_servo_location(n)), "vendor:sts3215"))
-    batt = battery_location(battery_x)
-    out += [("battery_rail", battery_rail.build().solid.moved(batt), "printed:battery_rail"),
-            ("battery_latch", battery_latch.build().solid.moved(batt), "printed:battery_latch"),
-            ("deck", deck.build().solid, "printed:deck"),
-            ("lidar_mast", lidar_mast.build().solid.moved(lidar_mast.location()), "printed:lidar_mast")]
-    for name in P.COMPONENT_POS:
-        loc = component_location(name, battery_x)
-        solid = vendor_parts.load(name).solid
-        if name == "xt60":
-            out.append(("xt60_pack", solid.moved(loc), "vendor:xt60"))
-            out.append(("xt60_body", solid.moved(Location((P.VENDOR["xt60"].size[0], 0, 0)) * loc), "vendor:xt60"))
-        else:
-            out.append((name, solid.moved(loc), f"vendor:{name}"))
+    return [(label, s if loc is None else s.moved(loc), kind) for label, s, loc, kind in body_parts(battery_x)]
+
+
+# --- Task 12's checks (tests/cad/test_components.py and cad.checks.run_all call them) ---
+
+def component_overlaps(battery_x: float | None = None) -> list[tuple[str, str, float]]:
+    """(a, b, volume) for every two body solids or keep-outs overlapping by more than COLLISION_VOL, but mates (a
+    plug on its servo, a lead on the lead it continues and the adapter it plugs into). Task 11's own keep-outs join
+    each other by design (the coxa lead runs into its loop), so only pairs with a solid or a Task 12 keep-out count."""
+    task11 = {k.name for k in keep_out_parts()}
+    items = [(label, s, ()) for label, s, _ in body_solids(battery_x)]
+    items += [(k.name, k.shape, k.mates) for k in keep_out_parts() + component_keep_outs()]
+    out = []
+    for i, (la, sa, ma) in enumerate(items):
+        for lb, sb, mb in items[i + 1:]:
+            if la in task11 and lb in task11 or lb in ma or la in mb:
+                continue
+            v = _overlap(sa, sb)
+            if v > P.COLLISION_VOL:
+                out.append((la, lb, round(v, 3)))
     return out
+
+
+def battery_slide_hits(battery_x: float | None = None) -> list[tuple[float, str]]:
+    """(distance, obstacle) wherever the pack or its XT60 (on its leads at the pack's front) touches something, by
+    more than CLEAR_VOL, as they slide along -x with the latch open: from where the rail holds them, BATT_SLIDE_STEP
+    at a time, until both are REACH_MARGIN past the body's rear edge. Everything else stays in place: the deck, the
+    mast and the lidar, every keep-out, the open latch and the rail they ride on (never into)."""
+    items = body_solids(battery_x)
+    moving = [s for label, s, _ in items if label in ("battery", "xt60_pack")]
+    obstacles = [(label, s) for label, s, _ in items if label not in ("battery", "xt60_pack", "battery_latch")]
+    obstacles += [(k.name, k.shape) for k in keep_out_parts() + component_keep_outs()]
+    obstacles.append(("battery_latch_open", open_latch(battery_x)))
+    travel = max(s.bounding_box().max.X for s in moving) - P.BODY_REAR_X + P.REACH_MARGIN
+    steps = [k * P.BATT_SLIDE_STEP for k in range(int(travel // P.BATT_SLIDE_STEP) + 1)] + [travel]
+    out = []
+    for d in steps:
+        for s in moving:
+            m = s.moved(Location((-d, 0, 0)))
+            out += [(d, label) for label, o in obstacles if _overlap(m, o) > P.CLEAR_VOL]
+    return out
+
+
+def xt60_reach_hits(battery_x: float | None = None) -> list[str]:
+    """What is in the way of unplugging the XT60 at this rail position: fingers reach up from under the robot
+    (REACH_MARGIN below BODY_FLOOR) either side of the body's socket (XT60_FINGER) to its top, and pull it XT60_PULL
+    forward off the pack's plug. "reach: <label>" or "pull: <label>" for each solid or keep-out in those boxes."""
+    items = body_solids(battery_x)
+    xb = next(s for label, s, _ in items if label == "xt60_body").bounding_box()
+    g = P.XT60_FINGER
+    reach = _box(xb.min.X, xb.max.X, xb.min.Y - g, xb.max.Y + g, P.BODY_FLOOR - P.REACH_MARGIN, xb.max.Z)
+    pull = _box(xb.max.X, xb.max.X + P.XT60_PULL, xb.min.Y, xb.max.Y, xb.min.Z, xb.max.Z)
+    out = [f"reach: {label}" for label, o, _ in items if label != "xt60_body" and _overlap(reach, o) > P.CLEAR_VOL]
+    out += [f"reach: {k.name}" for k in keep_out_parts() + component_keep_outs()
+            if _overlap(reach, k.shape) > P.CLEAR_VOL]
+    out += [f"pull: {label}" for label, o, _ in items if _overlap(pull, o) > P.CLEAR_VOL]
+    return out
+
+
+def airflow_hits() -> list[tuple[str, str]]:
+    """(board, solid) for every body solid in the AIRFLOW_GAP of air over the Jetson's fan face (its top) or over a
+    buck."""
+    items = body_solids()
+    out = []
+    for name in ("jetson", "buck_servo", "buck_jetson"):
+        bb = next(s for label, s, _ in items if label == name).bounding_box()
+        air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
+        out += [(name, label) for label, o, _ in items if _overlap(air, o) > P.CLEAR_VOL]
+    return out
+
+
+def kill_switch_problems() -> list[str]:
+    """Why the kill switch can't be reached, if it can't: its operating (-x) face further than KILL_FACE_TOL inside
+    the body's outer bounding box, a solid in the KILL_REACH behind it, it below the pack's top (the battery's way
+    out), or in the legs' swept footprint."""
+    items = body_solids()
+    by = {label: s for label, s, _ in items}
+    ks = by["kill_switch"].bounding_box()
+    out = []
+    x_min = min(o.bounding_box().min.X for _, o, _ in items)
+    if abs(ks.min.X - x_min) > P.KILL_FACE_TOL:
+        out.append(f"face {ks.min.X - x_min:.2f} mm inside the body's outline")
+    behind = _box(ks.min.X - P.KILL_REACH, ks.min.X, ks.min.Y, ks.max.Y, ks.min.Z, ks.max.Z)
+    out += [f"behind: {label}" for label, o, _ in items if label != "kill_switch" and _overlap(behind, o) > P.CLEAR_VOL]
+    if ks.min.Z < by["battery"].bounding_box().max.Z:
+        out.append("below the pack's top")
+    sweep = prism(leg_sweep(), ks.min.Z - P.REACH_MARGIN, ks.max.Z + P.REACH_MARGIN)
+    if _overlap(sweep, by["kill_switch"]) > P.CLEAR_VOL:
+        out.append("in the legs' sweep")
+    return out
+
+
+def arm_keepout_hits() -> list[str]:
+    """Body solids and Task 12 keep-outs inside ARM_KEEPOUT standing on the arm pad's top face (only the pad, the top
+    plate, may touch it)."""
+    kx, ky, kz = P.ARM_KEEPOUT
+    box = _box(P.ARM_PAD_X - kx / 2, P.ARM_PAD_X + kx / 2, -ky / 2, ky / 2, P.BODY_TOP_Z, P.BODY_TOP_Z + kz)
+    out = [label for label, o, _ in body_solids() if _overlap(box, o) > P.CLEAR_VOL]
+    return out + [k.name for k in component_keep_outs() if _overlap(box, k.shape) > P.CLEAR_VOL]
+
+
+def scan_plane_hits() -> list[str]:
+    """Body solids but the lidar reaching above its scan plane."""
+    z = lidar_scan_z()
+    return [label for label, s, kind in body_solids() if kind != "vendor:d500" and s.bounding_box().max.Z > z]
 
 
 # --- renders ---
@@ -592,11 +731,16 @@ _OTHER_RGBA = (0.4, 0.3, 0.6, 1.0)            # the other boards and modules
 _KEEP_OUT_RGBA = (0.1, 0.8, 0.9, 0.6)
 
 
+def colour(kind: str) -> tuple[float, float, float, float]:
+    """A body solid's render colour by its kind (body_solids)."""
+    return _COLOURS.get(kind, _OTHER_RGBA)
+
+
 def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")) -> list[Path]:
     """The body with every component per view, out_dir/body_<view>.png, and with its keep-outs (bus cables,
     the reserved adapter box, the air over the Jetson and the bucks) in cyan, out_dir/body_cables_<view>.png."""
     from cad.render import render_png                                  # mujoco only when rendering
-    items = [(s, _COLOURS.get(kind, _OTHER_RGBA)) for _, s, kind in body_solids()]
+    items = [(s, colour(kind)) for _, s, kind in body_solids()]
     cables = items + [(k.shape, _KEEP_OUT_RGBA) for k in keep_out_parts() + component_keep_outs()]
     out = []
     for v in views:
