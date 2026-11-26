@@ -31,13 +31,15 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
 - plug 1 carries the body's bus lead: it runs inward in a groove under the servo to BODY_LEAD_EXIT_X,
   where it rises into the body; from there (`deck_lead_route`) it runs on edge along the floor to a riser,
   up through the top plate (the window by the centre for the middle legs, an opening the plug passes on the
-  side strips for the corner legs) and under the deck to the servo adapter hanging there.
+  side strips for the corner legs), under the deck to where the six gather (BODY_LEAD_GATHER_Y), and as one
+  bundle up through a notch in the deck's front edge to the servo adapter's ports on the deck.
 
 Components (Task 12, COMPONENT_POS): the battery on its rail on the bay floor with its latch and its XT60s
 (`battery_location`, moving with battery_x), the BNO085 and the fuse on the floor, the deck on posts over the
-top plate carrying the Jetson, the ESP32, the bucks and (under it) the servo adapter, and the lidar mast on the
-deck carrying the D500 and the kill switch. `component_keep_outs` reserves the second adapter's box, the air
-over the Jetson and the bucks, and the bus leads' runs. The lidar's scan plane clears `leg_max_z`.
+top plate carrying the Jetson, the bucks, the servo adapter (its reserved twin stacked over it) and, under it,
+the ESP32, and the lidar mast on the deck carrying the D500 and the kill switch. `component_keep_outs` reserves
+the twin's box, the room to plug both adapters' ports, the air over the Jetson and the bucks, the bus leads'
+runs and the kill switch's strap. The lidar's scan plane clears `leg_max_z`.
 """
 from __future__ import annotations
 
@@ -360,14 +362,19 @@ def _lead_exit(leg: str) -> Vector:
     return (hip_location(leg) * Location(tuple(_body_lead_route()[-1][0]))).position
 
 
+def _bundle_x() -> tuple[float, float]:
+    """The lead bundle's x span in the deck's notch, 0.5 inside its sides."""
+    return P.DECK_LEAD_NOTCH[0] + 0.5, P.DECK_FRONT_X - 0.5
+
+
 def deck_lead_route(leg: str) -> list[tuple[Vector, tuple[float, float, float]]]:
-    """The body bus lead from its groove exit to the servo adapter (body frame; point, half-sizes along x, y,
-    z): on edge along the floor to its riser, up through the top plate to BODY_LEAD_RUN_Z, then flat under the
-    deck to the adapter's side face (the rear legs first run forward to BODY_LEAD_IN_X, ahead of the bay)."""
+    """The body bus lead from its groove exit to the bundle under the deck's notch (body frame; point, half-sizes
+    along x, y, z): on edge along the floor to its riser, up through the top plate to BODY_LEAD_RUN_Z, then flat
+    under the deck (the rear legs first run forward to BODY_LEAD_IN_X, ahead of the bay) to BODY_LEAD_GATHER_Y
+    and along it into the bundle (`lead_bundle`), which takes it up to the adapter's ports."""
     w, t = P.BUS_LEAD
     p, hip = _lead_exit(leg), hip_location(leg).position
     sy = 1.0 if hip.Y > 0 else -1.0
-    face = P.COMPONENT_POS["servo_adapter"][1] + sy * P.VENDOR["servo_adapter"].size[1] / 2   # its side facing the leg
     z = P.BODY_LEAD_RUN_Z
     on_edge, rising = (w / 2, t / 2, w / 2), (w / 2, t / 2, t / 2)
     if abs(hip.X) < 1e-6:                                # middle legs: in along the floor, up the centre window
@@ -380,8 +387,59 @@ def deck_lead_route(leg: str) -> list[tuple[Vector, tuple[float, float, float]]]
     if hip.X < 0:                                        # rear legs: forward first, ahead of the bay
         rx = P.BODY_LEAD_IN_X
         route.append((Vector(rx, ry, z), (w / 2, w / 2, t / 2)))
-    route.append((Vector(rx, face, z), (w / 2, 0.0, t / 2)))
+    route.append((Vector(rx, P.BODY_LEAD_GATHER_Y, z), (w / 2, w / 2, t / 2)))
+    route.append((Vector(sum(_bundle_x()) / 2, P.BODY_LEAD_GATHER_Y, z), (0.0, w / 2, t / 2)))
     return route
+
+
+def adapter_ports(reserved: bool = False) -> list[Vector]:
+    """The servo adapter's port centres on its top face (ADAPTER_PORTS, ESTIMATE), body frame; reserved: its
+    twin's."""
+    x, y, z, yaw = P.ADAPTER_RESERVED_POS if reserved else P.COMPONENT_POS["servo_adapter"]
+    loc = Location((x, y, z + P.VENDOR["servo_adapter"].size[2]), (0.0, 0.0, yaw))
+    return [(loc * Location((px, py, 0.0))).position for px, py in P.ADAPTER_PORTS]
+
+
+def _port_room(reserved: bool) -> Part:
+    """Room over an adapter's ports to plug the leads in: the plugs (BUS_PLUG, their long side along x) standing
+    on its top face, and PLUG_FINGER round them and over them to push them home."""
+    ports = adapter_ports(reserved)
+    m, h = P.PLUG_FINGER
+    px, py, pz = P.BUS_PLUG
+    z0 = ports[0].Z
+    return _box(min(p.X for p in ports) - py / 2 - m, max(p.X for p in ports) + py / 2 + m,
+                min(p.Y for p in ports) - px / 2 - m, max(p.Y for p in ports) + px / 2 + m, z0, z0 + pz + h)
+
+
+def lead_bundle() -> Part:
+    """The gathered bus leads from BODY_LEAD_GATHER_Y under the deck up through the deck's notch, past the
+    adapter's port end, and over to its plugs' tops."""
+    t = P.BUS_LEAD[1]
+    x0, x1 = _bundle_x()
+    y = P.BODY_LEAD_GATHER_Y
+    half = (P.DECK_LEAD_NOTCH[2] - P.DECK_LEAD_NOTCH[1]) / 2 - 0.5
+    ports = adapter_ports()
+    z_top = ports[0].Z + P.BUS_PLUG[2]
+    riser = _box(x0, x1, y - half, y + half, P.BODY_LEAD_RUN_Z - t / 2, z_top + t)
+    over = _box(min(p.X for p in ports) - P.BUS_PLUG[1] / 2, x1, y - half,
+                max(p.Y for p in ports) + P.BUS_PLUG[0] / 2, z_top, z_top + t)
+    return Part((riser + over).wrapped)
+
+
+def kill_switch_strap() -> Part:
+    """The kill switch's strap (KILL_STRAP): over the switch's top, down through the slots in the mast's foot
+    and the deck beside its cradle, and across under the deck."""
+    from cad.parts import lidar_mast                     # it imports this module
+    a, t = P.KILL_STRAP
+    top = vendor_parts.load("kill_switch").solid.moved(component_location("kill_switch")).bounding_box().max.Z
+    slots = [f.bounding_box() for f in lidar_mast.strap_slots()]
+    x = P.COMPONENT_POS["kill_switch"][0]
+    y0, y1 = min(b.min.Y for b in slots), max(b.max.Y for b in slots)
+    z0 = P.DECK_Z - t
+    out = _box(x - a / 2, x + a / 2, y0, y1, top, top + t) + _box(x - a / 2, x + a / 2, y0, y1, z0, P.DECK_Z)
+    for b in slots:
+        out += _box(x - a / 2, x + a / 2, b.min.Y, b.max.Y, z0, top + t)
+    return Part(out.wrapped)
 
 
 def lead_plug_through_top(leg: str) -> Part:
@@ -414,9 +472,11 @@ def component_location(name: str, battery_x: float | None = None) -> Location:
 
 @functools.cache
 def component_keep_outs() -> tuple[KeepOut, ...]:
-    """Task 12's keep-outs (link "body", body frame): the second (arm) adapter's reserved box beside the first,
-    the air over the Jetson's fan face and over each buck (AIRFLOW_GAP), and each body bus lead's run from its
-    groove exit to the adapter (it continues Task 11's lead and plugs into the adapter: its mates)."""
+    """Task 12's keep-outs (link "body", body frame): the second (arm) adapter's reserved box stacked over the
+    first; the room to plug both adapters' ports; the air over the Jetson's fan face and over each buck
+    (AIRFLOW_GAP); each body bus lead's run from its groove exit (it continues Task 11's lead) to the bundle that
+    takes the leads up to the adapter's ports (leads, bundle and ports are each other's mates); the kill switch's
+    strap."""
     x, y, z, yaw = P.ADAPTER_RESERVED_POS
     reserved = Box(*P.VENDOR["servo_adapter"].size, align=(Align.CENTER, Align.CENTER, Align.MIN))
     reserved = Part(reserved.moved(Location((x, y, z), (0, 0, yaw))).wrapped)
@@ -425,8 +485,14 @@ def component_keep_outs() -> tuple[KeepOut, ...]:
         bb = vendor_parts.load(name).solid.moved(component_location(name)).bounding_box()
         air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
         out.append(KeepOut(f"{name}_airflow", "body", air, ()))
+    leads = tuple(f"{n}_deck_lead" for n in LEG_NAMES)
     for n in LEG_NAMES:
-        out.append(KeepOut(f"{n}_deck_lead", "body", _ribbon(deck_lead_route(n)), (f"{n}_body_lead", "servo_adapter")))
+        mates = (f"{n}_body_lead", "deck_lead_bundle") + tuple(m for m in leads if m != f"{n}_deck_lead")
+        out.append(KeepOut(f"{n}_deck_lead", "body", _ribbon(deck_lead_route(n)), mates))
+    out.append(KeepOut("deck_lead_bundle", "body", lead_bundle(), leads + ("servo_adapter_ports",)))
+    out.append(KeepOut("servo_adapter_ports", "body", _port_room(False), ("servo_adapter", "deck_lead_bundle")))
+    out.append(KeepOut("servo_adapter_reserved_ports", "body", _port_room(True), ("servo_adapter_reserved",)))
+    out.append(KeepOut("kill_switch_strap", "body", kill_switch_strap(), ()))
     return tuple(out)
 
 

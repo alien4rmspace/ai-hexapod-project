@@ -75,21 +75,25 @@ def test_battery_slides_out(battery_x):
     assert max(s.moved(Location((-steps[-1], 0, 0))).bounding_box().max.X for s in moving) < P.BODY_REAR_X
 
 
-def test_xt60_unplugs_from_below(solids):
-    """Before the pack slides out its XT60 is unplugged: the pair sits between the plates ahead of the bay, the
-    body's socket over a bottom-plate window, so a hand reaches it from under the robot (nothing in the way)
-    and pulls it forward off the pack's plug (the fuse ahead lies lower, on the floor)."""
-    s = _by_label(solids)
-    xb = s["xt60_body"].bounding_box()
-    reach = Box(xb.size.X, xb.size.Y, xb.min.Z - P.BODY_FLOOR + 1, align=(Align.MIN, Align.MIN, Align.MIN))
-    reach = reach.moved(Location((xb.min.X, xb.min.Y, P.BODY_FLOOR - 1)))
-    for label, o, _ in solids:
-        assert hits(reach, o) < 0.01, label
+@pytest.mark.parametrize("battery_x", [P.BATT_X_MIN, (P.BATT_X_MIN + P.BATT_X_MAX) / 2, P.BATT_X_MAX])
+def test_xt60_unplugs_from_below(battery_x):
+    """Before the pack slides out its XT60 is unplugged, at any rail position: the pair sits between the plates
+    ahead of the pack, the body's socket over a bottom-plate window. From under the robot, fingers reach up either
+    side of it (XT60_FINGER) to its top with nothing in the way, and pull it forward off the pack's plug (the fuse
+    ahead lies lower, on the floor)."""
+    items = body.body_solids(battery_x)
+    xb = next(s for label, s, _ in items if label == "xt60_body").bounding_box()
+    g = P.XT60_FINGER
+    reach = Box(xb.size.X, xb.size.Y + 2 * g, xb.max.Z - P.BODY_FLOOR + 1, align=(Align.MIN, Align.MIN, Align.MIN))
+    reach = reach.moved(Location((xb.min.X, xb.min.Y - g, P.BODY_FLOOR - 1)))
+    for label, o, _ in items:
+        if label != "xt60_body":
+            assert hits(reach, o) < 0.01, label
     for k in body.keep_out_parts() + body.component_keep_outs():
         assert hits(reach, k.shape) < 0.01, k.name
     pull = Box(10.0, xb.size.Y, xb.size.Z, align=(Align.MIN, Align.MIN, Align.MIN)).moved(
         Location((xb.max.X, xb.min.Y, xb.min.Z)))
-    for label, o, _ in solids:
+    for label, o, _ in items:
         assert hits(pull, o) < 0.01, label
 
 
@@ -344,21 +348,74 @@ def test_arm_blocked_sector():
 
 # --- bus leads ---
 
+def _keep_out(name):
+    return next(k for k in body.component_keep_outs() + body.keep_out_parts() if k.name == name)
+
+
 @pytest.mark.parametrize("leg_name", LEG_NAMES)
-def test_bus_lead_reaches_the_adapter(leg_name, solids):
+def test_bus_lead_reaches_the_adapter(leg_name):
     """Each body bus lead continues from its groove exit (Task 11's keep-out) up through the top plate and under
-    the deck to the servo adapter; where it passes the top plate the opening lets its plug through."""
-    lead = next(k for k in body.component_keep_outs() if k.name == f"{leg_name}_deck_lead")
-    start = next(k for k in body.keep_out_parts() if k.name == f"{leg_name}_body_lead")
-    s = _by_label(solids)
-    assert hits(lead.shape, start.shape) > P.COLLISION_VOL
-    assert hits(lead.shape, s["servo_adapter"]) < 0.01
-    ad = s["servo_adapter"].bounding_box()
-    lb = lead.shape.bounding_box()
-    assert lb.max.Z <= ad.min.Z and min(abs(lb.max.Y - ad.min.Y), abs(lb.min.Y - ad.max.Y)) < 0.01
+    the deck into the bundle, which rises through the deck's notch to the room over the adapter's ports; where
+    the lead passes the top plate the opening lets its plug through."""
+    lead = _keep_out(f"{leg_name}_deck_lead").shape
+    assert hits(lead, _keep_out(f"{leg_name}_body_lead").shape) > P.COLLISION_VOL
+    assert hits(lead, _keep_out("deck_lead_bundle").shape) > P.COLLISION_VOL
     plug = body.lead_plug_through_top(leg_name)
     for d in range(0, 30, 2):
         assert hits(plug.moved(Location((0, 0, d))), body_top.build().solid) < 0.01, d
+
+
+def test_adapter_ports_have_room(solids):
+    """Over both adapters' ports (ADAPTER_PORTS, ESTIMATE) there is room for the plugs and fingers to push them
+    home (PLUG_FINGER): standing on the board's top face, clear of every other body solid and keep-out (the
+    overlap test checks the same with mates); the legs' bundle reaches it through the deck's notch, which is open
+    to the deck's front edge (the leads lie in)."""
+    s = _by_label(solids)
+    m, h = P.PLUG_FINGER
+    for reserved, board in ((False, s["servo_adapter"]), (True, _keep_out("servo_adapter_reserved").shape)):
+        k_room = _keep_out("servo_adapter_reserved_ports" if reserved else "servo_adapter_ports")
+        room = k_room.shape
+        for k in body.component_keep_outs() + body.keep_out_parts():                # the twin over the first, too
+            if k.name != k_room.name and k.name not in k_room.mates:
+                assert hits(room, k.shape) < 0.01, (reserved, k.name)
+        rb, bb = room.bounding_box(), board.bounding_box()
+        assert rb.min.Z == pytest.approx(bb.max.Z) and rb.max.Z - rb.min.Z == pytest.approx(P.BUS_PLUG[2] + h)
+        for p in body.adapter_ports(reserved):
+            assert p.Z == pytest.approx(bb.max.Z)
+            assert rb.min.X <= p.X - P.BUS_PLUG[1] / 2 - m + 1e-6 and rb.max.X >= p.X + P.BUS_PLUG[1] / 2 + m - 1e-6
+            assert rb.min.Y <= p.Y - P.BUS_PLUG[0] / 2 - m + 1e-6 and rb.max.Y >= p.Y + P.BUS_PLUG[0] / 2 + m - 1e-6
+            assert bb.min.X < p.X < bb.max.X and bb.min.Y < p.Y < bb.max.Y
+        for label, o, _ in solids:
+            assert hits(room, o) < 0.01, (reserved, label)
+    bundle = _keep_out("deck_lead_bundle").shape
+    assert hits(bundle, _keep_out("servo_adapter_ports").shape) > P.COLLISION_VOL
+    for label, o, _ in solids:
+        assert hits(bundle, o) < 0.01, label
+    x0, y0, y1 = P.DECK_LEAD_NOTCH
+    d = s["deck"]
+    for x in (x0 + 0.5, (x0 + P.DECK_FRONT_X) / 2, P.DECK_FRONT_X - 0.2):          # open to the front edge
+        assert not d.is_inside(Vector(x, (y0 + y1) / 2, P.DECK_Z + P.DECK_T / 2)), x
+
+
+def test_kill_switch_strapped_down(solids):
+    """A strap (KILL_STRAP) holds the switch in its cradle: over the switch's top, down outside each side wall
+    through a slot in the mast's foot and the deck, across under the deck (over the pack's path). Its envelope
+    clears the switch, the walls and everything else; it spans the cradle and bears on the switch's top."""
+    s = _by_label(solids)
+    strap = _keep_out("kill_switch_strap").shape
+    for label, o, _ in solids:
+        assert hits(strap, o) < 0.01, label
+    sb, kb = strap.bounding_box(), s["kill_switch"].bounding_box()
+    over = strap & Box(400, 400, 0.5, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, kb.max.Z)))
+    ob = over.bounding_box()
+    assert ob.min.Y < kb.min.Y - P.MIN_WALL and ob.max.Y > kb.max.Y + P.MIN_WALL   # over the switch and both walls
+    assert kb.min.X < ob.min.X and ob.max.X < kb.max.X
+    assert sb.min.Z >= s["battery"].bounding_box().max.Z + P.BATT_CLEAR             # under the deck, over the pack
+    from cad.parts import lidar_mast
+    for f in lidar_mast.strap_slots():                                              # through the foot and the deck
+        c = f.center()
+        for z in (P.DECK_Z + 0.5, P.DECK_Z + P.DECK_T + 0.5):
+            assert not s["deck"].is_inside(Vector(c.X, c.Y, z)) and not s["lidar_mast"].is_inside(Vector(c.X, c.Y, z))
 
 
 # --- parts ---

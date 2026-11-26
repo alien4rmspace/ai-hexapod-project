@@ -12,8 +12,9 @@ scan plane LIDAR_SCAN_Z less D500_SCAN_H) over the deck's top; zero if the deck 
   ESTIMATE). The seat is a ring: its opening keeps MIN_WALL round those holes.
 - Kill switch cradle at the deck's rear edge (R31): MIN_WALL walls round the switch's sides and front,
   KILL_CRADLE_H tall, its operating face (-x) flush with the body's rear (BODY_REAR_X), clear of the pack's
-  path (over the deck) and of the rear legs' sweep. A strap over the switch through a slot in each side wall
-  holds it down; pressing it pushes it onto the front wall.
+  path (over the deck) and of the rear legs' sweep. A strap (KILL_STRAP) holds it down: over its top, down
+  outside each side wall, through a slot in the foot and the deck beside the wall (`strap_slots`), and across
+  under the deck. Pressing the switch pushes it onto the front wall.
 Print pose: on its foot; the flare and the seat rise at 45 deg, nothing overhangs.
 """
 from __future__ import annotations
@@ -43,6 +44,22 @@ def _local(x: float, y: float) -> tuple[float, float]:
     return x - P.LIDAR_XY[0], y - P.LIDAR_XY[1]
 
 
+def cradle() -> tuple[float, float]:
+    """The kill switch cradle's side walls, body frame: the |y| of their inner and outer faces (FIT_SLIP round
+    the switch, MIN_WALL thick)."""
+    inner = P.VENDOR["kill_switch"].size[1] / 2 + P.FIT_SLIP / 2
+    return inner, inner + P.MIN_WALL
+
+
+def strap_slots():
+    """The kill switch strap's two slots (plan, body frame): DECK_TIE_SLOT, DECK_TIE_GAP outside each side wall at
+    the switch's middle; they run through the mast's foot and the deck."""
+    a, c = P.DECK_TIE_SLOT
+    x = P.COMPONENT_POS["kill_switch"][0]
+    y = cradle()[1] + P.DECK_TIE_GAP + c / 2
+    return [body._rect(x - a / 2, x + a / 2, sy * y - c / 2, sy * y + c / 2) for sy in (-1, 1)]
+
+
 @functools.cache
 def build() -> BuiltPart:
     h = body.lidar_mast_h()
@@ -56,8 +73,8 @@ def build() -> BuiltPart:
     (x0, _), (x1, _) = _local(fx0, 0), _local(fx1, 0)
     f, w = P.MAST_FOOT_T, P.MIN_WALL
     kx = _local(P.COMPONENT_POS["kill_switch"][0], 0)[0]          # the kill switch's cradle (its walls below)
-    ks_x, ks_y, _ = P.VENDOR["kill_switch"].size
-    ks_y, ks_x1 = ks_y / 2 + P.FIT_SLIP / 2, kx + ks_x / 2 + P.FIT_SLIP / 2
+    ks_y = cradle()[0]
+    ks_x1 = kx + P.VENDOR["kill_switch"].size[0] / 2 + P.FIT_SLIP / 2
     boss = (P.M3_NUT_AF + 2 * P.M3_NUT_WALL) / 3 ** 0.5          # a boss's half-size: the walled hex's corner
     bolts = [_local(bx, by) for bx, by in P.MAST_FOOT_BOLTS]
     solid = _box(x0, x1, -half, half, 0, f)        # the cradle, the tube and the bolts' bosses fill it: no windows
@@ -83,8 +100,8 @@ def build() -> BuiltPart:
     for sgn in (-1, 1):
         solid += _box(x0, ks_x1 + w, sgn * ks_y, sgn * (ks_y + w), f - _EPS, z_top)
     solid += _box(ks_x1, ks_x1 + w, -ks_y - w, ks_y + w, f - _EPS, z_top)
-    a, t_slot = P.DECK_TIE_SLOT                                   # the strap's slots through the side walls
-    solid -= _box(kx - a / 2, kx + a / 2, -ks_y - w - _OVER, ks_y + w + _OVER, z_top - w - t_slot, z_top - w)
+    for f_slot in strap_slots():                                  # the strap's slots through the foot
+        solid -= body.prism(f_slot.moved(Location((-P.LIDAR_XY[0], -P.LIDAR_XY[1], 0))), -_OVER, f + _OVER)
 
     pockets = []
     for lx, ly in bolts:                                          # M3 up from under the deck, nuts on top

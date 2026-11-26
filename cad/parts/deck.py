@@ -10,10 +10,13 @@ under it over the bay), so the pack slides out under it.
 - Posts (DECK_POSTS, DECK_POST_D) stand on the top plate's side strips, outside every horn arm's sweep. Each
   takes an M3 from the deck's top (head counterbored flush) through the post and the top plate into a NutSlot
   in a boss under the top plate (cad.parts.body_top).
-- On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the ESP32 and
-  the servo buck beside it, the Jetson's buck behind it (both bucks in its airflow) and the lidar mast (four
-  M3 up from under the deck into the mast foot's nut pockets). Hanging under it in front of the bay: the servo
-  adapter, its reserved twin beside it. Boards are strapped down through DECK_TIE_SLOT pairs either side.
+- On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the servo buck
+  and the servo adapter beside it (the adapter's ports open upward; the reserved twin stacks over it), the
+  Jetson's buck behind it (both bucks in its airflow) and the lidar mast (four M3 up from under the deck into
+  the mast foot's nut pockets). Hanging under it in front of the bay: the ESP32. Boards are strapped down
+  through DECK_TIE_SLOT pairs either side; the kill switch's strap passes the deck beside its cradle.
+- The bus leads gather under the deck and rise as one bundle through a notch in its front edge
+  (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the adapter's ports.
 Print pose: on its top face; the posts stand up.
 """
 from __future__ import annotations
@@ -26,10 +29,11 @@ from cad import body
 from cad import params as P
 from cad.fasteners import clearance_hole, counterbore, screw_length
 from cad.part import BuiltPart
+from cad.parts import lidar_mast
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER
 
-TIED = {"esp32": "x", "buck_servo": "x", "buck_jetson": "x", "servo_adapter": "y"}  # boards strapped to the deck,
+TIED = {"esp32": "x", "buck_servo": "x", "buck_jetson": "x", "servo_adapter": "x"}  # boards strapped to the deck,
                                                                           # the strap along x or y
 
 
@@ -57,6 +61,12 @@ def tie_slots() -> list[Face]:
         else:
             out += [body._rect(xm - a / 2, xm + a / 2, yc - c / 2, yc + c / 2) for yc in (y0 - g, y1 + g)]
     return out
+
+
+def lead_notch() -> Face:
+    """The bus-lead bundle's notch in the deck's front edge (plan), open to the edge."""
+    x0, y0, y1 = P.DECK_LEAD_NOTCH
+    return body._rect(x0, P.DECK_FRONT_X + _OVER, y0, y1)
 
 
 def jetson_holes() -> list[tuple[float, float]]:
@@ -103,9 +113,9 @@ def _windows() -> list[Face]:
     keep = [body._rect(x - P.DECK_POST_D / 2 - web, x + P.DECK_POST_D / 2 + web,
                        y - P.DECK_POST_D / 2 - web, y + P.DECK_POST_D / 2 + web) for x, y in P.DECK_POSTS]
     keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in jetson_holes() + list(P.MAST_FOOT_BOLTS)]
-    for f in tie_slots():
+    w = P.MIN_WALL
+    for f in tie_slots() + lidar_mast.strap_slots() + [lead_notch()]:
         bb = f.bounding_box()
-        w = P.MIN_WALL
         keep.append(body._rect(bb.min.X - w, bb.max.X + w, bb.min.Y - w, bb.max.Y + w))
     xs = sorted({x for x, _ in P.DECK_POSTS})
     keep += [body._rect(P.BODY_REAR_X, P.DECK_FRONT_X, -web / 2, web / 2),           # along y = 0
@@ -128,7 +138,7 @@ def build() -> BuiltPart:
         solid -= counterbore(P.M3_HEAD_H + _OVER).moved(Location((x, y, z1 - P.M3_HEAD_H)))
     for x, y in jetson_holes() + list(P.MAST_FOOT_BOLTS):
         solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
-    solid -= body.prism(tie_slots(), z0 - _OVER, z1 + _OVER)
+    solid -= body.prism(tie_slots() + lidar_mast.strap_slots() + [lead_notch()], z0 - _OVER, z1 + _OVER)
     solid = Part(solid.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                       # print pose: on its top face
