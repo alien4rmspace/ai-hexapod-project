@@ -180,11 +180,12 @@ VENDOR: dict[str, VendorSpec] = {
 # --- Pitch joints (Task 7) ---
 # Both pitch joints (STS3250 at the hip, STS3215 at the knee) share one axial stack, measured
 # along the servo's +z (out of the shaft). The servo's holder (coxa bracket at the hip, femur at
-# the knee) has a plate on the housing top with a hole around the horn, and an arm across the
-# housing back that anchors the M3 idler axle (its nut pocket opens toward the servo). The rider
-# (femur at the hip, tibia at the knee) bolts a horn cheek to the horn through a hub that passes
-# the plate's hole, and runs an idler cheek on a 623 bearing on that axle. The screw head sits
-# on the bearing's inner race; the holder owns the screw and nut.
+# the knee) has a plate on the housing top with a hole around the horn, slotted toward where the
+# rider comes from (R19, the Assembly section), and an arm across the housing back that anchors
+# the M3 idler axle (its nut pocket opens toward the servo). The rider (femur at the hip, tibia at
+# the knee) bolts a horn cheek to the horn through a hub that passes the plate's hole, and runs an
+# idler cheek on a 623 bearing on that axle. The screw head sits on the bearing's inner race; the
+# holder owns the screw and nut. The yaw joint (coxa bracket on the body) uses the same stack.
 # cad.parts.femur.pitch_stack(geom) turns these into servo-z positions; the femur's datums
 # expose the resulting locations. At both joints the holder is centred on the leg plane (y = 0).
 SERVO_SCREW_CLEAR = 2.4    # through-hole for the supplied servo case screws (M2 self-tapping, R13; not in the BOM)
@@ -196,11 +197,12 @@ SERVO_SCREW_GRIP = 3.0     # printed material left under a case-screw head (supp
 SERVO_CLEAR = 0.5          # printed pocket to servo housing, each side
 HORN_SCREW_CLEAR = M3_CLEAR  # supplied horn screws, assumed M3 (horn holes dia 2.5 = M3 tap size;
                              # unverified); counterbored for an M3 head; not in the BOM
-HORN_HUB_RECESS_D = 6.0    # recess in the rider's hub for the horn's centre screw head
-HORN_HUB_RECESS_H = 2.0    # (STS3215 STEP: dia 5.4, 1.5 proud of the horn face; STS3250 assumed the same).
-                           # Deliberate MIN_WALL exception (R16): 2.3 mm remain between this recess and
-                           # the horn-screw holes; the horn's pattern (5.4 head inside a 14 mm bolt
-                           # circle of HORN_SCREW_CLEAR holes) caps that wall at 2.6
+HORN_CENTRE_HEAD_D = 5.4   # horn centre-screw head (STS3215 STEP, 1.5 proud of the horn face; STS3250 assumed the same)
+HORN_CENTRE_HOLE_D = HORN_CENTRE_HEAD_D + FIT_SLIP  # = 5.7: through each rider's hub and horn cheek (R19), so
+                           # the centre screw goes in last. Deliberate MIN_WALL exceptions (R16, R19), set by the
+                           # horn's pattern (5.4 head inside a 14 mm bolt circle): 2.45 mm remain between this hole
+                           # and the horn-screw holes in the hub, 1.25 mm between it and their M3-head counterbores
+                           # in the horn cheek
 PITCH_PLATE_T = 4.0        # holder plate on the housing top, servo z 0 .. 4
 PITCH_HUB_D = 24.0         # rider hub on the horn face: horn_bolt_circle 14 + HORN_SCREW_CLEAR 3.4
                            # + 2 MIN_WALL = 23.4, rounded up; overhangs the 20 mm horn
@@ -287,3 +289,16 @@ COXA_TIE_Y = -12.0         # cable line of the clip points on the spine's inner 
                            # spine passage at y -17)
 COXA_TIE_Z = (20.0, 28.0)  # zip-tie slot pairs through the spine above the roof (the clip points), centre z;
                            # slot size and spread from FEMUR_TIE_SLOT (slot width along the cable)
+
+# --- Assembly (R19) ---
+# Each rider slides onto its holder at its seated axial position: its hub enters the holder
+# plate's hub hole through a slot (plate_hole_d wide, cad.parts.femur.hub_slot) open toward where
+# the rider comes from, and its idler cheek slides past the holder's flush spacer boss. Horns go
+# on without their centre screws; those go in last, through the rider's HORN_CENTRE_HOLE_D hole.
+# Each direction is the rider's motion as it slides on, in the holder's link frame.
+HIP_INSERT_DIR = (-1.0, 0.0, 0.0)   # femur onto the coxa bracket (coxa frame): in along -x, femur level
+HIP_INSERT_FEMUR_DEG = 0.0          # femur angle while it slides on
+KNEE_INSERT_DIR = (0.0, 0.0, 1.0)   # tibia onto the femur's knee holder (femur frame): straight up from below
+KNEE_INSERT_DEG = 90.0              # knee angle (brief convention) while it slides on: tibia hanging straight down
+COXA_INSERT_DIR = (-1.0, 0.0, 0.0)  # coxa bracket onto the body (leg frame, zero yaw): in along -x, toward the
+                                    # yaw axis; the body top plate's hub slot opens outward along the leg

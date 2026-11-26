@@ -7,6 +7,7 @@ from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import nut_wall_violations, screw_length
 from cad.parts import femur as femur_mod
+from tests.cad.paths import path_overlaps, rider_stand_in, servo_without_centre_screw
 
 
 def _at(loc, x, y, z):
@@ -87,11 +88,55 @@ def test_horn_screw_holes_on_bolt_circle(femur):
 
 
 def test_hub_and_plate_hole_contract():
-    """Task 8's plate hole comes from pitch_stack: it clears the hub, which keeps MIN_WALL."""
+    """Task 8's plate hole comes from pitch_stack: it clears the hub, which keeps MIN_WALL; the
+    rider's centre hole passes the horn's centre-screw head (R19)."""
     for g in (P.STS3215_GEOM, P.STS3250_GEOM):
         s = femur_mod.pitch_stack(g)
         assert s.hub_d >= g.horn_bolt_circle + P.HORN_SCREW_CLEAR + 2 * P.MIN_WALL
         assert s.plate_hole_d == pytest.approx(max(s.hub_d, g.horn_d) + 2 * P.PITCH_HORN_CLEAR)
+        assert s.centre_hole_d >= P.HORN_CENTRE_HEAD_D + P.FIT_SLIP
+
+
+def test_hip_hub_centre_hole_runs_through(femur):
+    """R19: the horn's centre screw goes in last, through the femur's hub and horn cheek."""
+    g, loc = P.STS3250_GEOM, femur.datums["femur_servo"]
+    s = femur_mod.pitch_stack(g)
+    for z in (g.horn_h + 0.2, s.horn_cheek_in + 0.5, s.horn_cheek_out - 0.2):
+        assert not femur.solid.is_inside(_at(loc, 0, 0, z))
+    r = s.centre_hole_d / 2 + 0.4                                   # between the horn screws
+    for z in (g.horn_h + 1.0, (s.horn_cheek_in + s.horn_cheek_out) / 2):
+        assert femur.solid.is_inside(_at(loc, r, 0, z))
+
+
+def test_knee_plate_slot_opens_toward_the_tibia(femur):
+    """R19: the knee plate's hub hole runs out as a slot toward where the tibia comes from (against
+    KNEE_INSERT_DIR); MIN_WALL beside it, and no sliver thinner than that left past it."""
+    s, loc = femur_mod.pitch_stack(P.STS3215_GEOM), femur.datums["tibia_servo"]
+    y = _at(loc, 0, 0, s.plate_out / 2).Y
+    axis, d = Vector(P.FEMUR_LEN, y, 0), Vector(*P.KNEE_INSERT_DIR)
+    side = Vector(d.Z, 0, -d.X)                                     # across the slot, in the joint plane
+    r_hole, H = s.plate_hole_d / 2, P.FEMUR_HALF_H
+    for t in (5.0, r_hole + 1.0, H + 0.5):
+        assert not femur.solid.is_inside(axis - d * t)
+    for sgn in (-1, 1):
+        assert femur.solid.is_inside(axis - d * 5.0 + side * (sgn * (r_hole + P.MIN_WALL - 0.3)))
+    t_end = math.sqrt(H ** 2 - (r_hole + P.MIN_WALL) ** 2)          # the round end's prong reaches MIN_WALL
+    assert not femur.solid.is_inside(axis - d * (t_end + 1.5) + side * (r_hole + 1.0))
+
+
+def test_knee_insertion_path_is_clear(femur):
+    """R19 (b): a rider built from the pitch stack (the tibia's stand-in), at KNEE_INSERT_DEG, slides
+    along KNEE_INSERT_DIR from clear of the femur to seated without touching the femur or the knee
+    STS3215 (horn on; its centre screw goes in last)."""
+    g, loc = P.STS3215_GEOM, femur.datums["tibia_servo"]
+    s = femur_mod.pitch_stack(g)
+    sim = P.KNEE_INSERT_DEG - 90.0                                   # sim tibia angle; zero hangs along -z
+    hang = (Location((0, 0, 0), (0, -sim, 0)) * Location((0, 0, -1))).position
+    u = (loc.inverse() * Location(tuple(hang))).position - loc.inverse().position
+    assert abs(u.Z) < 1e-9
+    rider = rider_stand_in(s, (u.X, u.Y)).moved(loc)
+    servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, g).moved(loc)
+    assert path_overlaps(rider, [femur.solid, servo], P.KNEE_INSERT_DIR) == []
 
 
 def test_case_screw_counterbores_keep_min_wall(femur):

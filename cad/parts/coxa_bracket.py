@@ -19,6 +19,11 @@ about +z.
   STS3250 interface is provisional: STS3250_GEOM is a placeholder, every value unverified.
 - A full-width buttress braces the spine above the roof. Wherever the femur sweeps, the bracket
   stays inside PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR of the femur axis (`_clevis_keepout`).
+- Assembly (R19): the plate's hub hole is a slot open toward the near end, so the femur slides
+  on along HIP_INSERT_DIR; the near end stops square where the prongs beside the slot would drop
+  below MIN_WALL. The yaw hub has the centre_hole_d hole through it, so the coxa horn's centre
+  screw goes in last; the bracket itself slides onto the body along COXA_INSERT_DIR (the body's
+  top plate has its own hub slot, open outward).
 - Bus cable: both STS3250 leads leave its plugs along a groove in the arm's servo-side face.
   The coxa lead passes the spine and is tied to its inner face (zip-tie slot pairs above the
   roof, where the spine's outer face is free: the clip points); the knee lead leaves through a
@@ -43,7 +48,7 @@ from cad.fasteners import bearing_seat, clearance_hole, counterbore, nut_pocket,
 from cad.part import BuiltPart
 from cad.parts import femur as femur_mod
 from cad.parts.femur import (_EPS, _OVER, _at, _box, _frame, _hole, _teardrop_roof, _xz_prism,
-                             _y_dir, _ycyl, case_screw_holes, pitch_stack)
+                             _y_dir, _ycyl, case_screw_holes, hub_slot, pitch_stack)
 
 _FAR = 2 * P.COXA_LEN   # keep-out reach, past every bracket point (not a part dimension)
 
@@ -111,6 +116,8 @@ def build() -> BuiltPart:
         raise ValueError("the bracket is laid out for a coxa servo standing horn up")
     if P.FEMUR_SERVO_X_DIR != (-1.0, 0.0, 0.0):
         raise ValueError("the bracket is laid out for an STS3250 whose far end points at the yaw axis")
+    if P.HIP_INSERT_DIR != (-1.0, 0.0, 0.0):
+        raise ValueError("the bracket's hub slot opens at its open near end: the femur slides on along -x")
     gc, gf = P.STS3215_GEOM, P.STS3250_GEOM
     sc, sf = pitch_stack(gc), pitch_stack(gf)
     x0, zh = P.COXA_LEN, _y_dir(P.FEMUR_SERVO_Z_DIR)
@@ -171,9 +178,10 @@ def build() -> BuiltPart:
     pocket = _box(x_far, x0, yh(0), yh(sf.arm_in), z_idler_in, w)   # cavity between floor and roof
     body += (Part(sum(pads[1:], pads[0]).wrapped) & pocket) - servo
 
-    # hole round the femur's hub; femur idler axle (spacer boss under the bearing's inner race,
-    # bolt hole, nut pocket opening toward the servo)
-    body -= _ycyl(sf.plate_hole_d / 2, yh(-_EPS), yh(sf.plate_out + _OVER), x=x0)
+    # hub slot round the femur's hub, open toward the near end for the femur sliding on (R19);
+    # femur idler axle (spacer boss under the bearing's inner race, bolt hole, nut pocket opening
+    # toward the servo)
+    body -= hub_slot(sf, hip, P.HIP_INSERT_DIR)
     body += _ycyl(P.PITCH_SPACER_D / 2, yh(sf.arm_out), yh(sf.idler_cheek_in), x=x0)
     toward_servo, away = (0.0, float(zh), 0.0), (0.0, -float(zh), 0.0)
     depth = sf.arm_in - sf.idler_cheek_in
@@ -208,14 +216,18 @@ def build() -> BuiltPart:
         p = _at(coxa, r_bolt * math.cos(a), r_bolt * math.sin(a), 0)
         body -= _zhole(P.HORN_SCREW_CLEAR / 2, zc(gc.horn_h - _EPS), zc(sc.horn_cheek_out + _OVER), up, p.X, p.Y)
         body -= counterbore(sc.horn_cheek_out - sc.horn_cheek_in + _OVER).moved(Location((p.X, p.Y, z_horn_in)))
-    body -= _zhole(P.HORN_HUB_RECESS_D / 2, zc(gc.horn_h - _EPS), zc(gc.horn_h + P.HORN_HUB_RECESS_H), up)
+    body -= _zhole(sc.centre_hole_d / 2, zc(gc.horn_h - _EPS), zc(sc.horn_cheek_out + _OVER), up)  # R19: through
     seat_z0, seat_z1 = zc(sc.idler_cheek_in + _EPS), zc(sc.axle_head)
     body -= bearing_seat(P.BRG_W + _EPS).moved(_frame((0, 0, seat_z0), (0, 0, -1)))
     body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_z0, seat_z1).moved(_zframe(0, 0, up))
     body -= _zhole(P.PITCH_LIP_D / 2, zc(sc.axle_head + _EPS), zc(sc.idler_cheek_out - _OVER), up)
 
-    # --- stay out of the femur's clevis sweep ---
+    # --- stay out of the femur's clevis sweep; end the near end square where the prongs beside
+    # the hub slot would drop below MIN_WALL inside that sweep ---
     body -= _clevis_keepout(y_lo - _OVER, y_hi + _OVER)
+    r_in = P.PITCH_CLEVIS_R - P.PITCH_CLEVIS_CLEAR
+    x_end = x0 + math.sqrt(r_in ** 2 - (sf.plate_hole_d / 2 + P.MIN_WALL) ** 2)
+    body -= _box(x_end, x0 + _FAR, y_lo - _OVER, y_hi + _OVER, -_FAR, _FAR)
     solid = Part(body.wrapped)
 
     # print pose: the plate's outer face down on the bed (turn a quarter about x)

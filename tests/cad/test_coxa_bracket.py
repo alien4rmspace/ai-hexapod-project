@@ -8,6 +8,7 @@ from cad import vendor_parts
 from cad.fasteners import nut_wall_violations, screw_length
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
+from tests.cad.paths import housing_and_horn, path_overlaps, servo_without_centre_screw
 
 
 def _at(loc, x, y, z):
@@ -182,9 +183,12 @@ def test_coxa_horn_screw_holes_on_bolt_circle(bracket):
         wall_r = r + P.HORN_SCREW_CLEAR / 2 + P.MIN_WALL
         assert bracket.solid.is_inside(hole(wall_r - 0.2, g.horn_h + 0.5))
         assert not bracket.solid.is_inside(hole(s.hub_d / 2 + 0.2, g.horn_h + 0.5))
-    # centre-screw recess in the hub
-    assert not bracket.solid.is_inside(_at(loc, 0, 0, g.horn_h + P.HORN_HUB_RECESS_H - 0.2))
-    assert bracket.solid.is_inside(_at(loc, 0, 0, g.horn_h + P.HORN_HUB_RECESS_H + 0.2))
+    # R19: the horn's centre screw goes in last, through the hub and the horn arm
+    for z in (g.horn_h + 0.2, s.horn_cheek_in + 0.5, s.horn_cheek_out - 0.2):
+        assert not bracket.solid.is_inside(_at(loc, 0, 0, z))
+    r = s.centre_hole_d / 2 + 0.4                                   # between the horn screws
+    for z in (g.horn_h + 1.0, (s.horn_cheek_in + s.horn_cheek_out) / 2):
+        assert bracket.solid.is_inside(_at(loc, r, 0, z))
 
 
 # --- femur joint: the bracket holds the STS3250 ---
@@ -207,6 +211,52 @@ def test_plate_hole_passes_the_femur_hub(bracket):
     for z in (0.2, s.plate_out - 0.2):
         assert not bracket.solid.is_inside(_at(loc, s.plate_hole_d / 2 - 0.2, 0, z))
         assert bracket.solid.is_inside(_at(loc, s.plate_hole_d / 2 + 0.2, 0, z))
+
+
+def test_hip_plate_slot_opens_toward_the_femur(bracket):
+    """R19: the plate's hub hole runs out as a slot toward where the femur comes from (against
+    HIP_INSERT_DIR); MIN_WALL prongs either side, trimmed square where they would get thinner."""
+    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), bracket.datums["femur_servo"]
+    y = _at(loc, 0, 0, s.plate_out / 2).Y
+    axis, d = Vector(P.COXA_LEN, y, 0), Vector(*P.HIP_INSERT_DIR)
+    side = Vector(d.Z, 0, -d.X)                                     # across the slot, in the joint plane
+    r_hole = s.plate_hole_d / 2
+    for t in (5.0, r_hole + 1.0, P.PITCH_CLEVIS_R - 0.5):
+        assert not bracket.solid.is_inside(axis - d * t)
+    t_end = math.sqrt((P.PITCH_CLEVIS_R - P.PITCH_CLEVIS_CLEAR) ** 2 - (r_hole + P.MIN_WALL) ** 2)
+    for sgn in (-1, 1):
+        for t in (2.0, t_end - 0.5):
+            assert bracket.solid.is_inside(axis - d * t + side * (sgn * (r_hole + P.MIN_WALL - 0.3)))
+        assert not bracket.solid.is_inside(axis - d * (t_end + 0.5) + side * (sgn * (r_hole + 1.5)))
+
+
+def test_femur_insertion_path_is_clear(bracket):
+    """R19 (a): the femur, at HIP_INSERT_FEMUR_DEG, slides along HIP_INSERT_DIR from clear of the
+    bracket to seated without touching the bracket or the STS3250 (housing and horn; the horn's
+    centre screw goes in last)."""
+    femur = femur_mod.build().solid.moved(
+        Location((P.COXA_LEN, 0, 0)) * Location((0, 0, 0), (0, -P.HIP_INSERT_FEMUR_DEG, 0)))
+    servo = housing_and_horn(vendor_parts.load("sts3250").solid, P.STS3250_GEOM)
+    assert path_overlaps(femur, [bracket.solid, servo.moved(bracket.datums["femur_servo"])],
+                         P.HIP_INSERT_DIR) == []
+
+
+def test_bracket_insertion_path_is_clear(bracket):
+    """R19, the contract Task 11 builds to: at zero yaw the bracket slides along COXA_INSERT_DIR onto
+    body-plate stand-ins from the yaw stack (top plate with its hub hole slotted by `hub_slot`,
+    bottom plate with the spacer boss) and the coxa STS3215 (horn on, centre screw not yet in)."""
+    g, s = P.STS3215_GEOM, femur_mod.pitch_stack(P.STS3215_GEOM)
+    loc = bracket.datums["coxa_servo"]
+    z = lambda v: P.COXA_SERVO_Z + v                                 # noqa: E731
+    r = P.COXA_SPINE_X - P.PITCH_AXIAL_GAP
+
+    def disc(rad, z0, z1):
+        return Cylinder(rad, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
+
+    top = disc(r, z(0), z(s.plate_out)) - femur_mod.hub_slot(s, loc, P.COXA_INSERT_DIR, reach=r + 1.0)
+    bottom = disc(r, z(s.arm_out), z(s.arm_in)) + disc(P.PITCH_SPACER_D / 2, z(s.idler_cheek_in), z(s.arm_out))
+    servo = servo_without_centre_screw(vendor_parts.load("sts3215").solid, g).moved(loc)
+    assert path_overlaps(bracket.solid, [top, bottom, servo], P.COXA_INSERT_DIR) == []
 
 
 def test_case_screw_counterbores_keep_min_wall(bracket):

@@ -16,6 +16,11 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
 - At both joints the holder is centred on the leg plane (y = 0), so the femur is symmetric at
   the knee and the hip clevis straddles the STS3250 and its bracket. A closed box joins the two
   hip cheeks (bridge wall at PITCH_CLEVIS_R, flanges, end wall at FEMUR_HIP_BOX_END).
+- Assembly (R19): a rider slides onto its holder at its seated axial position, its hub entering
+  the holder plate through a slot (`hub_slot`) open toward where it comes from; the horn's
+  centre screw goes in last through the rider's hub. The femur slides onto the bracket along
+  HIP_INSERT_DIR; its hip hub has the centre_hole_d hole through it. The knee plate's slot opens
+  downward (KNEE_INSERT_DIR: the tibia slides on from below).
 - From there a U channel (top and bottom flanges, web on the -y face, ribs) carries the bus
   cable from a web hole near the hip to the knee servo's connector, through a square passage in
   the far-end wall and the arm. Zip-tie slot pairs in the web are the clip points.
@@ -24,7 +29,7 @@ Print pose (R14): on the flat top face (z = +17), without supports. Horizontal h
 PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
 their radius; the round ends of the hip cheeks and the knee box meet the bed through
 PRINT_OVERHANG_DEG fills. The horn hub, standing 3.3 mm off its cheek, is the one short
-overhang left.
+overhang left. The knee plate's hub slot opens upward in the print.
 """
 from __future__ import annotations
 
@@ -59,7 +64,9 @@ class PitchStack(NamedTuple):
     idler_cheek_out: float
     nut_seat: float         # bottom of the holder's nut pocket
     hub_d: float            # rider hub, horn_face .. horn_cheek_in
-    plate_hole_d: float     # hole in the holder plate that the hub (and the horn) pass
+    plate_hole_d: float     # hub hole in the holder plate that the hub (and the horn) pass; slotted
+                            # at that width toward where the rider comes from (`hub_slot`, R19)
+    centre_hole_d: float    # through the rider's hub and horn cheek: the horn's centre screw goes in last
 
     @property
     def axle_grip(self) -> float:
@@ -88,7 +95,25 @@ def pitch_stack(g: P.ServoGeom) -> PitchStack:
         idler_cheek_in=idler_in, bearing_centre=idler_in - P.BRG_W / 2, axle_head=idler_in - P.BRG_W,
         idler_cheek_out=idler_in - P.PITCH_IDLER_CHEEK_T, nut_seat=arm_in - P.M3_NUT_DEPTH,
         hub_d=P.PITCH_HUB_D, plate_hole_d=max(P.PITCH_HUB_D, g.horn_d) + 2 * P.PITCH_HORN_CLEAR,
+        centre_hole_d=P.HORN_CENTRE_HOLE_D,
     )
+
+
+def hub_slot(s: PitchStack, servo: Location, insert_dir: tuple[float, float, float],
+             reach: float = P.PITCH_CLEVIS_R + _OVER) -> Part:
+    """Cutter for a holder plate's hub hole (R19): plate_hole_d round the servo axis, run out at
+    that width for `reach` toward where the rider comes from (against insert_dir), through the
+    plate (servo z 0 .. plate_out). insert_dir and the result are in the frame `servo` is given in.
+    The default reach clears a holder kept inside PITCH_CLEVIS_R of the axis."""
+    inv = servo.inverse()
+    d = (inv * Location(tuple(insert_dir))).position - inv.position     # insert_dir in the servo frame
+    if abs(d.Z) > 1e-6 or d.length < 1e-6:
+        raise ValueError(f"insertion {insert_dir} must be square to the joint axis")
+    h = s.plate_out + _OVER + _EPS
+    hole = Cylinder(s.plate_hole_d / 2, h, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    run = Box(reach, s.plate_hole_d, h, align=(Align.MIN, Align.CENTER, Align.MIN))
+    run = run.moved(Location((0, 0, 0), (0, 0, math.degrees(math.atan2(-d.Y, -d.X)))))
+    return Part((hole + run).moved(servo * Location((0, 0, -_EPS))).wrapped)
 
 
 def case_screw_holes(g: P.ServoGeom) -> list[tuple[float, float, float]]:
@@ -176,6 +201,8 @@ def _y_dir(d: tuple[float, float, float]) -> float:
 def build() -> BuiltPart:
     if P.FEMUR_SERVO_X_DIR != (-1.0, 0.0, 0.0) or P.KNEE_SERVO_X_DIR != (-1.0, 0.0, 0.0):
         raise ValueError("the femur is laid out for servos whose far ends point -x")
+    if P.KNEE_INSERT_DIR != (0.0, 0.0, 1.0):
+        raise ValueError("the femur's knee plate is slotted for a tibia sliding on from below")
     gh, gk = P.STS3250_GEOM, P.STS3215_GEOM
     sh, sk = pitch_stack(gh), pitch_stack(gk)
     zh, zk = _y_dir(P.FEMUR_SERVO_Z_DIR), _y_dir(P.KNEE_SERVO_Z_DIR)
@@ -238,9 +265,14 @@ def build() -> BuiltPart:
     keep = _box(x_far_out, L + H, y_lo, y_hi, z_under, H)
     body += (Part(sum(pads[1:], pads[0]).wrapped) & keep) - servo
 
-    # horn hole in the plate; bus-plug window in the arm (open below); square cable passage
-    # from the window along the arm's servo-side face (a groove) and through the far-end wall
-    body -= _hole(sk.plate_hole_d / 2, yk(-_EPS), yk(sk.plate_out + _OVER), x=L)
+    # hub slot in the plate, open downward for the tibia (R19; in print it opens upward). Past
+    # the point where the round end's prong beside it would drop below MIN_WALL, the prong ends
+    # square. Bus-plug window in the arm (open below); square cable passage from the window
+    # along the arm's servo-side face (a groove) and through the far-end wall
+    body -= hub_slot(sk, knee, P.KNEE_INSERT_DIR)
+    r_slot = sk.plate_hole_d / 2
+    t_end = math.sqrt(H ** 2 - (r_slot + T) ** 2)
+    body -= _box(L + r_slot, L + H + _OVER, yk(-_EPS), yk(sk.plate_out + _OVER), -H - _OVER, -t_end)
     xc = L - gk.cable_exit[0]
     wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
     body -= _box(xc - wx, xc + wx, yk(sk.arm_in + _OVER), yk(sk.arm_out - _OVER), -H - _OVER, wy)
@@ -258,7 +290,7 @@ def build() -> BuiltPart:
     nut_loc = _frame(_at(knee, 0, 0, sk.arm_in), away)
     body -= nut_pocket().moved(nut_loc)
 
-    # --- hip: horn screw holes and counterbores, centre-screw recess, bearing seat and lip ---
+    # --- hip: horn screw holes and counterbores, centre-screw hole, bearing seat and lip ---
     up = (0.0, float(zh), 0.0)
     r_bolt = gh.horn_bolt_circle / 2
     for k in range(gh.horn_bolts):
@@ -267,7 +299,7 @@ def build() -> BuiltPart:
         body -= _ycyl(P.HORN_SCREW_CLEAR / 2, yh(gh.horn_h - _EPS), yh(sh.horn_cheek_out + _OVER), p.X, p.Z)
         cb_depth = sh.horn_cheek_out - sh.horn_cheek_in + _OVER
         body -= counterbore(cb_depth).moved(_frame((p.X, yh(sh.horn_cheek_in), p.Z), up))
-    body -= _hole(P.HORN_HUB_RECESS_D / 2, yh(gh.horn_h - _EPS), yh(gh.horn_h + P.HORN_HUB_RECESS_H))
+    body -= _hole(sh.centre_hole_d / 2, yh(gh.horn_h - _EPS), yh(sh.horn_cheek_out + _OVER))  # R19: through
     down = (0.0, -float(zh), 0.0)
     seat_y0, seat_y1 = yh(sh.idler_cheek_in + _EPS), yh(sh.axle_head)
     body -= bearing_seat(P.BRG_W + _EPS).moved(_frame((0, seat_y0, 0), down))
