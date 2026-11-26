@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 import pytest
-from build123d import Location, Vector
+from build123d import Location
 
 from cad import leg
 from cad import params as P
