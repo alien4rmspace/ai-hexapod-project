@@ -14,7 +14,7 @@ from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, leg_mounts
 from hexapod.kinematics import leg_fk, leg_to_body
 
 STANCE_NAMES = ("walk", "low", "tall")
-TOUCHING = ("walk", "tall")   # measured (Task 13): see test_adjacent_legs_meet_only_at_the_coxa_limit
+SWEEP_TOUCHES = ("walk", "tall")   # R34's documented limit: see test_adjacent_legs_meet_only_at_the_coxa_limit
 
 
 # --- the brief's tests ---
@@ -30,10 +30,7 @@ def test_ground_clearance_low_reported():
         checks.ground_clearance("walk") - (P.WALK_HEIGHT - P.LOW_HEIGHT), abs=0.5)
 
 
-@pytest.mark.parametrize("stance", [pytest.param(s, marks=pytest.mark.xfail(strict=True, reason=(
-    "measured: a middle leg swung to coxa +45 meets its front or rear neighbour standing at its across-the-leg "
-    "stride extreme (walk 44 mm^3, tall 103 mm^3 of tibia into femur); clear with the neighbours at the stance "
-    "(8.2 mm). Needs a ruling"))) if s in TOUCHING else s for s in STANCE_NAMES])
+@pytest.mark.parametrize("stance", STANCE_NAMES)
 def test_adjacent_legs_never_touch(stance):
     assert checks.adjacent_leg_clearance(stance) > 0
 
@@ -166,26 +163,43 @@ def test_stride_extremes_put_the_feet_on_the_ground():
             assert foot.Z - P.FOOT_R == pytest.approx(-st.height, abs=1e-6), (name, label)
 
 
-def test_adjacent_legs_clear_with_their_neighbours_at_the_stance():
-    """Each leg sweeping its full coxa range with its neighbours at the stance never touches them."""
+def test_adjacent_check_is_the_sweep_and_the_stride_extremes():
+    """R34's hard check, both parts clear at every stance: (i) each leg's whole coxa sweep with its neighbours at the
+    stance, (ii) both legs at their stride extremes, each of one leg's four against each of its neighbour's four; the
+    clearance is the smaller of the two."""
     for name in STANCE_NAMES:
-        r = checks.adjacent_leg_report(name, extremes=False)
-        assert r.closest.mm > 0 and r.collisions == [], name
+        i, ii = checks.adjacent_stance_report(name), checks.adjacent_extremes_report(name)
+        for part in (i, ii):
+            assert part.collisions == [] and part.closest.mm > 0, (name, part.closest)
+        assert checks.adjacent_leg_clearance(name) == min(i.closest.mm, ii.closest.mm)
+        r = checks.adjacent_leg_report(name)
+        assert r.closest == min(i.closest, ii.closest, key=lambda g: g.mm) and r.collisions == []
+
+
+def test_adjacent_extremes_check_sees_legs_yawed_into_each_other(monkeypatch):
+    """Part (ii) is not blind: with stride extremes yawed 55 deg either way, LF and LM (and others) turned toward
+    each other meet."""
+    a = assembly.leg_angles("walk")
+    monkeypatch.setattr(checks, "stride_extremes", lambda st: {"in": (55.0, a[1], a[2]), "out": (-55.0, a[1], a[2])})
+    r = checks.adjacent_extremes_report.__wrapped__("walk")          # uncached: the real report stays as it is
+    assert r.closest.mm == 0.0 and any(c.volume > P.COLLISION_VOL for c in r.collisions)
 
 
 def test_adjacent_legs_meet_only_at_the_coxa_limit():
-    """What the adjacent sweep finds (TOUCHING): every collision has the sweeping leg at the top of its coxa range
-    and the neighbour at a stride extreme across the leg (yawed toward it), a middle leg against a corner one; the
-    low stance clears."""
+    """R34's reported sweep (each leg's whole coxa sweep against its neighbours at the stride extremes), a documented
+    limit: at walk and tall every collision has a middle leg at the top of its coxa range against a corner neighbour
+    at an across-the-leg extreme, contact starting a few degrees short of the range's end; low clears."""
     hi = P.COXA_RANGE_DEG[1]
     for name in STANCE_NAMES:
-        r = checks.adjacent_leg_report(name)
-        assert bool(r.collisions) == (name in TOUCHING), name
+        r, start = checks.adjacent_sweep_report(name), checks.adjacent_contact_coxa(name)
+        assert bool(r.collisions) == (name in SWEEP_TOUCHES) == (start is not None), name
         for c in r.collisions:
             mover, other = c.pose.split(" / ")
             assert mover.startswith(("LM ", "RM ")) and f"({hi:.1f}," in mover, c
             assert other.split(" ")[1] in ("across+", "across-"), c
             assert c.a.startswith(mover[:2]) and c.b.startswith(other[:2])
+        if start is not None:
+            assert hi - 5.0 < start <= hi, (name, start)
 
 
 def test_adjacent_check_catches_legs_yawed_into_each_other():
@@ -340,8 +354,9 @@ def test_print_and_wall_checks_see_a_broken_part():
 # --- run_all ---
 
 def test_run_all(monkeypatch, capsys):
-    """Every check is gathered once, hard ones as the spec calls them; the only hard failures are the adjacent-leg
-    sweeps that touch (TOUCHING), which await a ruling. `python -m cad.checks` prints the table and exits 1."""
+    """Every check is gathered once, hard ones as the spec calls them, and every hard one passes; R34's coxa sweep
+    against the stride extremes is reported, failing where it touches (SWEEP_TOUCHES). `python -m cad.checks` prints
+    the table and exits 0."""
     results = checks.run_all()
     names = [r.name for r in results]
     assert len(names) == len(set(names))
@@ -355,8 +370,11 @@ def test_run_all(monkeypatch, capsys):
     assert not by["battery travel vs target"].hard
     for name in STANCE_NAMES:
         assert by[f"adjacent legs: {name}"].hard and by[f"legs vs body: {name}"].hard
-    assert {r.name for r in results if r.hard and not r.ok} == {f"adjacent legs: {n}" for n in TOUCHING}
+        sweep = by[f"adjacent legs, coxa sweep vs stride extremes: {name}"]
+        assert not sweep.hard and sweep.ok == (name not in SWEEP_TOUCHES)
+        assert ("contact from coxa" in sweep.value) == (name in SWEEP_TOUCHES)
+    assert [r.name for r in results if r.hard and not r.ok] == []
     monkeypatch.setattr(checks, "run_all", lambda: results)
-    assert checks.main() == 1
+    assert checks.main() == 0
     out = capsys.readouterr().out
-    assert all(r.name in out for r in results) and out.count("FAIL  hard") == len(TOUCHING)
+    assert all(r.name in out for r in results) and "FAIL  hard" not in out
