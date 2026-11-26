@@ -369,6 +369,72 @@ KNEE_MIN_AT_FEMUR_MIN = 34.5  # R27, measured (Task 10, cad.leg): with the femur
                               # under the yaw axis (the body is there too). Not a gait pose; the sim's per-joint
                               # ranges can't express it
 
+# --- Body (Task 11) ---
+# Body frame: x forward, y left, z up, z = 0 at the femur axes. The hips and the legs' outward
+# directions are hexapod.config.leg_mounts (cad.body.hip_location gives each leg frame). At each hip
+# the yaw stack (pitch_stack(STS3215_GEOM) on end, COXA_SERVO_Z) sets the plates: the bottom plate
+# is the holder arm, z -11.85..-4.85 (the coxa axle's nut in a side-loaded slot, R21), the top plate
+# the holder plate on the coxa housing, z 33.15..37.15 (its hub slot open outward, R19). Both are
+# flat sheets, each printed on its top face; printed spacer walls between them are bolted to both.
+BODY_LEG_CLEAR = PITCH_AXIAL_GAP  # plates and spacers keep this far (plan view) off every leg's swept bracket,
+                                  # STS3250 and femur over COXA_RANGE_DEG: r 37.48 where the spine passes
+BODY_FRONT_X, BODY_REAR_X = 118.0, -131.0  # the plates' x extent (bed fit: 249 mm), front at the arm pad, rear at
+                                           # the battery bay's floor; the legs' sweeps trim the corners
+BODY_HALF_W = 124.5        # the plates' y extent (bed fit: 249 mm): it trims the middle hips' noses
+BODY_FRONT_TAB_Y = 39.5    # half-width of the plates' tab ahead of the front hips that carries the arm pad: its
+                           # spacer walls' columns (ARM_PAD_RIB_Y + BODY_SPACER_BOSS[1] / 2) plus MIN_WALL
+BODY_BOTTOM_RIM = 6.0      # bottom plate webs and rim round its lightening windows (2 MIN_WALL)
+BODY_BOTTOM_THIN = 4.0     # bottom plate thickness (MIN_WALL + 1) away from the hips, the spacer walls, its rim and
+                           # webs: its underside steps up there, the top face stays flat
+BODY_TOP_WEB = 8.0         # top plate webs and rim round its lightening windows
+BODY_HIP_MARGIN = MIN_WALL  # both plates stay whole this far round each hip's keep zone (cad.body.hip_keep: the
+                            # nose ahead of the hip axis, the coxa servo's footprint and case-screw pads, and on
+                            # the bottom plate the coxa lead and the body lead's groove), so their lightening
+                            # windows keep clear of the yaw joint
+# Arm pad (brief section 6): ARM_MOUNT_HOLES x M3_CLEAR on the ARM_MOUNT_PITCH square, on the top plate
+ARM_PAD_X = 90.0           # pad centre x (y = 0), level with the front hips
+ARM_PAD_T = 8.0            # top plate thickness under the pad: an M3 nut pocket from its underside under each hole
+                           # keeps M3_NUT_WALL above it (the arm's screws come with the arm, not in the BOM)
+ARM_PAD_HALF = 26.0        # half-size of that thickened square: ARM_MOUNT_PITCH / 2 + the walled nut hex's corner,
+                           # (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 25.66, rounded up; its local ribs are the two
+                           # spacer walls either side
+ARM_PAD_RIB_Y = 31.5       # those walls' centre lines (y +-), 0.5 clear of the thickened square
+ARM_PASS_D = 20.0          # cable pass-through for the arm, through the pad's centre into the body
+# Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
+# M3 bolt from above (head on the top plate) and one from below (head counterbored into the bottom
+# plate), each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel
+# running out of the column's end
+BODY_SPACER_BOSS = (12.0, 10.0)  # bolt column, along x (the wall) by y: its nut slots' channels run out of its end
+                                 # face along x, so behind the bolt it keeps the walled hex's corner, (M3_NUT_AF +
+                                 # 2 M3_NUT_WALL) / sqrt(3) = 5.66, and across it M3_NUT_AF + 2 M3_NUT_WALL = 9.8
+BODY_SPACER_T = 4.0        # web joining the columns (MIN_WALL + 1), flush with their +y faces
+BODY_SPACER_PITCH = 24.0   # column centres
+BODY_SPACERS = ((90.0, ARM_PAD_RIB_Y), (90.0, -ARM_PAD_RIB_Y),
+                (38.0, 62.0), (-38.0, 62.0), (38.0, -62.0), (-38.0, -62.0))
+                           # (x, y) of each spacer wall's centre, its columns along x: the arm pad's ribs, then a
+                           # wall each side of each middle hip, inboard of its servo pad and of the corner hips'
+                           # pads and body leads, outboard of the battery bay
+# Battery bay (Task 12 fits the rail and latch): the pack slides out along -x between the rear legs
+BATT_CLEAR = 1.0           # each side of the pack
+BATT_BAY_FRONT_X = -17.0   # the bay's front end: the middle hips' coxa servos and their pads stand at |y| >= 51.95
+                           # within x +-15.5, inside the pack's half-width
+# Coxa lead's yaw crossing (R25; the lead runs up the bracket spine's inner face to z 30.75, Task 10).
+# Body side, leg frame: from the coxa STS3215's plug 0 the lead turns in the plug window, runs out
+# along the servo's -y flank on the bottom plate, is tied there through the plate past the servo's
+# near end, and rises into a slack loop that reaches the spine over the coxa range
+COXA_LEAD_Y = -15.5        # the lead's line along the coxa servo's -y flank (the spine's tie side, COXA_TIE_Y): its
+                           # tie slots 6.5 either side keep MIN_WALL off the coxa axle's nut slot channel
+COXA_LEAD_TIE_X = 15.0     # centre x of the body-side tie pair (FEMUR_TIE_SLOT size) through the bottom plate, past
+                           # the servo's near end
+TIE_STRAP_RECESS = 1.5     # strap channel in a plate's underside between a tie pair's slots: a zip tie's strap
+                           # (about 1.1 thick, estimate) lies flush, clear of the bracket's idler arm 1.15 below
+COXA_LOOP_R = (18.0, COXA_SPINE_X - PITCH_AXIAL_GAP)  # the slack loop's annular sector about the yaw axis, between
+                           # the plates: outside the coxa servo's SERVO_CLEAR envelope, inside the spine's sweep
+COXA_LOOP_DEG = (-75.0, 35.0)  # its span from the leg's direction: from past the tie to past the spine's lead at
+                               # +45 deg yaw (27.4 deg, plus its width)
+BODY_LEAD_EXIT_X = -42.0   # the body bus lead (plug 1) runs inward in a groove under the coxa servo to here (leg
+                           # frame, past the far end and its pads), where it rises into the body (Task 12 routes it)
+
 # --- Assembly (R19) ---
 # Each rider slides onto its holder at its seated axial position: its hub enters the holder
 # plate's hub hole through a slot (plate_hole_d wide, cad.parts.femur.hub_slot) open toward where
