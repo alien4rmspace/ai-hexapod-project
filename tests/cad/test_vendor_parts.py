@@ -88,3 +88,81 @@ def test_vendor_sizes():
 def test_unknown_part():
     with pytest.raises(KeyError):
         vendor_parts.load("nope")
+
+
+# --- the guard on the way in (Minor 9) and the prints trimmed to a STEP (R47) ---
+
+def _spec(file: str) -> P.VendorSpec:
+    return P.VENDOR["jetson"]._replace(file=file)
+
+
+def test_a_multi_solid_step_is_fused_into_one(tmp_path):
+    from build123d import Box, Compound, export_step
+    a, b = Box(10, 10, 10), Box(10, 10, 10).moved(Location((5, 0, 0)))          # overlapping: 1500 mm^3 together
+    export_step(Compound([a, b]), tmp_path / "two.step")
+    with pytest.warns(UserWarning, match="two.step: 2 solids in the STEP, fused into one"):
+        vp = vendor_parts._load("jetson", _spec("two.step"), tmp_path)
+    assert vp.from_step and len(vp.solid.solids()) == 1
+    assert vp.solid.volume == pytest.approx(1500.0, rel=1e-6)
+
+
+def test_a_step_of_apart_solids_keeps_the_largest(tmp_path):
+    from build123d import Box, Compound, export_step
+    small, big = Box(10, 10, 10), Box(20, 20, 20).moved(Location((100, 0, 0)))
+    export_step(Compound([small, big]), tmp_path / "apart.step")
+    with pytest.warns(UserWarning, match="apart.step: 2 solids .* the largest"):
+        solid = vendor_parts.step_solid(tmp_path / "apart.step")
+    assert len(solid.solids()) == 1 and solid.volume == pytest.approx(8000.0, rel=1e-6)
+
+
+def test_a_step_without_a_solid_falls_back_to_the_box(tmp_path):
+    from build123d import Box, Shell, export_step
+    export_step(Shell(Box(10, 10, 10).faces()[:3]), tmp_path / "shell.step")   # an open shell: no volume
+    with pytest.warns(UserWarning, match="shell.step: no solid with volume"):
+        vp = vendor_parts._load("jetson", _spec("shell.step"), tmp_path)
+    assert not vp.from_step
+    s = vp.solid.bounding_box().size
+    assert (s.X, s.Y, s.Z) == pytest.approx(P.VENDOR["jetson"].size, abs=1e-6)
+    assert vp.solid.volume > 0                                   # cad.mass_report's density divides by it
+
+
+def test_step_shaped_prints_are_the_ones_the_step_trims(tmp_path):
+    """R47: built without any vendor STEP (cad/vendor/ pointed at an empty folder, in a fresh process so this
+    session's cached parts stay as they are), exactly the printed parts STEP_SHAPED_PRINTS lists for the STEPs here
+    change."""
+    import json
+    import subprocess
+    import sys
+    import textwrap
+    from pathlib import Path
+    from cad.parts import build_all
+    here = {name for name in vendor_parts.STEP_SHAPED_PRINTS if vendor_parts.load(name).from_step}
+    if not here:
+        pytest.skip("no vendor STEP that printed parts are trimmed to is in cad/vendor/")
+    code = textwrap.dedent("""
+        import json, sys
+        from pathlib import Path
+        from cad import vendor_parts
+        vendor_parts.VENDOR_DIR = Path(sys.argv[1])
+        from cad.parts import build_all
+        print(json.dumps({name: part.solid.volume for name, part in build_all().items()}))
+    """)
+    repo = Path(__file__).resolve().parents[2]
+    res = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=repo, capture_output=True, text=True,
+                         timeout=600)
+    assert res.returncode == 0, res.stderr
+    boxed = json.loads(res.stdout.strip().splitlines()[-1])
+    stepped = {name: part.solid.volume for name, part in build_all().items()}
+    changed = {name for name, v in stepped.items() if abs(v - boxed[name]) > P.COLLISION_VOL}
+    assert changed == {p for name in here for p in vendor_parts.STEP_SHAPED_PRINTS[name]}
+
+
+def test_step_shaped_text_names_the_print_steps(monkeypatch):
+    """R47: with the STS3215 STEP missing, the row and the build's loud line name the print STEPs that change."""
+    assert set(vendor_parts.STEP_SHAPED_PRINTS["sts3215"]) == {"femur", "body_top", "body_servo_pad"}
+    monkeypatch.setattr(vendor_parts, "step_shaped_prints_missing",
+                        lambda: {"sts3215": vendor_parts.STEP_SHAPED_PRINTS["sts3215"]})
+    text = vendor_parts.step_shaped_text()
+    assert "STS3215_03a.step isn't in cad/vendor/" in text
+    for name in ("femur_x6.step", "body_top_x1.step", "body_servo_pad_x6.step"):
+        assert name in text

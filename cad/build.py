@@ -1,15 +1,19 @@
 """The CAD build (Task 17): every part, the checks, the STEP files to print, the mass report, the URDF, renders and the
 bill of materials.
 
-    python -m cad.build                  the whole build, about 6 min
-    python -m cad.build --checks-only    stops after the checks and writes nothing
+    python -m cad.build                  the whole build, about 5 min
+    python -m cad.build --checks-only    stops after the checks: writes nothing but the URDF and MJCF the URDF
+                                         row writes into cad/urdf (gitignored)
 
 In order:
 1. Every printed part (cad.parts.build_all; the part modules cache their builds for what follows).
-2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box.
-3. cad.checks.run_all (about 5 min), every check of Tasks 4-16. --checks-only stops here. So does a failing hard
-   check, with nothing written: no STEP of a part that fails a check. The one hard row the build mends itself is the
-   committed mass file's freshness (R5), which step 6 refreshes.
+2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box. A
+   missing STEP that printed parts are trimmed to (vendor_parts.STEP_SHAPED_PRINTS, R47) gets a loud line naming
+   the print STEPs that differ from the validated ones, here and again at the end.
+3. cad.checks.run_all (about 4 min), every check of Tasks 4-16. --checks-only stops here (the URDF row has written
+   cad/urdf). So does a failing hard check, with nothing else written: no STEP of a part that fails a check. A part
+   that can't be built, or a check that raises, is a failing hard row too. The one hard row the build mends itself
+   is the committed mass file's freshness (R5), which step 6 refreshes.
 4. A STEP per printed part in its print pose (flat face on the bed), cad/out/step/<part>_x<count>.step with its
    count from PART_COUNTS: the files to slice. A print STEP left from an older build is removed.
 5. The robot at the walk stance, cad/out/step/hexapod_walk.step: each placed solid an instance named by its label
@@ -341,22 +345,36 @@ def _finish(results: Sequence[CheckResult], clock: _Clock) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m cad.build", description="Build, check and export the hexapod CAD.")
-    ap.add_argument("--checks-only", action="store_true", help="stop after the checks; write nothing")
+    ap.add_argument("--checks-only", action="store_true",
+                    help="stop after the checks; write nothing but the URDF and MJCF in cad/urdf")
     args = ap.parse_args(argv)
     clock = _Clock()
-    parts = build_all()
-    clock.log(f"parts: {len(parts)} printed part types built")
+    try:
+        parts = build_all()
+        clock.log(f"parts: {len(parts)} printed part types built")
+    except Exception as e:                           # noqa: BLE001: the checks' part rows fail on it and say why
+        parts = None
+        clock.log(f"parts: building failed, {type(e).__name__}: {e}")
     clock.log("bought parts:")
     for name, text in vendor_status().items():
         print(f"    {name}: {text}")
+    _warn_step_shaped(clock)
     results = checks.run_all()
     clock.log(f"checks: {len(results)} rows")
     stop = blocking(results)
-    if stop and not args.checks_only:
+    if (stop or parts is None) and not args.checks_only:
         clock.log("a hard check failed: the build stops after the checks and writes nothing")
     elif not args.checks_only:
         results = _write_all(parts, results, clock)
-    return _finish(results, clock)
+    code = _finish(results, clock)
+    _warn_step_shaped(clock)
+    return 1 if parts is None else code
+
+
+def _warn_step_shaped(clock: _Clock) -> None:
+    """R47: the loud line when a vendor STEP that printed parts are trimmed to is missing."""
+    if vendor_parts.step_shaped_prints_missing():
+        clock.log("WARNING, print geometry: " + vendor_parts.step_shaped_text())
 
 
 if __name__ == "__main__":
