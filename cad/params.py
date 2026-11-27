@@ -33,6 +33,11 @@ TIBIA_LOAD_NM = 0.3        # knee joint torque
 SHOCK_FACTOR = 2.0         # dynamic load multiplier
 DEFLECTION_MAX = 1.0       # allowed link tip deflection, mm
 PETG_E = 1800.0            # PETG Young's modulus, MPa
+PETG_STRENGTH_MPA = 14.0   # printed PETG's layer-to-layer strength, MPa, conservative: the Prusament PETG
+                           # technical datasheet v1.1 (Prusa Polymers, 16-02-2022) gives interlayer adhesion 18 +- 4
+                           # MPa, taken at its low end (printed tensile yield 47 +- 2 horizontal, 50 +- 1 vertical xz).
+                           # R42: the stiffness check reports the links' bending stress against it; the femur and
+                           # tibia print with their bending stress along the layers, so this errs on the safe side
 
 # --- 623 bearing ---
 BRG_ID, BRG_OD, BRG_W = 3.0, 10.0, 4.0   # bore, outer diameter, width

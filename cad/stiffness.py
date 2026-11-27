@@ -1,8 +1,11 @@
 """Foot deflection from beam theory (Task 15). Not FEA.
 
-Each printed link, the femur and the tibia, is a beam along its axis, cut square to the axis at stations
-(`stations`: equal steps of at most STATION_STEP, a station at the middle of each). A station's section counts its
-skin only (`section_second_moment`): the section less its inward 2D offset by the link print class's walls x
+Each printed link, the femur and the tibia, is a beam along its axis, integrated over stations (`stations`: equal
+steps of at most STATION_STEP, a station at the middle of each). Each step is cut square to the axis at samples at
+most SAMPLE_STEP apart (R42), and its station takes its weakest sample's section, so a short neck (the femur's, where
+the knee plate's hub hole meets the arm's plug window) is not stepped over; a sample on a part face square to the axis
+is taken just either side of it and the weaker kept, so no section depends on which side OCCT returns. A section
+counts its skin only (`section_properties`): the section less its inward 2D offset by the link print class's walls x
 PRINT_LINE_W (PRINT_SETTINGS["link"]), so the infill counts for nothing, which errs on the safe side (the spec); where
 the offset fails or leaves nothing inside, the whole section is skin. The leg stands at a stance, the force F
 vertical at the foot's contact point (straight under the foot sphere's centre), and the unit-load method gives the
@@ -24,7 +27,9 @@ The foot force (R41) is the larger of
   either tripod, the feet at the walk or the low stance; each tripod's three forces come from statics (they carry
   the weight and balance its moments about x and y at the CoM).
 The deflection is worked out in the walk and the low poses (the spec: the worse of the walking and low stance
-loads); cad.checks.run_all's hard row is the worse against DEFLECTION_MAX.
+loads); cad.checks.run_all's hard row is the worse against DEFLECTION_MAX. Reported (R42): the bending stress M c / I
+under that force, M = F x the sample's lever and c its section's farthest fibre, at each link's weakest section and
+at its peak, against PETG_STRENGTH_MPA.
 
 Units: mm, N and MPa (N/mm^2); the robot's mass and CoM come from cad.mass_report in kg and m.
 """
@@ -35,7 +40,7 @@ import math
 from typing import Callable, NamedTuple, Sequence
 
 import numpy as np
-from build123d import Face, Location, Plane, Shape, Vector
+from build123d import Compound, Face, GeomType, Location, Plane, Shape, Vector
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -56,10 +61,13 @@ from cad.parts import tibia as tibia_mod
 from cad.stances import STANCES
 
 STATION_STEP = 5.0     # mm, the brief's station spacing along a link (not a part dimension)
+SAMPLE_STEP = 0.5      # mm, R42: the section samples within a station's step lie at most this far apart
 GRAVITY = 9.81         # m/s^2, MuJoCo's default
 STANCES_CHECKED = ("walk", "low")   # the spec's walking and low stances
 _AREA_TOL = 1e-9       # mm^2: an offset region no bigger than this has vanished (not a part dimension)
 _CLASSIFY_TOL = 1e-7   # mm, the point-in-face test's tolerance (not a part dimension)
+_ON_FACE_TOL = 1e-6    # mm: a sample this close to a part face square to the beam lies on it (not a part dimension)
+_FACE_NUDGE = 0.01     # mm: such a sample is taken this far either side of the face (not a part dimension)
 
 
 # --- sections ---
@@ -115,11 +123,16 @@ def _section_faces(solid: Shape, plane: Plane) -> list:
     return [TopoDS.Face(f) for f in _explore(BRepAlgoAPI_Common(solid.wrapped, cut.wrapped).Shape(), TopAbs_FACE)]
 
 
-def section_second_moment(solid: Shape, plane: Plane, axis: Vector, skin_only: bool = True) -> float:
-    """mm^4: the second moment of the solid's section by the plane about the section's centroid, bending about
-    `axis` (in the plane). skin_only: the section less its inward 2D offset by the link print class's walls x
-    PRINT_LINE_W, the centroid the skin's; where a section face's offset fails or vanishes, that whole face counts
-    as solid."""
+class Section(NamedTuple):
+    i: float       # mm^4, the second moment about the centroidal axis
+    c: float       # mm, the farthest fibre from that axis, square to it in the plane
+
+
+def section_properties(solid: Shape, plane: Plane, axis: Vector, skin_only: bool = True) -> Section:
+    """The solid's section by the plane, bending about `axis` (in the plane): its second moment about its centroid
+    and its farthest fibre from the centroidal axis. skin_only: the section less its inward 2D offset by the link
+    print class's walls x PRINT_LINE_W, the centroid the skin's (its farthest fibre is the section's, on the outline);
+    where a section face's offset fails or vanishes, that whole face counts as solid."""
     n, a = np.array(tuple(plane.z_dir)), np.array(tuple(axis.normalized()))
     if abs(float(n @ a)) > 1e-9:
         raise ValueError(f"the bending axis {tuple(axis)} must lie in the section plane")
@@ -134,15 +147,39 @@ def section_second_moment(solid: Shape, plane: Plane, axis: Vector, skin_only: b
         inner = _inside_offset(f, skin, origin, a, b) if skin_only else None
         total += m if inner is None else m - inner
     area, first, second = total
-    return float(second - first * first / area)
+    centre = first / area                                                # along b from the plane's origin
+    local = Plane(origin=plane.origin, x_dir=tuple(a), z_dir=tuple(n))  # its y is b
+    bb = local.to_local_coords(Compound([Face(f) for f in faces])).bounding_box()
+    return Section(float(second - first * first / area), float(max(bb.max.Y - centre, centre - bb.min.Y)))
+
+
+def section_second_moment(solid: Shape, plane: Plane, axis: Vector, skin_only: bool = True) -> float:
+    """mm^4: the second moment of the solid's section by the plane about the section's centroid, bending about
+    `axis` (in the plane), as section_properties."""
+    return section_properties(solid, plane, axis, skin_only).i
 
 
 # --- beams ---
 
-class Station(NamedTuple):
+class Sample(NamedTuple):
     s: float       # mm along the beam from its start
-    ds: float      # mm of beam it stands for
-    i: float       # mm^4, its section's second moment
+    i: float       # mm^4, the section's second moment
+    c: float       # mm, its farthest fibre
+
+
+class Station(NamedTuple):
+    s: float                     # mm along the beam from its start
+    ds: float                    # mm of beam it stands for
+    samples: tuple[Sample, ...]  # its step's sections, at most SAMPLE_STEP apart
+
+    @property
+    def weakest(self) -> Sample:
+        return min(self.samples, key=lambda x: x.i)
+
+    @property
+    def i(self) -> float:
+        """mm^4, the step's weakest section: what the integration takes."""
+        return self.weakest.i
 
 
 def stations(length: float, step: float = STATION_STEP) -> list[tuple[float, float]]:
@@ -151,11 +188,28 @@ def stations(length: float, step: float = STATION_STEP) -> list[tuple[float, flo
     return [((k + 0.5) * length / n, length / n) for k in range(n)]
 
 
+def _square_faces(solid: Shape, plane: Plane) -> list[float]:
+    """Where the solid's planar faces square to the plane's normal lie along it, from the plane's origin."""
+    n = Vector(plane.z_dir)
+    return [(f.center() - plane.origin).dot(n) for f in solid.faces()
+            if f.geom_type == GeomType.PLANE and abs(abs(f.normal_at().dot(n)) - 1.0) < 1e-9]
+
+
+def _sample(solid: Shape, plane: Plane, axis: Vector, s: float, skin_only: bool, faces: Sequence[float]) -> Sample:
+    """The section s along the plane's normal; on a part face square to it, the weaker of the two just either side."""
+    at = [s - _FACE_NUDGE, s + _FACE_NUDGE] if any(abs(s - f) < _ON_FACE_TOL for f in faces) else [s]
+    return min((Sample(v, *section_properties(solid, plane.offset(v), axis, skin_only)) for v in at),
+               key=lambda x: x.i)
+
+
 def beam_stations(solid: Shape, plane: Plane, length: float, axis: Vector, skin_only: bool = True,
-                  step: float = STATION_STEP) -> tuple[Station, ...]:
-    """The solid as a beam along `plane`'s normal from its origin, `length` long: each station's section by the
-    plane moved s along its normal (section_second_moment about `axis`)."""
-    return tuple(Station(s, ds, section_second_moment(solid, plane.offset(s), axis, skin_only))
+                  step: float = STATION_STEP, sample_step: float = SAMPLE_STEP) -> tuple[Station, ...]:
+    """The solid as a beam along `plane`'s normal from its origin, `length` long: per station, its step's sections
+    (by the plane moved along its normal, bending about `axis`) at samples at most sample_step apart, one at the
+    middle of each sub-step."""
+    faces = _square_faces(solid, plane)
+    return tuple(Station(s, ds, tuple(_sample(solid, plane, axis, s - ds / 2 + u, skin_only, faces)
+                                      for u, _ in stations(ds, sample_step)))
                  for s, ds in stations(length, step))
 
 
@@ -203,9 +257,9 @@ def compliance(stance: str) -> dict[str, float]:
             for link, beam in link_beams().items()}
 
 
-def weakest_sections() -> dict[str, Station]:
-    """Each link's station with the smallest second moment."""
-    return {link: min(beam, key=lambda st: st.i) for link, beam in link_beams().items()}
+def weakest_sections() -> dict[str, Sample]:
+    """Each link's weakest section: its sample with the smallest second moment."""
+    return {link: min((st.weakest for st in beam), key=lambda x: x.i) for link, beam in link_beams().items()}
 
 
 # --- the foot force (R41) ---
@@ -277,3 +331,29 @@ def deflection_mm(stance: str, force: float) -> float:
 def foot_deflection_mm(stance: str = "low") -> float:
     """mm, the foot's vertical deflection at the stance's pose under the governing force (R41)."""
     return deflection_mm(stance, governing_force().newtons)
+
+
+# --- bending stress (R42, reported) ---
+
+def bending_stress_mpa(stance: str, link: str, sample: Sample, force: float) -> float:
+    """MPa, M c / I at a link's section sample under `force` (N) at the foot, the leg at the stance: M = force x the
+    sample's lever, I and c its skin's."""
+    return force * lever(stance, link, sample.s) * sample.c / sample.i
+
+
+class Stress(NamedTuple):
+    mpa: float
+    stance: str
+    at: Sample
+
+
+def stresses() -> dict[str, tuple[Stress, Stress]]:
+    """Per link, under the governing force in the worse of the walk and low poses: the bending stress at its weakest
+    section, and its peak over every sample."""
+    f, weak = governing_force().newtons, weakest_sections()
+
+    def worst(link: str, samples: Sequence[Sample]) -> Stress:
+        return max((Stress(bending_stress_mpa(st, link, x, f), st, x) for st in STANCES_CHECKED for x in samples),
+                   key=lambda r: r.mpa)
+    return {link: (worst(link, [weak[link]]), worst(link, [x for st in beam for x in st.samples]))
+            for link, beam in link_beams().items()}

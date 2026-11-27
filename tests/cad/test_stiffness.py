@@ -8,8 +8,8 @@ from build123d import Align, Box, Cylinder, Location, Plane, Vector
 from cad import checks, mass_report, stiffness
 from cad import params as P
 from cad.stances import STANCES
-from cad.stiffness import (beam_deflection, beam_stations, foot_deflection_mm, section_second_moment,
-                           tripod_forces)
+from cad.stiffness import (beam_deflection, beam_stations, foot_deflection_mm, section_properties,
+                           section_second_moment, tripod_forces)
 
 SKIN = P.PRINT_SETTINGS["link"][0] * P.PRINT_LINE_W     # 2.1 mm: the link print class's walls
 
@@ -77,6 +77,31 @@ def test_bending_axis_and_centroid():
         section_second_moment(bar, Plane.YZ.offset(150), Vector(0, 1, 0))      # past the bar's end: no section
 
 
+def test_extreme_fibre():
+    """c is the farthest fibre from the centroidal axis, square to the bending axis: a T, its web 17.5 below."""
+    bar = _bar(10, 20).moved(Location((0, 30, -40)))
+    plane = Plane.YZ.offset(50)
+    assert section_properties(bar, plane, Vector(0, 1, 0)).c == pytest.approx(10.0)
+    assert section_properties(bar, plane, Vector(0, 0, 1), skin_only=False).c == pytest.approx(5.0)
+    flange = Box(100, 30, 5, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(Location((0, 0, 20)))
+    web = Box(100, 5, 20, align=(Align.MIN, Align.CENTER, Align.MIN))
+    tee = section_properties(flange + web, plane, Vector(0, 1, 0), skin_only=False)
+    assert tee.c == pytest.approx(17.5)                       # centroid (150 x 22.5 + 100 x 10) / 250 = 17.5
+    assert tee.i == pytest.approx(30 * 5**3 / 12 + 150 * 5**2 + 5 * 20**3 / 12 + 100 * 7.5**2)
+
+
+def test_stations_take_their_weakest_sample():
+    """R42: a station's I is the least of its samples, at most SAMPLE_STEP apart; a sample on a part face square to the
+    beam is taken either side of it. A 0.25 mm neck at 50.25 .. 50.5, its start on a sample, sets its station's I."""
+    thick, thin = 10 * 20**3 / 12, 10 * 10**3 / 12
+    neck = Box(0.25, 10, 5, align=(Align.MIN, Align.CENTER, Align.MIN))
+    bar = _bar(10, 20) - neck.moved(Location((50.25, 0, 5))) - neck.moved(Location((50.25, 0, -10)))
+    beam = beam_stations(bar, Plane.YZ, 100.0, Vector(0, 1, 0), skin_only=False)
+    assert [round(x.s, 6) for x in beam[10].samples][:2] == [50.25 + 0.01, 50.75]   # the neck side
+    assert beam[10].i == pytest.approx(thin) and beam[10].weakest.s == pytest.approx(50.26)
+    assert beam[9].i == pytest.approx(thick) and beam[11].i == pytest.approx(thick)
+
+
 # --- the leg as two beams ---
 
 def test_link_stations_cover_the_links():
@@ -86,6 +111,18 @@ def test_link_stations_cover_the_links():
         assert sum(st.ds for st in beam) == pytest.approx(length)
         assert all(st.ds <= stiffness.STATION_STEP + 1e-9 and st.i > 0 for st in beam)
         assert beam[0].s == pytest.approx(beam[0].ds / 2) and beam[-1].s == pytest.approx(length - beam[-1].ds / 2)
+        s = [x.s for st in beam for x in st.samples]                 # R42: the sections, in order along the link
+        assert s[0] <= stiffness.SAMPLE_STEP / 2 + 0.01 and s[-1] >= length - stiffness.SAMPLE_STEP / 2 - 0.01
+        assert max(b - a for a, b in zip(s, s[1:])) <= stiffness.SAMPLE_STEP + 0.02   # nudged off faces by 0.01
+        assert all(abs(x.s - st.s) <= st.ds / 2 + 0.01 for st in beam for x in st.samples)
+
+
+def test_femur_neck_is_found():
+    """R42: the femur's weakest section is the neck where the knee plate's hub hole meets the arm's plug window
+    (x 107.5 .. 110.45), far weaker than the 27,074 mm^4 the stations alone found at 102.5; the integration takes it."""
+    w = stiffness.weakest_sections()["femur"]
+    assert 107.5 <= w.s <= 111.0 and w.i < 5000.0
+    assert sum(st.i < 5000.0 for st in stiffness.link_beams()["femur"]) == 2      # the two stations either side of 110
 
 
 def test_femur_channel_is_all_skin():
@@ -114,6 +151,20 @@ def test_deflection_is_the_sum_over_the_links():
             assert c[link] * f == pytest.approx(beam_deflection(beam, lambda s: stiffness.lever(stance, link, s), f))
         assert foot_deflection_mm(stance) == pytest.approx(f * sum(c.values()))
         assert stiffness.deflection_mm(stance, f) == pytest.approx(foot_deflection_mm(stance))
+
+
+def test_bending_stress():
+    """R42: M c / I under the governing force, M its lever's moment, at each link's weakest section and its peak (the
+    worse pose); the peak is the largest over every sample."""
+    f = stiffness.governing_force().newtons
+    weak = stiffness.weakest_sections()
+    for link, (at_weak, peak) in stiffness.stresses().items():
+        w = weak[link]
+        assert at_weak.at == w and at_weak.mpa == pytest.approx(
+            max(f * stiffness.lever(s, link, w.s) * w.c / w.i for s in ("walk", "low")))
+        every = [stiffness.bending_stress_mpa(s, link, x, f) for st in stiffness.link_beams()[link]
+                 for x in st.samples for s in ("walk", "low")]
+        assert peak.mpa == pytest.approx(max(every)) and peak.mpa >= at_weak.mpa
 
 
 # --- the foot force (R41) ---
@@ -169,7 +220,8 @@ def test_stiffness_rows_in_run_all():
     worst = max(("walk", "low"), key=foot_deflection_mm)
     assert f"{foot_deflection_mm(worst):.2f} mm at {worst}" in hard.value
     assert f"{stiffness.governing_force().newtons:.1f} N" in hard.value and "not FEA" in hard.value
-    reported = ["stiffness: under the brief's force", "stiffness: static foot forces", "stiffness: weakest sections"]
+    reported = ["stiffness: under the brief's force", "stiffness: static foot forces", "stiffness: weakest sections",
+                "stiffness: peak bending stress"]
     assert sorted(by) == sorted(reported + [hard.name])
     assert not any(by[n].hard for n in reported)
     brief = by["stiffness: under the brief's force"]
@@ -178,3 +230,9 @@ def test_stiffness_rows_in_run_all():
         assert f"{stance} {stiffness.deflection_mm(stance, 33.0):.2f} mm" in brief.value
     f, n, _ = stiffness.worst_static_load()
     assert f"worst {n} {f:.1f} N" in by["stiffness: static foot forces"].value
+    sigma = by["stiffness: peak bending stress"].value
+    for link, (at_weak, peak) in stiffness.stresses().items():
+        assert f"{link} {at_weak.mpa:.1f} MPa ({at_weak.mpa / P.PETG_STRENGTH_MPA:.2f} of it)" in sigma
+        assert f"{peak.mpa:.1f} MPa" in sigma
+    w = stiffness.weakest_sections()["femur"]
+    assert f"femur {w.s:.1f} mm along, I {w.i:.0f} mm^4" in by["stiffness: weakest sections"].value

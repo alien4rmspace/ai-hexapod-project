@@ -1103,11 +1103,20 @@ def _mm_by_stance(mm: dict[str, float]) -> str:
     return ", ".join(f"{s} {v:.2f} mm" for s, v in mm.items())
 
 
+def _stress_text(link: str, weak: stiffness.Stress, peak: stiffness.Stress) -> str:
+    def part(r: stiffness.Stress) -> str:
+        return f"{r.mpa:.1f} MPa ({r.mpa / P.PETG_STRENGTH_MPA:.2f} of it) at {r.at.s:.1f} mm along, {r.stance}"
+    w = weak.at
+    text = f"{link} {part(weak)}, its weakest section (I {w.i:.0f} mm^4, c {w.c:.1f} mm)"
+    return text + ("" if peak.at == weak.at else f"; its peak {part(peak)}")
+
+
 def stiffness_checks() -> list[CheckResult]:
     """Task 15 (cad.stiffness: beam theory on the printed links' skins, not FEA). Hard: the foot's deflection under
     the governing force (R41: the larger of the brief's force and the worst static foot force with the arm on, x
     SHOCK_FACTOR), the worse of the walk and low poses, under DEFLECTION_MAX. Reported: the deflection under the
-    brief's own force, the static foot forces and each link's weakest section."""
+    brief's own force, the static foot forces, each link's weakest section (R42: sampled every SAMPLE_STEP) and its
+    bending stress there and at its peak against PETG_STRENGTH_MPA."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
     b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
@@ -1119,6 +1128,8 @@ def stiffness_checks() -> list[CheckResult]:
                      for link, st in stiffness.weakest_sections().items())
     c = stiffness.compliance(worst)
     share = ", ".join(f"{link} {v / sum(c.values()):.0%}" for link, v in c.items())
+    sigma = stiffness.stresses()
+    peak = max(r.mpa for _, r in sigma.values())
     return [
         CheckResult("stiffness: foot deflection", d[worst] < P.DEFLECTION_MAX,
                     f"{d[worst]:.2f} mm at {worst} under {g.newtons:.1f} N ({g.source}); {_mm_by_stance(d)} "
@@ -1130,6 +1141,9 @@ def stiffness_checks() -> list[CheckResult]:
                     f"{tripods}", False),
         CheckResult("stiffness: weakest sections", True,
                     f"{weak} (skin only); share of the {worst} deflection: {share}", False),
+        CheckResult("stiffness: peak bending stress", peak < P.PETG_STRENGTH_MPA,
+                    f"M c / I under {g.newtons:.1f} N, skin only, against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "
+                    "(layer to layer): " + "; ".join(_stress_text(link, *r) for link, r in sigma.items()), False),
     ]
 
 
