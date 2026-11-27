@@ -1,0 +1,180 @@
+"""Task 15: foot deflection from beam theory on the printed links (R41: the foot force)."""
+import math
+
+import numpy as np
+import pytest
+from build123d import Align, Box, Cylinder, Location, Plane, Vector
+
+from cad import checks, mass_report, stiffness
+from cad import params as P
+from cad.stances import STANCES
+from cad.stiffness import (beam_deflection, beam_stations, foot_deflection_mm, section_second_moment,
+                           tripod_forces)
+
+SKIN = P.PRINT_SETTINGS["link"][0] * P.PRINT_LINE_W     # 2.1 mm: the link print class's walls
+
+
+def _bar(w: float = 10.0, h: float = 10.0) -> Box:
+    return Box(100, w, h, align=(Align.MIN, Align.CENTER, Align.CENTER))
+
+
+# --- the brief's tests ---
+
+def test_square_section():
+    bar = Box(100, 10, 10, align=(Align.MIN, Align.CENTER, Align.CENTER))
+    i = section_second_moment(bar, Plane.YZ.offset(50), Vector(0, 1, 0), skin_only=False)
+    assert i == pytest.approx(10 * 10**3 / 12, rel=0.01)
+
+
+def test_cantilever_matches_formula():
+    """The integration helper on that bar, fixed at x 0 and loaded at x 100, against F L^3 / (3 E I)."""
+    f, length, i = 30.0, 100.0, 10 * 10**3 / 12
+    beam = beam_stations(_bar(), Plane.YZ, length, Vector(0, 1, 0), skin_only=False)
+    assert beam_deflection(beam, lambda s: length - s, f) == pytest.approx(
+        f * length**3 / (3 * P.PETG_E * i), rel=0.02)
+
+
+@pytest.mark.parametrize("stance", ["walk", "low"])
+def test_leg_is_stiff_enough(stance):
+    assert foot_deflection_mm(stance) < P.DEFLECTION_MAX
+
+
+# --- sections: the skin only ---
+
+def test_skin_of_a_solid_bar():
+    """A 10 mm square bar's skin is the square less its 2.1 mm inward offset."""
+    i = section_second_moment(_bar(), Plane.YZ.offset(50), Vector(0, 1, 0))
+    assert i == pytest.approx((10**4 - (10 - 2 * SKIN) ** 4) / 12, rel=1e-6)
+
+
+def test_skin_of_a_hollow_section():
+    """A 30 mm square with an 8 mm radius bore: the inward offset shrinks the square and grows the bore."""
+    tube = _bar(30, 30) - Cylinder(8, 300, rotation=(0, 90, 0))
+    full = 30**4 / 12 - math.pi * 8**4 / 4
+    inner = (30 - 2 * SKIN) ** 4 / 12 - math.pi * (8 + SKIN) ** 4 / 4
+    plane, axis = Plane.YZ.offset(50), Vector(0, 1, 0)
+    assert section_second_moment(tube, plane, axis, skin_only=False) == pytest.approx(full, rel=1e-6)
+    assert section_second_moment(tube, plane, axis) == pytest.approx(full - inner, rel=1e-6)
+
+
+def test_thin_walls_are_all_skin():
+    """Where nothing is left inside the inward offset (walls under twice the skin), the whole section counts."""
+    channel = _bar(30, 30) - Box(100, 24, 30, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(Location((0, 0, -12)))
+    plane, axis = Plane.YZ.offset(50), Vector(0, 1, 0)
+    assert section_second_moment(channel, plane, axis) == pytest.approx(
+        section_second_moment(channel, plane, axis, skin_only=False), rel=1e-9)
+
+
+def test_bending_axis_and_centroid():
+    """I is about the section's own centroid (a bar off the plane's origin), bending about the given axis."""
+    bar = _bar(10, 20).moved(Location((0, 30, -40)))
+    plane = Plane.YZ.offset(50)
+    assert section_second_moment(bar, plane, Vector(0, 1, 0), skin_only=False) == pytest.approx(10 * 20**3 / 12)
+    assert section_second_moment(bar, plane, Vector(0, 0, 1), skin_only=False) == pytest.approx(20 * 10**3 / 12)
+    with pytest.raises(ValueError):
+        section_second_moment(bar, plane, Vector(1, 0, 0))
+    with pytest.raises(ValueError):
+        section_second_moment(bar, Plane.YZ.offset(150), Vector(0, 1, 0))      # past the bar's end: no section
+
+
+# --- the leg as two beams ---
+
+def test_link_stations_cover_the_links():
+    """The femur from its axis to the knee, the tibia from the knee to the foot centre, at most STATION_STEP apart."""
+    for link, length in (("femur", P.FEMUR_LEN), ("tibia", P.TIBIA_LEN - P.FOOT_R)):
+        beam = stiffness.link_beams()[link]
+        assert sum(st.ds for st in beam) == pytest.approx(length)
+        assert all(st.ds <= stiffness.STATION_STEP + 1e-9 and st.i > 0 for st in beam)
+        assert beam[0].s == pytest.approx(beam[0].ds / 2) and beam[-1].s == pytest.approx(length - beam[-1].ds / 2)
+
+
+def test_femur_channel_is_all_skin():
+    """Mid-beam the femur is a 3 mm walled channel, under twice the skin: its skin is its whole section."""
+    from cad.parts import femur
+    solid, axis = femur.build().solid, Vector(0, 1, 0)
+    plane = Plane(origin=(67.5, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))     # between a rib and a tie slot pair
+    assert section_second_moment(solid, plane, axis) == pytest.approx(
+        section_second_moment(solid, plane, axis, skin_only=False), rel=1e-9)
+
+
+@pytest.mark.parametrize("stance", ["walk", "low"])
+def test_levers_follow_the_stance(stance):
+    """The femur's lever at its axis is the stance's reach, the two links meet at the knee, the foot's own is 0."""
+    st = STANCES[stance]
+    assert stiffness.lever(stance, "femur", 0.0) == pytest.approx(st.reach, abs=1e-6)
+    assert stiffness.lever(stance, "femur", P.FEMUR_LEN) == pytest.approx(stiffness.lever(stance, "tibia", 0.0))
+    assert stiffness.lever(stance, "tibia", P.TIBIA_LEN - P.FOOT_R) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_deflection_is_the_sum_over_the_links():
+    for stance in ("walk", "low"):
+        c = stiffness.compliance(stance)
+        f = stiffness.governing_force().newtons
+        for link, beam in stiffness.link_beams().items():
+            assert c[link] * f == pytest.approx(beam_deflection(beam, lambda s: stiffness.lever(stance, link, s), f))
+        assert foot_deflection_mm(stance) == pytest.approx(f * sum(c.values()))
+        assert stiffness.deflection_mm(stance, f) == pytest.approx(foot_deflection_mm(stance))
+
+
+# --- the foot force (R41) ---
+
+def test_tripod_forces_from_statics():
+    feet = [(0.0, 0.0), (90.0, 0.0), (0.0, 60.0)]
+    assert tripod_forces(feet, (30.0, 20.0), 30.0) == pytest.approx([10.0, 10.0, 10.0])
+    assert tripod_forces(feet, (90.0, 0.0), 30.0) == pytest.approx([0.0, 30.0, 0.0], abs=1e-9)
+    f = tripod_forces(feet, (20.0, 10.0), 50.0)
+    assert sum(f) == pytest.approx(50.0)
+    assert sum(fi * x for fi, (x, _) in zip(f, feet)) == pytest.approx(50.0 * 20.0)
+    assert sum(fi * y for fi, (_, y) in zip(f, feet)) == pytest.approx(50.0 * 10.0)
+
+
+def test_brief_force():
+    assert stiffness.brief_force() == pytest.approx(33.0)
+
+
+def test_static_foot_loads_carry_the_robot():
+    """Arm on, the battery at both ends of its rail, both tripods, the feet at the walk and low stances: each tripod's
+    three forces carry the weight and balance its moments at the CoM, every one of them pushing up."""
+    loads = stiffness.static_foot_loads()
+    assert {(r.battery_x, r.stance) for r in loads} == {(x, s) for x in (P.BATT_X_MIN, P.BATT_X_MAX)
+                                                        for s in ("walk", "low")}
+    assert len(loads) == 2 * 2 * len(mass_report.tripods())
+    for r in loads:
+        robot = mass_report.robot_inertial(r.battery_x, arm=True)
+        w = robot.mass * stiffness.GRAVITY
+        com = np.array(robot.com[:2]) / mass_report.M_PER_MM
+        feet = np.array([[p.X, p.Y] for p in stiffness.feet(r.stance, r.legs)])
+        f = np.array(r.forces)
+        assert f.sum() == pytest.approx(w) and f @ feet == pytest.approx(w * com)
+        assert (f > 0).all()
+
+
+def test_governing_force():
+    """The larger of the brief's 33 N and the worst static foot force x SHOCK_FACTOR."""
+    worst = max(max(r.forces) for r in stiffness.static_foot_loads())
+    g = stiffness.governing_force()
+    assert g.newtons == pytest.approx(max(stiffness.brief_force(), worst * P.SHOCK_FACTOR))
+    assert g.newtons >= stiffness.brief_force()
+
+
+# --- run_all ---
+
+def test_stiffness_rows_in_run_all():
+    """run_all's hard row is the worse of the walk and low deflections under the governing force, naming the stance
+    and the force; the brief's 33 N case, the static foot forces and the weakest sections are reported."""
+    assert checks.stiffness_checks in checks.CHECKS
+    by = {r.name: r for r in checks.stiffness_checks()}
+    hard = by["stiffness: foot deflection"]
+    assert hard.hard and hard.ok
+    worst = max(("walk", "low"), key=foot_deflection_mm)
+    assert f"{foot_deflection_mm(worst):.2f} mm at {worst}" in hard.value
+    assert f"{stiffness.governing_force().newtons:.1f} N" in hard.value and "not FEA" in hard.value
+    reported = ["stiffness: under the brief's force", "stiffness: static foot forces", "stiffness: weakest sections"]
+    assert sorted(by) == sorted(reported + [hard.name])
+    assert not any(by[n].hard for n in reported)
+    brief = by["stiffness: under the brief's force"]
+    assert "33.0 N" in brief.value and brief.ok
+    for stance in ("walk", "low"):
+        assert f"{stance} {stiffness.deflection_mm(stance, 33.0):.2f} mm" in brief.value
+    f, n, _ = stiffness.worst_static_load()
+    assert f"worst {n} {f:.1f} N" in by["stiffness: static foot forces"].value

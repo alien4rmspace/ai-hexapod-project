@@ -1,7 +1,7 @@
 """The robot's checks: ground clearance, the feet, adjacent legs and the legs against the body over their sweeps,
 the R27 coupled pose against the body, and `run_all`, which gathers the build's checks as CheckResults: every
-print, fit, assembly-path, cable, collision, clearance and placement check of Tasks 4-13 and Task 14's mass and CoM
-checks (what stays in the tests, and why, is listed at the end of this docstring).
+print, fit, assembly-path, cable, collision, clearance and placement check of Tasks 4-13, Task 14's mass and CoM
+checks and Task 15's stiffness check (what stays in the tests, and why, is listed at the end of this docstring).
 
     python -m cad.checks              prints the check table
 
@@ -46,9 +46,9 @@ What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probe
 leg parts' fits, and each rider against its holder over its joint's range), leg_checks (FK, self-collision, range
 of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's
 checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions), robot_checks (the
-sweeps above) and mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON). Each check is a
-function of its part's module (cad.parts.*, cad.leg, cad.body, cad.mass_report) that the part tests call too, so a
-test and its run_all row can't drift apart.
+sweeps above), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON) and stiffness_checks
+(cad.stiffness: the foot's deflection). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body,
+cad.mass_report, cad.stiffness) that the part tests call too, so a test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -118,7 +118,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import assembly, body, leg, mass_report
+from cad import assembly, body, leg, mass_report, stiffness
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
@@ -1099,13 +1099,47 @@ def mass_checks() -> list[CheckResult]:
     return out
 
 
+def _mm_by_stance(mm: dict[str, float]) -> str:
+    return ", ".join(f"{s} {v:.2f} mm" for s, v in mm.items())
+
+
+def stiffness_checks() -> list[CheckResult]:
+    """Task 15 (cad.stiffness: beam theory on the printed links' skins, not FEA). Hard: the foot's deflection under
+    the governing force (R41: the larger of the brief's force and the worst static foot force with the arm on, x
+    SHOCK_FACTOR), the worse of the walk and low poses, under DEFLECTION_MAX. Reported: the deflection under the
+    brief's own force, the static foot forces and each link's weakest section."""
+    g, brief = stiffness.governing_force(), stiffness.brief_force()
+    d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
+    b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
+    worst = max(d, key=d.get)
+    f, n, r = stiffness.worst_static_load()
+    tripods = "; ".join(f"x {c.battery_x:g} {c.stance} " + " ".join(f"{m} {v:.1f}" for m, v in zip(c.legs, c.forces))
+                        for c in stiffness.static_foot_loads())
+    weak = "; ".join(f"{link} {st.s:.1f} mm along, I {st.i:.0f} mm^4"
+                     for link, st in stiffness.weakest_sections().items())
+    c = stiffness.compliance(worst)
+    share = ", ".join(f"{link} {v / sum(c.values()):.0%}" for link, v in c.items())
+    return [
+        CheckResult("stiffness: foot deflection", d[worst] < P.DEFLECTION_MAX,
+                    f"{d[worst]:.2f} mm at {worst} under {g.newtons:.1f} N ({g.source}); {_mm_by_stance(d)} "
+                    f"(DEFLECTION_MAX {P.DEFLECTION_MAX:g}); beam theory on the links' skins, not FEA", True),
+        CheckResult("stiffness: under the brief's force", max(b.values()) < P.DEFLECTION_MAX,
+                    f"{_mm_by_stance(b)} under {brief:.1f} N (FEMUR_LOAD_NM / LOW_REACH x SHOCK_FACTOR)", False),
+        CheckResult("stiffness: static foot forces", True,
+                    f"worst {n} {f:.1f} N (arm on, battery x {r.battery_x:g}, feet at {r.stance}); N per tripod: "
+                    f"{tripods}", False),
+        CheckResult("stiffness: weakest sections", True,
+                    f"{weak} (skin only); share of the {worst} deflection: {share}", False),
+    ]
+
+
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
-                                                 robot_checks, mass_checks]
-"""What run_all gathers, in order: each returns its CheckResults (Task 15 appends its own)."""
+                                                 robot_checks, mass_checks, stiffness_checks]
+"""What run_all gathers, in order: each returns its CheckResults."""
 
 
 def run_all() -> list[CheckResult]:
-    """The build's checks, every one of Tasks 4-14 (what stays in the tests is listed in the module docstring):
+    """The build's checks, every one of Tasks 4-15 (what stays in the tests is listed in the module docstring):
     hard ones fail the build (cad.build), the others are reported."""
     return [r for gather in CHECKS for r in gather()]
 
