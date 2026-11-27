@@ -12,6 +12,17 @@ Every design decision and its trade-off is listed in
 
 ## Build
 
+**First put `STS3215_03a.step` in `cad/vendor/`.** Git doesn't carry it. It is the STS3215 servo from TheRobotStudio's
+SO-ARM100 repository (Apache-2.0):
+<https://github.com/TheRobotStudio/SO-ARM100/blob/main/STEP/SO100/STS3215_03a.step>. Save it under that name (the
+manifest, [`vendor/MANIFEST.md`](vendor/MANIFEST.md), gives its size and sha256). Without it the build models the
+STS3215 as its datasheet box, and three print STEPs change: `femur_x6.step`, `body_top_x1.step` and
+`body_servo_pad_x6.step`. Their case-screw pads are trimmed to the servo's housing. Trimmed to the box, they stop at
+its face instead of filling the housing's recess round the screw mouths, so they differ from the validated prints:
+the servo pad loses about a fifth of its volume. The robot's mass also drops by about 5 g. The build prints a
+WARNING line saying so at its start and end, and its "print STEPs trimmed to the vendor STEPs (R47)" row reads FAIL.
+Print only from a build that has the STEP.
+
 ```powershell
 pip install -r requirements.txt -r requirements-cad.txt
 python -m cad.build
@@ -30,15 +41,17 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 5 minutes, most 
 7. rewrites the [bill of materials](#bill-of-materials) below.
 
 It ends with a PASS/FAIL table. **Hard** rows must pass; the others report a number. If a hard check fails, the
-build names it (the row names the part), stops after the checks, writes nothing and exits with 1. Print only from a
-build that ends `build PASS`. Three reported rows read FAIL today and don't stop anything: the battery's travel
-against the first 60 mm target, the lidar shadow a future arm would cast, and the belly's clearance in the low
-stance.
+build names it (the row names the part), stops after the checks and exits with 1, writing nothing but the URDF and
+MJCF the URDF row wrote into `cad/urdf/`. A part that can't be built, or a check that raises, is a failing hard row
+too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Three
+reported rows read FAIL today and don't stop anything: the battery's travel against the first 60 mm target, the
+lidar shadow a future arm would cast, and the ground clearance in the low stance.
 
-`python -m cad.build --checks-only` runs the checks and writes nothing. `python -m cad.checks` prints the same table
-on its own. Each module also has its own command: `python -m cad.render cad.parts.femur` (one part, five views),
-`python -m cad.leg`, `python -m cad.body`, `python -m cad.assembly` and `python -m cad.urdf`. The CAD tests are
-`python -m pytest tests/cad`; they skip when build123d isn't installed.
+`python -m cad.build --checks-only` runs the checks and stops: it writes only what the checks write, the URDF and MJCF
+in `cad/urdf/`. `python -m cad.checks` prints the same table on its own (and writes the same). Each module also has
+its own command: `python -m cad.render cad.parts.femur` (one part, five views), `python -m cad.leg`,
+`python -m cad.body`, `python -m cad.assembly` and `python -m cad.urdf`. The CAD tests are `python -m pytest
+tests/cad`; they skip when build123d isn't installed.
 
 Everything in `cad/out/` and `cad/urdf/` is generated and kept out of git, except `cad/out/mass_properties.json`.
 
@@ -50,8 +63,19 @@ datasheet box of the same size and mass and says so: in its first lines, in the 
 below, and in the mass report. After adding a STEP, set its alignment in `VENDOR` (`params.py`) as the manifest
 says, run the build, and commit the mass file it rewrites.
 
+A missing STEP changes more than the masses and the model when printed parts are trimmed to it
+(`STEP_SHAPED_PRINTS` in `cad/vendor_parts.py`). Today that is the STS3215's: see [Build](#build). A STEP that
+loads as several solids is fused into one (or its largest is taken), and one with no solid of positive volume is
+ignored for the box; the build warns, naming the file.
+
 ## Printing
 
+- **Before you print the legs.** The servo housings are located only by their far-end case screws. The pockets leave
+  `SERVO_CLEAR` (0.5 mm) per side and the plate's hub hole `PITCH_HORN_CLEAR` (0.5 mm), the femur's knee cavity is
+  open below, and the coxa servo has nothing at its output end. The review estimates about 1–2 mm of slop at the
+  foot from this, and about 65 N of radial load on the coxa servo's output shaft (130 N at the ×2 shock factor).
+  The planned fix comes with the femur rework that the STS3250 measurements trigger: slip-fit walls at the output
+  end, a locating lip at the open knee cavity, and a printed cradle round the coxa servo's output end.
 - **Files.** Slice the STEP files in `cad/out/step/` as they lie: each part is already in its print pose, its flat
   face on the bed. There are no STL files to print from.
 - **Materials.** PETG for every part except the six foot caps, which are TPU.
@@ -62,11 +86,14 @@ says, run the build, and commit the mass file it rewrites.
   teardrop roof. What is left is bridges and short overhangs; the longest bridge is the coxa bracket's, about
   26 mm across its servo pocket.
 - **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). PETG warps on a sheet
-  that size: use a brim, and an enclosure or a draft shield.
+  that size: use a brim of 3 mm at most (a wider one, such as a 5 mm automatic brim, runs past the 256 mm bed), and
+  an enclosure or a draft shield.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
   printer runs tight or loose, print one tibia first and try a 623 in its seat.
 - **Measure before printing:** a Feetech bus plug and lead (their sizes are estimates; the cable slots allow
   0.35 mm), and your STS3250 if you have its drawing (it is a placeholder, see [Estimates](#estimates-and-open-items)).
+  Measure its rear boss as how far it stands proud of the housing's back face (`idler_boss_h`): the "STS3250 rear
+  boss clears the holder arm" row checks it against the 3 mm gap behind the housing (`PITCH_BACK_GAP`).
 
 ## Bill of materials
 
@@ -144,9 +171,29 @@ keeps room for a second adapter over the first) aren't part of this build.
 
 You need a 2.5 mm hex key for the M3 socket head screws, zip ties, tape, and medium (blue) threadlocker.
 
-**Before you start:** set every servo to its centre position before its horn goes on. With the servos centred as
-each rider slides on, a servo's centre is the sim's joint zero: coxa straight out, femur level, tibia square to the
-femur (knee 90°).
+A **strap** or **tie** below is a zip tie up to 4 mm wide. The slots it passes are 4 × 2 mm (`DECK_TIE_SLOT`,
+`FEMUR_TIE_SLOT`), and the channels for it under the plates are 1.5 mm deep (`TIE_STRAP_RECESS`), sized for a tie
+about 1.1 mm thick. A board's strap goes over the board, down through the slot on each side of it, and closes
+under the deck.
+
+**Before you start:**
+
+- **Give each servo its bus ID.** Every Feetech servo ships as ID 1, and the 18 on the bus need one each. Connect them
+  one at a time to the servo adapter and set the ID with Feetech's software (FD) or your own tool, then label the
+  servo. Number them in the sim's order, `LEG_NAMES` × `JOINT_NAMES` in `hexapod/config.py` (the MuJoCo actuators'
+  order), plus one:
+
+  | Leg | coxa (STS3215) | femur (STS3250) | tibia (STS3215) |
+  |---|---|---|---|
+  | LF | 1 | 2 | 3 |
+  | LM | 4 | 5 | 6 |
+  | LR | 7 | 8 | 9 |
+  | RF | 10 | 11 | 12 |
+  | RM | 13 | 14 | 15 |
+  | RR | 16 | 17 | 18 |
+
+- **Centre every servo** before its horn goes on. With the servos centred as each rider slides on, a servo's centre
+  is the sim's joint zero: coxa straight out, femur level, tibia square to the femur (knee 90°).
 
 ### Every joint: the order of the screws (R23)
 
@@ -203,8 +250,9 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      side slot. Set the rail on the bay floor over its slots and fit four M3 × 10 up from below. Snug them with the
      rail fully forward.
    - **Latch:** the M3 × 12 through the paddle into the pivot nut, paddle up.
-   - **Fuse** on the floor beside the body's XT60 socket, so the unfused battery lead stays short. Its leads go to
-     the socket and to the kill switch; give the socket's lead slack for the rail's travel.
+   - **Fuse** on the floor beside the body's XT60 socket, so the unfused battery lead stays short. Hold it down with
+     tape or a zip tie; no seat is modelled. Its leads go to the socket and to the kill switch; give the socket's
+     lead slack for the rail's travel.
 3. **Each hip.** Set a servo pad where the coxa servo's far end goes. Stand the coxa STS3215 on it, its connector
    over the plate's window, and fit its two far-end bottom case screws from below, through the plate and the pad.
 4. **Body bus leads.** Plug each from below through the window (the leg's +y plug) and lay it inward in its groove
@@ -220,9 +268,14 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    - The mast: four M3 × 10 up through the deck into the foot's nut pockets (drop the nuts in from above).
    - The kill switch in its cradle; its strap goes over the switch, down outside each wall, through the slots, and
      across under the deck.
-   - The D500 on the mast's seat with its own screws.
+   - The D500 on the mast's seat. The seat has four M3 clearance holes (3.4 mm) on the estimated pattern
+     (`D500_HOLE_PITCH`).
    - Strap the ESP32 under the deck and the boards beside the Jetson (servo adapter, servo buck) before the Jetson
-     goes on: their straps pass under its edge. Then the Jetson with its own screws, and the Jetson's buck.
+     goes on: their straps pass under its edge. Then the Jetson, and the Jetson's buck. The deck has four M3
+     clearance holes (3.4 mm) for the Jetson on the estimated pattern (`JETSON_HOLE_PITCH`).
+   - Screws for the Jetson and the D500: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick,
+     the mast's seat 4 mm), or the board's own standoffs. Their length depends on the board's mounting thickness,
+     which isn't known yet, so they aren't in the BOM. Check both patterns against your boards first.
 9. **Deck onto the body.** Plug the six body leads into the servo adapter (see [Electronics](#electronics)), lay
    the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 35 from the
    top into the nuts under the top plate.
@@ -242,7 +295,9 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
   (coxa 0). Lift or tip the robot, reach up through the bottom plate's window just ahead of the battery bay, on the
   robot's right of centre, and pull the body's XT60 socket forward off the pack's plug. From behind, back the
   latch's pivot screw off about a turn and swing the paddle a quarter turn so it lies flat under the pack. Slide the
-  pack out backwards between the rear legs.
+  pack out backwards between the rear legs. The build checks this pose: the pack clears every leg until it is behind
+  the robot ("battery slides out past the rear legs"). It also slides out with the rear legs swung up to about 28°
+  rearward, but not at their full 42° ("battery slides out: rear coxa limit").
 - **In:** slide it in to the rail's front stop, swing the paddle up and snug its screw, plug the XT60 from below,
   switch on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
@@ -251,8 +306,9 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 
 ## Joint ranges
 
-- **Coxa ±42°** (`COXA_RANGE_DEG`, your call, R36). Neighbouring legs would touch from about 43° to 43.5°, with a
-  leg at its stride's end, so never drive a coxa past its limit: set the limit in the servo too.
+- **Coxa ±42°** (`COXA_RANGE_DEG`, your call, R36). With a neighbour at its stride's end, legs would touch at 43.5°
+  in the walk stance and at 43° in the tall one (in the low one, not before 45°). Never drive a coxa past its limit:
+  set the limit in the servo too.
 - **Femur −60° to +90°** from level.
 - **Knee 28° to 160°** (included angle; R26). Below about 27° the tibia meets the femur.
 - **The coupled limit (R27):** with the femur at −60° the knee folds only to 34.5°, or the foot cap runs into the
@@ -278,6 +334,10 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
   count only the printed skin (the walls); infill counts for nothing.
 - **Left out:** the bracket's and the servos' give (taken as rigid), shear, the twist of the femur's U-channel, the
   TPU cap and the joints' play.
+- **Also left out: how the servos sit in their pockets.** They are held only by their far-end case screws (see
+  [Before you print the legs](#printing)): about 1–2 mm of foot slop, and about 65 N (130 N at ×2) of radial load on
+  the coxa servo's output shaft, by the review's estimate. None of it is in the deflection figure. The planned fix
+  is in the femur rework the STS3250 measurements trigger.
 - **The load:** the heaviest foot's share of the robot's weight with the 1 kg arm on, × 2 for shock
   (`SHOCK_FACTOR`), or the brief's 33 N if that were larger. The foot must deflect less than 1 mm
   (`DEFLECTION_MAX`); the build's table gives the number.
@@ -306,8 +366,8 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   touches the ground `FOOT_R` below its centre. The sim's foot is the same sphere.
 - **Fit clearances** are on the diameter, added to the nominal size.
 - **The six legs are identical**, so every leg's links weigh the same.
-- **The sim walks at one stance reach** at every body height (85 mm out); the CAD checks the brief's exact low
-  (100 mm) and tall (81 mm) poses as well.
+- **The sim walks at one stance reach** at every body height (85 mm out); the CAD also checks the brief's low and
+  tall poses at their own reaches (100 mm and 81 mm out, at 94 mm and 129 mm high).
 - **Estimated masses** are marked "estimate" in `VENDOR` (see below).
 
 ## Estimates and open items
@@ -331,6 +391,29 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 - The sim builds its own model and takes its masses from `cad/out/mass_properties.json`.
 - For the CAD itself in MuJoCo, load **`cad/urdf/hexapod_cad.xml`**, not the URDF beside it: the base and coxa
   contacts are excluded only in the MJCF (R44). The build writes both.
+
+## Changing params.py
+
+- **Derived values follow by themselves.** A value whose comment gives a formula is computed from it in
+  `params.py`: for example `PITCH_HUB_D`, `PITCH_ARM_T`, `ARM_PAD_HALF`, `ARM_PAD_RIB_Y`, `BODY_FRONT_TAB_Y`, the arm
+  pad's walls in `BODY_SPACERS`, `DECK_POST_D`, `BUS_CABLE_W`, `BATT_RAIL_TRAVEL` and the yaw stack's heights. The
+  part counts (`PART_COUNTS`) come from `LEG_NAMES` and `BODY_SPACERS`, and the screws and nuts from each part, so
+  the print list and the BOM follow too.
+- **Measured values are outputs stored as inputs.** When one stops holding, the row that guards it prints the value
+  to set:
+
+  | Value | Row |
+  |---|---|
+  | `LIDAR_SCAN_Z` | "lidar scan plane clear" (hard) |
+  | `BATT_REAR_LIMIT_X` (and with it `BATT_RAIL_TRAVEL`) | "battery rail travel and limits (R29)" (hard) |
+  | `KNEE_MIN_AT_FEMUR_MIN` | "knee floor at the femur's floor (R27)", "R27 boundary pose vs body" |
+  | `COMPONENT_POS` | "components don't overlap", "body parts only touch", "airflow over the Jetson and bucks" and "arm keep-out empty" list the placements whose comments' rules now give other values; "ESP32 near the Jetson" and "IMU near the centre" say where to move them |
+
+  Other hand-set numbers (positions, sizes) are design calls: when one stops fitting, a hard row fails and names
+  the part.
+- **Then rebuild:** run `python -m cad.build`. It regenerates `cad/out/mass_properties.json`, since its hash of
+  `params.py` no longer matches. Set any measured value the table reports and build again. Commit `params.py`, the
+  new mass file and the README together. Until the mass file is rebuilt, the sim warns that it is out of date.
 
 ## The mass file
 

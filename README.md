@@ -71,8 +71,9 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own 4.2 kg (so
-`--payload 1.0` makes a 5.2 kg robot). By default it sits centred on top of the body.
+The payload is a gold block on the body, added on top of the robot's own mass (4.52 kg
+from the CAD, so `--payload 1.0` makes a 5.52 kg robot). By default it sits centred on
+top of the body: on the top of the CAD body's bounding box, level with the lidar's top.
 `--payload-pos` places its centre relative to the body centre: forward, sideways
 (positive to the right) and up, in metres. A higher block raises the centre of mass;
 an off-centre block shifts load onto the legs on that side. The top-left panel and
@@ -101,15 +102,26 @@ are a 1 s moving average.
 
 ## Change the robot
 
-Every robot number is in [hexapod/config.py](hexapod/config.py). The body size,
-leg lengths and link masses are placeholders until the CAD is drawn. Change them
-there; the model, kinematics and gaits all follow. `python build_model.py` writes
-the generated model to `models/hexapod.xml` if you want to inspect it or open it in
-MuJoCo's own viewer.
+The robot's geometry comes from the CAD: body size, leg lengths, joint ranges, servo
+masses and the walking stance are in [cad/params.py](cad/params.py), which
+[hexapod/config.py](hexapod/config.py) converts to SI. `config.py` keeps the sim-only
+numbers (servo torque and speed, damping, timestep, gait defaults). Change a number
+in either; the model, kinematics and gaits all follow.
 
-The body's mass (frame, battery, electronics, payload) is whatever is left of
-`total_mass` (4.2 kg) after the legs and servos. `com_forward` / `com_sideways` move
-its centre of mass.
+Masses, centres of mass and inertias come from the CAD too:
+`cad/out/mass_properties.json`, committed, written by the CAD build from the printed
+and bought parts (4.52 kg in all). After changing `cad/params.py`, rebuild it with
+`python -m cad.build` and commit the file; until then the sim warns that it is out of
+date. The CAD, its build and its checks are described in [cad/README.md](cad/README.md).
+
+`total_mass` (4.2 kg), the link masses and `com_forward` / `com_sideways` in
+`config.py` are the original estimate. They apply only with
+`RobotConfig(mass_props=None)` (or without the mass file): then the body's mass
+(frame, battery, electronics) is whatever is left of `total_mass` after the legs and
+servos, and `com_forward` / `com_sideways` move its centre of mass.
+
+`python build_model.py` writes the generated model to `models/hexapod.xml` if you want
+to inspect it or open it in MuJoCo's own viewer.
 
 ## What's modelled
 
@@ -168,7 +180,8 @@ One test opens the viewer window for 2 seconds to check that it starts.
 
 | Path | What |
 |---|---|
-| `hexapod/config.py` | all robot numbers, servo specs, gait defaults |
+| `hexapod/config.py` | the sim's robot config (geometry from `cad/params.py`), servo specs, gait defaults |
+| `hexapod/cad_props.py` | reads the CAD's mass file, `cad/out/mass_properties.json` |
 | `hexapod/kinematics.py` | leg inverse/forward kinematics |
 | `hexapod/model_builder.py` | generates the MuJoCo model |
 | `hexapod/gaits.py` | tripod / ripple / wave foot trajectories |
@@ -178,4 +191,5 @@ One test opens the viewer window for 2 seconds to check that it starts.
 | `hexapod/keys.py` | viewer key map |
 | `hexapod/cli.py` | options shared by `view.py` and `record.py`, run summary |
 | `view.py`, `record.py`, `plot_log.py`, `build_model.py` | the scripts |
+| `cad/` | the build123d CAD: parts, checks, STEP files, the mass file ([cad/README.md](cad/README.md)) |
 | `docs/superpowers/` | design and implementation plan |
