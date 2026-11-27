@@ -37,6 +37,16 @@ def model(urdf_path):
     return mujoco.MjModel.from_xml_path(str(urdf_path))
 
 
+@pytest.fixture(scope="module")
+def mjcf_path(urdf_path):
+    return write_mjcf(urdf_path)
+
+
+@pytest.fixture(scope="module")
+def mjcf(mjcf_path):
+    return mujoco.MjModel.from_xml_path(str(mjcf_path))
+
+
 def _pose(model, angles_deg: dict[str, tuple[float, float, float]]):
     data = mujoco.MjData(model)
     for n, a in angles_deg.items():
@@ -72,14 +82,15 @@ def test_feet_at_walk_stance(model):
         assert data.body(f"{m.name}_foot").xpos == pytest.approx(want, abs=0.5e-3), m.name
 
 
-def test_mjcf_written(urdf_path):
-    """MuJoCo's own XML of the URDF loads beside it (its meshes found); mj_saveLastXML writes 6 significant digits, so
-    the mass holds to that."""
-    path = write_mjcf(urdf_path)
-    assert path == urdf_path.parent / "hexapod_cad.xml"
-    m = mujoco.MjModel.from_xml_path(str(path))
-    assert m.nu == 0 and m.njnt == 18 and m.nmesh == 9
-    assert m.body_mass.sum() == pytest.approx(load_mass_properties().total_mass, rel=1e-5)
+def test_mjcf_written(urdf_path, mjcf_path, mjcf):
+    """MuJoCo's own XML of the URDF loads beside it (its meshes found: one per file the URDF names) and excludes the
+    base_link-coxa contacts (R44); mj_saveLastXML writes 6 significant digits, so the mass holds to that."""
+    assert mjcf_path == urdf_path.parent / "hexapod_cad.xml"
+    files = {m.get("filename") for m in ET.parse(urdf_path).getroot().iter("mesh")}
+    assert mjcf.nu == 0 and mjcf.njnt == 18 and mjcf.nmesh == len(files)
+    assert mjcf.body_mass.sum() == pytest.approx(load_mass_properties().total_mass, rel=1e-5)
+    excluded = {tuple(sorted(mjcf.body(b).name for b in divmod(int(x), 1 << 16))) for x in mjcf.exclude_signature}
+    assert excluded == {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
 
 
 # --- joints ---
@@ -197,9 +208,22 @@ def _cad_solids() -> dict:
             "foot": [s.moved(Location((0, 0, FOOT_MM))) for label, s in ls["tibia"] if label == "foot_cap"]}
 
 
+def _box(solids) -> tuple[np.ndarray, np.ndarray]:
+    box = Compound(solids).bounding_box()
+    return np.array(tuple(box.min)), np.array(tuple(box.max))
+
+
+def _spans(mesh: tuple[np.ndarray, np.ndarray], box: tuple[np.ndarray, np.ndarray], tol: float) -> bool:
+    """A mesh's box (min, max) lies inside the solids' box and within tol of it (its nodes lie on the surface)."""
+    (mlo, mhi), (lo, hi) = mesh, box
+    return bool(np.all(mlo >= lo - 1e-3) and np.all(mlo <= lo + tol + 1e-3)
+                and np.all(mhi <= hi + 1e-3) and np.all(mhi >= hi - tol - 1e-3))
+
+
 def test_meshes_are_the_cad_in_link_frames(urdf_path):
-    """Every link's visual and collision meshes (STL in mm, scale 0.001) span its CAD solids' bounding box in its
-    link frame, to within their deflection (the nodes lie on the surface); the collision mesh is the coarser."""
+    """Every mesh (STL in mm, scale 0.001) spans its solids' bounding box in its link frame, to within its deflection:
+    each visual mesh the CAD's link, each collision mesh its collision_solids entry, the coxa's, femur's and tibia's
+    their links again, and base_link's pieces together the whole body. The meshes folder holds just these."""
     meshes = {}
     for link in ET.parse(urdf_path).getroot().iter("link"):
         for use in ("visual", "collision"):
@@ -208,23 +232,95 @@ def test_meshes_are_the_cad_in_link_frames(urdf_path):
                 if mesh is not None:
                     assert mesh.get("scale") == "0.001 0.001 0.001"
                     meshes[mesh.get("filename")] = use
-    want = {f"meshes/{link}_{use}.stl": use for link in ("base_link", "coxa", "femur", "tibia")
-            for use in ("visual", "collision")} | {"meshes/foot_visual.stl": "visual"}
+    pieces = [f"base_link_{p}" for p in urdf.base_collision_pieces()]
+    want = ({f"meshes/{link}_visual.stl": "visual" for link in ("base_link", "coxa", "femur", "tibia", "foot")}
+            | {f"meshes/{name}_collision.stl": "collision" for name in (*pieces, "coxa", "femur", "tibia")})
     assert meshes == want
-    counts = {}
-    for link, solids in _cad_solids().items():
-        box = Compound(solids).bounding_box()
-        lo, hi = np.array(tuple(box.min)), np.array(tuple(box.max))
-        for use, (tol, _) in (("visual", VISUAL_TOL), ("collision", COLLISION_TOL)):
-            path = urdf_path.parent / f"meshes/{link}_{use}.stl"
-            if f"meshes/{link}_{use}.stl" not in want:
-                assert not path.exists()
-                continue
-            mlo, mhi, counts[link, use] = _stl(path)
-            assert np.all(mlo >= lo - 1e-3) and np.all(mlo <= lo + tol + 1e-3), (link, use, mlo, lo)
-            assert np.all(mhi <= hi + 1e-3) and np.all(mhi >= hi - tol - 1e-3), (link, use, mhi, hi)
-    for link in ("base_link", "coxa", "femur", "tibia"):
-        assert counts[link, "collision"] < counts[link, "visual"]
+    assert {p.name for p in (urdf_path.parent / "meshes").iterdir()} == {f.split("/")[1] for f in want}
+    stl = {f: _stl(urdf_path.parent / f) for f in want}
+    tol = {"visual": VISUAL_TOL[0], "collision": COLLISION_TOL[0]}
+    cad = _cad_solids()
+    for link, solids in cad.items():
+        assert _spans(stl[f"meshes/{link}_visual.stl"][:2], _box(solids), tol["visual"]), link
+    for name, solids in urdf.collision_solids().items():
+        assert _spans(stl[f"meshes/{name}_collision.stl"][:2], _box(solids), tol["collision"]), name
+        if name in cad:
+            assert _spans(stl[f"meshes/{name}_collision.stl"][:2], _box(cad[name]), tol["collision"]), name
+            assert stl[f"meshes/{name}_collision.stl"][2] < stl[f"meshes/{name}_visual.stl"][2]
+    base = (np.min([stl[f"meshes/{p}_collision.stl"][0] for p in pieces], axis=0),
+            np.max([stl[f"meshes/{p}_collision.stl"][1] for p in pieces], axis=0))
+    assert _spans(base, _box(cad["base_link"]), tol["collision"])
+
+
+def _area(p: np.ndarray) -> float:
+    return float(sum(p[i - 1][0] * p[i][1] - p[i][0] * p[i - 1][1] for i in range(len(p))) / 2)
+
+
+def _convex(p: np.ndarray) -> bool:
+    n = len(p)
+    return all((p[i] - p[i - 1])[0] * (p[(i + 1) % n] - p[i])[1] - (p[i] - p[i - 1])[1] * (p[(i + 1) % n] - p[i])[0]
+               >= -1e-9 for i in range(n))
+
+
+def test_convex_polygons():
+    """A comb (three teeth on a bar, four reflex corners) splits into convex polygons with the same area."""
+    comb = np.array([(0, 0), (50, 0), (50, 30), (40, 30), (40, 10), (30, 10), (30, 30), (20, 30), (20, 10), (10, 10),
+                     (10, 30), (0, 30)], dtype=float)
+    pieces = urdf.convex_polygons(comb)
+    assert all(_convex(p) for p in pieces) and 2 <= len(pieces) <= 5
+    assert sum(_area(p) for p in pieces) == pytest.approx(_area(comb)) == 50 * 10 + 3 * 10 * 20
+
+
+def test_plates_tiled_by_convex_prisms():
+    """base_link's plate pieces are prisms over convex polygons that tile the plates' outline (cad.body.plate_outline,
+    its nose arcs as chords just inside) and span the plates' depth."""
+    outline = urdf.outline_polygon()
+    tiles = urdf.convex_polygons(outline)
+    assert all(_convex(t) for t in tiles)
+    assert sum(_area(t) for t in tiles) == pytest.approx(_area(outline), rel=1e-12)
+    assert _area(outline) == pytest.approx(body.plate_outline().area, rel=1e-3)
+    prisms = {k: v for k, v in urdf.base_collision_pieces().items() if k.startswith("plates_")}
+    assert len(prisms) == len(tiles)
+    plates = [s.bounding_box() for label, s, _ in body.body_solids() if label in ("body_bottom", "body_top")]
+    (lo, hi) = _box([s for (s,) in prisms.values()])
+    assert lo[2] == pytest.approx(min(b.min.Z for b in plates)) and hi[2] == pytest.approx(max(b.max.Z for b in plates))
+    assert all(lo[0] - 1e-6 <= b.min.X and b.max.X <= hi[0] + 1e-6 and lo[1] - 1e-6 <= b.min.Y
+               and b.max.Y <= hi[1] + 1e-6 for b in plates)
+
+
+def _contact_poses() -> dict[str, tuple[float, float, float] | None]:
+    """R44's poses, every leg alike: qpos 0; each stance; its stride extremes (cad.checks); femur and knee at both range
+    ends, the other joints at the stance, with the coxa at 0 and at both its range ends; the R27 boundary pose; and the
+    gait's poses (cad.body.gait_angles)."""
+    out: dict[str, tuple[float, float, float] | None] = {"qpos 0": None}
+    for s, st in STANCES.items():
+        a = st.sim_angles_deg()
+        out[s] = a
+        out |= {f"{s} {k}": v for k, v in checks.stride_extremes(s).items()}
+        for c in (0.0, *P.COXA_RANGE_DEG):
+            out[f"{s} coxa {c:g}"] = st.sim_angles_deg(c)
+            out |= {f"{s} coxa {c:g} femur {f:g}": (c, f, a[2]) for f in P.FEMUR_RANGE_DEG}
+            out |= {f"{s} coxa {c:g} knee {k:g}": (c, a[1], k - 90.0) for k in P.KNEE_RANGE_DEG}
+    out["R27"] = (0.0, P.FEMUR_RANGE_DEG[0], P.KNEE_MIN_AT_FEMUR_MIN - 90.0)
+    out |= {f"gait pose {i}": a for i, a in enumerate(body.gait_angles())}
+    return out
+
+
+def test_no_self_contact(model, mjcf):
+    """R44: the MJCF has no contact in any of the poses; the URDF compiled as it is has only the base_link-coxa ones
+    the MJCF excludes (the femurs and tibias clear base_link's pieces: one hull of the body or of a plate fills the
+    plates' cut-outs for the legs' sweeps, where the femurs pass at the ends of the coxa range)."""
+    base_coxa = {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
+    poses = _contact_poses()
+    assert {p: h for p, a in poses.items() if (h := urdf.self_contacts(mjcf, a))} == {}
+    assert {p: h for p, a in poses.items() if (h := set(urdf.self_contacts(model, a)) - base_coxa)} == {}
+    assert set(urdf.self_contacts(model)) == base_coxa
+
+
+def test_urdf_points_mujoco_at_the_mjcf(urdf_path):
+    """The URDF's header says to load the MJCF in MuJoCo (a URDF can't exclude a contact)."""
+    head = urdf_path.read_text(encoding="utf-8").split("<robot", 1)[0]
+    assert "<!--" in head and "hexapod_cad.xml" in head and "exclude" in head
 
 
 def _triangulations(shapes) -> list[int]:
@@ -251,10 +347,12 @@ def test_meshing_leaves_the_cad_untouched(tmp_path):
 
 def test_urdf_row_in_run_all(monkeypatch, tmp_path):
     """run_all reports (not hard) that the URDF and the MJCF it writes into cad/urdf compile in MuJoCo with the 18
-    joints, no actuators and the CAD's mass, with each mesh's triangle count."""
+    joints, no actuators and the CAD's mass, the MJCF free of self-contact at qpos 0 and the stances, with each mesh's
+    triangle count."""
     monkeypatch.setattr(urdf, "URDF_DIR", tmp_path)
     assert checks.urdf_checks in checks.CHECKS
     (row,) = checks.urdf_checks()
     assert row.name == "URDF compiles in MuJoCo" and row.ok and not row.hard
-    assert "18 joints, 0 actuators" in row.value and "base_link_collision" in row.value
+    assert "18 joints, 0 actuators" in row.value and "no self-contact" in row.value
+    assert f"in {len(urdf.base_collision_pieces())} pieces" in row.value
     assert (tmp_path / "hexapod.urdf").exists() and (tmp_path / "hexapod_cad.xml").exists()
