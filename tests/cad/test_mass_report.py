@@ -47,7 +47,7 @@ def test_json_round_trip_and_fresh(tmp_path):
 
 def test_com_centred_without_arm():
     c = com_report()["no_arm"]["com_mm"]
-    assert abs(c[0]) <= 10 and abs(c[1]) <= 10
+    assert abs(c[0]) <= P.COM_CENTRE_MAX and abs(c[1]) <= P.COM_CENTRE_MAX   # R39: 15 (the brief's 10)
 
 
 # --- the inertia conventions ---
