@@ -38,13 +38,13 @@ def test_leg_mounts():
 
 
 def test_payload_defaults_to_none():
-    cfg = RobotConfig()
+    cfg = RobotConfig(mass_props=None)
     assert cfg.payload_mass == 0.0
     assert cfg.mass_with_payload() == pytest.approx(4.2)
 
 
 def test_payload_adds_to_total():
-    assert RobotConfig(payload_mass=0.8).mass_with_payload() == pytest.approx(5.0)
+    assert RobotConfig(mass_props=None, payload_mass=0.8).mass_with_payload() == pytest.approx(5.0)
 
 
 def test_negative_payload_rejected():

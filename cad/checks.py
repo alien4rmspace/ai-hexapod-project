@@ -1,7 +1,7 @@
 """The robot's checks: ground clearance, the feet, adjacent legs and the legs against the body over their sweeps,
 the R27 coupled pose against the body, and `run_all`, which gathers the build's checks as CheckResults: every
-print, fit, assembly-path, cable, collision, clearance and placement check of Tasks 4-13 (what stays in the tests,
-and why, is listed at the end of this docstring).
+print, fit, assembly-path, cable, collision, clearance and placement check of Tasks 4-13 and Task 14's mass and CoM
+checks (what stays in the tests, and why, is listed at the end of this docstring).
 
     python -m cad.checks              prints the check table
 
@@ -45,9 +45,10 @@ all six legs and stances (the body's repeated parts share one solid, cad.body.bo
 What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probes, support-free), fit_checks (the
 leg parts' fits, and each rider against its holder over its joint's range), leg_checks (FK, self-collision, range
 of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's
-checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions) and robot_checks (the
-sweeps above). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body) that the part tests
-call too, so a test and its run_all row can't drift apart.
+checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions), robot_checks (the
+sweeps above) and mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON). Each check is a
+function of its part's module (cad.parts.*, cad.leg, cad.body, cad.mass_report) that the part tests call too, so a
+test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -117,7 +118,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import assembly, body, leg
+from cad import assembly, body, leg, mass_report
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
@@ -1067,13 +1068,40 @@ def robot_checks() -> list[CheckResult]:
     return out
 
 
+def mass_checks() -> list[CheckResult]:
+    """Task 14 (cad.mass_report). Reported: the robot's mass, total and per link, and its CoM at the walk stance in each
+    com_report case (with the arm and the battery fully rearward, the battery position that would centre it). Hard: the
+    CoM within COM_CENTRE_MAX of the body centre without the arm, inside both tripods' support triangles in every case,
+    and the committed mass_properties.json matching the CAD (R5)."""
+    m, rep = mass_report.masses_g(), mass_report.com_report()
+    out = [CheckResult("mass: total", True, f"{m['total']:.0f} g: torso {m['torso']:.1f} g + 6 legs of {m['leg']:.1f} g",
+                       False),
+           CheckResult("mass: per link", True, ", ".join(f"{k} {m[k]:.1f} g" for k in ("torso",) + leg.LINKS), False)]
+    for case, r in rep.items():
+        centre = r.get("battery_x_to_centre_mm")
+        text = "({:.2f}, {:.2f}, {:.2f}) mm at the walk stance".format(*r["com_mm"])
+        if centre is not None:
+            text += f"; the battery at x {centre:.1f} would centre it (rail {P.BATT_X_MIN:g} .. {P.BATT_X_MAX:g})"
+        out.append(CheckResult(f"CoM: {case}", True, text, False))
+    x, y, _ = rep["no_arm"]["com_mm"]
+    out.append(CheckResult("CoM centred without the arm", abs(x) <= P.COM_CENTRE_MAX and abs(y) <= P.COM_CENTRE_MAX,
+                           f"x {x:.2f}, y {y:.2f} mm (COM_CENTRE_MAX {P.COM_CENTRE_MAX:g})", True))
+    for case, r in rep.items():
+        out.append(CheckResult(f"tripod margin: {case}", r["tripod_margin_mm"] > 0,
+                               f"{r['tripod_margin_mm']:.1f} mm from the CoM to the nearest edge (negative outside)",
+                               True))
+    h = mass_report.json_problems()
+    out.append(CheckResult("mass_properties.json matches the CAD (R5)", not h, "; ".join(h) or "fresh", True))
+    return out
+
+
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
-                                                 robot_checks]
-"""What run_all gathers, in order: each returns its CheckResults (Tasks 14 and 15 append theirs)."""
+                                                 robot_checks, mass_checks]
+"""What run_all gathers, in order: each returns its CheckResults (Task 15 appends its own)."""
 
 
 def run_all() -> list[CheckResult]:
-    """The build's checks, every one of Tasks 4-13 (what stays in the tests is listed in the module docstring):
+    """The build's checks, every one of Tasks 4-14 (what stays in the tests is listed in the module docstring):
     hard ones fail the build (cad.build), the others are reported."""
     return [r for gather in CHECKS for r in gather()]
 

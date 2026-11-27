@@ -565,14 +565,17 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
     "battery": (BATT_X, 0.0, BODY_FLOOR_TOP_Z + BATT_RAIL_H, 0.0),
     "xt60": (BATT_X + BATT_L / 2 + VENDOR["xt60"].size[0] / 2, XT60_Y,
              BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_STOP_H + BATT_CLEAR, 0.0),   # the pack's plug; its mate ahead
-    "fuse": (37.0, XT60_Y, BODY_FLOOR_TOP_Z, 0.0),          # on the floor, 2 mm ahead of the body's socket (pack
-                                                            # forward)
+    "fuse": (94.0, -18.0, BODY_FLOOR_TOP_Z, 0.0),           # R38 (Task 14, the CoM): on the floor under the arm pad,
+                                                            # 2 mm inside its footprint (whole floor there), 1 mm off
+                                                            # its spacer wall; was (37, XT60_Y), by the body's socket
     "bno085": (3.0, 13.0, BODY_FLOOR_TOP_Z, 0.0),           # on the bottom plate 13.3 off the centre, its floor zone
                                                             # left of the y = 0 web (the XT60's reach is right of it)
     "jetson": (-1.0, 0.0, _DECK_TOP, 0.0),                  # front of the deck, 1 mm behind the arm pad's keep-out
     "esp32": (14.0, 0.0, DECK_Z - VENDOR["esp32"].size[2], 0.0),   # hanging under the deck, under the Jetson
     "servo_adapter": (10.0, -59.0, _DECK_TOP, 0.0),         # beside the Jetson, 2 mm off; its ports open upward
-    "buck_servo": (-1.0, 64.0, _DECK_TOP, 0.0),             # beside the Jetson, 2 mm off its side (its airflow)
+    "buck_servo": (6.0, 64.0, _DECK_TOP, 0.0),              # beside the Jetson, 2 mm off its side (its airflow); R38
+                                                            # (Task 14, the CoM): 7 mm forward of the Jetson's line, its
+                                                            # front 0.6 mm short of the (42, 80) deck post's counterbore
     "buck_jetson": (-72.0, -49.0, _DECK_TOP, 90.0),         # 6 mm behind its rear face (room for the straps)
     "kill_switch": (BODY_REAR_X + VENDOR["kill_switch"].size[0] / 2, 0.0, _DECK_TOP + MAST_FOOT_T, 0.0),  # its -x
                                                             # face (the operating face) on the body's rear face
@@ -625,3 +628,7 @@ BATT_SLIDE_STEP = 4.0         # the battery slide-out check moves the pack this 
 XT60_PULL = 10.0              # room ahead of the body's XT60 socket to pull it off the pack's plug
 KILL_FACE_TOL = 1.0           # the kill switch's operating face lies this close to the body's outer bounding box
 KILL_REACH = 50.0             # free room behind the kill switch's operating face for a hand
+
+# --- Mass report (Task 14, cad.mass_report) ---
+COM_CENTRE_MAX = 10.0      # mm: without the arm, at the walk stance, the robot's CoM lies at most this far off the body
+                           # centre along x and along y (Task 14 brief, "near the body centre")

@@ -159,7 +159,9 @@ def test_walks_with_payload():
 
 
 def test_forward_payload_loads_front_legs_more():
-    sim = Simulation(cfg=RobotConfig(payload_mass=1.0, payload_pos=(0.08, 0.0, 0.05)))
+    # On the estimated robot (its CoM centred), so the payload's effect alone is measured: the CAD robot's own CoM
+    # sits about 10 mm back (cad.mass_report), loading its rear femurs about 20 % more than the front ones.
+    sim = Simulation(cfg=RobotConfig(mass_props=None, payload_mass=1.0, payload_pos=(0.08, 0.0, 0.05)))
     run(sim, 2.0)
     femur = dict(zip(("LF", "LM", "LR", "RF", "RM", "RR"), _femur_avg(sim)))
     assert femur["LF"] + femur["RF"] > 1.2 * (femur["LR"] + femur["RR"])

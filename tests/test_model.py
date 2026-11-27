@@ -99,7 +99,7 @@ def test_no_payload_block_by_default():
 
 
 def test_payload_adds_mass():
-    m = load_model(RobotConfig(payload_mass=0.8))
+    m = load_model(RobotConfig(mass_props=None, payload_mass=0.8))
     assert m.body_mass.sum() == pytest.approx(5.0, abs=1e-6)
 
 
