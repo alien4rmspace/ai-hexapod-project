@@ -140,6 +140,9 @@ def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
 def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat", seed: int = 0) -> str:
     if terrain not in TERRAINS:
         raise ValueError(f"terrain must be one of {TERRAINS}, got {terrain!r}")
+    if cfg.mass_props is not None and cfg.mass_props.is_stale():
+        warnings.warn("cad/out/mass_properties.json is out of date: rebuild the CAD "
+                      "(python -m cad.build)", UserWarning, stacklevel=2)
 
     root = ET.Element("mujoco", model="hexapod")
     ET.SubElement(root, "compiler", angle="radian", autolimits="true")
@@ -226,7 +229,4 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
 def load_model(cfg: RobotConfig = RobotConfig(), gait_params: GaitParams | None = None,
                terrain: str = "flat", seed: int = 0) -> mujoco.MjModel:
     gait_params = gait_params if gait_params is not None else GaitParams()
-    if cfg.mass_props is not None and cfg.mass_props.is_stale():
-        warnings.warn("cad/out/mass_properties.json is out of date: rebuild the CAD "
-                      "(python -m cad.build)", UserWarning, stacklevel=2)
     return mujoco.MjModel.from_xml_string(build_mjcf(cfg, gait_params, terrain, seed))

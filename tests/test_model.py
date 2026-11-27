@@ -114,7 +114,22 @@ def test_payload_position_uses_right_positive_sideways():
 
 
 def test_payload_sits_on_top_of_body_by_default():
+    """CAD mode (the committed mass file): the block rests on the top of the torso box the model draws, so it is
+    outside it and seen; estimate mode keeps resting on the body_thickness slab."""
     cfg = RobotConfig(payload_mass=0.5)
+    if cfg.mass_props is None:
+        pytest.skip("no cad/out/mass_properties.json: CAD mode is off")
+    m = load_model(cfg)
+    g = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "payload")
+    torso = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "torso")
+    half_height = m.geom_size[g][2]
+    top = m.geom_pos[torso][2] + m.geom_size[torso][2]
+    assert m.geom_pos[g] == pytest.approx([0, 0, top + half_height])
+    assert m.geom_pos[g][2] - half_height == pytest.approx(top)          # its underside on the box's top
+
+
+def test_payload_sits_on_the_slab_in_estimate_mode():
+    cfg = RobotConfig(mass_props=None, payload_mass=0.5)
     m = load_model(cfg)
     g = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "payload")
     half_height = m.geom_size[g][2]

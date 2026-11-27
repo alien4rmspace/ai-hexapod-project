@@ -72,6 +72,15 @@ def test_stale_props_warn(tmp_path):
         load_model(RobotConfig(mass_props=props))
 
 
+def test_stale_props_warn_when_writing_the_model(tmp_path):
+    """build_model.py writes build_mjcf's XML without loading it: it warns all the same (Minor 10)."""
+    from hexapod.config import GaitParams
+    from hexapod.model_builder import build_mjcf
+    props = load_mass_properties(_fake_props(tmp_path, sha="0" * 64))
+    with pytest.warns(UserWarning, match="out of date"):
+        build_mjcf(RobotConfig(mass_props=props), GaitParams())
+
+
 def test_committed_props_are_fresh():
     props = load_mass_properties()
     if props is None:

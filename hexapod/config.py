@@ -42,6 +42,7 @@ class RobotConfig:
     body_length: float = P.BODY_LENGTH / 1000  # front to rear hips
     body_thickness: float = 0.040
     corner_angle_deg: float = P.CORNER_SPLAY  # corner legs, measured from sideways
+    # The body core's CoM offset: estimate mode only (mass_props None); the CAD's mass file sets the CoM otherwise.
     com_forward: float = 0.0
     com_sideways: float = 0.0  # positive to the right
 
@@ -51,8 +52,10 @@ class RobotConfig:
     tibia_length: float = (P.TIBIA_LEN - P.FOOT_R) / 1000  # femur-tibia joint to foot centre
     foot_radius: float = P.FOOT_R / 1000
 
-    # Mass of the robot as built (4.2 kg already counts the payload in the original estimate).
-    # Link masses are estimates for brackets/tubes.
+    # Estimate mode only (mass_props None, as with RobotConfig(mass_props=None) or no
+    # cad/out/mass_properties.json): the robot's total mass, 4.2 kg, and the link masses are the
+    # original estimate. With the CAD's mass file (the default) its masses, CoMs and inertias are
+    # used instead (about 4.52 kg) and these are ignored.
     total_mass: float = 4.2
     coxa_link_mass: float = 0.030
     femur_link_mass: float = 0.050
@@ -66,7 +69,8 @@ class RobotConfig:
     # Extra payload carried on top of total_mass, shown as a block on the body.
     payload_mass: float = 0.0  # kg
     # Block centre relative to the body centre: (forward, sideways + right, up) in metres.
-    # None = centred, resting on top of the body.
+    # None = centred, resting on top of the body: on the CAD torso box's top (mass_props), or on
+    # the estimate's body_thickness slab.
     payload_pos: tuple[float, float, float] | None = None
     payload_size: tuple[float, float, float] = (0.08, 0.08, 0.06)  # full length, width, height in m
 
@@ -102,6 +106,9 @@ class RobotConfig:
         """Payload block centre as (forward, sideways + right, up) from the body centre."""
         if self.payload_pos is not None:
             return tuple(self.payload_pos)
+        if self.mass_props is not None:  # the torso box the CAD model draws: rest on its top
+            top = self.mass_props.torso_box_center[2] + self.mass_props.torso_box_half[2]
+            return (0.0, 0.0, top + self.payload_size[2] / 2)
         return (0.0, 0.0, self.body_thickness / 2 + self.payload_size[2] / 2)
 
     def servos(self) -> tuple[ServoSpec, ServoSpec, ServoSpec]:
