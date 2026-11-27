@@ -82,10 +82,11 @@ def test_coxa_bracket_clears_body(coxa, solids):
 
 
 def test_arm_pad_hole_pattern():
-    """Four M3_CLEAR holes on a 40 mm square centred on y = 0 at the front of the top plate."""
+    """ARM_MOUNT_HOLES (four) M3_CLEAR holes on the ARM_MOUNT_PITCH square centred on y = 0 at the front of the top
+    plate (the pattern comes from params, so a new arm's pitch carries through)."""
     top = body_top.build().solid
     h, z = P.ARM_MOUNT_PITCH / 2, Z_TOP_OUT - 1.0
-    assert P.ARM_MOUNT_HOLES == 4 and P.ARM_MOUNT_PITCH == 40.0
+    assert P.ARM_MOUNT_HOLES == 4 and len(body_top.arm_holes()) == P.ARM_MOUNT_HOLES
     for sx in (-1, 1):
         for sy in (-1, 1):
             c = Vector(P.ARM_PAD_X + sx * h, sy * h, z)
@@ -139,7 +140,7 @@ def test_hip_location_matches_sim():
 
 def test_part_registry():
     from cad import parts
-    counts = {"body_bottom": 1, "body_top": 1, "body_spacer": len(P.BODY_SPACERS), "body_servo_pad": 6}
+    counts = {"body_bottom": 1, "body_top": 1, "body_spacer": len(P.BODY_SPACERS), "body_servo_pad": len(LEG_NAMES)}
     for name, n in counts.items():
         assert parts.PART_COUNTS[name] == n
     built = parts.build_all()

@@ -4,12 +4,17 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
+from cad import params as P
+from hexapod.config import LEG_NAMES
+
 if TYPE_CHECKING:
     from cad.part import BuiltPart
 
-PART_COUNTS: dict[str, int] = {"femur": 6, "coxa_bracket": 6, "tibia": 6, "foot_cap": 6,   # copies printed per robot
-                               "body_bottom": 1, "body_top": 1, "body_spacer": 6, "body_servo_pad": 6,
-                               "battery_rail": 1, "battery_latch": 1, "deck": 1, "lidar_mast": 1}
+_LEGS = len(LEG_NAMES)
+PART_COUNTS: dict[str, int] = {                    # copies printed per robot: one per leg, per spacer wall, or one
+    "femur": _LEGS, "coxa_bracket": _LEGS, "tibia": _LEGS, "foot_cap": _LEGS,
+    "body_bottom": 1, "body_top": 1, "body_spacer": len(P.BODY_SPACERS), "body_servo_pad": _LEGS,
+    "battery_rail": 1, "battery_latch": 1, "deck": 1, "lidar_mast": 1}
 
 
 def build_all() -> dict[str, BuiltPart]:

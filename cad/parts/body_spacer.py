@@ -73,5 +73,6 @@ def build() -> BuiltPart:
     return BuiltPart(
         name="body_spacer", solid=solid, material="PETG", print_class="frame",
         print_location=print_location, datums={"column_0": Location((c0, 0, 0)), "column_1": Location((c1, 0, 0))},
-        screws=[screw_length(top_grip), screw_length(bottom_grip)] * 2, nuts=4, nut_pockets=slots,
+        screws=[screw_length(top_grip), screw_length(bottom_grip)] * len(columns()), nuts=len(slots),
+        nut_pockets=slots,
     )
