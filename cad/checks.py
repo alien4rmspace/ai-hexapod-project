@@ -1070,6 +1070,9 @@ def robot_checks() -> list[CheckResult]:
     return out
 
 
+JSON_FRESH_ROW = "mass_properties.json fresh (R5)"   # the hard row cad.build mends itself (it refreshes the file, R45)
+
+
 def mass_checks() -> list[CheckResult]:
     """Task 14 (cad.mass_report). Reported: the robot's mass, total and per link, its CoM at the walk stance in each
     com_report case (with the arm and the battery fully rearward, the battery position that would centre it), and
@@ -1095,7 +1098,7 @@ def mass_checks() -> list[CheckResult]:
                                f"{r['tripod_margin_mm']:.1f} mm from the CoM to the nearest edge (negative outside)",
                                True))
     h = mass_report.json_stale()
-    out.append(CheckResult("mass_properties.json fresh (R5)", not h, "; ".join(h) or "params.py's hash matches", True))
+    out.append(CheckResult(JSON_FRESH_ROW, not h, "; ".join(h) or "params.py's hash matches", True))
     ok, text = mass_report.json_numbers()
     out.append(CheckResult("mass_properties.json numbers vs this CAD", ok, text, False))
     return out

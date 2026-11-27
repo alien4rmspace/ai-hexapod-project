@@ -92,12 +92,15 @@ def robot(stance: str = "walk", coxa_deg: Mapping[str, float] | None = None,
 
 
 def assembly_compound(stance: str = "walk") -> Compound:
-    """The robot at the stance as a compound whose children carry the Placed labels (the STEP names)."""
+    """The robot at the stance as a compound for STEP (cad.build): each child a one-part assembly carrying the Placed
+    label (the instance's STEP name), holding the placed solid labelled with its part's name (the printed part or the
+    VENDOR key: the STEP product). Copies placed from one solid (six spacers, twelve STS3215s) share one product in
+    the STEP, which takes one name, so the instance names live a level up."""
     children = []
     for p in robot(stance):
-        child = p.solid.moved(Location())          # a copy: the body's cached part solids keep their own labels
-        child.label = p.label
-        children.append(child)
+        solid = p.solid.moved(Location())          # a copy: the body's cached part solids keep their own labels
+        solid.label = p.kind.split(":", 1)[1]
+        children.append(Compound(children=[solid], label=p.label))
     return Compound(children=children, label=f"hexapod_{stance}")
 
 

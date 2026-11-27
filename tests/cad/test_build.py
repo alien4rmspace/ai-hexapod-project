@@ -1,0 +1,202 @@
+"""Task 17: the build (python -m cad.build): checks, print STEPs, the mass file (R45), the BOM in the README."""
+import json
+from collections import Counter
+from unittest.mock import patch
+
+import pytest
+from build123d import Align, Box, Location, import_step
+
+from cad import assembly, build, checks, mass_report, vendor_parts
+from cad import params as P
+from cad.build import fastener_bom
+from cad.checks import CheckResult
+from cad.fasteners import bearing_seat
+from cad.part import BuiltPart
+from cad.parts import PART_COUNTS, build_all
+from hexapod.config import JOINT_NAMES, LEG_NAMES
+
+
+def fake_part(screws=(), nuts=0, name="femur", solid=None, print_location=None):
+    return BuiltPart(name, Box(10, 10, 10) if solid is None else solid, "PETG", "link",
+                     Location() if print_location is None else print_location, {}, list(screws), nuts, [])
+
+
+# --- the brief's tests ---
+
+def test_bom_multiplies_by_counts():
+    parts = {"femur": fake_part(screws=[16, 16], nuts=2)}
+    with patch.dict(PART_COUNTS, {"femur": 6}, clear=True):
+        screws, nuts = fastener_bom(parts)
+    assert screws == Counter({16: 12}) and nuts == 12
+
+
+def test_hard_failure_exits_nonzero(monkeypatch, capsys):
+    monkeypatch.setattr(checks, "run_all", lambda: [CheckResult("bed fit: femur", False, "262 mm", True)])
+    assert build.main(["--checks-only"]) == 1
+    assert "femur" in capsys.readouterr().out
+
+
+# --- a failing build (plan Review Focus 4) ---
+
+def test_failing_build_names_the_part_and_writes_nothing(monkeypatch, capsys, tmp_path):
+    """A body point below BODY_FLOOR: the full build exits 1, names the check and the part, and writes no STEP,
+    render or README (nothing to print from a design that fails a hard check)."""
+    rows = [CheckResult("BODY_FLOOR", False, "lowest point z -21.00 (LF_coxa_bracket), BODY_FLOOR -20", True),
+            CheckResult("mass: total", True, "4519 g", False)]
+    monkeypatch.setattr(checks, "run_all", lambda: rows)
+    monkeypatch.setattr(build, "OUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(build, "README", tmp_path / "README.md")
+    assert build.main([]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  hard  BODY_FLOOR" in out
+    assert "hard check failed: BODY_FLOOR: lowest point z -21.00 (LF_coxa_bracket)" in out
+    assert not (tmp_path / "out").exists() and not (tmp_path / "README.md").exists()
+
+
+def test_only_the_mass_file_freshness_lets_the_build_go_on():
+    """The build refreshes the committed mass file itself (R45), so its stale row alone doesn't stop it; any other
+    failing hard row does, and a failing reported row never."""
+    stale = CheckResult(checks.JSON_FRESH_ROW, False, "params.py changed since it was written", True)
+    bed = CheckResult("bed fit: femur", False, "262 mm", True)
+    shadow = CheckResult("arm lidar shadow", False, "34 deg", False)
+    assert build.blocking([stale, shadow]) == []
+    assert build.blocking([stale, bed, shadow]) == [bed]
+
+
+def test_json_fresh_row_name_is_the_checks():
+    names = [r.name for r in checks.mass_checks()]
+    assert checks.JSON_FRESH_ROW in names
+
+
+# --- the mass file (R45) ---
+
+def _sources(monkeypatch, stale, same, built, here):
+    monkeypatch.setattr(mass_report, "json_stale", lambda path=None: stale)
+    monkeypatch.setattr(mass_report, "json_numbers", lambda path=None: (same, ""))
+    monkeypatch.setattr(mass_report, "json_vendor_sources", lambda path=None: built)
+    monkeypatch.setattr(mass_report, "vendor_sources", lambda: here)
+
+
+STEP, BOX = {"sts3215": "step", "jetson": "box"}, {"sts3215": "box", "jetson": "box"}
+MORE = {"sts3215": "step", "jetson": "step"}
+
+
+@pytest.mark.parametrize("stale, same, built, here, rewrite", [
+    (["params.py changed since it was written"], True, STEP, STEP, True),
+    ([], True, STEP, STEP, False),          # OCCT round-off only: leave it, git stays clean
+    ([], False, STEP, BOX, False),          # a clone without the vendor STEPs: leave it
+    ([], False, STEP, STEP, True),          # the CAD changed outside params.py
+    ([], False, STEP, MORE, True),          # a vendor STEP added to cad/vendor/
+    ([], False, None, STEP, False),         # sources unrecorded: only the hash decides
+])
+def test_mass_file_rewritten_only_when_stale_or_changed(monkeypatch, stale, same, built, here, rewrite):
+    _sources(monkeypatch, stale, same, built, here)
+    assert bool(build.mass_json_reason()) == rewrite
+
+
+def test_write_mass_report_keeps_a_matching_file(tmp_path):
+    """Real files: a JSON this CAD wrote is left byte for byte (the Markdown is always written); one whose numbers
+    moved beyond the freshness tolerance, with the same vendor sources, is rewritten."""
+    js, md = tmp_path / "m.json", tmp_path / "m.md"
+    mass_report.write(js, md)
+    before = js.read_bytes()
+    md.unlink()
+    assert build.write_mass_report(js, md).startswith("kept")
+    assert js.read_bytes() == before and md.exists()
+    d = json.loads(before)
+    d["total_mass"] *= 1.001
+    js.write_text(json.dumps(d, indent=2) + "\n")
+    assert build.write_mass_report(js, md).startswith("rewritten")
+    assert mass_report.json_numbers(js)[0]
+
+
+# --- STEP files ---
+
+def test_print_steps_in_their_print_pose(tmp_path):
+    """One STEP per printed part, named <part>_x<count>, the part in its print pose (on the bed, z from 0); a STEP left
+    from another build is removed."""
+    box = Box(10, 20, 30, align=(Align.MIN, Align.MIN, Align.MIN))
+    part = fake_part(solid=box, print_location=Location((5, 0, 0), (90, 0, 0)))
+    (tmp_path / "gone_x2.step").write_text("old")
+    with patch.dict(PART_COUNTS, {"femur": 6}, clear=True):
+        paths = build.write_part_steps({"femur": part}, tmp_path)
+    assert [p.name for p in paths] == ["femur_x6.step"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["femur_x6.step"]
+    bb = import_step(paths[0]).bounding_box()
+    want = box.moved(part.print_location).bounding_box()
+    assert (bb.min.Z, bb.size.Z) == pytest.approx((want.min.Z, want.size.Z), abs=1e-6)
+    assert bb.size.Y == pytest.approx(30.0, abs=1e-6)              # turned onto its side by the print pose
+
+
+def test_assembly_step_names_every_instance(tmp_path):
+    """The walk-stance STEP: each placed solid an instance named by its label (LF_femur, coxa_servo_LF, ...) holding
+    its part, named for it (femur, sts3215): copies placed from one solid share a product but not a name."""
+    path = build.write_assembly_step(tmp_path / "hexapod_walk.step")
+    back = import_step(path)
+    placed = assembly.robot("walk")
+    assert [c.label for c in back.children] == [p.label for p in placed]
+    assert [[g.label for g in c.children] for c in back.children] == [[p.kind.split(":", 1)[1]] for p in placed]
+    assert len(back.solids()) == len(placed)
+
+
+# --- the BOM ---
+
+def test_bearing_seats_counted_from_the_solid():
+    """A 623 seat is a cylinder of the seat's bore, counted once however OCCT splits its face; two seats on one axis
+    at different depths are two."""
+    block = Box(40, 40, 20, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    one = block - bearing_seat().moved(Location((0, 0, 20 - P.BRG_W)))
+    two = one - bearing_seat()
+    other = block - Box(5, 5, 5)
+    assert [build.bearing_seats(fake_part(solid=s)) for s in (block, one, two, other)] == [0, 1, 2, 0]
+
+
+def test_bom_from_the_cad():
+    """The BOM: screws by length and the nuts (the arm mount's on a line of their own), one 623 per joint, the bought
+    parts as the robot places them, and every printed part with its count, material, print settings and STEP."""
+    parts = build_all()
+    text = build.bom_markdown(parts)
+    screws, nuts = fastener_bom(parts)
+    for n, k in screws.items():
+        assert f"| M3 x {n} | {k} |" in text
+    arm = build.arm_mount_nuts()
+    assert arm == P.ARM_MOUNT_HOLES
+    assert f"| M3 hex nut | {nuts - arm} |" in text
+    assert f"Arm mount, for later: {arm} M3 hex nuts" in text
+    assert f"| 623 ball bearing (3 x 10 x 4) | {len(LEG_NAMES) * len(JOINT_NAMES)} |" in text
+    placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
+    assert placed["sts3215"] == 12 and placed["sts3250"] == 6
+    for name, k in placed.items():
+        assert f"| {name} | {k} |" in text
+    for name, part in parts.items():
+        walls, infill = P.PRINT_SETTINGS[part.print_class]
+        assert (f"| {name} | {PART_COUNTS[name]} | {part.material} | {walls} walls, {infill:.0%} infill |"
+                in text), name
+        assert f"`{name}_x{PART_COUNTS[name]}.step`" in text
+    assert "horn and case screws" in text                            # the supplied servo screws: named, not counted
+
+
+def test_vendor_status_follows_the_files():
+    status = build.vendor_status()
+    assert set(status) == set(P.VENDOR)
+    for name, text in status.items():
+        assert text.startswith("STEP") == vendor_parts.load(name).from_step, name
+
+
+def test_bom_block_rewritten_between_markers(tmp_path):
+    readme = tmp_path / "README.md"
+    readme.write_text(f"# Title\n\nbefore\n\n{build.BOM_START}\nold\n{build.BOM_END}\n\nafter\n")
+    build.write_bom(readme, "| new |\n")
+    text = readme.read_text()
+    assert text == f"# Title\n\nbefore\n\n{build.BOM_START}\n| new |\n{build.BOM_END}\n\nafter\n"
+    build.write_bom(readme, "| new |\n")
+    assert readme.read_text() == text
+    readme.write_text("no markers\n")
+    with pytest.raises(ValueError):
+        build.write_bom(readme, "| new |\n")
+
+
+def test_readme_has_the_bom_markers():
+    text = build.README.read_text(encoding="utf-8")
+    assert text.count(build.BOM_START) == 1 and text.count(build.BOM_END) == 1
+    assert text.index(build.BOM_START) < text.index(build.BOM_END)

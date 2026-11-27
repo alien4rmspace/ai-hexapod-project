@@ -1,0 +1,341 @@
+# Hexapod CAD
+
+A build123d model of the hexapod's printed parts: six legs (coxa bracket, femur, tibia, TPU foot cap) and a body
+of two PETG plates with a battery rail, an electronics deck and a lidar mast. Every number lives in
+[`params.py`](params.py), which the MuJoCo sim in [`hexapod/`](../hexapod) imports too, so the CAD and the sim
+share one geometry. The build checks the design, writes a STEP file per part to print, and writes the masses the sim
+walks on.
+
+Every design decision and its trade-off is listed in
+[the decisions summary](../docs/superpowers/specs/2026-11-26-hexapod-cad-decisions.md). The design itself is in
+[the CAD spec](../docs/superpowers/specs/2026-11-24-hexapod-cad-design.md).
+
+## Build
+
+```powershell
+pip install -r requirements.txt -r requirements-cad.txt
+python -m cad.build
+```
+
+Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 5 minutes, most of it the checks. It:
+
+1. builds every part and says, for each bought part, whether it used the vendor STEP or a datasheet box;
+2. runs every check (`cad/checks.py`);
+3. writes one STEP per printed part in its print pose, `cad/out/step/<part>_x<count>.step`, and the whole robot at
+   the walking stance, `cad/out/step/hexapod_walk.step`;
+4. writes the mass report, `cad/out/mass_report.md`, and refreshes `cad/out/mass_properties.json` if the CAD changed
+   (see [The mass file](#the-mass-file));
+5. lists the URDF and MuJoCo model the checks wrote into `cad/urdf/`;
+6. renders the robot and each part as printed into `cad/out/renders/`;
+7. rewrites the [bill of materials](#bill-of-materials) below.
+
+It ends with a PASS/FAIL table. **Hard** rows must pass; the others report a number. If a hard check fails, the
+build names it (the row names the part), stops after the checks, writes nothing and exits with 1. Print only from a
+build that ends `build PASS`. Three reported rows read FAIL today and don't stop anything: the battery's travel
+against the first 60 mm target, the lidar shadow a future arm would cast, and the belly's clearance in the low
+stance.
+
+`python -m cad.build --checks-only` runs the checks and writes nothing. `python -m cad.checks` prints the same table
+on its own. Each module also has its own command: `python -m cad.render cad.parts.femur` (one part, five views),
+`python -m cad.leg`, `python -m cad.body`, `python -m cad.assembly` and `python -m cad.urdf`. The CAD tests are
+`python -m pytest tests/cad`; they skip when build123d isn't installed.
+
+Everything in `cad/out/` and `cad/urdf/` is generated and kept out of git, except `cad/out/mass_properties.json`.
+
+## Vendor files
+
+Bought parts come from their vendor STEP files in `cad/vendor/`, which git doesn't carry. The list, with sources and
+what each is waiting for, is in [`vendor/MANIFEST.md`](vendor/MANIFEST.md). Until a STEP is there, the build uses a
+datasheet box of the same size and mass and says so: in its first lines, in the *Model* column of the bought parts
+below, and in the mass report. After adding a STEP, set its alignment in `VENDOR` (`params.py`) as the manifest
+says, run the build, and commit the mass file it rewrites.
+
+## Printing
+
+- **Files.** Slice the STEP files in `cad/out/step/` as they lie: each part is already in its print pose, its flat
+  face on the bed. There are no STL files to print from.
+- **Materials.** PETG for every part except the six foot caps, which are TPU.
+- **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
+  below: the legs 5 walls and 40 % infill, the frame parts 3 walls and 20 %, the feet 3 walls and 15 %. The mass
+  model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
+- **No supports.** Every part is posed to print without supports. Holes lying along the bed, 6 mm and up, have a
+  teardrop roof. What is left is bridges and short overhangs; the longest bridge is the coxa bracket's, about
+  26 mm across its servo pocket.
+- **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). PETG warps on a sheet
+  that size: use a brim, and an enclosure or a draft shield.
+- **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
+  printer runs tight or loose, print one tibia first and try a 623 in its seat.
+- **Measure before printing:** a Feetech bus plug and lead (their sizes are estimates; the cable slots allow
+  0.35 mm), and your STS3250 if you have its drawing (it is a placeholder, see [Estimates](#estimates-and-open-items)).
+
+## Bill of materials
+
+<!-- BOM:START -->
+<!-- Written by `python -m cad.build` from the CAD: edits between the BOM markers are overwritten. -->
+
+### Printed parts
+
+Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies.
+
+| Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |
+|---|---|---|---|---|---|---|
+| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 110.6 | `femur_x6.step` |
+| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.1 x 50.0 | 85.5 | `coxa_bracket_x6.step` |
+| tibia | 6 | PETG | 5 walls, 40% infill | 192.1 x 65.2 x 24.4 | 77.9 | `tibia_x6.step` |
+| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.8 | `foot_cap_x6.step` |
+| body_bottom | 1 | PETG | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 210.7 | `body_bottom_x1.step` |
+| body_top | 1 | PETG | 3 walls, 20% infill | 245.5 x 249.0 x 8.0 | 129.7 | `body_top_x1.step` |
+| body_spacer | 6 | PETG | 3 walls, 20% infill | 36.0 x 36.0 x 10.0 | 9.3 | `body_spacer_x6.step` |
+| body_servo_pad | 6 | PETG | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.9 | `body_servo_pad_x6.step` |
+| battery_rail | 1 | PETG | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.8 | `battery_rail_x1.step` |
+| battery_latch | 1 | PETG | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.5 | `battery_latch_x1.step` |
+| deck | 1 | PETG | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 56.2 | `deck_x1.step` |
+| lidar_mast | 1 | PETG | 3 walls, 20% infill | 73.0 x 44.0 x 45.7 | 31.5 | `lidar_mast_x1.step` |
+
+Filament for one robot, from the mass model: 2161 g of PETG, 35 g of TPU (add some for brims and purging).
+
+### Fasteners
+
+M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 2.4 mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.
+
+| Item | Count | Goes in |
+|---|---|---|
+| M3 x 8 | 12 | body_spacer 12 |
+| M3 x 10 | 46 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_spacer 12, battery_rail 4, lidar_mast 4 |
+| M3 x 12 | 1 | battery_latch 1 |
+| M3 x 35 | 4 | deck 4 |
+| M3 hex nut | 63 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_top 4, body_spacer 24, battery_rail 5, lidar_mast 4 |
+
+Arm mount, for later: 4 M3 hex nuts in the pockets under the top plate's arm pad (`body_top`); the arm brings its own 4 screws.
+
+Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, wiring, medium threadlocker.
+
+### Bearings
+
+| Item | Count | Goes in |
+|---|---|---|
+| 623 ball bearing (3 x 10 x 4) | 18 | femur 6, coxa_bracket 6, tibia 6 |
+
+### Bought parts
+
+Counted as the CAD places them. *Model* is what this build used: a vendor STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).
+
+| Part | Count | Mass each (g) | Model | Numbers from |
+|---|---|---|---|---|
+| sts3215 | 12 | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
+| sts3250 | 6 | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
+| d500 | 1 | 45 | datasheet box: ldrobot_d500.step isn't in cad/vendor/ | vendor (Waveshare D500 wiki); STEP pending |
+| battery | 1 | 690 | datasheet box: no STEP | brief |
+| jetson | 1 | 175 | datasheet box: jetson_orin_nano_devkit.step isn't in cad/vendor/ | estimate until the NVIDIA STEP and NVIDIA's mass figure |
+| esp32 | 1 | 10 | datasheet box: no STEP | estimate |
+| servo_adapter | 1 | 20 | datasheet box: no STEP | estimate |
+| buck_servo | 1 | 60 | datasheet box: no STEP | estimate |
+| buck_jetson | 1 | 25 | datasheet box: no STEP | estimate |
+| bno085 | 1 | 3 | datasheet box: no STEP | estimate |
+| kill_switch | 1 | 20 | datasheet box: no STEP | estimate |
+| fuse | 1 | 10 | datasheet box: no STEP | estimate |
+| xt60 | 2 | 4 | datasheet box: no STEP | estimate |
+<!-- BOM:END -->
+
+The XT60 count is the pack's plug and the body's socket. The arm itself, its screws and its servo adapter (the deck
+keeps room for a second adapter over the first) aren't part of this build.
+
+## Assembly
+
+You need a 2.5 mm hex key for the M3 socket head screws, zip ties, tape, and medium (blue) threadlocker.
+
+**Before you start:** set every servo to its centre position before its horn goes on. With the servos centred as
+each rider slides on, a servo's centre is the sim's joint zero: coxa straight out, femur level, tibia square to the
+femur (knee 90°).
+
+### Every joint: the order of the screws (R23)
+
+The yaw, hip and knee joints are built the same way. A *holder* carries the servo; a *rider* turns with the horn:
+its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 axle through the holder.
+
+1. **Seat the servo** in its holder with its supplied case screws. Push its horn onto the spline **without** the
+   centre screw. Slide the axle's M3 nut into its side slot in the holder.
+2. **Plug the bus leads on** through the holder's window once the servo is seated (fitted first, the plugs would
+   catch the holder).
+3. **Press a 623** into the rider's bearing seat, flush with the cheek's inner face.
+4. **Slide the rider on** along its direction: the bracket onto the body at zero yaw, toward the body; the femur
+   onto the bracket, level, toward the bracket's spine; the tibia onto the femur from below, hanging straight down
+   (knee 90°). It has 0.3 mm of play along the axle.
+5. **Axle screw first.** Fit the M3 × 10 axle through the rider's lip, the bearing and the holder, into the nut,
+   and tighten it.
+6. **Horn screws next.** Fit and tighten the four supplied horn screws through the rider's counterbores. They pull
+   the horn up its spline to the hub.
+7. **Centre screw last.** Fit the horn's centre screw through the hole in the rider's hub with a drop of medium
+   threadlocker. **Snug it only**: torqued, it would pull the horn down against the bearing.
+
+### One leg
+
+1. **Coxa bracket.** Thread a zip tie through the bracket's tie pair at the knee lead's exit (it runs behind the
+   arm, in the 3 mm gap the servo closes). Slide the STS3250 in from the open end and fit its four case screws; horn
+   on, no centre screw; the femur axle's nut into the arm's slot from the open end.
+2. **The STS3250's leads.** Plug both on through the bracket's window. Lay them into the slot along the bracket's
+   outer (-y) face: the knee lead runs toward the spine under the tie pair and leaves the slot just past it; close
+   the tie over it. The coxa lead runs on through the spine's slot and is tied to the spine's inner face at its two
+   tie pairs.
+3. **The knee lead on the femur**, with the knee servo still out: from the bracket, up the femur's -y face just
+   past the hip box, along its top face (tied through the three tie pairs), over the edge into the last bay,
+   through the far-end wall's slot, and into the arm's groove from inside the servo pocket, the plug end out through
+   the window. No plug passes a closed hole: every slot is open on one side for laying the lead in.
+4. **Knee servo.** Slide the knee STS3215 into the femur from its open end; four case screws; horn on, no centre
+   screw; the knee axle's nut into the arm's slot from below. Plug the knee lead on through the window.
+5. **Knee.** The tibia slides on from below at knee 90°, then the joint order above. The femur carries the knee
+   axle.
+6. **Foot.** Slide the cap bolt's nut into the side slot in the tibia's spigot, press the TPU cap onto the spigot
+   until its rim meets the shoulder, and fit the M3 × 10 cross-bolt through the cap into the nut.
+7. **Hip.** The femur slides onto the bracket, level, then the joint order above. The knee lead between the
+   bracket's tie and the femur's first tie is the hip's slack loop: leave it free.
+
+### Body
+
+1. **Nuts first.** Each spacer wall's two columns take two nuts each, slid into their slots from the column ends
+   (four per wall). The six coxa axle nuts slide into the bottom plate's slots from its edge; any time before the
+   brackets go on.
+2. **Bottom plate, top face up.**
+   - The IMU's two nuts into the pockets under the floor (tape them), then the BNO085 with two M3 × 10 from above.
+   - Stand the six spacer walls on it and bolt each from below, two M3 × 10. Leave these a little loose until
+     the legs are on (step 11).
+   - **Battery rail:** its four fixing nuts into the bosses' slots and the latch's pivot nut into the rear block's
+     side slot. Set the rail on the bay floor over its slots and fit four M3 × 10 up from below. Snug them with the
+     rail fully forward.
+   - **Latch:** the M3 × 12 through the paddle into the pivot nut, paddle up.
+   - **Fuse** on the floor beside the body's XT60 socket, so the unfused battery lead stays short. Its leads go to
+     the socket and to the kill switch; give the socket's lead slack for the rail's travel.
+3. **Each hip.** Set a servo pad where the coxa servo's far end goes. Stand the coxa STS3215 on it, its connector
+   over the plate's window, and fit its two far-end bottom case screws from below, through the plate and the pad.
+4. **Body bus leads.** Plug each from below through the window (the leg's +y plug) and lay it inward in its groove
+   under the servo.
+5. **Under the top plate.** The arm pad's four nuts into the pockets under the pad, taped in: they are for the arm
+   later, but are hard to reach once the plate is on. The four deck-post nuts into the bosses' side slots.
+6. **Top plate.** Lower it onto the six servo tops and the walls, its hub holes over the horn splines. Thread each
+   body lead's free plug up through it as it goes down: the middle legs' through the window by the centre, the
+   corner legs' through the openings on the side strips. Bolt it to the walls from above, twelve M3 × 8, and fit
+   each servo's two far-end top case screws.
+7. **Coxa horns** onto their splines through the top plate, servos centred, no centre screws.
+8. **Deck, on the bench.**
+   - The mast: four M3 × 10 up through the deck into the foot's nut pockets (drop the nuts in from above).
+   - The kill switch in its cradle; its strap goes over the switch, down outside each wall, through the slots, and
+     across under the deck.
+   - The D500 on the mast's seat with its own screws.
+   - Strap the ESP32 under the deck and the boards beside the Jetson (servo adapter, servo buck) before the Jetson
+     goes on: their straps pass under its edge. Then the Jetson with its own screws, and the Jetson's buck.
+9. **Deck onto the body.** Plug the six body leads into the servo adapter (see [Electronics](#electronics)), lay
+   the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 35 from the
+   top into the nuts under the top plate.
+10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
+    below, through the window. Bring it out onto the plate beside the servo's -y side, run it along the servo and tie it
+    through the pair past the servo's near end (the strap runs in the channel under the plate). The rest is the
+    slack loop in front of the servo. Then slide the bracket on at zero yaw, toward the body: its hub through the top
+    plate's slot onto the horn, its bearing arm under the bottom plate. Fit the M3 × 10 axle from below, then the
+    joint order above.
+11. **Tighten the spacer walls' bottom bolts** once all six brackets turn freely: the bottom plate isn't keyed to
+    the servos, so it settles where the six axles put it.
+12. **Battery** (below).
+
+### Battery
+
+- **Out:** switch off at the kill switch (the rear edge of the deck, facing back). Set the rear legs straight out
+  (coxa 0). Lift or tip the robot, reach up through the bottom plate's window just ahead of the battery bay, on the
+  robot's right of centre, and pull the body's XT60 socket forward off the pack's plug. From behind, back the
+  latch's pivot screw off about a turn and swing the paddle a quarter turn so it lies flat under the pack. Slide the
+  pack out backwards between the rear legs.
+- **In:** slide it in to the rail's front stop, swing the paddle up and snug its screw, plug the XT60 from below,
+  switch on.
+- **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
+  34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
+  the 60 mm first asked for, and the battery alone can't balance the arm.
+
+## Joint ranges
+
+- **Coxa ±42°** (`COXA_RANGE_DEG`, your call, R36). Neighbouring legs would touch from about 43° to 43.5°, with a
+  leg at its stride's end, so never drive a coxa past its limit: set the limit in the servo too.
+- **Femur −60° to +90°** from level.
+- **Knee 28° to 160°** (included angle; R26). Below about 27° the tibia meets the femur.
+- **The coupled limit (R27):** with the femur at −60° the knee folds only to 34.5°, or the foot cap runs into the
+  bracket's bearing arm under the yaw axis. It eases as the femur rises (32° at −55°, 29° at −50°) and is gone from
+  about −48°. The sim's per-joint limits and the URDF can't express it; the gait keeps the femur above +16°.
+- Angles: the knee here is the included angle, 90° plus the sim's tibia angle.
+
+## Electronics
+
+- **The bus:** each leg is a chain, body → coxa STS3215 → STS3250 → knee STS3215, so one lead crosses the hip and
+  none the knee. The leads are stock Feetech leads with a plug at each end; every cable path is a slot open on one
+  side, so nothing needs crimping.
+- **The servo adapter** (Waveshare) probably has about 2 bus ports for the 6 leg chains, so you'll need a bus hub
+  or spliced leads. This is unconfirmed: check your board.
+- **Power:** the XT60 unplugs from below the robot; the fuse sits beside it on the floor; the kill switch is at the
+  rear, on the deck's back edge.
+- The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre; the lidar's lead runs
+  down inside the mast.
+
+## Strength and stiffness
+
+- **Beam theory, not FEA** (`cad/stiffness.py`). The femur and the tibia are beams, each cut into sections that
+  count only the printed skin (the walls); infill counts for nothing.
+- **Left out:** the bracket's and the servos' give (taken as rigid), shear, the twist of the femur's U-channel, the
+  TPU cap and the joints' play.
+- **The load:** the heaviest foot's share of the robot's weight with the 1 kg arm on, × 2 for shock
+  (`SHOCK_FACTOR`), or the brief's 33 N if that were larger. The foot must deflect less than 1 mm
+  (`DEFLECTION_MAX`); the build's table gives the number.
+- **The femur's neck (R43).** About 110 mm from the hip, where the knee hub's hole meets the bus-plug window, the
+  femur is thinnest. The build reports the bending stress there. The femur prints flat, so that stress runs along
+  the layers, the strong way. If a femur ever cracks there, the fix is to stop the plug window short of x 107.5.
+
+## Thin walls on purpose
+
+The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets them. Each is named in `params.py`:
+
+- **R15:** the spacer boss under each 623's inner race: 0.8 mm round the M3 hole (the race sets its size).
+- **R16:** about 1.9 mm beside the case-screw holes where the pads are trimmed to the STS3215's bottom bump, and
+  2.45 mm in the hub between the horn's centre-screw hole and its screw holes.
+- **R20:** about 1.25 mm in the horn cheek between the centre-screw hole and the horn screws' counterbores
+  (squeezed under the screw heads).
+- **R24:** the nut slots' faces are 2.1 mm: the brief's 2 mm rule round nuts, not the 3 mm minimum.
+
+## Assumptions
+
+- **Masses:** a printed part is a solid skin of its print class's walls (0.42 mm lines) round infill at the class's
+  fraction, at PETG 1.27 or TPU 1.21 g/cm³. Bought parts weigh their `VENDOR` mass, spread through their STEP or box.
+- **Fasteners, bearings and wiring** aren't modelled as parts; `MASS_WIRING_ALLOWANCE_G` (150 g) covers them,
+  spread over the body.
+- **The foot** is a sphere of `FOOT_R` (12 mm) centred on the tibia's axis `TIBIA_LEN − FOOT_R` from the knee; it
+  touches the ground `FOOT_R` below its centre. The sim's foot is the same sphere.
+- **Fit clearances** are on the diameter, added to the nominal size.
+- **The six legs are identical**, so every leg's links weigh the same.
+- **The sim walks at one stance reach** at every body height (85 mm out); the CAD checks the brief's exact low
+  (100 mm) and tall (81 mm) poses as well.
+- **Estimated masses** are marked "estimate" in `VENDOR` (see below).
+
+## Estimates and open items
+
+- **STS3250-C002** (the femur servo): a parametric placeholder copied from the STS3215 until its drawing or caliper
+  measurements arrive (R11). Every number is marked UNVERIFIED in `params.py`.
+- **Jetson Orin Nano:** a 100 × 79 × 60 mm box; its mass is an estimate; its hole pattern (`JETSON_HOLE_PITCH`) is the
+  old Nano dev kit's. Check it before printing the deck.
+- **LDROBOT D500:** a box; its scan height (`D500_SCAN_H`, 24 mm) and hole pattern are estimates.
+- **Buck converters:** no part chosen; their boxes are envelopes.
+- **Arm mount:** the 4-bolt, 40 mm square pattern (`ARM_MOUNT_PITCH`) is a placeholder until the arm exists.
+- **Estimated masses** in `VENDOR`: the Jetson, ESP32, servo adapter, both bucks, BNO085, kill switch, fuse and
+  XT60. The servo adapter's ports, the IMU's holes and the bus plug and lead sizes are estimates too.
+- **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths
+  aren't checked.
+- **Not analysed:** the deck's rear overhang (about 89 mm, carrying the mast, the lidar and the kill switch), and
+  the coxa lead's slack loop at the front hips, which nothing holds in (its room is only kept free).
+
+## MuJoCo
+
+- The sim builds its own model and takes its masses from `cad/out/mass_properties.json`.
+- For the CAD itself in MuJoCo, load **`cad/urdf/hexapod_cad.xml`**, not the URDF beside it: the base and coxa
+  contacts are excluded only in the MJCF (R44). The build writes both.
+
+## The mass file
+
+`cad/out/mass_properties.json` is committed: the sim reads it, and it carries a hash of `params.py`. **Regenerate it
+after any change to `params.py` or after adding vendor STEPs:** run the build, then commit the file. The build
+rewrites it only when it is stale, or when its numbers changed and this machine has every vendor STEP it was written
+with (R45), so repeated builds don't dirty git, and a clone without the STEPs leaves it alone. The table's
+"mass_properties.json numbers vs this CAD" row says which bought parts came from a STEP and which from a box.
