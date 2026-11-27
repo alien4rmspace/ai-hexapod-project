@@ -10,6 +10,9 @@ every coxa at 0; with the arm it adds ARM_MASS as a point at the arm pad's centr
 margin is the signed distance (plan view) from the CoM to the nearest edge of the triangle its three feet's contact
 points make, negative outside.
 
+The JSON also records `vendor_sources`, which bought parts came from a vendor STEP and which from a datasheet box: the
+STEPs aren't in git, so a clone without them computes other numbers from the same params.py (`json_numbers`).
+
 Units: this module and hexapod.config are where the CAD's mm and g become SI. An Inertial is kg, m and kg m^2: the
 inertia about the CoM in the frame's axes, as the tensor's terms (Ixy = -sum(m x y)), which is MuJoCo's fullinertia.
 The reports are in mm and g.
@@ -17,6 +20,7 @@ The reports are in mm and g.
 from __future__ import annotations
 
 import functools
+import json
 import math
 from pathlib import Path
 from typing import Sequence
@@ -241,17 +245,51 @@ def _numbers(p: CadMassProperties) -> list[float]:
     return out
 
 
-def json_problems(path: Path = MASS_PROPS_PATH) -> list[str]:
-    """Why the mass-properties JSON at path isn't the CAD's, if it isn't: missing, written before params.py last
-    changed, or numbers that differ from properties()."""
+def vendor_sources() -> dict[str, str]:
+    """Where each bought part's solid comes from here: "step" (its vendor STEP in cad/vendor/, which git doesn't carry)
+    or "box" (the datasheet stand-in). The masses don't change, their CoMs and inertias do."""
+    return {name: "step" if vendor_parts.load(name).from_step else "box" for name in P.VENDOR}
+
+
+def json_vendor_sources(path: Path = MASS_PROPS_PATH) -> dict[str, str] | None:
+    """The vendor_sources the JSON at path was written with (an extra key hexapod.cad_props ignores); None if it is
+    missing or doesn't record them."""
+    path = Path(path)
+    return json.loads(path.read_text()).get("vendor_sources") if path.exists() else None
+
+
+def _sources_text(sources: dict[str, str] | None) -> str:
+    if sources is None:
+        return "unrecorded"
+    names = {kind: [n for n, s in sources.items() if s == kind] for kind in ("step", "box")}
+    return f"STEP: {', '.join(names['step']) or 'none'}; box: {', '.join(names['box']) or 'none'}"
+
+
+def json_stale(path: Path = MASS_PROPS_PATH) -> list[str]:
+    """Why the mass-properties JSON at path is out of date, if it is: missing, or written before params.py last changed
+    (its hash, what the sim checks too)."""
     committed = load_mass_properties(path)
     if committed is None:
         return [f"{Path(path).name} missing"]
-    out = ["params.py changed since it was written"] if committed.is_stale() else []
-    if not all(math.isclose(a, b, rel_tol=_JSON_RTOL, abs_tol=1e-12)
-               for a, b in zip(_numbers(committed), _numbers(properties()))):
-        out.append("its numbers differ from the CAD's")
-    return out
+    return ["params.py changed since it was written"] if committed.is_stale() else []
+
+
+def json_numbers(path: Path = MASS_PROPS_PATH) -> tuple[bool, str]:
+    """Whether the JSON's numbers match properties() here (to _JSON_RTOL), and a line saying so with the vendor sources
+    here and, when they differ, the ones the JSON was written with: a clone without the gitignored vendor STEPs builds
+    the bought parts from boxes, so its numbers differ without anything being stale."""
+    committed = load_mass_properties(path)
+    if committed is None:
+        return False, f"{Path(path).name} missing"
+    same = all(math.isclose(a, b, rel_tol=_JSON_RTOL, abs_tol=1e-12)
+               for a, b in zip(_numbers(committed), _numbers(properties())))
+    here, built = vendor_sources(), json_vendor_sources(path)
+    text = ("match this CAD" if same else "differ from this CAD") + f" (here {_sources_text(here)})"
+    if built != here:
+        text += f"; the JSON was written with {_sources_text(built)}"
+    elif not same:
+        text += "; same vendor sources: regenerate it (Task 14 Step 5)"
+    return same, text
 
 
 def _row(name: str, i: Inertial, frame: str) -> str:
@@ -260,8 +298,9 @@ def _row(name: str, i: Inertial, frame: str) -> str:
     return f"| {name} | {i.mass / KG_PER_G:.1f} | {com} | {inertia} | {frame} |"
 
 
-def markdown(props: CadMassProperties, report: dict[str, dict]) -> str:
-    """The Markdown mass report: per link and total (props), and the com_report table (report)."""
+def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[str, str]) -> str:
+    """The Markdown mass report: per link and total (props), the vendor sources it was built from, and the com_report
+    table (report)."""
     leg_g = sum(i.mass for i in (props.coxa, props.femur, props.tibia)) / KG_PER_G
     ax, ay, az = _arm_com_mm()
     where = {"no_arm": f"battery at BATT_X {P.BATT_X:g}",
@@ -273,6 +312,8 @@ def markdown(props: CadMassProperties, report: dict[str, dict]) -> str:
         "at their effective density (the print class's walls solid, infill inside), bought parts at their `VENDOR` "
         f"masses, and `MASS_WIRING_ALLOWANCE_G` ({P.MASS_WIRING_ALLOWANCE_G:g} g: wiring, fasteners, bearings) spread "
         "over the body's bounding box. Inertia about each link's CoM in its frame's axes.", "",
+        f"Bought parts' solids ({_sources_text(sources)}): a vendor STEP where `cad/vendor/` has it (gitignored), "
+        "else its datasheet box.", "",
         "| Link | Mass (g) | CoM x, y, z (mm) | Ixx, Iyy, Izz (kg m^2) | Frame |",
         "|---|---|---|---|---|",
         _row("torso", props.torso, f"body, battery at BATT_X {P.BATT_X:g}"),
@@ -294,10 +335,14 @@ def markdown(props: CadMassProperties, report: dict[str, dict]) -> str:
 
 
 def write(json_path: Path, md_path: Path) -> CadMassProperties:
-    """Write the sim's mass-properties JSON (hexapod.cad_props) and the Markdown report; return what was written."""
-    props = properties()
+    """Write the sim's mass-properties JSON (hexapod.cad_props, plus the vendor_sources it was built from) and the
+    Markdown report; return what was written."""
+    props, sources = properties(), vendor_sources()
     dump_mass_properties(props, json_path)
+    d = json.loads(Path(json_path).read_text())
+    d["vendor_sources"] = sources                  # an extra key: hexapod.cad_props reads only its own
+    Path(json_path).write_text(json.dumps(d, indent=2) + "\n")
     md_path = Path(md_path)
     md_path.parent.mkdir(parents=True, exist_ok=True)
-    md_path.write_text(markdown(props, com_report()), encoding="utf-8")
+    md_path.write_text(markdown(props, com_report(), sources), encoding="utf-8")
     return props

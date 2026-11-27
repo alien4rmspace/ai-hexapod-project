@@ -1069,13 +1069,15 @@ def robot_checks() -> list[CheckResult]:
 
 
 def mass_checks() -> list[CheckResult]:
-    """Task 14 (cad.mass_report). Reported: the robot's mass, total and per link, and its CoM at the walk stance in each
-    com_report case (with the arm and the battery fully rearward, the battery position that would centre it). Hard: the
-    CoM within COM_CENTRE_MAX of the body centre without the arm, inside both tripods' support triangles in every case,
-    and the committed mass_properties.json matching the CAD (R5)."""
+    """Task 14 (cad.mass_report). Reported: the robot's mass, total and per link, its CoM at the walk stance in each
+    com_report case (with the arm and the battery fully rearward, the battery position that would centre it), and
+    whether the committed mass_properties.json's numbers match this CAD (they differ on a clone without the gitignored
+    vendor STEPs; the row names the sources). Hard: the CoM within COM_CENTRE_MAX of the body centre without the arm,
+    inside both tripods' support triangles in every case, and the committed JSON fresh against params.py's hash
+    (R5)."""
     m, rep = mass_report.masses_g(), mass_report.com_report()
-    out = [CheckResult("mass: total", True, f"{m['total']:.0f} g: torso {m['torso']:.1f} g + 6 legs of {m['leg']:.1f} g",
-                       False),
+    total = f"{m['total']:.0f} g: torso {m['torso']:.1f} g + 6 legs of {m['leg']:.1f} g"
+    out = [CheckResult("mass: total", True, total, False),
            CheckResult("mass: per link", True, ", ".join(f"{k} {m[k]:.1f} g" for k in ("torso",) + leg.LINKS), False)]
     for case, r in rep.items():
         centre = r.get("battery_x_to_centre_mm")
@@ -1090,8 +1092,10 @@ def mass_checks() -> list[CheckResult]:
         out.append(CheckResult(f"tripod margin: {case}", r["tripod_margin_mm"] > 0,
                                f"{r['tripod_margin_mm']:.1f} mm from the CoM to the nearest edge (negative outside)",
                                True))
-    h = mass_report.json_problems()
-    out.append(CheckResult("mass_properties.json matches the CAD (R5)", not h, "; ".join(h) or "fresh", True))
+    h = mass_report.json_stale()
+    out.append(CheckResult("mass_properties.json fresh (R5)", not h, "; ".join(h) or "params.py's hash matches", True))
+    ok, text = mass_report.json_numbers()
+    out.append(CheckResult("mass_properties.json numbers vs this CAD", ok, text, False))
     return out
 
 

@@ -76,5 +76,20 @@
       0.1245000000000001,
       0.08132500000000001
     ]
+  },
+  "vendor_sources": {
+    "sts3215": "step",
+    "sts3250": "box",
+    "d500": "box",
+    "battery": "box",
+    "jetson": "box",
+    "esp32": "box",
+    "servo_adapter": "box",
+    "buck_servo": "box",
+    "buck_jetson": "box",
+    "bno085": "box",
+    "kill_switch": "box",
+    "fuse": "box",
+    "xt60": "box"
   }
 }

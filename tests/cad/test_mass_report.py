@@ -40,6 +40,8 @@ def test_json_round_trip_and_fresh(tmp_path):
     props = mass_report.write(tmp_path / "m.json", tmp_path / "m.md")
     assert load_mass_properties(tmp_path / "m.json") == props and not props.is_stale()
     assert 2.5 < props.total_mass < 5.5
+    assert mass_report.json_vendor_sources(tmp_path / "m.json") == mass_report.vendor_sources()
+    assert mass_report.json_numbers(tmp_path / "m.json")[0]
     md = (tmp_path / "m.md").read_text(encoding="utf-8")
     assert f"{props.total_mass * 1000:.0f}" in md
     assert all(case in md for case in com_report())
@@ -122,13 +124,26 @@ def test_battery_position_that_centres_the_arm():
 
 
 def test_mass_rows_in_run_all():
-    """run_all reports the masses and each case's CoM; the centred CoM, the tripod margins and the committed JSON are
-    hard, and pass."""
+    """run_all reports the masses, each case's CoM and whether the committed JSON's numbers match this CAD (naming the
+    vendor sources: they depend on which gitignored STEPs are here); the centred CoM, the tripod margins and the JSON's
+    hash freshness are hard, and pass."""
     assert checks.mass_checks in checks.CHECKS
     by = {r.name: r for r in checks.mass_checks()}
-    reported = ["mass: total", "mass: per link"] + [f"CoM: {case}" for case in com_report()]
-    hard = (["CoM centred without the arm", "mass_properties.json matches the CAD (R5)"]
+    reported = (["mass: total", "mass: per link", "mass_properties.json numbers vs this CAD"]
+                + [f"CoM: {case}" for case in com_report()])
+    hard = (["CoM centred without the arm", "mass_properties.json fresh (R5)"]
             + [f"tripod margin: {case}" for case in com_report()])
     assert sorted(by) == sorted(reported + hard)
     assert not any(by[n].hard for n in reported) and all(by[n].hard and by[n].ok for n in hard)
     assert "would centre it" in by["CoM: arm_battery_rearmost"].value
+    assert "STEP:" in by["mass_properties.json numbers vs this CAD"].value
+
+
+def test_committed_numbers_match_the_cad():
+    """The committed JSON's numbers are this CAD's when it was written from the same vendor sources (the STEPs are
+    gitignored, so a clone without them builds the bought parts from boxes and its numbers differ)."""
+    built, here = mass_report.json_vendor_sources(), mass_report.vendor_sources()
+    if built != here:
+        pytest.skip(f"the JSON was written from other vendor sources ({built}) than these ({here})")
+    ok, text = mass_report.json_numbers()
+    assert ok, text
