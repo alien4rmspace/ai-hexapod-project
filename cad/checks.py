@@ -1,9 +1,10 @@
 """The robot's checks: ground clearance, the feet, adjacent legs and the legs against the body over their sweeps,
 the R27 coupled pose against the body, and `run_all`, which gathers the build's checks as CheckResults: every
 print, fit, assembly-path, cable, collision, clearance and placement check of Tasks 4-13, Task 14's mass and CoM
-checks and Task 15's stiffness check (what stays in the tests, and why, is listed at the end of this docstring).
+checks, Task 15's stiffness check and Task 16's URDF row (what stays in the tests, and why, is listed at the end of
+this docstring).
 
-    python -m cad.checks              prints the check table
+    python -m cad.checks              prints the check table (the URDF row writes cad/urdf, gitignored)
 
 Collision means intersection volume > COLLISION_VOL; clearance is the distance between two shapes (what
 Shape.distance_to measures, BRepExtrema). Minimum clearances come with the pair of solids (or keep-outs) and the
@@ -46,9 +47,10 @@ What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probe
 leg parts' fits, and each rider against its holder over its joint's range), leg_checks (FK, self-collision, range
 of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's
 checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions), robot_checks (the
-sweeps above), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON) and stiffness_checks
-(cad.stiffness: the foot's deflection). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body,
-cad.mass_report, cad.stiffness) that the part tests call too, so a test and its run_all row can't drift apart.
+sweeps above), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks
+(cad.stiffness: the foot's deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is
+a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.mass_report, cad.stiffness, cad.urdf) that the
+part tests call too, so a test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -118,7 +120,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import assembly, body, leg, mass_report, stiffness
+from cad import assembly, body, leg, mass_report, stiffness, urdf
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
@@ -1147,13 +1149,20 @@ def stiffness_checks() -> list[CheckResult]:
     ]
 
 
+def urdf_checks() -> list[CheckResult]:
+    """Task 16 (cad.urdf). Reported: the URDF and the MJCF it writes into cad/urdf (gitignored) compile in MuJoCo with
+    the 18 joints, no actuators and the CAD's mass; the value lists each mesh's triangle count."""
+    ok, text = urdf.check()
+    return [CheckResult("URDF compiles in MuJoCo", ok, text, False)]
+
+
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
-                                                 robot_checks, mass_checks, stiffness_checks]
+                                                 robot_checks, mass_checks, stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 
 
 def run_all() -> list[CheckResult]:
-    """The build's checks, every one of Tasks 4-15 (what stays in the tests is listed in the module docstring):
+    """The build's checks, every one of Tasks 4-16 (what stays in the tests is listed in the module docstring):
     hard ones fail the build (cad.build), the others are reported."""
     return [r for gather in CHECKS for r in gather()]
 
