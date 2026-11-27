@@ -68,7 +68,10 @@ def build() -> BuiltPart:
     flare = (s - c) / 2                                           # 45 deg: as tall as it is wide
     z_flare = h - t - flare
     if z_flare < P.MAST_FOOT_T:
-        raise ValueError("the mast is too short for its flare; seat the lidar on the deck instead")
+        raise ValueError(f"the lidar mast is {h:.2f} mm tall, too short for its foot, flare and seat (they need "
+                         f"{P.MAST_FOOT_T + flare + t:.2f}: MAST_FOOT_T + (MAST_SEAT - MAST_COLUMN) / 2 + "
+                         "MAST_SEAT_T): raise LIDAR_SCAN_Z or make the seat smaller or thinner; the model has no "
+                         "lidar seated on the deck without a mast")
     fx0, fx1, half = P.MAST_FOOT
     (x0, _), (x1, _) = _local(fx0, 0), _local(fx1, 0)
     f, w = P.MAST_FOOT_T, P.MIN_WALL

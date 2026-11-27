@@ -120,7 +120,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import assembly, body, leg, mass_report, stiffness, urdf
+from cad import assembly, body, leg, mass_report, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
@@ -129,6 +129,7 @@ from hexapod.kinematics import leg_ik
 _TOUCH = 1e-6        # mm: a distance this small is contact (not a part dimension)
 _OBB_PAD = 1e-3      # mm: oriented face boxes are grown this much for round-off (not a part dimension)
 _AXIS_MIN = 1e-6     # a cross product of two box axes this short (parallel axes) separates nothing (not a dimension)
+_MM_TOL = 1e-6       # mm: float tolerance where a measure meets its limit exactly (the idler arms on BODY_FLOOR)
 
 
 @dataclass
@@ -519,9 +520,26 @@ def neighbour_pairs() -> list[tuple[str, str]]:
 
 # --- ground, feet, floor ---
 
+def _lowest_under_body(stance: str, coxa_links: bool = True) -> tuple[float, str]:
+    """The lowest point (body z, label) of the torso's solids (the latch closed) and, with coxa_links, the six coxa
+    links at the stance (they only yaw, so their height is the same at every coxa angle)."""
+    placed = list(assembly.torso())
+    if coxa_links:
+        for n in LEG_NAMES:
+            placed += [p for p in assembly.leg_parts(n, assembly.leg_angles(stance)) if p.link == f"{n}_coxa"]
+    low = min(placed, key=lambda p: p.solid.bounding_box().min.Z)
+    return low.solid.bounding_box().min.Z, low.label
+
+
 def ground_clearance(stance: str) -> float:
-    """mm, the ground (z = -height) to the torso's lowest point (the body's solids, the latch closed)."""
-    return STANCES[stance].height + min(p.solid.bounding_box().min.Z for p in assembly.torso())
+    """mm, the ground (z = -height) to the lowest point of everything under the body: the torso's solids (the latch
+    closed) and the coxa links (R50: the brackets' idler arms sit lowest, on BODY_FLOOR)."""
+    return STANCES[stance].height + _lowest_under_body(stance)[0]
+
+
+def belly_clearance(stance: str) -> float:
+    """mm, the ground to the torso's own lowest point (its solids, the latch closed; the coxa links left out)."""
+    return STANCES[stance].height + _lowest_under_body(stance, coxa_links=False)[0]
 
 
 def foot_contacts(stance: str) -> dict[str, Vector]:
@@ -808,6 +826,8 @@ def _each(found: dict, text: Callable[[Sequence], str] = _listed) -> tuple[bool,
 
 
 _SHIFTS = (-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2)    # a rider anywhere in its axial play (R22)
+BATT_PAST_LEGS_ROW = "battery slides out past the rear legs"
+STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
 def part_checks() -> list[CheckResult]:
@@ -815,7 +835,8 @@ def part_checks() -> list[CheckResult]:
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
     cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap) and the bottom plate's tie slots MIN_WALL off its edge; the
     support-free scan for the parts printed without supports or bridges (the tibia and its cap; the other parts carry
-    short bridges the part tests accept)."""
+    short bridges the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
+    (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/."""
     from cad.fasteners import nut_wall_violations
     from cad.part import first_layer_area, fits_bed, overhangs, print_bbox, probe_misses
     from cad.parts import body_bottom, build_all, coxa_bracket, foot_cap
@@ -843,7 +864,22 @@ def part_checks() -> list[CheckResult]:
     for name in ("tibia", "foot_cap"):
         bad = overhangs(parts[name])
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
+    out.append(CheckResult(STEP_SHAPED_ROW, not vendor_parts.step_shaped_prints_missing(),
+                           vendor_parts.step_shaped_text(), False))
     return out
+
+
+def rear_boss_row() -> CheckResult:
+    """Minor 6, hard: the room behind the STS3250 for its rear boss (cad.parts.coxa_bracket.rear_boss_room), so its
+    measured idler_boss_h reaches a check while the servo is a placeholder box with no boss."""
+    from cad.parts import coxa_bracket
+    room, need, modelled = coxa_bracket.rear_boss_room()
+    return CheckResult("STS3250 rear boss clears the holder arm", room >= need - _MM_TOL,
+                       f"PITCH_BACK_GAP {room:g} mm behind the housing, the boss needs {need:g}: idler_boss_h "
+                       f"{P.STS3250_GEOM.idler_boss_h:g} (UNVERIFIED, taken as proud of the housing's back) + "
+                       f"PITCH_AXIAL_GAP {P.PITCH_AXIAL_GAP:g}" + (
+                           "" if modelled else "; the placeholder STS3250 models no boss, so this row is the only "
+                           "check its idler_boss_h reaches"), True)
 
 
 def fit_checks() -> list[CheckResult]:
@@ -851,7 +887,8 @@ def fit_checks() -> list[CheckResult]:
     servos, the bracket's case-screw pads out of the housing's clearance, the nut slots (R21), the femur's knee-lead
     groove (R25, R28), the cap on the tibia; each rider against its holder over its joint's range (the femur in the
     bracket, every JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the
-    clevis room and the tibia off the femur's flank."""
+    clevis room and the tibia off the femur's flank; the room behind the STS3250 for its rear boss
+    (coxa_bracket.rear_boss_room: idler_boss_h reaches no geometry while the servo is a placeholder box)."""
     from cad.part import probe_misses
     from cad.parts import coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
@@ -870,6 +907,7 @@ def fit_checks() -> list[CheckResult]:
     v = coxa_bracket.case_pad_overlap()
     out.append(CheckResult("case-screw pads clear the STS3250's housing", v < P.CLEAR_VOL,
                            f"{v:.3f} mm^3 of bracket within SERVO_CLEAR of it", True))
+    out.append(rear_boss_row())
     for name, mod in (("coxa_bracket", coxa_bracket), ("femur", femur_mod)):
         out.append(CheckResult(f"nut slot captured and reachable (R21): {name}", not (h := mod.nut_slot_problems()),
                                _listed(h), True))
@@ -946,10 +984,7 @@ def leg_checks() -> list[CheckResult]:
                            rom["femur_max"] >= femur_need and rom["knee_min"] <= knee_need,
                            f"femur {rom['femur_min']:g}..{rom['femur_max']:g} deg (the gait up to {femur_need:.1f}), "
                            f"knee {rom['knee_min']:g}..{rom['knee_max']:g} (the gait down to {knee_need:.1f})", True))
-    k = rom["knee_min_at_femur_min"]
-    out.append(CheckResult("knee floor at the femur's floor (R27)", k == P.KNEE_MIN_AT_FEMUR_MIN,
-                           f"knee from {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g} (KNEE_MIN_AT_FEMUR_MIN "
-                           f"{P.KNEE_MIN_AT_FEMUR_MIN:g})", False))
+    out.append(knee_floor_row(rom["knee_min_at_femur_min"]))
     for joint, step in zip(("femur", "knee"), P.CABLE_SWEEP_STEP_DEG):
         h = leg.keep_out_sweep_hits(joint)
         out.append(CheckResult(f"bus keep-outs clear over the {joint} range", not h,
@@ -965,23 +1000,65 @@ def leg_checks() -> list[CheckResult]:
     return out
 
 
+def knee_floor_row(k: float) -> CheckResult:
+    """The reported R27 row: the knee's floor at the femur's floor as cad.leg.rom_report measures it (k) against
+    KNEE_MIN_AT_FEMUR_MIN; when they differ, the value to set."""
+    return CheckResult("knee floor at the femur's floor (R27)", k == P.KNEE_MIN_AT_FEMUR_MIN,
+                       f"knee from {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g} (KNEE_MIN_AT_FEMUR_MIN "
+                       f"{P.KNEE_MIN_AT_FEMUR_MIN:g})" + (
+                           "" if k == P.KNEE_MIN_AT_FEMUR_MIN else f"; measured: set KNEE_MIN_AT_FEMUR_MIN = {k:g}"),
+                       False)
+
+
+def lidar_scan_z_rule(legs: float) -> float:
+    """LIDAR_SCAN_Z's rule: the legs' highest point plus LIDAR_CLEARANCE, rounded up to 0.1 mm."""
+    return math.ceil((legs + P.LIDAR_CLEARANCE) * 10 - 1e-6) / 10
+
+
+def lidar_row(scan: float, legs: float, hits: Sequence) -> CheckResult:
+    """The hard lidar row: the scan plane (scan) LIDAR_CLEARANCE over the legs (legs, cad.body.leg_max_z) and no body
+    solid above it (hits); when the plane is too low, the LIDAR_SCAN_Z to set."""
+    low = scan < legs + P.LIDAR_CLEARANCE
+    return CheckResult("lidar scan plane clear", not low and not hits,
+                       f"scan plane z {scan:.2f}, legs up to {legs:.2f} (LIDAR_CLEARANCE {P.LIDAR_CLEARANCE:g}); "
+                       f"body above it: {_listed(hits)}" + (
+                           f"; measured: set LIDAR_SCAN_Z = {lidar_scan_z_rule(legs):g}" if low else ""), True)
+
+
 def body_checks() -> list[CheckResult]:
     """The body floor (the body, the coxa brackets, the battery's parts) and Task 12's component checks (cad.body),
-    the lidar's scan plane, and what is reported: the battery's travel against its first target, the arm's future
-    lidar shadow."""
+    the battery's way out past the rear legs (Important 6), the lidar's scan plane, and what is reported: the battery's
+    travel against its first target, how far the rear legs may swing for it to slide out, the arm's future lidar
+    shadow. A placement row that fails adds the COMPONENT_POS values its comments work out to today
+    (cad.body.component_pos_hint)."""
     out = []
+    hint = body.component_pos_hint()
     z, label = body_floor()
     out.append(CheckResult("BODY_FLOOR", z >= P.BODY_FLOOR - 1e-6,
                            f"lowest point z {z:.2f} ({label}), BODY_FLOOR {P.BODY_FLOOR:g}", True))
-    out.append(CheckResult("components don't overlap", not (ov := body.component_overlaps()), _listed(ov), True))
-    out.append(CheckResult("body parts only touch", not (ov := body.body_solid_overlaps()), _listed(ov), True))
+    out.append(CheckResult("components don't overlap", not (ov := body.component_overlaps()),
+                           _listed(ov) + (hint if ov else ""), True))
+    out.append(CheckResult("body parts only touch", not (ov := body.body_solid_overlaps()),
+                           _listed(ov) + (hint if ov else ""), True))
     out.append(CheckResult("battery rail travel and limits (R29)", not (h := body.battery_travel_problems()),
                            _listed(h), True))
     for x in (P.BATT_X_MIN, P.BATT_X_MAX):
         out.append(CheckResult(f"battery slides out: x {x:g}", not (h := body.battery_slide_hits(x)), _listed(h), True))
+        out.append(CheckResult(f"{BATT_PAST_LEGS_ROW}: x {x:g}", not (h := body.battery_leg_slide_hits(x)),
+                               "the legs at the walk stance, every coxa 0 (the README's removal), the pack and its "
+                               "XT60 slid out behind them: " + _listed(h), True))
         out.append(CheckResult(f"battery at the rail's end: x {x:g}", not (h := body.battery_end_problems(x)),
                                _listed(h), True))
         out.append(CheckResult(f"latch key turns: x {x:g}", not (h := body.latch_key_hits(x)), _listed(h), True))
+    top = min(abs(a) for a in P.COXA_RANGE_DEG)
+    ends = {x: body.battery_leg_slide_limit(x) for x in (P.BATT_X_MIN, P.BATT_X_MAX)}
+    lim = None if None in ends.values() else min(ends.values())
+    out.append(CheckResult("battery slides out: rear coxa limit", lim is not None,
+                           "blocked by the rear legs even at coxa 0" if lim is None else
+                           f"slides out with both rear legs swung up to {lim:g} deg rearward"
+                           + (f", every swing of COXA_RANGE_DEG ({top:g})" if lim >= top else
+                              f", not further (COXA_RANGE_DEG to {top:g})")
+                           + " (rail ends: " + ", ".join(f"x {x:g} {v:g}" for x, v in ends.items()) + ")", False))
     for x in (P.BATT_X_MIN, (P.BATT_X_MIN + P.BATT_X_MAX) / 2, P.BATT_X_MAX):
         out.append(CheckResult(f"XT60 unplugs from below: x {x:g}", not (h := body.xt60_reach_hits(x)), _listed(h),
                                True))
@@ -998,24 +1075,25 @@ def body_checks() -> list[CheckResult]:
     out.append(CheckResult("bus leads reach the adapter", ok, text, True))
     out.append(CheckResult("adapter ports have room", not (h := body.adapter_port_problems()), _listed(h), True))
     d, r, gaps = body.esp32_jetson_distance(), body.imu_centre_offset(), body.buck_gaps()
+    jx, jy = P.COMPONENT_POS["jetson"][:2]
     out.append(CheckResult("ESP32 near the Jetson", d <= P.ESP32_JETSON_MAX,
-                           f"{d:.1f} mm between centres (ESP32_JETSON_MAX {P.ESP32_JETSON_MAX:g})", True))
+                           f"{d:.1f} mm between centres (ESP32_JETSON_MAX {P.ESP32_JETSON_MAX:g})" + (
+                               "" if d <= P.ESP32_JETSON_MAX else
+                               f"; set COMPONENT_POS['esp32'] x, y within it of the Jetson's ({jx:g}, {jy:g})"), True))
     out.append(CheckResult("IMU near the centre", r <= P.IMU_CENTRE_MAX,
-                           f"{r:.1f} mm off in plan (IMU_CENTRE_MAX {P.IMU_CENTRE_MAX:g})", True))
-    out.append(CheckResult("airflow over the Jetson and bucks", not (h := body.airflow_hits())
-                           and max(gaps.values()) <= P.AIRFLOW_GAP,
+                           f"{r:.1f} mm off in plan (IMU_CENTRE_MAX {P.IMU_CENTRE_MAX:g})" + (
+                               "" if r <= P.IMU_CENTRE_MAX else
+                               "; set COMPONENT_POS['bno085'] x, y within it of (0, 0)"), True))
+    air = not (h := body.airflow_hits()) and max(gaps.values()) <= P.AIRFLOW_GAP
+    out.append(CheckResult("airflow over the Jetson and bucks", air,
                            _listed(h) + "; bucks beside the Jetson: "
-                           + ", ".join(f"{k} {v:.1f} mm" for k, v in gaps.items()), True))
+                           + ", ".join(f"{k} {v:.1f} mm" for k, v in gaps.items()) + ("" if air else hint), True))
     out.append(CheckResult("kill switch reachable", not (h := body.kill_switch_problems()), _listed(h), True))
     out.append(CheckResult("kill switch strapped down", not (h := body.kill_switch_strap_problems()), _listed(h),
                            True))
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
-                           _listed(h), True))
-    scan, legs = body.lidar_scan_z(), body.leg_max_z()
-    h = body.scan_plane_hits()
-    out.append(CheckResult("lidar scan plane clear", scan >= legs + P.LIDAR_CLEARANCE and not h,
-                           f"scan plane z {scan:.2f}, legs up to {legs:.2f} (LIDAR_CLEARANCE {P.LIDAR_CLEARANCE:g}); "
-                           f"body above it: {_listed(h)}", True))
+                           _listed(h) + (hint if h else ""), True))
+    out.append(lidar_row(body.lidar_scan_z(), body.leg_max_z(), body.scan_plane_hits()))
     travel = P.BATT_X_MAX - P.BATT_X_MIN
     out.append(CheckResult("battery travel vs target", travel >= P.BATT_RAIL_TRAVEL_TARGET,
                            f"{travel:g} mm (target {P.BATT_RAIL_TRAVEL_TARGET:g}, R29)", False))
@@ -1027,13 +1105,16 @@ def body_checks() -> list[CheckResult]:
 
 
 def robot_checks() -> list[CheckResult]:
-    """The robot at each stance (cad.assembly): ground clearance (hard walking), the feet on the ground, adjacent
+    """The robot at each stance (cad.assembly): ground clearance (R50: the lowest point under the body, the coxa
+    links' idler arms; hard walking; the torso's own belly in the text), the feet on the ground, adjacent
     legs and the legs against the body over their sweeps, and the R27 pose against the body."""
     out = []
     for name in STANCES:
-        c = ground_clearance(name)
-        out.append(CheckResult(f"ground clearance: {name}", c >= P.GROUND_CLEARANCE_MIN,
-                               f"{c:.2f} mm (GROUND_CLEARANCE_MIN {P.GROUND_CLEARANCE_MIN:g})", name == "walk"))
+        z, label = _lowest_under_body(name)
+        c, belly = STANCES[name].height + z, belly_clearance(name)
+        out.append(CheckResult(f"ground clearance: {name}", c >= P.GROUND_CLEARANCE_MIN - _MM_TOL,
+                               f"{c:.2f} mm to the lowest point under the body ({label}; GROUND_CLEARANCE_MIN "
+                               f"{P.GROUND_CLEARANCE_MIN:g}); the torso's belly {belly:.2f} mm", name == "walk"))
     for name, st in STANCES.items():
         off = max(abs(p.Z + st.height) for p in foot_contacts(name).values())
         lowest = min(p.solid.bounding_box().min.Z for p in assembly.robot(name))
@@ -1063,7 +1144,8 @@ def robot_checks() -> list[CheckResult]:
                            "; ".join(f"{k} {v:g}" + (f" ({why})" if why else "") for k, (v, why) in rom.items()),
                            False))
     r = r27_body_report()
-    floor = "" if not r.collisions else f"; the body clears from knee {r27_knee_floor():g}"
+    floor = "" if not r.collisions else (f"; the body clears from knee {(k := r27_knee_floor()):g}: measured, set "
+                                         f"KNEE_MIN_AT_FEMUR_MIN = {k:g}")
     out.append(CheckResult("R27 boundary pose vs body", not r.collisions,
                            f"femur {P.FEMUR_RANGE_DEG[0]:g}, knee {P.KNEE_MIN_AT_FEMUR_MIN:g}, every leg and coxa "
                            f"angle: {_sweep_text(r)}{floor}", False))
@@ -1120,8 +1202,9 @@ def stiffness_checks() -> list[CheckResult]:
     """Task 15 (cad.stiffness: beam theory on the printed links' skins, not FEA). Hard: the foot's deflection under
     the governing force (R41: the larger of the brief's force and the worst static foot force with the arm on, x
     SHOCK_FACTOR), the worse of the walk and low poses, under DEFLECTION_MAX. Reported: the deflection under the
-    brief's own force, the static foot forces, each link's weakest section (R42: sampled every SAMPLE_STEP) and its
-    bending stress there and at its peak against PETG_STRENGTH_MPA."""
+    brief's own force, the static foot forces, each link's weakest section (R42: sampled every SAMPLE_STEP) with how
+    often a section face's skin offset fell back to the whole face (cad.stiffness.offset_fallbacks), and its bending
+    stress there and at its peak against PETG_STRENGTH_MPA."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
     b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
@@ -1133,6 +1216,8 @@ def stiffness_checks() -> list[CheckResult]:
                      for link, st in stiffness.weakest_sections().items())
     c = stiffness.compliance(worst)
     share = ", ".join(f"{link} {v / sum(c.values()):.0%}" for link, v in c.items())
+    fb = "; ".join(f"{link} {k.failed} failed, {k.vanished} thinner than the skin, of {k.faces} faces in {k.samples} "
+                   "samples" for link, k in stiffness.offset_fallbacks().items())
     sigma = stiffness.stresses()
     peak = max(r.mpa for _, r in sigma.values())
     return [
@@ -1145,7 +1230,8 @@ def stiffness_checks() -> list[CheckResult]:
                     f"worst {n} {f:.1f} N (arm on, battery x {r.battery_x:g}, feet at {r.stance}); N per tripod: "
                     f"{tripods}", False),
         CheckResult("stiffness: weakest sections", True,
-                    f"{weak} (skin only); share of the {worst} deflection: {share}", False),
+                    f"{weak} (skin only); share of the {worst} deflection: {share}; skin offset fallbacks (the "
+                    f"whole face counted as skin): {fb}", False),
         CheckResult("stiffness: peak bending stress", peak < P.PETG_STRENGTH_MPA,
                     f"M c / I under {g.newtons:.1f} N, skin only, against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "
                     "(layer to layer): " + "; ".join(_stress_text(link, *r) for link, r in sigma.items()), False),
@@ -1164,10 +1250,23 @@ CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_ch
 """What run_all gathers, in order: each returns its CheckResults."""
 
 
+def gatherer_row(gather: Callable, error: BaseException) -> CheckResult:
+    """The hard FAIL row standing in for a gatherer that raised: its name and the error."""
+    return CheckResult(f"checks ran: {getattr(gather, '__name__', str(gather))}", False,
+                       f"raised {type(error).__name__}: {error}", True)
+
+
 def run_all() -> list[CheckResult]:
     """The build's checks, every one of Tasks 4-16 (what stays in the tests is listed in the module docstring):
-    hard ones fail the build (cad.build), the others are reported."""
-    return [r for gather in CHECKS for r in gather()]
+    hard ones fail the build (cad.build), the others are reported. A gatherer that raises (a part that can't be
+    built, a pose out of reach) gives a hard FAIL row naming it and the error, and the others still run."""
+    out: list[CheckResult] = []
+    for gather in CHECKS:
+        try:
+            out += gather()
+        except Exception as e:                       # noqa: BLE001: any failure is a failing row, not a traceback
+            out.append(gatherer_row(gather, e))
+    return out
 
 
 def table(results: Sequence[CheckResult]) -> str:

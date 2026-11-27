@@ -236,3 +236,33 @@ def test_stiffness_rows_in_run_all():
         assert f"{peak.mpa:.1f} MPa" in sigma
     w = stiffness.weakest_sections()["femur"]
     assert f"femur {w.s:.1f} mm along, I {w.i:.0f} mm^4" in by["stiffness: weakest sections"].value
+
+
+# --- the skin offset's fallbacks (Minor 8) ---
+
+def test_offset_fallbacks_are_counted(monkeypatch):
+    """A section face the offset leaves nothing of counts as vanished (whole skin, rightly), a thick one as neither;
+    a face whose offset fails counts as failed, its whole area taken as skin, as before."""
+    plane, axis = Plane.YZ.offset(50), Vector(0, 1, 0)
+    thick = section_properties(_bar(10, 20), plane, axis)
+    channel = _bar(30, 30) - Box(100, 24, 30, align=(Align.MIN, Align.CENTER, Align.MIN)).moved(Location((0, 0, -12)))
+    thin = section_properties(channel, plane, axis)
+    assert (thick.faces, thick.failed, thick.vanished) == (1, 0, 0)
+    assert thin.failed == 0 and thin.vanished == thin.faces >= 1
+    monkeypatch.setattr(stiffness, "_inside_offset", lambda *a: (None, stiffness.FAILED))
+    failed = section_properties(_bar(10, 20), plane, axis)
+    assert (failed.faces, failed.failed, failed.vanished) == (1, 1, 0)
+    assert failed.i == pytest.approx(section_properties(_bar(10, 20), plane, axis, skin_only=False).i)
+
+
+def test_link_offset_fallbacks_reported():
+    """Every sample of both links is counted, and the run_all row reports the counts (none of the femur's or the
+    tibia's offsets fail today)."""
+    fb = stiffness.offset_fallbacks()
+    for link, beam in stiffness.link_beams().items():
+        k = fb[link]
+        assert k.samples == sum(len(st.samples) for st in beam) and k.faces >= k.samples
+        assert k.failed + k.vanished <= k.faces and k.failed == 0
+    row = next(r for r in checks.stiffness_checks() if r.name == "stiffness: weakest sections")
+    for link, k in fb.items():
+        assert f"{link} {k.failed} failed, {k.vanished} thinner than the skin, of {k.faces} faces" in row.value

@@ -369,3 +369,22 @@ def test_arm_round_ends_rise_at_45(bracket):
         assert not bracket.solid.is_inside(Vector(foot.X - 1.0, y_bed - 0.2, z))
         assert bracket.solid.is_inside(mid + inward * 0.3 + at_z)              # the chamfer
         assert not bracket.solid.is_inside(mid - inward * 0.3 + at_z)
+
+
+def test_rear_boss_room_behind_the_sts3250():
+    """Minor 6: the holder arm stands PITCH_BACK_GAP off the STS3250's back; its rear boss needs idler_boss_h plus a
+    PITCH_AXIAL_GAP running gap there. The placeholder box models no boss, so only this check sees idler_boss_h; a
+    measured boss too tall for the gap fails it."""
+    room, need, modelled = bracket_mod.rear_boss_room()
+    assert room == pytest.approx(P.PITCH_BACK_GAP)
+    assert need == pytest.approx(P.STS3250_GEOM.idler_boss_h + P.PITCH_AXIAL_GAP)
+    assert room >= need and not modelled
+
+
+def test_a_tall_rear_boss_fails_its_row(monkeypatch):
+    from cad import checks
+    monkeypatch.setattr(P, "STS3250_GEOM", P.STS3250_GEOM._replace(idler_boss_h=P.PITCH_BACK_GAP))
+    room, need, _ = bracket_mod.rear_boss_room()
+    assert need > room
+    row = checks.rear_boss_row()
+    assert row.hard and not row.ok and "models no boss" in row.value

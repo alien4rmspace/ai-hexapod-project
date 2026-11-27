@@ -42,7 +42,9 @@ the twin's box, the room to plug both adapters' ports, the air over the Jetson a
 runs and the kill switch's strap. The lidar's scan plane clears `leg_max_z`.
 
 Task 12's checks live here too (`component_overlaps`, `battery_slide_hits`, `xt60_reach_hits`, `airflow_hits`,
-`kill_switch_problems`, `arm_keepout_hits`, `scan_plane_hits`): its tests and cad.checks.run_all call them.
+`kill_switch_problems`, `arm_keepout_hits`, `scan_plane_hits`): its tests and cad.checks.run_all call them. So do
+the final review's: the pack's way out past the rear legs (`battery_leg_slide_hits`, `battery_leg_slide_limit`),
+the measured BATT_REAR_LIMIT_X (`rear_limit_x`) and the COMPONENT_POS rules (`component_pos_targets`).
 `body_parts` gives each body solid with its placement, unplaced, for the whole robot's sweeps (cad.checks).
 """
 from __future__ import annotations
@@ -668,6 +670,90 @@ def battery_slide_hits(battery_x: float | None = None) -> list[tuple[float, str]
     return out
 
 
+@functools.cache
+def rear_legs() -> tuple[str, ...]:
+    """The legs whose hips are behind the body centre: the battery slides out between them."""
+    return tuple(m.name for m in leg_mounts(RobotConfig(mass_props=None)) if m.hip_xy[0] < 0)
+
+
+def _rearward(leg: str) -> float:
+    """+1 or -1: the sign of the coxa angle that swings this leg toward -x (its outward direction's x falls)."""
+    yaw = next(m.yaw for m in leg_mounts(RobotConfig(mass_props=None)) if m.name == leg)
+    return math.copysign(1.0, math.sin(yaw))
+
+
+@functools.cache
+def leg_obstacles(rear_back_deg: float = 0.0, stance: str = "walk") -> tuple[tuple[str, Shape, object], ...]:
+    """(label, shape, bounding box) of every leg at the stance in the body frame, its solids and its bus-cable
+    keep-outs: every coxa at 0 but the rear legs', each swung rear_back_deg rearward (toward the pack's way out)."""
+    from cad.stances import STANCES
+    out = []
+    for n in LEG_NAMES:
+        angles = STANCES[stance].sim_angles_deg(rear_back_deg * _rearward(n) if n in rear_legs() else 0.0)
+        hip = hip_location(n)
+        shapes = [(f"{n}_{label}", s.moved(hip)) for label, s in leg_posed(angles)]
+        shapes += [(f"{n}_{k.name}", s.moved(hip)) for k, s in zip(leg_keep_out_parts(), leg_keep_outs(angles))]
+        out += [(label, s, s.bounding_box()) for label, s in shapes]
+    return tuple(out)
+
+
+def _boxes_meet(a, b) -> bool:
+    return not (a.min.X > b.max.X or b.min.X > a.max.X or a.min.Y > b.max.Y or b.min.Y > a.max.Y
+                or a.min.Z > b.max.Z or b.min.Z > a.max.Z)
+
+
+@functools.cache
+def battery_leg_slide_hits(battery_x: float | None = None, rear_back_deg: float = 0.0,
+                           stance: str = "walk") -> tuple[tuple[float, str], ...]:
+    """Important 6, the README's removal: (distance, leg solid or keep-out) wherever the pack or its XT60 (on its
+    leads) touches a leg, by more than CLEAR_VOL, as they slide out along -x from where the rail holds them
+    (battery_slide_hits' way out past the body), BATT_SLIDE_STEP at a time, until both are REACH_MARGIN behind the
+    legs' rearmost point. The legs stand at the stance, every coxa at 0 but the rear legs', each swung rear_back_deg
+    rearward (leg_obstacles)."""
+    items = body_solids(battery_x)
+    moving = [s for label, s, _ in items if label in ("battery", "xt60_pack")]
+    legs = leg_obstacles(float(rear_back_deg), stance)
+    rear = min(bb.min.X for _, _, bb in legs)
+    travel = max(s.bounding_box().max.X for s in moving) - rear + P.REACH_MARGIN
+    steps = [k * P.BATT_SLIDE_STEP for k in range(int(travel // P.BATT_SLIDE_STEP) + 1)] + [travel]
+    out = []
+    for d in steps:
+        for s in moving:
+            m = s.moved(Location((-d, 0, 0)))
+            mb = m.bounding_box()
+            out += [(round(d, 3), label) for label, o, ob in legs
+                    if _boxes_meet(mb, ob) and _overlap(m, o) > P.CLEAR_VOL]
+    return tuple(out)
+
+
+def battery_leg_slide_limit(battery_x: float | None = None, stance: str = "walk") -> float | None:
+    """Reported (Important 6): the largest rear-leg coxa swing rearward (deg, both rear legs together, to
+    ROM_RESOLUTION_DEG) at which the pack still slides out past the legs (battery_leg_slide_hits); the end of
+    COXA_RANGE_DEG when it slides out at every swing, None when it doesn't even at coxa 0. Stepped out from 0 every
+    COXA_SWEEP_STEP_DEG / 5 to the first swing that blocks it, then halved down to the resolution between that and
+    the last clear one."""
+    top = min(abs(a) for a in P.COXA_RANGE_DEG)
+    if battery_leg_slide_hits(battery_x, 0.0, stance):
+        return None
+    step = P.COXA_SWEEP_STEP_DEG / 5
+    clear, k = 0.0, 1
+    while clear < top:
+        c = min(top, k * step)
+        if battery_leg_slide_hits(battery_x, c, stance):
+            lo, hi = clear, c
+            while hi - lo > P.ROM_RESOLUTION_DEG + 1e-9:
+                mid = round((lo + hi) / 2 / P.ROM_RESOLUTION_DEG) * P.ROM_RESOLUTION_DEG
+                if mid <= lo or mid >= hi:
+                    break
+                if battery_leg_slide_hits(battery_x, mid, stance):
+                    hi = mid
+                else:
+                    lo = mid
+            return lo
+        clear, k = c, k + 1
+    return top
+
+
 def xt60_reach_hits(battery_x: float | None = None) -> list[str]:
     """What is in the way of unplugging the XT60 at this rail position: fingers reach up from under the robot
     (REACH_MARGIN below BODY_FLOOR) either side of the body's socket (XT60_FINGER) to its top, and pull it XT60_PULL
@@ -1063,6 +1149,37 @@ def _centre(shape: Shape) -> Vector:
     return (bb.min + bb.max) * 0.5
 
 
+_PLACEMENT_GAP = 2.0     # mm: the side gaps COMPONENT_POS's comments give ("2 mm off" the Jetson, the fuse "2 mm ahead")
+_BUCK_BEHIND = 6.0       # mm: the Jetson's buck behind its rear face, COMPONENT_POS's comment (room for the straps)
+
+
+def component_pos_targets() -> dict[tuple[str, int], float]:
+    """Where COMPONENT_POS's comments say a bought part goes, worked out from today's params: (name, 0 for x or 1
+    for y) -> the value. The literals stay inputs (cad/README.md, "Changing params.py"); the rows that guard the
+    placements print the ones that no longer match (`component_pos_hint`)."""
+    size = {n: spec.size for n, spec in P.VENDOR.items()}
+    jx, jy = P.COMPONENT_POS["jetson"][:2]
+    jl, jw = size["jetson"][:2]
+    return {
+        ("jetson", 0): P.DECK_FRONT_X - jl / 2,                                        # its front on the deck's front
+        ("servo_adapter", 1): jy - jw / 2 - _PLACEMENT_GAP - size["servo_adapter"][1] / 2,   # beside the Jetson
+        ("buck_servo", 1): jy + jw / 2 + _PLACEMENT_GAP + size["buck_servo"][1] / 2,         # beside it, other side
+        ("buck_jetson", 0): jx - jl / 2 - _BUCK_BEHIND - size["buck_jetson"][1] / 2,         # behind it, turned 90
+        ("fuse", 0): (P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0] + _PLACEMENT_GAP     # ahead of the body's
+                      + size["fuse"][0] / 2),                                                # XT60, pack forward
+    }
+
+
+def component_pos_hint() -> str:
+    """Empty when every COMPONENT_POS literal with a rule in its comment matches the rule, else "; COMPONENT_POS as
+    its comments work out today: <name> <x|y> <value> (now <literal>), ...": the values to set."""
+    off = {k: v for k, v in component_pos_targets().items() if abs(v - P.COMPONENT_POS[k[0]][k[1]]) > 1e-6}
+    if not off:
+        return ""
+    return "; COMPONENT_POS as its comments work out today: " + ", ".join(
+        f"{n} {'xy'[i]} {v:g} (now {P.COMPONENT_POS[n][i]:g})" for (n, i), v in off.items())
+
+
 def esp32_jetson_distance() -> float:
     """mm between the ESP32's and the Jetson's centres (Task 12: at most ESP32_JETSON_MAX)."""
     s = {label: solid for label, solid, _ in body_solids()}
@@ -1095,12 +1212,38 @@ def battery_travel_problems() -> list[str]:
     if P.BATT_X_MAX + P.BATT_L / 2 > P.BATT_BAY_FRONT_X:
         out.append("the pack reaches past the bay's front")
     if P.BATT_X_MIN - P.BATT_L / 2 < P.BATT_REAR_LIMIT_X + P.BATT_CLEAR:
-        out.append("the pack reaches into the rear legs' sweep")
+        out.append(f"the pack reaches into the rear legs' sweep (its rear at {P.BATT_X_MIN - P.BATT_L / 2:g}, "
+                   f"BATT_REAR_LIMIT_X + BATT_CLEAR {P.BATT_REAR_LIMIT_X + P.BATT_CLEAR:g})")
     sweep, half = leg_sweep(), P.BATT_W / 2 + P.BATT_CLEAR
     if not (any(sweep.is_inside(Vector(P.BATT_REAR_LIMIT_X - 0.1, sy * half, 0), 1e-6) for sy in (-1, 1))
             and not any(sweep.is_inside(Vector(P.BATT_REAR_LIMIT_X + 0.1, sy * half, 0), 1e-6) for sy in (-1, 1))):
-        out.append("BATT_REAR_LIMIT_X isn't where the rear legs' sweep ends")
+        x = rear_limit_x()
+        out.append(f"BATT_REAR_LIMIT_X {P.BATT_REAR_LIMIT_X:g} isn't where the rear legs' sweep ends: measured "
+                   + ("nowhere on the bay's sides" if x is None else f"{x:.2f}, set BATT_REAR_LIMIT_X = {x:.2f}"))
     return out
+
+
+@functools.cache
+def rear_limit_x(resolution: float = 0.005) -> float | None:
+    """Measured, what BATT_REAR_LIMIT_X holds: going rearward from the bay's front (BATT_BAY_FRONT_X) along either
+    side of the pack's path (y = +-(BATT_W / 2 + BATT_CLEAR)), the first x inside the legs' sweep (leg_sweep), the
+    frontmost of the two sides, to `resolution`; None if the sweep never reaches the path's sides."""
+    sweep, half, coarse = leg_sweep(), P.BATT_W / 2 + P.BATT_CLEAR, 0.5
+    found = []
+    for sy in (-1, 1):
+        def inside(x: float) -> bool:
+            return sweep.is_inside(Vector(x, sy * half, 0), 1e-6)
+        x = P.BATT_BAY_FRONT_X
+        while x > P.BODY_REAR_X - _REACH and not inside(x):
+            x -= coarse
+        if not inside(x):
+            continue
+        lo, hi = x, x + coarse                      # lo inside, hi outside
+        while hi - lo > resolution:
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if inside(mid) else (lo, mid)
+        found.append(lo)
+    return max(found) if found else None
 
 
 # --- renders ---

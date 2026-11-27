@@ -21,12 +21,14 @@ ADJACENT_MARGIN = {"walk": 43.5, "low": None, "tall": 43.0}           # deg, whe
 # --- the brief's tests ---
 
 def test_ground_clearance_walking():
-    assert checks.ground_clearance("walk") >= P.GROUND_CLEARANCE_MIN
+    """R50: the clearance is to the lowest point of everything under the body, the coxa brackets' idler arms
+    included, which sit on BODY_FLOOR: exactly GROUND_CLEARANCE_MIN at the walk stance."""
+    assert checks.ground_clearance("walk") >= P.GROUND_CLEARANCE_MIN - 1e-6
+    assert checks.ground_clearance("walk") == pytest.approx(P.WALK_HEIGHT + P.BODY_FLOOR, abs=1e-6)
 
 
 def test_ground_clearance_low_reported():
-    """R8: the lowest torso point may sit above BODY_FLOOR, so the low stance's clearance is the walking one less
-    the drop in height."""
+    """R8: the low stance's clearance is the walking one less the drop in height (the same lowest point)."""
     assert checks.ground_clearance("low") == pytest.approx(
         checks.ground_clearance("walk") - (P.WALK_HEIGHT - P.LOW_HEIGHT), abs=0.5)
 
@@ -128,15 +130,18 @@ def test_nothing_below_body_floor():
     z, label = checks.body_floor()
     assert z >= P.BODY_FLOOR - 1e-6
     assert label.endswith("_coxa_bracket")
-    assert checks.ground_clearance("walk") > P.WALK_HEIGHT + P.BODY_FLOOR
+    assert checks.belly_clearance("walk") > P.WALK_HEIGHT + P.BODY_FLOOR
+    assert checks.belly_clearance("walk") > checks.ground_clearance("walk")
 
 
 def test_ground_clearance_at_each_stance():
-    """The torso's lowest point is the same body point at every stance; the clearance is the stance height plus
-    its z (R8: reported, the walking one hard)."""
+    """The lowest point under the body (and the torso's own) is the same body point at every stance; the clearance is
+    the stance height plus its z (R8: reported, the walking one hard)."""
     z = checks.ground_clearance("walk") - P.WALK_HEIGHT
+    belly = checks.belly_clearance("walk") - P.WALK_HEIGHT
     for name in STANCE_NAMES:
         assert checks.ground_clearance(name) == pytest.approx(STANCES[name].height + z, abs=1e-9)
+        assert checks.belly_clearance(name) == pytest.approx(STANCES[name].height + belly, abs=1e-9)
 
 
 # --- adjacent legs ---
@@ -386,6 +391,13 @@ def test_run_all(monkeypatch, capsys):
     assert not by["ground clearance: low"].hard
     assert not by["arm lidar shadow"].hard
     assert not by["battery travel vs target"].hard
+    for x in (P.BATT_X_MIN, P.BATT_X_MAX):                       # Important 6: hard, the pack out past the rear legs
+        assert by[f"{checks.BATT_PAST_LEGS_ROW}: x {x:g}"].hard
+    assert not by["battery slides out: rear coxa limit"].hard and by["battery slides out: rear coxa limit"].ok
+    assert by["STS3250 rear boss clears the holder arm"].hard   # Minor 6
+    assert not by[checks.STEP_SHAPED_ROW].hard                  # R47: reported
+    assert "offset fallbacks" in by["stiffness: weakest sections"].value   # Minor 8
+    assert "the torso's belly" in by["ground clearance: walk"].value       # R50
     for name in LIFTED:
         assert by[name].hard, name
     for name in STANCE_NAMES:

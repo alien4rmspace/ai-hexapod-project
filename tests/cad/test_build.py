@@ -200,3 +200,57 @@ def test_readme_has_the_bom_markers():
     text = build.README.read_text(encoding="utf-8")
     assert text.count(build.BOM_START) == 1 and text.count(build.BOM_END) == 1
     assert text.index(build.BOM_START) < text.index(build.BOM_END)
+
+
+# --- error containment (Minor 3) and the STEP-trimmed prints (R47) ---
+
+def _boom():
+    raise ValueError("the lidar mast is 3.00 mm tall, too short")
+
+
+def _fine():
+    return [CheckResult("fine", True, "ok", True)]
+
+
+def test_a_gatherer_that_raises_is_a_failing_hard_row(monkeypatch, capsys):
+    """run_all turns a gatherer's exception into a hard FAIL row naming it and the error, runs the rest, and the
+    table still prints; python -m cad.checks and the build exit 1."""
+    monkeypatch.setattr(checks, "CHECKS", [_fine, _boom, _fine])
+    rows = checks.run_all()
+    assert [r.name for r in rows] == ["fine", "checks ran: _boom", "fine"]
+    bad = rows[1]
+    assert bad.hard and not bad.ok and bad.value == "raised ValueError: the lidar mast is 3.00 mm tall, too short"
+    assert checks.main() == 1
+    out = capsys.readouterr().out
+    assert "FAIL  hard  checks ran: _boom" in out and "PASS  hard  fine" in out
+    assert build.main(["--checks-only"]) == 1
+    assert "hard check failed: checks ran: _boom: raised ValueError" in capsys.readouterr().out
+
+
+def test_a_part_that_cannot_be_built_fails_the_build(monkeypatch, capsys, tmp_path):
+    """build_all raising (a parameter no part can be built with) is logged, the checks still run and print, and the
+    build exits 1 and writes nothing."""
+    def no_parts():
+        raise ValueError("the lidar mast is too short")
+    monkeypatch.setattr(build, "build_all", no_parts)
+    monkeypatch.setattr(checks, "CHECKS", [_fine])
+    monkeypatch.setattr(build, "OUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(build, "README", tmp_path / "README.md")
+    assert build.main([]) == 1
+    out = capsys.readouterr().out
+    assert "parts: building failed, ValueError: the lidar mast is too short" in out and "PASS  hard  fine" in out
+    assert not (tmp_path / "out").exists() and not (tmp_path / "README.md").exists()
+
+
+def test_the_build_warns_loudly_without_the_trim_step(monkeypatch, capsys):
+    """R47: a missing STEP that print parts are trimmed to gets a WARNING line naming their print STEPs; none when
+    every such STEP is here."""
+    monkeypatch.setattr(vendor_parts, "step_shaped_prints_missing", lambda: {})
+    build._warn_step_shaped(build._Clock())
+    assert "WARNING" not in capsys.readouterr().out
+    monkeypatch.setattr(vendor_parts, "step_shaped_prints_missing",
+                        lambda: {"sts3215": vendor_parts.STEP_SHAPED_PRINTS["sts3215"]})
+    build._warn_step_shaped(build._Clock())
+    out = capsys.readouterr().out
+    assert "WARNING, print geometry: STS3215_03a.step isn't in cad/vendor/" in out
+    assert "femur_x6.step" in out and "body_top_x1.step" in out and "body_servo_pad_x6.step" in out

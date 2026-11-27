@@ -7,7 +7,9 @@ the knee plate's hub hole meets the arm's plug window) is not stepped over; a sa
 is taken just either side of it and the weaker kept, so no section depends on which side OCCT returns. A section
 counts its skin only (`section_properties`): the section less its inward 2D offset by the link print class's walls x
 PRINT_LINE_W (PRINT_SETTINGS["link"]), so the infill counts for nothing, which errs on the safe side (the spec); where
-the offset fails or leaves nothing inside, the whole section is skin. The leg stands at a stance, the force F
+the offset fails or leaves nothing inside, the whole section face is skin. That fallback is right for a face thinner
+than the skin, not for one whose offset OCCT fails on (then the face's infill counts as skin): `offset_fallbacks`
+counts both kinds, and cad.checks.run_all's "stiffness: weakest sections" row reports them. The leg stands at a stance, the force F
 vertical at the foot's contact point (straight under the foot sphere's centre), and the unit-load method gives the
 foot's vertical deflection
 
@@ -91,21 +93,25 @@ def _moments(face, origin: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarr
     return np.array([area, area * v, float(a @ jc @ a) + area * v * v])
 
 
-def _inside_offset(face, skin: float, origin, a, b) -> np.ndarray | None:
+FAILED, VANISHED = "failed", "vanished"   # why a face's offset fell back to the whole face (_inside_offset)
+
+
+def _inside_offset(face, skin: float, origin, a, b) -> tuple[np.ndarray | None, str]:
     """The moments of what the face's inward 2D offset by `skin` leaves inside (OCCT's offset of all its wires
     together): each closed offset loop as a face, signed by how many other loops hold it (a hole's loop inside the
-    outer one's counts negative). None when the offset fails, leaves nothing or leaves more than the face."""
+    outer one's counts negative), and "". (None, FAILED) when the offset fails or leaves more than the face, (None,
+    VANISHED) when it leaves nothing (the face is thinner than twice the skin)."""
     try:
         mo = BRepOffsetAPI_MakeOffset(face, GeomAbs_Arc)
         mo.Perform(-skin)
         if not mo.IsDone():
-            return None
+            return None, FAILED
         loops = [BRepBuilderAPI_MakeFace(TopoDS.Wire(w), True) for w in _explore(mo.Shape(), TopAbs_WIRE)]
         loops = [m.Face() for m in loops if m.IsDone()]
     except Standard_Failure:
-        return None
+        return None, FAILED
     if not loops:
-        return None
+        return None, VANISHED
     total = np.zeros(3)
     for k, loop in enumerate(loops):
         p = BRep_Tool.Pnt_s(TopoDS.Vertex(_explore(loop, TopAbs_VERTEX)[0]))
@@ -113,7 +119,9 @@ def _inside_offset(face, skin: float, origin, a, b) -> np.ndarray | None:
                     for m, other in enumerate(loops) if m != k)
         total += (-1) ** depth * _moments(loop, origin, a, b)
     face_area = _moments(face, origin, a, b)[0]
-    return total if _AREA_TOL < total[0] < face_area else None
+    if total[0] <= _AREA_TOL:
+        return None, VANISHED
+    return (total, "") if total[0] < face_area else (None, FAILED)
 
 
 def _section_faces(solid: Shape, plane: Plane) -> list:
@@ -126,6 +134,9 @@ def _section_faces(solid: Shape, plane: Plane) -> list:
 class Section(NamedTuple):
     i: float       # mm^4, the second moment about the centroidal axis
     c: float       # mm, the farthest fibre from that axis, square to it in the plane
+    faces: int = 0     # the section's faces
+    failed: int = 0    # of them, faces whose skin offset failed: counted whole as skin
+    vanished: int = 0  # faces the offset left nothing of (thinner than the skin): whole skin, rightly
 
 
 def section_properties(solid: Shape, plane: Plane, axis: Vector, skin_only: bool = True) -> Section:
@@ -142,15 +153,18 @@ def section_properties(solid: Shape, plane: Plane, axis: Vector, skin_only: bool
         raise ValueError(f"no material in the section at {tuple(plane.origin)}")
     skin = P.PRINT_SETTINGS["link"][0] * P.PRINT_LINE_W
     total = np.zeros(3)
+    why = []
     for f in faces:
         m = _moments(f, origin, a, b)
-        inner = _inside_offset(f, skin, origin, a, b) if skin_only else None
+        inner, reason = _inside_offset(f, skin, origin, a, b) if skin_only else (None, "")
+        why.append(reason)
         total += m if inner is None else m - inner
     area, first, second = total
     centre = first / area                                                # along b from the plane's origin
     local = Plane(origin=plane.origin, x_dir=tuple(a), z_dir=tuple(n))  # its y is b
     bb = local.to_local_coords(Compound([Face(f) for f in faces])).bounding_box()
-    return Section(float(second - first * first / area), float(max(bb.max.Y - centre, centre - bb.min.Y)))
+    return Section(float(second - first * first / area), float(max(bb.max.Y - centre, centre - bb.min.Y)),
+                   len(faces), why.count(FAILED), why.count(VANISHED))
 
 
 def section_second_moment(solid: Shape, plane: Plane, axis: Vector, skin_only: bool = True) -> float:
@@ -165,6 +179,9 @@ class Sample(NamedTuple):
     s: float       # mm along the beam from its start
     i: float       # mm^4, the section's second moment
     c: float       # mm, its farthest fibre
+    faces: int = 0     # its section's faces, and of them those whose skin offset failed or vanished (Section)
+    failed: int = 0
+    vanished: int = 0
 
 
 class Station(NamedTuple):
@@ -260,6 +277,24 @@ def compliance(stance: str) -> dict[str, float]:
 def weakest_sections() -> dict[str, Sample]:
     """Each link's weakest section: its sample with the smallest second moment."""
     return {link: min((st.weakest for st in beam), key=lambda x: x.i) for link, beam in link_beams().items()}
+
+
+class Fallbacks(NamedTuple):
+    samples: int    # the link's section samples
+    faces: int      # their section faces
+    failed: int     # faces whose skin offset failed: their infill counted as skin (not conservative)
+    vanished: int   # faces too thin for the offset: counted whole as skin, rightly
+
+
+def offset_fallbacks() -> dict[str, Fallbacks]:
+    """Per link, over every section sample of its beam: how often the skin offset fell back to the whole face
+    (section_properties)."""
+    out = {}
+    for link, beam in link_beams().items():
+        xs = [x for st in beam for x in st.samples]
+        out[link] = Fallbacks(len(xs), sum(x.faces for x in xs), sum(x.failed for x in xs),
+                              sum(x.vanished for x in xs))
+    return out
 
 
 # --- the foot force (R41) ---

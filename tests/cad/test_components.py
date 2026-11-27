@@ -303,3 +303,70 @@ def test_part_registry():
 def test_top_plate_nuts_counted():
     top = body_top.build()
     assert top.nuts == len(top.nut_pockets) == P.ARM_MOUNT_HOLES + len(P.DECK_POSTS)
+
+
+# --- the battery past the rear legs (Important 6) ---
+
+@pytest.mark.parametrize("battery_x", [P.BATT_X_MIN, P.BATT_X_MAX])
+def test_battery_slides_out_past_the_rear_legs(battery_x):
+    """The README's removal: the legs at the walk stance with every coxa at 0, the pack and its XT60 slide out along
+    -x until they are behind the legs' rearmost point, touching no leg solid or bus keep-out."""
+    assert body.rear_legs() == ("LR", "RR")
+    assert body.battery_leg_slide_hits(battery_x) == ()
+
+
+def test_rear_coxa_limit_for_the_battery():
+    """Reported: swung rearward far enough, the rear legs' brackets block the pack's way out (Task 12's reviewer: clear
+    to about 30 deg, not at full yaw). The limit is clear and half a degree past it is not."""
+    top = min(abs(a) for a in P.COXA_RANGE_DEG)
+    assert body.battery_leg_slide_hits(P.BATT_X_MAX, top)                      # blocked at the range's end
+    lim = body.battery_leg_slide_limit(P.BATT_X_MAX)
+    assert lim is not None and 0 < lim < top
+    assert body.battery_leg_slide_hits(P.BATT_X_MAX, lim) == ()
+    assert body.battery_leg_slide_hits(P.BATT_X_MAX, lim + P.ROM_RESOLUTION_DEG)
+
+
+# --- measured values stored as inputs (Important 7) ---
+
+def test_batt_rear_limit_x_is_measured_and_its_row_says_what_to_set(monkeypatch):
+    """BATT_REAR_LIMIT_X is where the legs' sweep reaches the pack's path, within the row's 0.1 mm; set wrong, the row
+    prints the measured value to set."""
+    x = body.rear_limit_x()
+    assert x is not None and abs(x - P.BATT_REAR_LIMIT_X) <= 0.1
+    monkeypatch.setattr(P, "BATT_REAR_LIMIT_X", P.BATT_REAR_LIMIT_X + 5.0)
+    assert any(f"set BATT_REAR_LIMIT_X = {x:.2f}" in h for h in body.battery_travel_problems())
+
+
+def test_component_positions_follow_their_comments(monkeypatch):
+    """The COMPONENT_POS literals whose comments give a rule match it; change what the rule uses (a bigger Jetson,
+    when its STEP arrives) and the placement rows' hint names the values to set."""
+    for (name, i), v in body.component_pos_targets().items():
+        assert P.COMPONENT_POS[name][i] == pytest.approx(v), (name, i)
+    assert body.component_pos_hint() == ""
+    jet = P.VENDOR["jetson"]
+    monkeypatch.setitem(P.VENDOR, "jetson", jet._replace(size=(jet.size[0] + 20.0, jet.size[1], jet.size[2])))
+    hint = body.component_pos_hint()
+    assert f"jetson x {P.DECK_FRONT_X - (jet.size[0] + 20.0) / 2:g} (now {P.COMPONENT_POS['jetson'][0]:g})" in hint
+    assert "buck_jetson x" in hint and "servo_adapter" not in hint
+
+
+def test_lidar_and_knee_rows_say_what_to_set():
+    """The rows guarding LIDAR_SCAN_Z and KNEE_MIN_AT_FEMUR_MIN print the measured value when it no longer holds;
+    LIDAR_SCAN_Z is its rule applied to the legs' measured height today."""
+    from cad import checks
+    legs = body.leg_max_z()
+    assert checks.lidar_scan_z_rule(legs) == pytest.approx(P.LIDAR_SCAN_Z)
+    assert checks.lidar_row(P.LIDAR_SCAN_Z, legs, []).ok
+    low = checks.lidar_row(P.LIDAR_SCAN_Z, legs + 5.0, [])
+    assert not low.ok and f"set LIDAR_SCAN_Z = {checks.lidar_scan_z_rule(legs + 5.0):g}" in low.value
+    assert checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN).ok
+    off = checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN + 1.0)
+    assert not off.ok and f"set KNEE_MIN_AT_FEMUR_MIN = {P.KNEE_MIN_AT_FEMUR_MIN + 1.0:g}" in off.value
+
+
+def test_lidar_mast_too_short_says_what_to_change(monkeypatch):
+    """Minor 3: the mast's error names what to change and offers no option the model hasn't got."""
+    monkeypatch.setattr(body, "lidar_mast_h", lambda: 10.0)
+    with pytest.raises(ValueError, match="raise LIDAR_SCAN_Z") as e:
+        lidar_mast.build.__wrapped__()                  # uncached: the real mast stays as it is
+    assert "seat the lidar on the deck instead" not in str(e.value)

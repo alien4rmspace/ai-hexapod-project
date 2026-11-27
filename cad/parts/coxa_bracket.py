@@ -437,3 +437,15 @@ def case_pad_overlap() -> float:
     """mm^3 of the bracket in the STS3250's housing clearance (housing_clearance_box): the back case-screw pads fill
     the gap behind the housing, never its clearance (under CLEAR_VOL)."""
     return hits(build().solid, housing_clearance_box())
+
+
+def rear_boss_room() -> tuple[float, float, bool]:
+    """The STS3250's rear (idler) boss behind its housing, on the output axis where the holder arm crosses the back:
+    (room, need, modelled). room: the gap the stack leaves between the housing's back and the arm (PITCH_BACK_GAP);
+    need: the boss's idler_boss_h (UNVERIFIED until the STS3250 is measured; taken as proud of the housing's back
+    face) plus the PITCH_AXIAL_GAP running gap; modelled: whether the servo's solid (the placeholder box, or a STEP)
+    reaches past the housing's back at all, so that the fit checks see the boss too."""
+    g = P.STS3250_GEOM
+    s = pitch_stack(g)
+    modelled = vendor_parts.load("sts3250").solid.bounding_box().min.Z < s.back - _EPS
+    return s.back - s.arm_in, g.idler_boss_h + P.PITCH_AXIAL_GAP, modelled

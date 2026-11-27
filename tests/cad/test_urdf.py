@@ -15,7 +15,7 @@ from cad import assembly, body, checks, leg, mass_report, urdf  # noqa: E402
 from cad import params as P  # noqa: E402
 from cad.stances import STANCES  # noqa: E402
 from cad.urdf import COLLISION_TOL, VISUAL_TOL, write_mjcf, write_urdf  # noqa: E402
-from hexapod.cad_props import Inertial, load_mass_properties  # noqa: E402
+from hexapod.cad_props import Inertial  # noqa: E402
 from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, leg_mounts  # noqa: E402
 from hexapod.kinematics import leg_fk, leg_to_body  # noqa: E402
 
@@ -71,7 +71,9 @@ def test_joints_and_limits(model):
 
 
 def test_mass_matches_report(model):
-    assert model.body_mass.sum() == pytest.approx(load_mass_properties().total_mass, abs=1e-6)
+    """The URDF's mass is this CAD's (mass_report.properties), as urdf.check compares it: the committed JSON's equals it
+    only with the vendor STEPs it was written from (a clone without the gitignored STEPs builds boxes)."""
+    assert model.body_mass.sum() == pytest.approx(mass_report.properties().total_mass, abs=1e-6)
 
 
 def test_feet_at_walk_stance(model):
@@ -88,7 +90,7 @@ def test_mjcf_written(urdf_path, mjcf_path, mjcf):
     assert mjcf_path == urdf_path.parent / "hexapod_cad.xml"
     files = {m.get("filename") for m in ET.parse(urdf_path).getroot().iter("mesh")}
     assert mjcf.nu == 0 and mjcf.njnt == 18 and mjcf.nmesh == len(files)
-    assert mjcf.body_mass.sum() == pytest.approx(load_mass_properties().total_mass, rel=1e-5)
+    assert mjcf.body_mass.sum() == pytest.approx(mass_report.properties().total_mass, rel=1e-5)
     excluded = {tuple(sorted(mjcf.body(b).name for b in divmod(int(x), 1 << 16))) for x in mjcf.exclude_signature}
     assert excluded == {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
 
