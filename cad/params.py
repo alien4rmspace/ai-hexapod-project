@@ -511,6 +511,21 @@ LATCH_T = 6.0              # latch paddle thickness along x; its pivot screw's g
 LATCH_W = M3_CLEAR + 2 * MIN_WALL  # = 9.4: paddle width round its pivot hole
 LATCH_UP = 15.0            # the closed paddle's reach above the pack's underside, behind its rear face
 LATCH_CLEAR = 0.5          # the open paddle under the pack's underside
+# Battery holder (4S2P, 26650 cells): two printed end caps hold the cells; the cells' heat-shrink wrap is the pack's skin
+CELL_D = 26.0              # a 26650 cell's diameter, nominal; the bore is CELL_D + FIT_PRESS, a snug push fit. Measure
+                           # the real cells and set this: the envelope row fails when they outgrow the bay
+CELL_L = 65.4              # a 26650 cell's length, nominal: the caps sit on its ends, the lip just past them
+BATT_WRAP_T = 0.2          # the heat-shrink wrap's thickness: the caps stand on the pack's underside this far up
+BATT_CAP_WALL = 1.2        # the cap's wall round the outer bores. Deliberately under MIN_WALL: the cells' own wrap and
+                           # the neighbouring bores carry the load, and the bay has no room for 3 mm either side
+BATT_CAP_WEB = 0.8         # the web between two neighbouring bores (the pitch is the bore plus this)
+BATT_CAP_BORE = 5.5        # the bores' depth along x: how far the cap grips each cell's end
+BATT_CAP_LIP = 1.0         # the lip closing each bore past the cell's end, with a window through it
+BATT_CAP_WINDOW = 20.0     # the window through the lip: shows each cell's end (its terminal and the strip welded on)
+BATT_STRIP_ALLOW = 0.5     # the least the ledge may stand proud of the lip: the nickel strips on the cells' ends need
+                           # this much room before the pack's end face
+BATT_CAP_WIRE_D = 3.0      # the three balance-wire holes through each cap
+BATT_CAP_WIRE_DZ = 8.5     # the wire holes' height above the top row's cell axes
 # Deck: a PETG plate on posts over the top plate, bridging the battery bay
 DECK_T = MIN_WALL          # = 3
 DECK_Z = BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_H + BATT_CLEAR + M3_HEAD_H  # = 66.15: deck underside: the
