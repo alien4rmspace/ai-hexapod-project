@@ -110,18 +110,16 @@ class Simulation:
         return True
 
     def contacts(self, prefix: str = "arm_") -> list[tuple[str, str]]:
-        """The bodies touching now (active contacts), as (body, other body) name pairs, the first named with prefix;
-        each pair once, sorted. The floor's body is "world"."""
+        """The bodies touching now (active contacts), as (body, other body) name pairs, the first named with prefix
+        (both: in name order); each pair once, sorted. The floor's body is "world"."""
         m, d = self.model, self.data
         pairs = set()
         for c in d.contact[:d.ncon]:
             if c.exclude:
                 continue
-            names = tuple(m.body(m.geom_bodyid[g]).name for g in c.geom)
-            for a, b in (names, names[::-1]):
-                if a.startswith(prefix):
-                    pairs.add((a, b))
-                    break
+            a, b = sorted((m.body(m.geom_bodyid[g]).name for g in c.geom), key=lambda n: (not n.startswith(prefix), n))
+            if a.startswith(prefix):
+                pairs.add((a, b))
         return sorted(pairs)
 
     # --- state ----------------------------------------------------------------

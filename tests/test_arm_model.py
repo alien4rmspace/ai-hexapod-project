@@ -22,6 +22,9 @@ needs_meshes = pytest.mark.skipif(not so101.assets_present(),
 ITEM_XY = (0.30, 0.0)                  # m: the pick zone's centre, on the ground ahead of the robot
 UPRIGHT_OPEN = np.array([0.0, -math.pi / 2, 0.0, 0.0, 0.0, 1.0])   # the arm straight up, the jaws open wider than
                                        # the item: an item put at the grasp point touches only the fixed jaw's face
+FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)      # cad.arm's self-contact pose: the wrist in the shoulder servo
+REACH_LF_KNEE_DEG = (-40.0, 50.0, 0.0, 0.0, 0.0, 0.0)  # the arm swung left and down: its wrist on the LF knee
+LEGS = ("LF", "LM", "LR", "RF", "RM", "RR")
 
 
 def _run(sim, seconds):
@@ -112,7 +115,55 @@ def test_arm_contacts_excluded():
     assert frozenset(("arm_base", "arm_shoulder")) in pairs
     chain = ["arm_base"] + [f"arm_{l.name}" for l in so101.links() if l.parent is not None]
     assert {frozenset(p) for p in zip(chain, chain[1:])} <= pairs
-    assert not any(b.startswith(("LF", "LM", "LR", "RF", "RM", "RR")) for p in pairs for b in p)
+    assert not any(b.startswith(LEGS) for p in pairs for b in p)
+
+
+def test_payload_block_left_out_of_the_arm():
+    """The CAD-mode payload block rests on the torso box's top, where the stowed arm stands (its upper arm 45 mm deep in
+    it): a notional mass like the torso box, so it's left out of the arm's contacts too."""
+    sim = Simulation(RobotConfig(payload_mass=1.0))
+    _run(sim, 0.5)
+    assert sim.contacts("arm_") == []
+    assert np.degrees(np.abs(_arm_q(sim) - harm.stow_pose())).max() <= 2.0
+
+
+def test_arm_collision_class():
+    """The arm's geoms touch the legs, each other, the floor and the item (MuJoCo: either geom's contype against the
+    other's conaffinity); the legs still never touch each other."""
+    m = load_model(RobotConfig(arm_item=ITEM_XY))
+
+    def touch(g1, g2):
+        return bool(m.geom_contype[g1] & m.geom_conaffinity[g2] or m.geom_contype[g2] & m.geom_conaffinity[g1])
+
+    solid = [g for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g]]
+    arm = [g for g in solid if m.body(m.geom_bodyid[g]).name.startswith("arm_")]
+    legs = [g for g in solid if m.body(m.geom_bodyid[g]).name.startswith(LEGS)]
+    assert len(arm) == 1 + sum(len(v) for v in P.ARM_COLLISION.values())     # the base's box and the primitives
+    assert all(touch(a, leg) for a in arm for leg in legs) and all(touch(a, b) for a in arm for b in arm)
+    assert all(touch(a, m.geom("floor").id) and touch(a, m.geom("item").id) for a in arm)
+    assert not any(touch(a, b) for a in legs for b in legs)
+
+
+def _posed(q_deg):
+    """The default robot at the stand keyframe with its arm's joints at q_deg, the contacts found (no step taken)."""
+    sim = Simulation()
+    for joint, q in zip(harm.ARM_JOINTS, np.radians(q_deg)):
+        sim.data.joint(f"arm_{joint}").qpos = q
+    mujoco.mj_forward(sim.model, sim.data)
+    return sim
+
+
+def test_arm_touching_itself_is_seen():
+    pairs = _posed(FOLDED_DEG).contacts("arm_")
+    assert ("arm_shoulder", "arm_wrist") in pairs and ("arm_gripper", "arm_shoulder") in pairs
+    chain = ["arm_base"] + [f"arm_{l.name}" for l in so101.links() if l.parent is not None]
+    assert not any(tuple(sorted(p)) in pairs for p in zip(chain, chain[1:]))   # neighbours: left out
+
+
+def test_arm_touching_a_leg_is_seen():
+    pairs = _posed(REACH_LF_KNEE_DEG).contacts("arm_")
+    assert ("arm_wrist", "LF_femur") in pairs
+    assert all(other.startswith("LF_") for _, other in pairs)
 
 
 def test_stand_keyframe_holds_the_stow():
@@ -155,7 +206,7 @@ def test_model_builds_without_meshes(monkeypatch):
     arm = {m.body(f"arm_{l}").id for l in P.ARM_COLLISION}
     prims = [g for g in range(m.ngeom) if m.geom_bodyid[g] in arm]
     assert len(prims) == sum(len(v) for v in P.ARM_COLLISION.values())
-    assert all(m.geom_group[g] == 0 and (m.geom_contype[g], m.geom_conaffinity[g]) == (1, 2) for g in prims)
+    assert all(m.geom_group[g] == 0 and (m.geom_contype[g], m.geom_conaffinity[g]) == (5, 7) for g in prims)
 
 
 def test_capsule_primitives(monkeypatch):
@@ -180,7 +231,7 @@ def test_meshes_are_the_arms_visuals():
     assert all(m.geom_group[g] == 2 and m.geom_contype[g] == m.geom_conaffinity[g] == 0 for g in meshes)
     prims = [g for g in geoms if g not in meshes]               # still the collision shapes, hidden
     assert len(prims) == sum(len(v) for v in P.ARM_COLLISION.values())
-    assert all(m.geom_group[g] == 3 and (m.geom_contype[g], m.geom_conaffinity[g]) == (1, 2) for g in prims)
+    assert all(m.geom_group[g] == 3 and (m.geom_contype[g], m.geom_conaffinity[g]) == (5, 7) for g in prims)
 
 
 # --- the item and the grasp ---

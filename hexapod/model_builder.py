@@ -33,11 +33,14 @@ from .kinematics import leg_ik
 TERRAINS = ("flat", "bumpy")
 SPAWN_CLEARANCE = 0.005  # torso spawns this far above its standing height
 
-# Robot geoms touch the floor and the item, never each other; the item touches everything.
+# Robot geoms touch the floor and the item, never each other; the item touches everything. The arm's touch the legs,
+# each other, the floor and the item (5 & 7, 1 & 7, 5 & 1, 3 & 7), so the sim sees the arm hit the robot or itself
+# (spec D6, D7, D9); <exclude>s leave out the torso, the payload and each arm link's neighbour (_add_arm_contacts).
 _ROBOT_COLLISION = {"contype": "1", "conaffinity": "2"}
 _FLOOR_COLLISION = {"contype": "2", "conaffinity": "1"}
 _NO_COLLISION = {"contype": "0", "conaffinity": "0"}
 _ITEM_COLLISION = {"contype": "3", "conaffinity": "3"}
+_ARM_COLLISION = {"contype": "5", "conaffinity": "7"}
 
 _BODY_RGBA = "0.25 0.27 0.30 1"
 _SERVO_RGBA = "0.08 0.08 0.08 1"
@@ -194,8 +197,8 @@ def _arm_base_box(cfg: RobotConfig) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _add_arm_primitive(body: ET.Element, shape: tuple, group: str) -> None:
-    """One ARM_COLLISION shape (mm, in its link's frame) in the robot's collision class."""
-    style = dict(group=group, rgba=_ARM_RGBA, **_ROBOT_COLLISION)
+    """One ARM_COLLISION shape (mm, in its link's frame) in the arm's collision class."""
+    style = dict(group=group, rgba=_ARM_RGBA, **_ARM_COLLISION)
     if shape[0] == "box":
         _, half, pos, quat = shape
         ET.SubElement(body, "geom", type="box", size=_fmt(*np.divide(half, _MM)), pos=_fmt(*np.divide(pos, _MM)),
@@ -222,7 +225,7 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
     else:  # estimate mode: the box carries ARM_BASE_EST_G
         mass = {"mass": _fmt(P.ARM_BASE_EST_G / 1000)}
     ET.SubElement(base, "geom", name="arm_base", type="box", size=_fmt(*half), pos=_fmt(*(centre - mount)),
-                  rgba=_BODY_RGBA, **mass, **_ROBOT_COLLISION)
+                  rgba=_BODY_RGBA, **mass, **_ARM_COLLISION)
 
     meshes = so101.assets_present()
     limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))  # the pan clipped to ARM_PAN_RANGE_DEG
@@ -256,13 +259,15 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
                   rgba="1 0 1 1")
 
 
-def _add_arm_contacts(root: ET.Element) -> None:
+def _add_arm_contacts(root: ET.Element, cfg: RobotConfig) -> None:
     """Contacts left out (spec D9): the torso (a crude ground shape; the CAD checks the arm's clearance to the body)
-    with every arm body, and each arm body with its parent (the arm base with the shoulder too). The robot class never
-    touches itself anyway: these keep holding if the arm's class changes."""
+    and the payload block (a notional mass on top, where the stowed arm stands) with every arm body, and each arm body
+    with its parent (the arm base with the shoulder too: neighbours' primitives overlap at their joints). Every other
+    arm-arm and arm-leg pair collides (_ARM_COLLISION)."""
     contact = ET.SubElement(root, "contact")
     for link in so101.links():
-        ET.SubElement(contact, "exclude", body1="torso", body2=f"arm_{link.name}")
+        for body in ("torso", "payload") if cfg.payload_mass > 0 else ("torso",):
+            ET.SubElement(contact, "exclude", body1=body, body2=f"arm_{link.name}")
     for link in _arm_links():
         ET.SubElement(contact, "exclude", body1=f"arm_{link.parent}", body2=f"arm_{link.name}")
 
@@ -340,7 +345,7 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
         _add_leg(torso, cfg, mount, i)
     if cfg.arm:
         _add_arm(torso, cfg)
-        _add_arm_contacts(root)
+        _add_arm_contacts(root, cfg)
     if cfg.arm_item is not None:
         _add_item(world, root, cfg)
 
