@@ -1,0 +1,92 @@
+"""cad.arm_screen, the stow screen's vectorised kernel (spec D5): its forward kinematics and statics pinned to
+hexapod.arm on random poses within the joint ranges (a fixed seed), its boxes to ARM_COLLISION, and its
+separating-axis test and self pairs on cases worked by hand. No STEP needed."""
+import math
+
+import numpy as np
+import pytest
+
+from cad import arm_screen
+from cad import params as P
+from hexapod import arm as harm
+
+SEED = 20261202
+
+
+def _poses(n: int = 200) -> np.ndarray:
+    """n poses (rad) drawn evenly within hexapod.arm.joint_limits(), the gripper's too."""
+    lim = harm.joint_limits()
+    return lim[:, 0] + np.random.default_rng(SEED).random((n, len(harm.ARM_JOINTS))) * (lim[:, 1] - lim[:, 0])
+
+
+def test_fk_is_hexapod_arms():
+    q = _poses()
+    frames = arm_screen.link_transforms_many(q)
+    for k, row in enumerate(q):
+        for link, t in harm.link_transforms(row).items():
+            assert np.abs(frames[link][k] - t).max() <= 1e-9, (link, row)
+
+
+def test_statics_are_hexapod_arms():
+    q = _poses()
+    tau = arm_screen.holding_torques_many(arm_screen.link_transforms_many(q))
+    for k, row in enumerate(q):
+        assert np.abs(tau[k] - harm.holding_torques(row)).max() <= 1e-9, row
+
+
+def test_com_z_is_the_links():
+    """The turning links' CoM height: their official inertials where hexapod.arm puts them."""
+    q = _poses(20)
+    z = arm_screen.com_z_many(arm_screen.link_transforms_many(q))
+    links = [l for l, _, j in harm._chain() if j is not None]
+    for k, row in enumerate(q):
+        f = harm.link_transforms(row)
+        want = sum(l.inertial.mass * (f[l.name][:3, :3] @ np.array(l.inertial.com) + f[l.name][:3, 3])[2]
+                   for l in links) / sum(l.inertial.mass for l in links)
+        assert z[k] == pytest.approx(want, abs=1e-12)
+
+
+def test_boxes_are_arm_collision_placed():
+    """Every ARM_COLLISION box, its corners where its link's frame (hexapod.arm, mm) puts them."""
+    boxes = arm_screen.collision_boxes()
+    assert [(link, tuple(c), tuple(h)) for link, c, h in boxes] == [
+        (link, tuple(c), tuple(h)) for link, prims in P.ARM_COLLISION.items() for _, h, c, _ in prims]
+    q = _poses(5)
+    c, ax, corners = arm_screen.placed_boxes(arm_screen.link_transforms_many(q))
+    for k, row in enumerate(q):
+        f = harm.link_transforms(row)
+        for b, (link, centre, half) in enumerate(boxes):
+            r, p = f[link][:3, :3], f[link][:3, 3] * 1000
+            assert c[k, b] == pytest.approx(r @ centre + p, abs=1e-9)
+            assert ax[k, b] == pytest.approx(r, abs=1e-12)
+            want = np.array([r @ (centre + s * half) + p for s in arm_screen.CORNER_SIGNS])
+            assert np.abs(corners[k, b] - want).max() <= 1e-9
+
+
+def test_obb_apart_by_hand():
+    """Two unit cubes (half size 0.5), 3 apart centre to centre along x: a 2 mm gap. Apart with a margin under 2, not
+    over it; the second turned 45 deg about z reaches 0.5 sqrt(2) along x, so its gap is 2.5 - 0.5 sqrt(2)."""
+    eye, half = np.eye(3), np.full(3, 0.5)
+    a, b = np.zeros(3), np.array([3.0, 0.0, 0.0])
+    assert arm_screen.obb_apart(a, eye, half, b, eye, half, 1.99)
+    assert not arm_screen.obb_apart(a, eye, half, b, eye, half, 2.01)
+    c, s = math.cos(math.pi / 4), math.sin(math.pi / 4)
+    turned = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    gap = 2.5 - 0.5 * math.sqrt(2)
+    assert arm_screen.obb_apart(a, eye, half, b, turned, half, gap - 1e-6)
+    assert not arm_screen.obb_apart(a, eye, half, b, turned, half, gap + 1e-6)
+    assert not arm_screen.obb_apart(a, eye, half, a + 0.2, turned, half, 0.0)        # overlapping
+
+
+def test_self_pairs_skip_links_that_share_a_joint():
+    """The self pairs are every pair of boxes on two links that share no joint (neither is the other's parent), each
+    once."""
+    links = [b[0] for b in arm_screen.collision_boxes()]
+    parent = {l.name: l.parent for l, _, _ in harm._chain()}
+    pi, pj = arm_screen.self_pairs()
+    got = {(int(i), int(j)) for i, j in zip(pi, pj)}
+    want = {(i, j) for i in range(len(links)) for j in range(i + 1, len(links))
+            if links[i] != links[j] and parent[links[i]] != links[j] and parent[links[j]] != links[i]}
+    assert got == want and len(got) == len(pi)
+    assert ("upper_arm", "wrist") in {(links[i], links[j]) for i, j in got}
+    assert not any({links[i], links[j]} == {"upper_arm", "lower_arm"} for i, j in got)

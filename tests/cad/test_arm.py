@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from build123d import Align, Box, Compound, Location
 
-from cad import arm, assembly, checks, mass_report, so101
+from cad import arm, arm_screen, assembly, checks, mass_report, so101
 from cad import params as P
 from hexapod import arm as harm
 from hexapod.cad_props import load_mass_properties
@@ -16,6 +16,8 @@ from hexapod.config import STS3215
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
 
 SUSTAINED = STS3215.sustained_fraction * STS3215.stall_torque
+FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)   # the forearm folded back over the upper arm, the wrist flexed down:
+                                                # the wrist meets the shoulder-lift servo (links that share no joint)
 
 
 def _solids(q_deg):
@@ -76,10 +78,44 @@ def test_closed_end_of_the_gripper_range():
 
 @needs_steps
 def test_stow_report_is_not_blind():
-    """The upper arm laid back over the Jetson meets it, and the arm folded onto itself meets itself."""
+    """The upper arm laid back over the Jetson meets it."""
     back = arm.stow_report((0.0, -100.0, 0.0, 0.0, 0.0, -10.0))
     assert back.collisions and any("jetson" in c.b for c in back.collisions), back
     assert not arm.sweep_clears(back, P.ARM_STOW_CLEAR)
+
+
+def _self_hits(report) -> list:
+    """The report's collisions between two of the arm's own STEP solids ("<link> <mesh>")."""
+    names = {f"{link} {mesh}" for link, items in arm.link_solids().items() for mesh, _ in items}
+    return [c for c in report.collisions if c.a in names and c.b in names]
+
+
+@needs_steps
+def test_self_contact_is_caught():
+    """At FOLDED (inside the joint ranges) the wrist's solids meet the shoulder-lift servo's: stow_report and
+    pick_sweep both report a collision between two arm solids, every such collision between links that share no
+    joint, the shoulder and the wrist among them."""
+    lim = np.degrees(harm.joint_limits())
+    assert all(lo <= v <= hi for v, (lo, hi) in zip(FOLDED, lim))
+    for r in (arm.stow_report(FOLDED), arm.pick_sweep([np.radians(FOLDED)])):
+        hits = _self_hits(r)
+        assert hits, r
+        links = [(c.a.split(" ")[0], c.b.split(" ")[0]) for c in hits]
+        assert all(not arm._adjacent(a, b) for a, b in links), links
+        assert any({a, b} == {"shoulder", "wrist"} for a, b in links), links
+
+
+def test_screen_drops_self_contact():
+    """FOLDED is on the stow screen's grid. The screen's self test (cad.arm_screen.self_clear, the ARM_COLLISION boxes
+    of links that share no joint) fails it, its boxes overlapping, not only nearer than ARM_STOW_CLEAR; and
+    stow_screen's result leaves it out."""
+    c, ax, _ = arm_screen.placed_boxes(arm_screen.link_transforms_many(np.radians([FOLDED])))
+    assert not arm_screen.self_clear(c, ax, P.ARM_STOW_CLEAR)[0]
+    assert not arm_screen.self_clear(c, ax, 0.0)[0]
+    lift, elbow, flex = arm.stow_grid()
+    assert FOLDED[1] in lift and FOLDED[2] in elbow and FOLDED[3] in flex and FOLDED[4] in arm.STOW_ROLLS_DEG
+    assert (FOLDED[0], FOLDED[5]) == (arm.STOW_PAN_DEG, arm.closed_gripper_deg())
+    assert FOLDED not in {q for _, q in arm.stow_screen()}
 
 
 def test_stow_screen_keeps_the_stow():
@@ -266,13 +302,16 @@ def test_mass_report_uses_the_real_arm():
 
 
 def test_json_has_arm_base():
+    """The committed JSON has the arm base and its box (R-B); its total_mass is its torso and six legs, without the
+    arm (R-C), from its own numbers (a clone without the vendor STEPs computes other link masses: the datasheet
+    boxes). The arm base's mass doesn't hang on a STEP (printed parts, and the pan servo's VENDOR mass whatever its
+    solid), so it matches this CAD's."""
     mp = load_mass_properties()
     assert mp.arm_base is not None and mp.arm_base.mass > 0
     assert mp.arm_base_box_center is not None and mp.arm_base_box_half is not None
-    props = mass_report.properties()
-    assert mp.arm_base.mass == pytest.approx(props.arm_base.mass, rel=1e-6)
-    assert mp.total_mass == pytest.approx(props.torso.mass + 6 * (props.coxa.mass + props.femur.mass
-                                                                  + props.tibia.mass), rel=1e-9)   # without the arm
+    assert mp.total_mass == pytest.approx(mp.torso.mass + 6 * (mp.coxa.mass + mp.femur.mass + mp.tibia.mass),
+                                          rel=1e-9)
+    assert mp.arm_base.mass == pytest.approx(mass_report.properties().arm_base.mass, rel=1e-6)
 
 
 # --- the rows ---

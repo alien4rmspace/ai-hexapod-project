@@ -38,8 +38,8 @@ held to the base (the shoulder sweep is). Joint angles are in degrees but where 
   at every coxa angle, itself; ARM_STOW_CLEAR), `stow_box_problems` (above the top plate, behind the front feet,
   within ARM_STOW_HALF_Y), `stow_torque` (ARM_STOW_TORQUE_FRAC of the sustained torque). `stow_search` measures
   ARM_STOW_DEG: a grid (STOW_STEP_DEG on the lift, elbow and wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper
-  closed) screened on the ARM_COLLISION boxes (`stow_screen`), then the exact rules on the solids in order of the
-  smallest lidar shadow (within STOW_SHADOW_TOL_DEG) and the lowest CoM.
+  closed) screened on the ARM_COLLISION boxes (`stow_screen`, its vectorised kernel in cad.arm_screen), then the
+  exact rules on the solids in order of the smallest lidar shadow (within STOW_SHADOW_TOL_DEG) and the lowest CoM.
 - The lidar's shadow (D4): `lidar_shadow_deg`, the azimuth span the solids cut within LIDAR_SHADOW_SLAB of
   LIDAR_SCAN_Z seen from LIDAR_XY, from their tessellations (`shadow_intervals`, each solid's span).
 - The pick (D6): `pick_poses` (solve_ik at each pick target), `pick_clearance_report` (the robot at the walk stance,
@@ -52,7 +52,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import itertools
 import math
 from typing import TYPE_CHECKING, NamedTuple, Sequence
 
@@ -60,7 +59,7 @@ import numpy as np
 from build123d import Align, Box, Compound, Cylinder, GeomType, Location, Part, Plane, Shape, Vector
 
 from cad import params as P
-from cad import so101, vendor_parts
+from cad import arm_screen, so101, vendor_parts
 from hexapod import arm as shared
 
 if TYPE_CHECKING:
@@ -581,7 +580,9 @@ def plug_sweep(pan_z: float | None = None, range_deg: float | None = None) -> Pl
 STOW_STEP_DEG = 5.0                  # the stow search's grid step on the lift, the elbow and the wrist flex (spec D5)
 STOW_ROLLS_DEG = (-90.0, 0.0, 90.0)  # the wrist roll angles it tries
 STOW_PAN_DEG = 0.0                   # the stowed pan: straight ahead
-STOW_SHADOW_TOL_DEG = 0.5            # lidar shadows within this of the smallest count as equal: the lowest CoM wins
+STOW_SHADOW_TOL_DEG = 0.5            # lidar shadows within this of the smallest count as equal, then the lowest
+                                     # CoM wins (spec D5): every passing pose blocks 18.3 to 19.9 deg, because
+                                     # the shoulder servo is in the scan plane in all of them
 SHADOW_TESS = (0.1, 0.1)             # the shadow's tessellation: mm off the surface, rad between facets
 GROUND_SLAB = (2000.0, 10.0)         # mm: the pick sweep's ground, a slab this wide and thick (not a part dimension)
 JAW_MESHES = ("wrist_roll_follower_so101_v1", "moving_jaw_so101_v1")   # the gripper's two jaws (fixed, moving)
@@ -772,110 +773,20 @@ def stow_passes(q_deg: Sequence[float]) -> bool:
             and sweep_clears(stow_report(q_deg, P.ARM_STOW_CLEAR), P.ARM_STOW_CLEAR))
 
 
-# --- the stow search's screen: the ARM_COLLISION boxes, vectorised over a grid of poses ---
-
-_SIGNS = np.array(list(itertools.product((-1.0, 1.0), repeat=3)))      # a box's corners, in half-sizes
-
-
-def _turns(axis: Sequence[float], q: np.ndarray) -> np.ndarray:
-    """Turns by each angle of q (rad) about axis, (n, 4, 4) (hexapod.arm._turn, many at once)."""
-    k = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
-    cross = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
-    t = np.broadcast_to(np.eye(4), q.shape + (4, 4)).copy()
-    t[..., :3, :3] = (np.eye(3) + np.sin(q)[..., None, None] * cross
-                      + (1 - np.cos(q))[..., None, None] * (cross @ cross))
-    return t
-
-
-def _fk_many(q_rad: np.ndarray) -> dict[str, np.ndarray]:
-    """hexapod.arm.link_transforms for each row of q_rad (n, 6): per link (n, 4, 4), m."""
-    out: dict[str, np.ndarray] = {}
-    for link, fixed, j in shared._chain():
-        t = (np.broadcast_to(shared.mount_transform(), (len(q_rad), 4, 4)) if link.parent is None
-             else out[link.parent]) @ fixed
-        out[link.name] = t if j is None else t @ _turns(link.axis, q_rad[:, j])
-    return out
-
-
-def _torques_many(frames: dict[str, np.ndarray]) -> np.ndarray:
-    """hexapod.arm.holding_torques (no item) for each pose of frames: (n, 6), N*m."""
-    loads = {l.name: (l.inertial.mass, np.einsum("nij,j->ni", frames[l.name][:, :3, :3], np.asarray(l.inertial.com))
-                      + frames[l.name][:, :3, 3]) for l, _, _ in shared._chain()}
-    tau = np.zeros((len(next(iter(frames.values()))), len(shared.ARM_JOINTS)))
-    for link, _, j in shared._chain():
-        if j is None:
-            continue
-        f = frames[link.name]
-        axis, anchor = f[:, :3, :3] @ np.asarray(link.axis, dtype=float), f[:, :3, 3]
-        for name in shared._subtrees()[link.name]:
-            m, c = loads[name]
-            tau[:, j] += m * shared.GRAVITY * np.cross(axis, c - anchor)[:, 2]
-    return tau
-
-
-def _com_z_many(frames: dict[str, np.ndarray]) -> np.ndarray:
-    """The turning links' CoM height (mm, torso frame) for each pose of frames (the official inertials)."""
-    total, s = 0.0, 0.0
-    for l, _, j in shared._chain():
-        if j is None:
-            continue
-        f = frames[l.name]
-        s = s + l.inertial.mass * (f[:, 2, :3] @ np.asarray(l.inertial.com) + f[:, 2, 3])
-        total += l.inertial.mass
-    return s / total * MM
-
-
-@functools.cache
-def _screen_boxes() -> tuple[tuple[str, np.ndarray, np.ndarray], ...]:
-    """(link, centre, half sizes) of each ARM_COLLISION box, mm in its link's frame (every one square to it)."""
-    out = []
-    for link, prims in P.ARM_COLLISION.items():
-        for kind, half, centre, quat in prims:
-            if kind != "box" or tuple(quat) != (1.0, 0.0, 0.0, 0.0):
-                raise ValueError(f"{link}: the stow screen takes boxes square to their link, not {kind} {quat}")
-            out.append((link, np.asarray(centre, dtype=float), np.asarray(half, dtype=float)))
-    return tuple(out)
-
-
-def _placed_boxes(frames: dict[str, np.ndarray]):
-    """The ARM_COLLISION boxes at each pose: centres (n, b, 3), axes as columns (n, b, 3, 3), corners (n, b, 8, 3)."""
-    cs, axes, corners = [], [], []
-    for link, centre, half in _screen_boxes():
-        r, p = frames[link][:, :3, :3], frames[link][:, :3, 3] * MM
-        cs.append(np.einsum("nij,j->ni", r, centre) + p)
-        axes.append(r)
-        corners.append(np.einsum("nij,kj->nki", r, _SIGNS * half + centre) + p[:, None, :])
-    return np.stack(cs, 1), np.stack(axes, 1), np.stack(corners, 1)
-
-
-def _sat_apart(ca, ra, ha, cb, rb, hb, margin: float) -> np.ndarray:
-    """Whether oriented boxes (centres, axes as columns, half sizes; broadcast) lie more than margin apart along one
-    of the 15 separating axes."""
-    t = cb - ca
-    axes = [ra[..., :, k] for k in range(3)] + [rb[..., :, k] for k in range(3)]
-    axes += [np.cross(ra[..., :, k], rb[..., :, m]) for k in range(3) for m in range(3)]
-    apart = np.zeros(t.shape[:-1], dtype=bool)
-    for a in axes:
-        n = np.linalg.norm(a, axis=-1)
-        r_a = (ha * np.abs(np.einsum("...ik,...i->...k", ra, a))).sum(-1)
-        r_b = (hb * np.abs(np.einsum("...ik,...i->...k", rb, a))).sum(-1)
-        apart |= (n > 1e-6) & (np.abs((t * a).sum(-1)) > r_a + r_b + margin * n)
-    return apart
-
+# --- the stow search's screen: the ARM_COLLISION boxes over a grid of poses (the kernel: cad.arm_screen) ---
 
 _LOCAL_OBB: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 
 
 def _item_obb(item) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """A sweep item's whole-shape oriented box placed: centre, axes as columns, half sizes."""
+    """A sweep item's whole-shape oriented box placed: centre, axes as columns, half sizes (cad.checks._obb in its
+    shape's frame, once per shape)."""
     from cad import checks
     key = id(item.prep)
     if key not in _LOCAL_OBB:
         c, axes, h = checks._obb(item.prep.topo)
-        _LOCAL_OBB[key] = (np.asarray(c), np.asarray(axes).T, np.asarray(h))
-    c, a, h = _LOCAL_OBB[key]
-    r, t = item.m[:, :3], item.m[:, 3]
-    return r @ c + t, r @ a, h
+        _LOCAL_OBB[key] = (np.asarray(c), np.asarray(axes), np.asarray(h))
+    return arm_screen.place_obb(*_LOCAL_OBB[key], item.m)
 
 
 @functools.cache
@@ -891,7 +802,7 @@ def _screen_obstacles():
             np.array([o[0] for o in obbs]), np.array([o[1] for o in obbs]), np.array([o[2] for o in obbs]))
 
 
-def _stow_grid() -> tuple[np.ndarray, ...]:
+def stow_grid() -> tuple[np.ndarray, ...]:
     """The search's angles (deg): the lift, the elbow and the wrist flex every STOW_STEP_DEG over their ranges."""
     lim = np.degrees(shared.joint_limits())
     return tuple(np.arange(math.ceil(lo / STOW_STEP_DEG - 1e-9), math.floor(hi / STOW_STEP_DEG + 1e-9) + 1)
@@ -903,30 +814,26 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     """The stow search's cheap screen (spec D5): (CoM z in mm, q in deg) of each grid pose whose ARM_COLLISION boxes
     (each round its link's meshes) keep D5's box, need at most ARM_STOW_TORQUE_FRAC of the sustained torque (exact:
     the statics need no solids) and come no nearer than ARM_STOW_CLEAR to the robot's items (their oriented boxes) or
-    to each other (links that don't share a joint), by the separating axes. The boxes hold the solids, so a pose it
-    keeps may still fail the exact rules (stow_passes), and one it drops breaks them or comes within the boxes' slack
-    of breaking them. The pan at STOW_PAN_DEG, the gripper closed, the wrist roll at
+    to each other (cad.arm_screen.self_clear: links that don't share a joint), by the separating axes. The boxes hold
+    the solids, so a pose it keeps may still fail the exact rules (stow_passes), and one it drops breaks them or comes
+    within the boxes' slack of breaking them. The pan at STOW_PAN_DEG, the gripper closed, the wrist roll at
     STOW_ROLLS_DEG; the shoulder's boxes aren't held to the robot (they don't move: the exact report has them). Sorted
     by the CoM's height."""
-    lift, elbow, flex = _stow_grid()
+    lift, elbow, flex = stow_grid()
     clear, front, limit = P.ARM_STOW_CLEAR, stow_front_x(), stow_torque_limit()
     olo, ohi, oc, oa, oh = _screen_obstacles()
-    boxes = _screen_boxes()
-    halves = np.array([h for _, _, h in boxes])
-    pairs = [(i, j) for i in range(len(boxes)) for j in range(i + 1, len(boxes))
-             if not _adjacent(boxes[i][0], boxes[j][0])]
-    pi, pj = np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs])
+    boxes = arm_screen.collision_boxes()
     e, w, r = np.meshgrid(elbow, flex, np.array(STOW_ROLLS_DEG), indexing="ij")
     rest = np.stack([e.ravel(), w.ravel(), r.ravel()], 1)
     out = []
     for a in lift:
         q = np.zeros((len(rest), len(shared.ARM_JOINTS)))
         q[:, 0], q[:, 1], q[:, 2:5], q[:, 5] = STOW_PAN_DEG, a, rest, closed_gripper_deg()
-        frames = _fk_many(np.radians(q))
-        c, ax, corners = _placed_boxes(frames)
+        frames = arm_screen.link_transforms_many(np.radians(q))
+        c, ax, corners = arm_screen.placed_boxes(frames)
         ok = ((corners[..., 2].min((1, 2)) >= P.BODY_TOP_Z) & (corners[..., 0].max((1, 2)) <= front)
               & (np.abs(corners[..., 1]).max((1, 2)) <= P.ARM_STOW_HALF_Y))
-        ok &= np.abs(_torques_many(frames)).max(1) <= limit
+        ok &= np.abs(arm_screen.holding_torques_many(frames)).max(1) <= limit
         idx = np.flatnonzero(ok)
         if not len(idx):
             continue
@@ -939,13 +846,12 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
             near = np.argwhere(np.sqrt((d * d).sum(-1)) <= clear)
             if len(near):
                 p, o = near[:, 0], near[:, 1]
-                good[p[~_sat_apart(c[idx[p], b], ax[idx[p], b], half, oc[o], oa[o], oh[o], clear)]] = False
+                good[p[~arm_screen.obb_apart(c[idx[p], b], ax[idx[p], b], half, oc[o], oa[o], oh[o], clear)]] = False
         idx = idx[good]
         if not len(idx):
             continue
-        apart = _sat_apart(c[idx][:, pi], ax[idx][:, pi], halves[pi], c[idx][:, pj], ax[idx][:, pj], halves[pj], clear)
-        idx = idx[apart.all(1)]
-        z = _com_z_many({k: v[idx] for k, v in frames.items()})
+        idx = idx[arm_screen.self_clear(c[idx], ax[idx], clear)]
+        z = arm_screen.com_z_many({k: v[idx] for k, v in frames.items()}) * MM
         out += [(float(z[k]), tuple(float(v) for v in q[i])) for k, i in enumerate(idx)]
     return tuple(sorted(out))
 
@@ -990,7 +896,7 @@ def _shadow_meshes() -> dict[str, tuple[tuple[str, np.ndarray, np.ndarray, np.nd
             verts, tris = copy.deepcopy(s).tessellate(*SHADOW_TESS)
             v, t = np.array([(p.X, p.Y, p.Z) for p in verts]), np.array(tris)
             e = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [0, 2]]]), axis=1), axis=0)
-            rows.append((mesh, v, e, _SIGNS * (v.max(0) - v.min(0)) / 2 + (v.max(0) + v.min(0)) / 2))
+            rows.append((mesh, v, e, arm_screen.CORNER_SIGNS * (v.max(0) - v.min(0)) / 2 + (v.max(0) + v.min(0)) / 2))
         out[link] = tuple(rows)
     return out
 
