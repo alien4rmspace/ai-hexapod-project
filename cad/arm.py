@@ -2,9 +2,10 @@
 
 Frames. The official model's `base` frame is level with +x the arm's direction at pan 0, so `mount_location` places
 it in the torso frame by a translation only: the `shoulder` frame (the pan output, on the pan STS3215's horn face, its
-z axis down along the pan axis) lands at (ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z), `pan_output`. The model is in
-metres; every Location here is in mm. A link's STEP solids sit in its frame by the official mesh poses (each STEP
-shares its mesh's frame: test_step_alignment_matches_meshes measures it), so nothing is placed by hand.
+z axis down along the pan axis) lands at (ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z), `pan_output`. The placement and
+the links' frames (`link_locations`) are the sim's: hexapod.arm's forward kinematics, in metres; every Location here
+is in mm. A link's STEP solids sit in its frame by the official mesh poses (each STEP shares its mesh's frame:
+test_step_alignment_matches_meshes measures it), so nothing is placed by hand.
 
 The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod's own: `arm_base` on the pad and
 `arm_base_collar` round the pan servo's output end (cad.parts), with the pan STS3215 where the official model puts it
@@ -39,8 +40,11 @@ from build123d import Align, Compound, Cylinder, GeomType, Location, Part, Plane
 
 from cad import params as P
 from cad import so101, vendor_parts
+from hexapod import arm as shared
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from cad.checks import Collision, Gap, SweepReport
 
 MM = 1000.0                  # mm per metre: the official model is in metres (not a part dimension)
@@ -70,10 +74,9 @@ def frame(pos: Sequence[float], quat: Sequence[float]) -> Location:
     return Location(Plane(origin=tuple(c * MM for c in pos), x_dir=x_dir, z_dir=z_dir))
 
 
-def _turn(axis: Sequence[float], rad: float) -> Location:
-    """A turn by rad about axis (a joint's, in its body's frame)."""
-    s = math.sin(rad / 2)
-    return frame((0.0, 0.0, 0.0), (math.cos(rad / 2), *(s * c for c in axis)))
+def _location(t: np.ndarray) -> Location:
+    """A 4x4 transform in metres (hexapod.arm's) as a Location in mm."""
+    return Location(Plane(origin=tuple(t[:3, 3] * MM), x_dir=tuple(t[:3, 0]), z_dir=tuple(t[:3, 2])))
 
 
 @functools.cache
@@ -93,26 +96,14 @@ def pan_output(pan_z: float | None = None) -> Location:
 
 def mount_location(pan_z: float | None = None) -> Location:
     """The official `base` frame in the torso frame (mm), a translation only: it puts the `shoulder` frame (the pan
-    output) at (ARM_PAD_X, 0, BODY_TOP_Z + pan_z), pan_z defaulting to ARM_BASE_PAN_Z."""
-    sx, sy, sz = (c * MM for c in _links()[SHOULDER].pos)
-    return Location((P.ARM_PAD_X - sx, -sy, P.BODY_TOP_Z + _pan_z(pan_z) - sz))
+    output) at (ARM_PAD_X, 0, BODY_TOP_Z + pan_z), pan_z defaulting to ARM_BASE_PAN_Z (hexapod.arm.mount_transform)."""
+    return _location(shared.mount_transform(pan_z_mm=pan_z))
 
 
 def link_locations(q_rad: Sequence[float], pan_z: float | None = None) -> dict[str, Location]:
     """Each SO-101 link's frame in the torso frame (mm) at the joint angles q_rad (radians, so101.joint_names()
-    order), the base at mount_location(pan_z). From so101.links() directly until Task 3's shared FK
-    (hexapod/arm.py) takes over."""
-    names = so101.joint_names()
-    if len(q_rad) != len(names):
-        raise ValueError(f"{len(q_rad)} joint angles for the {len(names)} joints {names}")
-    q = dict(zip(names, (float(v) for v in q_rad)))
-    out: dict[str, Location] = {}
-    for link in so101.links():
-        loc = frame(link.pos, link.quat)
-        if link.joint is not None:
-            loc = loc * _turn(link.axis, q[link.joint])
-        out[link.name] = (mount_location(pan_z) if link.parent is None else out[link.parent]) * loc
-    return out
+    order), the base at mount_location(pan_z): the shared FK, hexapod.arm.link_transforms."""
+    return {name: _location(t) for name, t in shared.link_transforms(q_rad, pan_z_mm=pan_z).items()}
 
 
 def pan_servo_location(pan_z: float | None = None) -> Location:

@@ -483,6 +483,44 @@ ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan 
                            # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact
 ARM_PAN_HORN_UNDER = 0.8   # measured (STS3215 STEP): the horn disc's underside below the housing top
 ARM_PAN_IDLER_TOP = 32.6   # measured (STS3215 STEP): the rear idler horn's top face below the housing top
+ARM_COLLISION = {          # measured (fit from the official collision meshes, group 3): the SO-101 links' collision
+                           # shapes for the sim (spec D1), mm in each link's frame, ("box", (hx, hy, hz), (x, y, z),
+                           # (w, x, y, z)) or ("capsule", r, (x0, y0, z0), (x1, y1, z1)). The fit: each mesh's bounding
+                           # box in its link's frame (every official mesh pose is quarter turns there, so the boxes are
+                           # square to it), its centre to the nearest 0.1 and its half-sizes up to the 0.1 that still
+                           # covers. The two jaws' meshes are split across their length where the two boxes' volume is
+                           # least (finger, root), which leaves the gap between the jaws open for the grasp.
+                           # test_collision_primitives_cover_the_meshes re-measures: every vertex within 1 mm (all
+                           # inside), the volume at most 2.5 x the meshes' hulls (1.26). The stock base has none: the
+                           # hexapod's arm base replaces it
+    "shoulder": (
+        ("box", (12.5, 19.9, 22.8), (-30.4, 0.0, -41.7), (1.0, 0.0, 0.0, 0.0)),     # the shoulder-lift STS3215
+        ("box", (19.1, 27.6, 14.1), (-31.6, 1.2, -24.0), (1.0, 0.0, 0.0, 0.0)),     # its holder
+        ("box", (30.0, 23.1, 42.1), (-17.7, 0.0, 4.1), (1.0, 0.0, 0.0, 0.0)),      # the bracket (rotation_pitch)
+    ),
+    "upper_arm": (
+        ("box", (12.5, 22.8, 19.9), (-112.6, -15.5, 18.3), (1.0, 0.0, 0.0, 0.0)),  # the elbow STS3215
+        ("box", (71.1, 12.3, 33.7), (-59.1, -0.2, 20.1), (1.0, 0.0, 0.0, 0.0)),    # the upper arm
+    ),
+    "lower_arm": (
+        ("box", (65.4, 12.1, 32.3), (-53.3, 0.0, 20.2), (1.0, 0.0, 0.0, 0.0)),     # the lower arm (under_arm)
+        ("box", (14.1, 18.5, 28.3), (-104.7, 3.5, 20.0), (1.0, 0.0, 0.0, 0.0)),    # the wrist servo's holder
+        ("box", (22.8, 12.5, 19.9), (-122.4, 5.2, 18.3), (1.0, 0.0, 0.0, 0.0)),    # the wrist-flex STS3215
+    ),
+    "wrist": (
+        ("box", (12.5, 19.9, 22.8), (0.0, -42.8, 30.6), (1.0, 0.0, 0.0, 0.0)),     # the wrist-roll STS3215
+        ("box", (17.9, 39.0, 31.2), (-2.2, -26.9, 22.1), (1.0, 0.0, 0.0, 0.0)),    # the wrist (wrist_roll_pitch)
+    ),
+    "gripper": (
+        ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0)),      # the gripper STS3215
+        ("box", (13.7, 14.4, 33.6), (-21.5, -0.2, -70.9), (1.0, 0.0, 0.0, 0.0)),   # the fixed jaw: finger
+        ("box", (32.6, 26.1, 19.1), (-2.6, -2.0, -18.1), (1.0, 0.0, 0.0, 0.0)),    # root (wrist_roll_follower)
+    ),
+    "moving_jaw_so101_v1": (
+        ("box", (9.5, 25.2, 9.6), (-2.9, -56.9, 19.0), (1.0, 0.0, 0.0, 0.0)),      # the moving jaw: finger
+        ("box", (10.0, 19.9, 24.1), (0.0, -9.9, 18.9), (1.0, 0.0, 0.0, 0.0)),      # root
+    ),
+}
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
 # each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running
