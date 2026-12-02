@@ -9,8 +9,13 @@ convention (coxa, femur, tibia) from the stance (cad.stances), each leg at its o
 
 Placed parts: `label` is unique and usable as a STEP name (the body's labels as cad.body.body_solids gives them, the
 arm base's as arm_base_parts gives them, "{LEG}_{part}" on the legs: LF_coxa_bracket, LF_sts3250, LF_femur,
-LF_sts3215, LF_tibia, LF_foot_cap); `link` is "torso" or "{LEG}_{coxa|femur|tibia}" (the sim's joint names); `kind`
-is "printed:<part>" or "vendor:<name>".
+LF_sts3215, LF_tibia, LF_foot_cap, and "arm_<link>_<mesh>" on the SO-101's turning links); `link` is "torso",
+"{LEG}_{coxa|femur|tibia}" (the sim's joint names) or the SO-101's official link name; `kind` is "printed:<part>",
+"vendor:<name>" or "so101:<mesh>".
+
+The SO-101 stands at the stow (ARM_STOW_DEG, spec D5) in robot(), the renders and the assembly STEP: its links' STEP
+solids (cad.arm.link_solids), last (`arm_parts`). Without its STEPs they are left out (`arm_note` says so) and the
+rest is built as before.
 """
 from __future__ import annotations
 
@@ -22,7 +27,9 @@ from typing import Mapping, Sequence
 
 from build123d import Compound, Location, Shape, Vector
 
-from cad import body, leg, vendor_parts
+import numpy as np
+
+from cad import arm, body, leg, vendor_parts
 from cad import params as P
 from cad.parts import PART_COUNTS
 from cad.stances import STANCES
@@ -33,8 +40,8 @@ from hexapod.config import LEG_NAMES
 class Placed:
     label: str
     solid: Shape          # body frame
-    link: str             # "torso" | "{LEG}_{coxa|femur|tibia}"
-    kind: str             # "printed:<part>" | "vendor:<name>"
+    link: str             # "torso" | "{LEG}_{coxa|femur|tibia}" | an SO-101 link
+    kind: str             # "printed:<part>" | "vendor:<name>" | "so101:<mesh>"
 
 
 def leg_angles(stance: str, coxa_deg: float = 0.0) -> tuple[float, float, float]:
@@ -80,6 +87,28 @@ def arm_base_parts() -> list[Placed]:
 
 
 @functools.cache
+def _arm_parts() -> tuple[Placed, ...]:
+    if arm.steps_missing():
+        return ()
+    locs = arm.link_locations(np.radians(P.ARM_STOW_DEG))
+    return tuple(Placed(f"arm_{link}_{mesh}", s.moved(locs[link]), link, f"so101:{mesh}")
+                 for link, items in arm.link_solids().items() for mesh, s in items)
+
+
+def arm_parts() -> list[Placed]:
+    """The SO-101's turning links at the stow (ARM_STOW_DEG, spec D5): each STEP solid where the shared FK puts its
+    link (cad.arm.link_locations), "arm_<link>_<mesh>", link the official one, kind "so101:<mesh>"; none without the
+    STEPs (arm_note)."""
+    return list(_arm_parts())
+
+
+def arm_note() -> str:
+    """'' with the SO-101's STEPs here, else that the arm is left out of the robot and why (cad.arm.steps_missing)."""
+    missing = arm.steps_missing()
+    return f"the SO-101's links are left out of the robot: {missing}" if missing else ""
+
+
+@functools.cache
 def _torso(battery_x: float | None) -> tuple[Placed, ...]:
     return tuple([Placed(label, solid, "torso", kind) for label, solid, kind in body.body_solids(battery_x)]
                  + arm_base_parts())
@@ -93,8 +122,8 @@ def torso(battery_x: float | None = None) -> list[Placed]:
 
 def robot(stance: str = "walk", coxa_deg: Mapping[str, float] | None = None,
           battery_x: float | None = None) -> list[Placed]:
-    """The body's solids (battery at battery_x, default BATT_X) and the six legs at the stance, each leg's coxa at
-    coxa_deg[leg] (default 0)."""
+    """The body's solids (battery at battery_x, default BATT_X), the six legs at the stance, each leg's coxa at
+    coxa_deg[leg] (default 0), then the SO-101 at the stow (arm_parts; none without its STEPs)."""
     coxa_deg = dict(coxa_deg or {})
     unknown = set(coxa_deg) - set(LEG_NAMES)
     if unknown:
@@ -102,7 +131,7 @@ def robot(stance: str = "walk", coxa_deg: Mapping[str, float] | None = None,
     out = torso(battery_x)
     for n in LEG_NAMES:
         out += leg_parts(n, leg_angles(stance, coxa_deg.get(n, 0.0)))
-    return out
+    return out + arm_parts()
 
 
 def assembly_compound(stance: str = "walk") -> Compound:
@@ -125,15 +154,19 @@ _VIEWS = {"iso": "iso", "top": "top", "front": "side", "side": "front"}   # cad.
                                                                           # (x outward): the robot's front is seen
                                                                           # along -x, its side along +y
 _ZOOM = 1.35      # the robot fills the frame (not a part dimension)
+_ARM_RGBA = (0.95, 0.6, 0.15, 1.0)       # the SO-101's printed links in the renders; its servos as the body's
 
 
 def _colour(p: Placed) -> tuple[float, float, float, float]:
+    if p.kind.startswith("so101:"):
+        return body.colour("vendor:sts3215") if p.kind.startswith("so101:sts3215") else _ARM_RGBA
     return body.colour(p.kind) if p.link == "torso" else leg.colour(p.label.split("_", 1)[1])
 
 
 def render(out_dir: Path, views: Sequence[tuple[str, str]] = RENDERS) -> list[Path]:
     """out_dir/robot_<stance>_<view>.png per (stance, view): iso, top, front (from ahead of the robot, along -x) or
-    side (its right side, along +y); body colours as cad.body's renders, legs as cad.leg's."""
+    side (its right side, along +y); body colours as cad.body's renders, legs as cad.leg's, the SO-101 stowed (none
+    without its STEPs: arm_note)."""
     from cad.render import render_png                                  # mujoco only when rendering
     paths = []
     for stance, view in views:
@@ -149,6 +182,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     for p in render(args.out / "renders"):
         print(p)
+    if arm_note():
+        print(arm_note())
     return 0
 
 

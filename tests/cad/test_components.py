@@ -242,14 +242,6 @@ def test_leg_max_z_covers_the_gait():
     assert 111.0 < z < 140.0
 
 
-def test_arm_blocked_sector():
-    lo, hi = body.arm_blocked_azimuth()
-    assert lo < 0 < hi and hi - lo < 60.0
-    kx, ky, _ = P.ARM_KEEPOUT
-    x, y = P.LIDAR_XY
-    assert hi == pytest.approx(math.degrees(math.atan2(ky / 2 - y, P.ARM_PAD_X - kx / 2 - x)))
-
-
 # --- bus leads ---
 
 def _keep_out(name):

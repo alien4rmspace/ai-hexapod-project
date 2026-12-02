@@ -42,6 +42,26 @@ def test_round_trip(tmp_path):
     assert load_mass_properties(tmp_path / "b.json") == p
 
 
+def test_old_json_has_no_arm_base(tmp_path):
+    """A JSON written before the arm base was exported loads with arm_base and its box None."""
+    p = load_mass_properties(_fake_props(tmp_path))
+    assert p.arm_base is None and p.arm_base_box_center is None and p.arm_base_box_half is None
+
+
+def test_arm_base_round_trip(tmp_path):
+    path = _fake_props(tmp_path)
+    data = json.loads(path.read_text())
+    data["arm_base"] = _link(0.2, (0.09, 0.0, 0.06), (1e-4, 1e-4, 5e-5, 0.0, 1e-6, 0.0))
+    data["arm_base_box"] = {"center": [0.09, 0.0, 0.05], "half_size": [0.04, 0.026, 0.028]}
+    path.write_text(json.dumps(data))
+    p = load_mass_properties(path)
+    assert p.arm_base.mass == 0.2 and p.arm_base.com == (0.09, 0.0, 0.06)
+    assert p.arm_base_box_center == (0.09, 0.0, 0.05) and p.arm_base_box_half == (0.04, 0.026, 0.028)
+    dump_mass_properties(p, tmp_path / "b.json")
+    assert load_mass_properties(tmp_path / "b.json") == p
+    assert json.loads((tmp_path / "b.json").read_text())["arm_base_box"] == data["arm_base_box"]
+
+
 def test_hash_ignores_line_endings(tmp_path):
     (tmp_path / "a.py").write_bytes(b"X = 1\nY = 2\n")
     (tmp_path / "b.py").write_bytes(b"X = 1\r\nY = 2\r\n")

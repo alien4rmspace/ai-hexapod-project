@@ -85,12 +85,12 @@ def _wiring() -> list:
 
 def test_robot_inertial_matches_the_posed_solids():
     """Brute force: every solid of the robot at the walk stance (cad.assembly), measured where it stands, plus the
-    wiring allowance, against the link inertials moved to the stance. The arm's base is the arm's (ARM_MASS, with the
-    arm only), not the robot's."""
+    wiring allowance, against the link inertials moved to the stance. The arm's base and its links are the arm's
+    (cad.arm.arm_inertial, with the arm only), not the robot's."""
     parts = build_all()
     items = _wiring()
     for p in assembly.robot("walk"):
-        if p.label in arm.BASE_LABELS:
+        if p.label in arm.BASE_LABELS or p.kind.startswith("so101:"):
             continue
         what, name = p.kind.split(":")
         if what == "printed":

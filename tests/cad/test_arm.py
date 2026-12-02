@@ -1,0 +1,297 @@
+"""Task 4 (spec D4, D5, D6, D8): the real SO-101 in the CAD: the stowed pose and its search, the pick poses against the
+robot, the lidar's shadow and the arm's mass. The tests that need the SO-101 STEPs skip without them; the statics, the
+reach, the CoM margins and the mass numbers don't need them."""
+import math
+
+import numpy as np
+import pytest
+from build123d import Align, Box, Compound, Location
+
+from cad import arm, assembly, checks, mass_report, so101
+from cad import params as P
+from hexapod import arm as harm
+from hexapod.cad_props import load_mass_properties
+from hexapod.config import STS3215
+
+needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
+
+SUSTAINED = STS3215.sustained_fraction * STS3215.stall_torque
+
+
+def _solids(q_deg):
+    """Every turning link's STEP solids at q (deg), torso frame, by "<link> <mesh>"."""
+    locs = arm.link_locations(np.radians(q_deg))
+    return {f"{link} {mesh}": s.moved(locs[link]) for link, items in arm.link_solids().items() for mesh, s in items}
+
+
+# --- the stowed pose (D5) ---
+
+@needs_steps
+def test_stow_is_the_search_result():
+    assert arm.stow_search() == pytest.approx(P.ARM_STOW_DEG, abs=0.5)
+
+
+@needs_steps
+def test_stow_clear_and_boxed():
+    """The stowed arm clears the robot (the body, deck, Jetson, mast, the arm base, the legs over the walk gait at
+    every coxa angle) and itself by ARM_STOW_CLEAR, every solid above the top plate, behind the front feet and within
+    ARM_STOW_HALF_Y of the centre line."""
+    r = arm.stow_report(P.ARM_STOW_DEG)
+    assert arm.sweep_clears(r, P.ARM_STOW_CLEAR), r
+    for name, s in _solids(P.ARM_STOW_DEG).items():
+        bb = s.bounding_box()
+        assert bb.min.Z >= P.BODY_TOP_Z, name
+        assert bb.max.X <= harm.front_feet_x() * 1000, name
+        assert max(-bb.min.Y, bb.max.Y) <= P.ARM_STOW_HALF_Y, name
+    assert arm.stow_box_problems(P.ARM_STOW_DEG) == []
+
+
+def test_stow_holding_torque():
+    lim = P.ARM_STOW_TORQUE_FRAC * STS3215.sustained_fraction * STS3215.stall_torque
+    assert np.abs(harm.holding_torques(np.radians(P.ARM_STOW_DEG))).max() <= lim
+
+
+def test_stowed_gripper_is_closed():
+    """D5: the gripper is closed while stowed, at the official range's closed end (the fingers 1.9 mm apart there:
+    test_closed_end_of_the_gripper_range)."""
+    assert len(P.ARM_STOW_DEG) == len(harm.ARM_JOINTS)
+    assert P.ARM_STOW_DEG[-1] == pytest.approx(math.degrees(harm.joint_limits()[-1, 0]))
+    assert harm.stow_pose() == pytest.approx(np.radians(P.ARM_STOW_DEG))
+
+
+@needs_steps
+def test_closed_end_of_the_gripper_range():
+    """The moving jaw's finger closes on the fixed jaw toward the range's lower end: under 2.5 mm apart there, 15.8 at
+    0 (the finger: the jaw's STEP past 35 mm from its hinge)."""
+    jaw = dict(arm.link_solids()["moving_jaw_so101_v1"])["moving_jaw_so101_v1"]
+    finger = jaw & Box(200, 200, 200, align=(Align.CENTER, Align.MAX, Align.CENTER)).moved(Location((0, -35, 0)))
+    fixed = dict(arm.link_solids()["gripper"])["wrist_roll_follower_so101_v1"]
+
+    def gap(deg):
+        locs = arm.link_locations(np.radians([0, 0, 0, 0, 0, deg]))
+        return finger.moved(locs["moving_jaw_so101_v1"]).distance_to(fixed.moved(locs["gripper"]))
+    closed = math.degrees(harm.joint_limits()[-1, 0])
+    assert gap(closed) < 2.5 < gap(closed + 2) < gap(0.0)
+
+
+@needs_steps
+def test_stow_report_is_not_blind():
+    """The upper arm laid back over the Jetson meets it, and the arm folded onto itself meets itself."""
+    back = arm.stow_report((0.0, -100.0, 0.0, 0.0, 0.0, -10.0))
+    assert back.collisions and any("jetson" in c.b for c in back.collisions), back
+    assert not arm.sweep_clears(back, P.ARM_STOW_CLEAR)
+
+
+def test_stow_screen_keeps_the_stow():
+    """The search's cheap screen (the ARM_COLLISION boxes, every box inside its link's meshes' box) passes the stowed
+    pose: the screen only drops poses the exact rules would drop too, or near them."""
+    assert tuple(P.ARM_STOW_DEG) in {q for _, q in arm.stow_screen()}
+
+
+# --- the lidar's shadow (D4) ---
+
+def _boolean_span(q_deg) -> float:
+    """The azimuth span the solids cut within +-1 mm of LIDAR_SCAN_Z, from their slab sections (OCCT booleans, their
+    edges sampled): the union of each solid's span."""
+    z0, z1 = P.LIDAR_SCAN_Z - 1, P.LIDAR_SCAN_Z + 1
+    slab = Box(2000, 2000, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
+    lx, ly = P.LIDAR_XY
+    spans = []
+    for s in _solids(q_deg).values():
+        bb = s.bounding_box()
+        if bb.max.Z < z0 or bb.min.Z > z1:
+            continue
+        cut = s & slab
+        pts = [e.position_at(t / 64) for e in Compound(cut if isinstance(cut, list) else [cut]).edges()
+               for t in range(65)]
+        if pts:
+            a = [math.degrees(math.atan2(p.Y - ly, p.X - lx)) for p in pts]
+            spans.append((min(a), max(a)))
+    total, cur = 0.0, None
+    for lo, hi in sorted(spans):
+        if cur is None or lo > cur[1]:
+            total += 0.0 if cur is None else cur[1] - cur[0]
+            cur = [lo, hi]
+        else:
+            cur[1] = max(cur[1], hi)
+    return total + (0.0 if cur is None else cur[1] - cur[0])
+
+
+@needs_steps
+def test_lidar_shadow_is_the_solids_section():
+    """lidar_shadow_deg (the STEP solids' tessellation, cut by the slab) matches the solids' own slab sections."""
+    assert arm.lidar_shadow_deg(P.ARM_STOW_DEG) == pytest.approx(_boolean_span(P.ARM_STOW_DEG), abs=0.05)
+
+
+@needs_steps
+def test_lidar_shadow_covers_the_shoulder():
+    """The shoulder-lift servo stands above the scan plane in every pose (spec D4): the shadow is never under its own
+    span, and the arm's links above the plane add nothing."""
+    iv = arm.shadow_intervals(P.ARM_STOW_DEG)
+    servo = [(lo, hi) for lo, hi, name in iv if name == "shoulder sts3215_03a_v1"]
+    assert len(servo) == 1 and servo[0][0] < 0 < servo[0][1]
+    assert arm.lidar_shadow_deg(P.ARM_STOW_DEG) >= servo[0][1] - servo[0][0]
+    up = (0.0, 0.0, -90.0, 0.0, 0.0, -10.0)                   # the forearm straight up: all of it above the plane
+    assert {n for _, _, n in arm.shadow_intervals(up)} <= {"shoulder sts3215_03a_v1", "upper_arm upper_arm_so101_v1"}
+
+
+# --- the pick (D6) ---
+
+def test_pick_zone_reachable():
+    assert len(arm.pick_poses()) == P.ARM_PICK_GRID ** 2 and all(r.ok for _, r in arm.pick_poses())
+
+
+@needs_steps
+def test_pick_poses_clear():
+    """Every pick pose clears the robot at the walk stance (the legs at the stance, every coxa at 0) and itself by
+    ARM_SWEEP_CLEAR, and only the jaws come near the ground."""
+    r = arm.pick_clearance_report()
+    assert arm.sweep_clears(r), r
+
+
+@needs_steps
+def test_pick_report_sees_the_ground():
+    """A tool target 65 mm under the ground drives the gripper's servo into it: the pick sweep catches that."""
+    ik = harm.solve_ik(np.array([0.28, 0.0, (-P.WALK_HEIGHT - 65.0) / 1000]))
+    assert ik.error < 0.002
+    r = arm.pick_sweep([ik.q])
+    assert any(c.b == "ground" and "wrist_roll_follower" not in c.a and "moving_jaw" not in c.a
+               for c in r.collisions), r
+
+
+def test_150g_within_sustained_at_every_pick():
+    worst = max(np.abs(harm.holding_torques(r.q, P.ARM_ITEM_MASS_G / 1000)).max() for _, r in arm.pick_poses())
+    assert worst <= SUSTAINED
+
+
+def test_pick_com_margin():
+    """The robot at the walk stance with the arm at each pick pose and ARM_ITEM_MASS_G at the tool point: its CoM is
+    ARM_PICK_MARGIN or more inside the six feet's support polygon (by hand from the inertials here)."""
+    robot = mass_report.robot_inertial()
+    worst = math.inf
+    for target, r in arm.pick_poses():
+        q_deg = np.degrees(r.q)
+        item = mass_report.Inertial(P.ARM_ITEM_MASS_G / 1000, tuple(harm.tool_transform(r.q)[:3, 3]), (0.0,) * 6)
+        c = mass_report.combine([robot, arm.arm_inertial(q_deg), item]).com
+        worst = min(worst, mass_report.support_margin([v * 1000 for v in c]))
+    assert worst == pytest.approx(arm.pick_com_margin()[0], abs=1e-9)
+    assert worst >= P.ARM_PICK_MARGIN
+
+
+def test_support_margin_is_the_six_feet_hull():
+    """The six-foot polygon at the walk stance: its centre lies inside by the nearest edge's distance; a point past
+    the front feet's line is outside."""
+    angles = assembly.leg_angles("walk")
+    feet = [assembly.foot_centre(n, angles) for n in ("LF", "RF")]
+    front_x = feet[0].X
+    assert mass_report.support_margin((front_x + 10.0, 0.0, 0.0)) == pytest.approx(-10.0, abs=1e-9)
+    assert mass_report.support_margin((front_x - 10.0, 0.0, 0.0)) == pytest.approx(10.0, abs=1e-9)
+    assert mass_report.support_margin((0.0, 0.0, 0.0)) > mass_report.tripod_margin((0.0, 0.0, 0.0))
+
+
+def test_held_item_centre_is_between_the_jaws():
+    """The held item's centre is ARM_ITEM_SIZE[1] / 2 from the tool point along the tool frame's z, which runs from
+    the fixed jaw's inner face toward the moving jaw (gripper body +x)."""
+    q = np.radians([0, 0, 0, 0, 0, 0])
+    tool = harm.tool_transform(q)
+    c = arm.held_item_point(q)
+    assert np.linalg.norm(c - tool[:3, 3]) == pytest.approx(P.ARM_ITEM_SIZE[1] / 2000)
+    gripper = harm.link_transforms(q)["gripper"]
+    assert (c - tool[:3, 3]) @ gripper[:3, 0] == pytest.approx(P.ARM_ITEM_SIZE[1] / 2000)
+    jaw = harm.link_transforms(q)["moving_jaw_so101_v1"][:3, 3]
+    assert (jaw - tool[:3, 3]) @ tool[:3, 2] > 0
+
+
+def test_item_torques_add_up():
+    """item_torques at the tool point is what holding_torques adds for the item; the heaviest item loads the worst
+    joint at a far corner to the sustained limit exactly."""
+    q = arm.pick_poses()[-1][1].q
+    tool = harm.tool_transform(q)[:3, 3]
+    assert harm.holding_torques(q) + arm.item_torques(q, 0.2, tool) == pytest.approx(harm.holding_torques(q, 0.2))
+    for at_centre in (False, True):
+        kg, corner, joint = arm.heaviest_item(at_centre)
+        (_, r), = [(t, r) for t, r in arm.pick_poses() if np.allclose(t, corner)]
+        point = arm.held_item_point(r.q) if at_centre else harm.tool_transform(r.q)[:3, 3]
+        tau = harm.holding_torques(r.q) + arm.item_torques(r.q, kg, point)
+        assert abs(tau[harm.ARM_JOINTS.index(joint)]) == pytest.approx(SUSTAINED, rel=1e-9)
+        assert np.abs(tau).max() <= SUSTAINED * (1 + 1e-9)
+    assert arm.heaviest_item(True)[0] < arm.heaviest_item(False)[0]
+
+
+# --- the mass (D8) ---
+
+def test_arm_inertial_is_the_base_and_the_links():
+    """The base parts from their geometry (cad.assembly's arm_base_parts, at their densities) and the official link
+    inertials posed by the shared FK, in the torso frame."""
+    q = np.radians(P.ARM_STOW_DEG)
+    frames = harm.link_transforms(q)
+    links = []
+    for link in so101.links()[1:]:
+        r, p = frames[link.name][:3, :3], frames[link.name][:3, 3]
+        t = mass_report._tensor(link.inertial.inertia)
+        links.append(mass_report.Inertial(link.inertial.mass, tuple(r @ np.array(link.inertial.com) + p),
+                                          mass_report._terms(r @ t @ r.T)))
+    want = mass_report.combine([mass_report.arm_base_inertial()] + links)
+    got = arm.arm_inertial(P.ARM_STOW_DEG)
+    assert got.mass == pytest.approx(want.mass, rel=1e-12)
+    assert got.com == pytest.approx(want.com, abs=1e-12)
+    assert got.inertia == pytest.approx(want.inertia, rel=1e-9, abs=1e-15)
+    assert got.mass == pytest.approx(mass_report.arm_base_inertial().mass + sum(l.inertial.mass
+                                                                                  for l in so101.links()[1:]))
+
+
+def test_arm_base_from_its_parts():
+    """The arm base's inertial and collision box: arm_base, arm_base_collar and the pan STS3215 where cad.assembly
+    places them, measured part by part (the torso's inertial leaves them out)."""
+    parts = [p for p in assembly.torso() if p.label in arm.BASE_LABELS]
+    assert sorted(p.label for p in parts) == sorted(arm.BASE_LABELS)
+    want = mass_report.combine([mass_report.solid_inertial(p.solid, mass_report._density(p.kind.split(":", 1)[1]))
+                                for p in parts])
+    got = mass_report.arm_base_inertial()
+    assert got.mass == pytest.approx(want.mass) and got.com == pytest.approx(want.com, abs=1e-12)
+    lo, hi = mass_report.arm_base_box()
+    for p in parts:
+        bb = p.solid.bounding_box()
+        assert all(lo[k] <= v + 1e-9 for k, v in enumerate((bb.min.X, bb.min.Y, bb.min.Z)))
+        assert all(hi[k] >= v - 1e-9 for k, v in enumerate((bb.max.X, bb.max.Y, bb.max.Z)))
+    assert lo[2] == pytest.approx(P.BODY_TOP_Z)
+
+
+def test_mass_report_uses_the_real_arm():
+    rep = mass_report.com_report()
+    assert not hasattr(P, "ARM_MASS") and not hasattr(P, "ARM_COM_OFFSET")
+    by_hand = mass_report.combine([mass_report.robot_inertial(), arm.arm_inertial(P.ARM_STOW_DEG)])
+    assert rep["arm"]["com_mm"] == pytest.approx([v * 1000 for v in by_hand.com], abs=1e-9)
+    assert mass_report.robot_inertial(arm=True).mass == pytest.approx(by_hand.mass, rel=1e-12)
+
+
+def test_json_has_arm_base():
+    mp = load_mass_properties()
+    assert mp.arm_base is not None and mp.arm_base.mass > 0
+    assert mp.arm_base_box_center is not None and mp.arm_base_box_half is not None
+    props = mass_report.properties()
+    assert mp.arm_base.mass == pytest.approx(props.arm_base.mass, rel=1e-6)
+    assert mp.total_mass == pytest.approx(props.torso.mass + 6 * (props.coxa.mass + props.femur.mass
+                                                                  + props.tibia.mass), rel=1e-9)   # without the arm
+
+
+# --- the rows ---
+
+def test_arm_rows():
+    """D5 and D6 rows: the stow and pick rules hard, the shadows and the heaviest item reported; without the STEPs
+    the rows that need them fail, naming the fetch."""
+    rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
+    hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stow holding torque (D5)",
+            "pick zone reachable (D6)", "pick poses clear the robot (D6)", "150 g held within sustained torque (D6)",
+            "pick CoM margin (D6)"]
+    reported = ["lidar shadow: arm stowed (D4)", "lidar shadow: arm picking (D4)",
+                "heaviest item at the far corners (D6)"]
+    assert sorted(rows) == sorted(hard + reported)
+    assert all(rows[n].hard for n in hard) and not any(rows[n].hard for n in reported)
+    if arm.steps_missing():
+        for n in checks.ARM_STEP_ROWS:
+            if n in rows:
+                assert not rows[n].ok and arm.FETCH in rows[n].value
+    else:
+        assert all(rows[n].ok for n in hard), [rows[n] for n in hard if not rows[n].ok]
+        assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value

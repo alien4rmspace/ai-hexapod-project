@@ -31,8 +31,13 @@ class CadMassProperties:
     tibia: Inertial
     torso_box_center: tuple[float, float, float]
     torso_box_half: tuple[float, float, float]
-    total_mass: float
+    total_mass: float  # kg: the torso and six legs, without the arm (its base included)
     params_sha256: str
+    # The SO-101's base on the arm pad (arm_base, arm_base_collar, the pan STS3215) in the torso frame, and its
+    # collision box; the torso's inertial leaves it out. None in a JSON written before the arm (spec D8).
+    arm_base: Inertial | None = None
+    arm_base_box_center: tuple[float, float, float] | None = None
+    arm_base_box_half: tuple[float, float, float] | None = None
 
     def is_stale(self) -> bool:
         return self.params_sha256 != params_sha256()
@@ -57,12 +62,16 @@ def load_mass_properties(path: Path = MASS_PROPS_PATH) -> CadMassProperties | No
     if not path.exists():
         return None
     d = json.loads(path.read_text())
+    box = d.get("arm_base_box")
     return CadMassProperties(
         torso=_inertial_from(d["torso"]), coxa=_inertial_from(d["coxa"]),
         femur=_inertial_from(d["femur"]), tibia=_inertial_from(d["tibia"]),
         torso_box_center=tuple(float(v) for v in d["torso_box"]["center"]),
         torso_box_half=tuple(float(v) for v in d["torso_box"]["half_size"]),
         total_mass=float(d["total_mass"]), params_sha256=str(d["params_sha256"]),
+        arm_base=_inertial_from(d["arm_base"]) if "arm_base" in d else None,
+        arm_base_box_center=None if box is None else tuple(float(v) for v in box["center"]),
+        arm_base_box_half=None if box is None else tuple(float(v) for v in box["half_size"]),
     )
 
 
@@ -76,6 +85,10 @@ def dump_mass_properties(props: CadMassProperties, path: Path) -> None:
         "tibia": _inertial_to(props.tibia),
         "torso_box": {"center": list(props.torso_box_center), "half_size": list(props.torso_box_half)},
     }
+    if props.arm_base is not None:
+        d["arm_base"] = _inertial_to(props.arm_base)
+    if props.arm_base_box_center is not None:
+        d["arm_base_box"] = {"center": list(props.arm_base_box_center), "half_size": list(props.arm_base_box_half)}
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(d, indent=2) + "\n")

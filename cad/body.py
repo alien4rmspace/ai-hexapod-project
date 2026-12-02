@@ -566,19 +566,6 @@ def lidar_mast_h() -> float:
     return max(0.0, P.COMPONENT_POS["d500"][2] - (P.DECK_Z + P.DECK_T))
 
 
-def arm_blocked_azimuth() -> tuple[float, float]:
-    """The azimuths (deg, 0 = +x, counter-clockwise) the arm's future ARM_KEEPOUT box over the pad would block
-    in the lidar's scan plane, seen from the lidar's centre (spec: reported, not solved); (0, 0) if the box
-    stays under the plane."""
-    kx, ky, kz = P.ARM_KEEPOUT
-    if P.BODY_TOP_Z + kz <= lidar_scan_z():
-        return (0.0, 0.0)
-    lx, ly = P.LIDAR_XY
-    a = [math.degrees(math.atan2(y - ly, x - lx)) for x in (P.ARM_PAD_X - kx / 2, P.ARM_PAD_X + kx / 2)
-         for y in (-ky / 2, ky / 2)]
-    return min(a), max(a)
-
-
 # --- the assembled body ---
 
 def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Location | None, str]]:
@@ -1286,8 +1273,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     for p in render(args.out / "renders"):
         print(p)
-    print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm; "
-          "arm keep-out blocks azimuth {:.1f} .. {:.1f} deg".format(*arm_blocked_azimuth()))
+    print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm "
+          "(the arm's shadow: python -m cad.checks)")
     for part in (body_bottom.build(), body_top.build(), body_spacer.build(), body_servo_pad.build(),
                  battery_rail.build(), battery_latch.build(), deck.build(), lidar_mast.build()):
         s = summarize(part)

@@ -55,8 +55,13 @@ def test_feet_on_ground_at_each_stance():
 
 def test_robot_parts_and_labels():
     """The body's solids as body_solids gives them and the arm's base (arm_base_parts), then each leg's six as
-    "{LEG}_{part}" on the sim's links; labels unique and usable as STEP names; kinds as body_solids'."""
+    "{LEG}_{part}" on the sim's links, then the SO-101's turning links at the stow (with its STEPs: arm_parts);
+    labels unique and usable as STEP names; kinds as body_solids'."""
     parts = assembly.robot()
+    arm_parts = assembly.arm_parts()
+    assert parts[len(parts) - len(arm_parts):] == arm_parts
+    assert len(arm_parts) == (0 if arm.steps_missing() else sum(len(v) for v in arm.link_solids().values()))
+    parts = parts[:len(parts) - len(arm_parts)]
     labels = [p.label for p in parts]
     assert len(labels) == len(set(labels))
     assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", label) for label in labels)
@@ -71,6 +76,22 @@ def test_robot_parts_and_labels():
             for p, (label, _) in zip(got, items):
                 assert p.kind == (f"printed:{label}" if label in PART_COUNTS else f"vendor:{label}")
     assert len(parts) == len(torso) + len(LEG_NAMES) * 6
+
+
+def test_arm_parts_at_the_stow():
+    """The SO-101's turning links' STEP solids where the shared FK puts them at ARM_STOW_DEG, labelled
+    "arm_<link>_<mesh>" (kind "so101:<mesh>", link the official one); none without the STEPs."""
+    parts = assembly.arm_parts()
+    if arm.steps_missing():
+        assert parts == []
+        return
+    locs = arm.link_locations(np.radians(P.ARM_STOW_DEG))
+    want = [(f"arm_{link}_{mesh}", link, f"so101:{mesh}", s.moved(locs[link]).bounding_box())
+            for link, items in arm.link_solids().items() for mesh, s in items]
+    assert [(p.label, p.link, p.kind) for p in parts] == [w[:3] for w in want]
+    for p, w in zip(parts, want):
+        bb = p.solid.bounding_box()
+        assert tuple(bb.min) == pytest.approx(tuple(w[3].min)) and tuple(bb.max) == pytest.approx(tuple(w[3].max))
 
 
 def test_legs_stand_where_the_sim_puts_them():
@@ -284,14 +305,6 @@ def test_femur_and_knee_ranges_clear_the_body():
                  "knee_min": (P.KNEE_RANGE_DEG[0], ""), "knee_max": (P.KNEE_RANGE_DEG[1], "")}
 
 
-# --- reported ---
-
-def test_arm_lidar_shadow():
-    lo, hi = body.arm_blocked_azimuth()
-    assert checks.arm_lidar_shadow_deg() == pytest.approx(hi - lo)
-    assert 0 < checks.arm_lidar_shadow_deg() < 60
-
-
 # --- the checks are not blind ---
 
 def _box_item(name, x0, x1, y0, y1, z0, z1):
@@ -391,7 +404,7 @@ def test_run_all(monkeypatch, capsys):
     by = {r.name: r for r in results}
     assert by["ground clearance: walk"].hard and by["ground clearance: walk"].ok
     assert not by["ground clearance: low"].hard
-    assert not by["arm lidar shadow"].hard
+    assert not by["lidar shadow: arm stowed (D4)"].hard and not by["lidar shadow: arm picking (D4)"].hard
     assert not by["battery travel vs target"].hard
     for x in (P.BATT_X_MIN, P.BATT_X_MAX):                       # Important 6: hard, the pack out past the rear legs
         assert by[f"{checks.BATT_PAST_LEGS_ROW}: x {x:g}"].hard

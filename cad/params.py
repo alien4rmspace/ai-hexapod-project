@@ -78,8 +78,6 @@ STS3250_MASS_G = 74.5      # retailer listing
 # --- Arm mount (brief section 6) ---
 ARM_MOUNT_PITCH = 40.0     # square bolt pattern side
 ARM_MOUNT_HOLES = 4        # bolt count
-ARM_MASS = 1000.0          # arm mass, g
-ARM_COM_OFFSET = (100.0, 0.0, 80.0)  # arm centre of mass from the mount pad centre
 
 # --- Battery (brief section 6) ---
 BATT_W, BATT_L, BATT_H = 110.0, 70.0, 56.0   # battery pack envelope
@@ -424,6 +422,9 @@ ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and besid
 ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, mast and legs by this (spec D5)
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
+ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -10.0)   # measured (cad.arm.stow_search): the stowed arm's
+                           # joint angles, deg (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll,
+                           # gripper; spec D5), the gripper closed. test_stow_is_the_search_result re-runs it
 ARM_PICK_X = (260.0, 340.0)  # mm: pick zone, ground points in the body frame x (27 to 107 mm ahead of the front feet; spec D6)
 ARM_PICK_Y = (-60.0, 60.0)   # mm: pick zone, y
 ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_GRID over the zone
@@ -678,6 +679,7 @@ LIDAR_SCAN_Z = 138.8       # measured: the scan plane, cad.body.leg_max_z() (128
                            # to 0.1; test_lidar_unobstructed and test_lidar_mast_height pin it to the legs, and the row
                            # "lidar scan plane clear" prints the value to set when it no longer clears them
 LIDAR_XY = (-80.0, 0.0)    # the lidar's centre: on the deck right behind the Jetson (its airflow box), over the pack
+LIDAR_SHADOW_SLAB = 1.0    # mm: the arm's lidar shadow is what it cuts within +- this of LIDAR_SCAN_Z (spec D4)
 MAST_COLUMN = 20.0         # the mast's square tube, outside; MIN_WALL walls (the lidar's lead runs inside)
 MAST_SEAT = 40.0           # square seat under the lidar; the tube flares to it at PRINT_OVERHANG_DEG
 MAST_SEAT_T = 4.0          # seat thickness

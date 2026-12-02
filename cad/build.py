@@ -17,7 +17,8 @@ In order:
 4. A STEP per printed part in its print pose (flat face on the bed), cad/out/step/<part>_x<count>.step with its
    count from PART_COUNTS: the files to slice. A print STEP left from an older build is removed.
 5. The robot at the walk stance, cad/out/step/hexapod_walk.step: each placed solid an instance named by its label
-   (LF_femur, coxa_servo_LF) holding its part (cad.assembly.assembly_compound).
+   (LF_femur, coxa_servo_LF) holding its part (cad.assembly.assembly_compound), the SO-101 stowed (left out, with a
+   line saying so, without its STEPs).
 6. The mass report: cad/out/mass_report.md always, and the committed cad/out/mass_properties.json only when it is
    stale (params.py's hash) or its numbers differ from this CAD's with the vendor STEPs it was written with all here
    (R45, `mass_json_reason`): OCCT's last-digit noise between runs must not dirty git, nor a clone without the
@@ -315,6 +316,8 @@ def _write_all(parts: Mapping[str, BuiltPart], results: list[CheckResult], clock
     steps = write_part_steps(parts, step_dir)
     clock.log(f"print STEPs in {step_dir}: " + ", ".join(_size(p) for p in steps))
     clock.log("assembly STEP: " + _size(write_assembly_step(step_dir / f"hexapod_{ASSEMBLY_STANCE}.step")))
+    if assembly.arm_note():
+        clock.log(assembly.arm_note() + ": the assembly STEP and the renders go without them")
     clock.log("mass: " + write_mass_report(MASS_PROPS_PATH, OUT_DIR / "mass_report.md"))
     clock.log("mass: " + _mass_text())
     again = {r.name: r for r in checks.mass_checks()}

@@ -48,7 +48,9 @@ leg parts' fits, and each rider against its holder over its joint's range; the a
 self-collision, range of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task
 11's and Task 12's checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions),
 robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's shoulder sweep over its pan range on the arm base,
-the pan servo's lead among its obstacles, and its plugs reported, spec D2; it uses this kernel), mass_checks
+the pan servo's lead among its obstacles, and its plugs reported, spec D2; it uses this kernel), arm_stow_checks
+(the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks (the pick zone, spec D6: reach, clearance, the
+item's torque, the CoM, the shadow while picking and the heaviest item), mass_checks
 (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness: the foot's
 deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
 cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift apart.
@@ -66,8 +68,8 @@ What stays in the tests of Tasks 4-12, and why:
   over the gait and the range corners": test_foot_matches_sim_fk_off_stance.
 - Tests of the checking code, not of the build: test_collisions_are_caught and
   test_collisions_match_a_brute_force_check (cad.leg's collision check against planted and brute-force cases),
-  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait and
-  test_arm_blocked_sector (the measures the lidar checks use), test_lay_in_stations_cover_the_lead_paths, and the
+  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait (the measure the
+  lidar checks use), test_lay_in_stations_cover_the_lead_paths, and the
   cad.fasteners and vendor-part unit tests.
 - Construction tests, which pin how each part is modelled: its datums, frames and stack faces, registry entry,
   material, print pose and screw lengths, and probes that its own holes, seats, slots, grooves, ribs and chamfers
@@ -782,15 +784,6 @@ def r27_knee_floor() -> float:
     return k
 
 
-# --- reported ---
-
-def arm_lidar_shadow_deg() -> float:
-    """The azimuth span (deg) the arm's ARM_KEEPOUT box would block in the lidar's scan plane (0 if it stays
-    under it): reported, not solved."""
-    lo, hi = body.arm_blocked_azimuth()
-    return hi - lo
-
-
 # --- run_all: the build's checks ---
 
 def _gap_text(g: Gap) -> str:
@@ -832,7 +825,18 @@ ARM_FIT_ROW = "servo fits: arm_base"
 ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
 ARM_RANGE_ROW = "arm pan range (D2)"
 ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
-ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_SWEEP_ROW)        # the hard rows that fail without the arm's STEPs (arm.FETCH)
+ARM_STOW_CLEAR_ROW = "arm stowed clear (D5)"
+ARM_STOW_BOX_ROW = "arm stowed inside its box (D5)"
+ARM_STOW_TORQUE_ROW = "arm stow holding torque (D5)"
+ARM_STOW_SHADOW_ROW = "lidar shadow: arm stowed (D4)"
+PICK_REACH_ROW = "pick zone reachable (D6)"
+PICK_CLEAR_ROW = "pick poses clear the robot (D6)"
+PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
+PICK_COM_ROW = "pick CoM margin (D6)"
+PICK_SHADOW_ROW = "lidar shadow: arm picking (D4)"
+PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
+ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
+"""The hard rows that fail without the arm's STEPs, naming them (arm.steps_missing)."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
@@ -1047,8 +1051,9 @@ def lidar_row(scan: float, legs: float, hits: Sequence) -> CheckResult:
 def body_checks() -> list[CheckResult]:
     """The body floor (the body, the coxa brackets, the battery's parts) and Task 12's component checks (cad.body),
     the battery's way out past the rear legs (Important 6), the lidar's scan plane, and what is reported: the battery's
-    travel against its first target, how far the rear legs may swing for it to slide out, the arm's future lidar
-    shadow. A placement row that fails adds the COMPONENT_POS values its comments work out to today
+    travel against its first target and how far the rear legs may swing for it to slide out (the arm's lidar shadow
+    is arm_stow_checks' and arm_pick_checks'). A placement row that fails adds the COMPONENT_POS values its comments
+    work out to today
     (cad.body.component_pos_hint)."""
     out = []
     hint = body.component_pos_hint()
@@ -1116,10 +1121,6 @@ def body_checks() -> list[CheckResult]:
     travel = P.BATT_X_MAX - P.BATT_X_MIN
     out.append(CheckResult("battery travel vs target", travel >= P.BATT_RAIL_TRAVEL_TARGET,
                            f"{travel:g} mm (target {P.BATT_RAIL_TRAVEL_TARGET:g}, R29)", False))
-    lo, hi = body.arm_blocked_azimuth()
-    out.append(CheckResult("arm lidar shadow", arm_lidar_shadow_deg() == 0.0,
-                           f"{arm_lidar_shadow_deg():.1f} deg ({lo:.1f} .. {hi:.1f}) if the arm reaches the scan plane",
-                           False))
     return out
 
 
@@ -1233,6 +1234,98 @@ def arm_plug_row() -> CheckResult:
     return CheckResult(ARM_PLUG_ROW, ps.worst is None and b.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, text, False)
 
 
+def arm_stow_checks() -> list[CheckResult]:
+    """Spec D5 at ARM_STOW_DEG (measured: cad.arm.stow_search). Hard: the stowed arm clears the robot (cad.arm.
+    stow_report: the body's solids and keep-outs, the arm base but for the shoulder, the legs over the walk gait at
+    every coxa angle, itself) by ARM_STOW_CLEAR; its solids stay above the top plate, behind the front feet and
+    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of the sustained torque.
+    Reported: its lidar shadow (spec D4). The rows that need the STEPs fail without them, naming them."""
+    q, limit = P.ARM_STOW_DEG, arm.stow_torque_limit()
+    tau, joint = arm.stow_torque(q)
+    pose = f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
+    torque = CheckResult(ARM_STOW_TORQUE_ROW, tau <= limit,
+                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of the sustained "
+                         f"{arm.sustained_torque():.3f}: {limit:.3f}) at {pose}", True)
+    missing = arm.steps_missing()
+    if missing:
+        return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),
+                CheckResult(ARM_STOW_BOX_ROW, False, missing, True), torque,
+                CheckResult(ARM_STOW_SHADOW_ROW, False, missing, False)]
+    r, e, problems = arm.stow_report(q), arm.stow_extents(q), arm.stow_box_problems(q)
+    front = arm.stow_front_x()
+    box = (f"lowest z {e['min_z'][0]:.2f} ({e['min_z'][1]}; the top plate {P.BODY_TOP_Z:g}), foremost x "
+           f"{e['max_x'][0]:.2f} ({e['max_x'][1]}; the front feet {front:.2f}), widest |y| {e['max_abs_y'][0]:.2f} "
+           f"({e['max_abs_y'][1]}; ARM_STOW_HALF_Y {P.ARM_STOW_HALF_Y:g})")
+    iv = arm.shadow_intervals(q)
+    return [CheckResult(ARM_STOW_CLEAR_ROW, arm.sweep_clears(r, P.ARM_STOW_CLEAR),
+                        f"{_sweep_text(r)} (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g}) at {pose}", True),
+            CheckResult(ARM_STOW_BOX_ROW, not problems, "; ".join(problems) or box, True),
+            torque,
+            CheckResult(ARM_STOW_SHADOW_ROW, True,
+                        f"{arm.lidar_shadow_deg(q):.2f} deg of azimuth within {P.LIDAR_SHADOW_SLAB:g} mm of the scan "
+                        f"plane (z {P.LIDAR_SCAN_Z:g}), seen from the lidar at ({P.LIDAR_XY[0]:g}, {P.LIDAR_XY[1]:g}): "
+                        + ", ".join(f"{n} {lo:.1f} .. {hi:.1f}" for lo, hi, n in iv), False)]
+
+
+def arm_pick_checks() -> list[CheckResult]:
+    """Spec D6 over the pick zone's grid (hexapod.arm.pick_targets, solve_ik; the robot at the walk stance). Hard:
+    every target reached (IK error within ARM_IK_TOL, the gripper within ARM_PICK_TILT_MAX_DEG of straight down,
+    inside the joint ranges); every pose clears the robot and itself by ARM_SWEEP_CLEAR, only the jaws near the ground
+    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's sustained torque; the
+    CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
+    largest lidar shadow over the poses (spec D4), and the heaviest item the arm holds at the zone's far corners, at
+    the tool point and at the held item's centre (cad.arm.held_item_point). The rows that need the STEPs fail without
+    them, naming them."""
+    poses, sustained, kg = arm.pick_poses(), arm.sustained_torque(), arm.item_kg()
+    err = max(poses, key=lambda p: p[1].error)
+    tilt = max(poses, key=lambda p: p[1].tilt_deg)
+    bad = [arm._target_text(t) for t, r in poses if not r.ok]
+    out = [CheckResult(PICK_REACH_ROW, not bad,
+                       (f"{len(bad)} of {len(poses)} targets out of reach: {', '.join(bad[:4])}; " if bad else
+                        f"all {len(poses)} targets ({P.ARM_PICK_GRID} x {P.ARM_PICK_GRID}, x {P.ARM_PICK_X[0]:g} .. "
+                        f"{P.ARM_PICK_X[1]:g}, y {P.ARM_PICK_Y[0]:g} .. {P.ARM_PICK_Y[1]:g}, the tool point "
+                        f"{P.ARM_PICK_TOOL_Z:g} over the ground): ") +
+                       f"worst error {err[1].error * 1000:.3f} mm at {arm._target_text(err[0])} (ARM_IK_TOL "
+                       f"{P.ARM_IK_TOL:g}), worst tilt {tilt[1].tilt_deg:.1f} deg at {arm._target_text(tilt[0])} "
+                       f"(ARM_PICK_TILT_MAX_DEG {P.ARM_PICK_TILT_MAX_DEG:g})", True)]
+    missing = arm.steps_missing()
+    if missing:
+        out.append(CheckResult(PICK_CLEAR_ROW, False, missing, True))
+    else:
+        r = arm.pick_clearance_report()
+        out.append(CheckResult(PICK_CLEAR_ROW, arm.sweep_clears(r),
+                               f"{_sweep_text(r)} (ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}; the jaws may meet the "
+                               "ground)", True))
+    held = [(arm.held_torque(r.q, kg), t) for t, r in poses]
+    (tau, joint), at = max(held, key=lambda h: h[0][0])
+    out.append(CheckResult(PICK_TORQUE_ROW, tau <= sustained,
+                           f"worst {tau:.3f} N*m at {joint}, {arm._target_text(at)}, with {P.ARM_ITEM_MASS_G:g} g at "
+                           f"the tool point (the STS3215's sustained {sustained:.3f})", True))
+    m, at = arm.pick_com_margin()
+    out.append(CheckResult(PICK_COM_ROW, m >= P.ARM_PICK_MARGIN,
+                           f"{m:.1f} mm inside the six feet's polygon at worst, {arm._target_text(at)}, with "
+                           f"{P.ARM_ITEM_MASS_G:g} g at the tool point (ARM_PICK_MARGIN {P.ARM_PICK_MARGIN:g})", True))
+    if missing:
+        out.append(CheckResult(PICK_SHADOW_ROW, False, missing, False))
+    else:
+        deg, at = arm.pick_shadow()
+        out.append(CheckResult(PICK_SHADOW_ROW, True,
+                               f"{deg:.2f} deg of azimuth at worst, {arm._target_text(at)} (the stow's "
+                               f"{arm.lidar_shadow_deg(P.ARM_STOW_DEG):.2f})", False))
+    tool, centre = arm.heaviest_item(False), arm.heaviest_item(True)
+    worst = max(((arm.held_torque(r.q, kg, at_centre=True), t) for t, r in poses), key=lambda h: h[0][0])
+    (c_tau, c_joint), c_at = worst
+    out.append(CheckResult(PICK_HEAVIEST_ROW, c_tau <= sustained,
+                           f"{tool[0] * arm.G_PER_KG:.0f} g at the tool point ({tool[2]} at its sustained "
+                           f"{sustained:.3f} N*m, {arm._target_text(tool[1])}); "
+                           f"{centre[0] * arm.G_PER_KG:.0f} g at the "
+                           f"held item's centre, ARM_ITEM_SIZE[1] / 2 = {P.ARM_ITEM_SIZE[1] / 2:g} mm across the jaws "
+                           f"({centre[2]}, {arm._target_text(centre[1])}); {P.ARM_ITEM_MASS_G:g} g at the held item's "
+                           f"centre over the zone: worst {c_tau:.3f} N*m at {c_joint}, {arm._target_text(c_at)}",
+                           False))
+    return out
+
+
 JSON_FRESH_ROW = "mass_properties.json fresh (R5)"   # the hard row cad.build mends itself (it refreshes the file, R45)
 
 
@@ -1327,7 +1420,8 @@ def urdf_checks() -> list[CheckResult]:
 
 
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
-                                                 robot_checks, arm_checks, mass_checks, stiffness_checks, urdf_checks]
+                                                 robot_checks, arm_checks, arm_stow_checks, arm_pick_checks,
+                                                 mass_checks, stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 
 

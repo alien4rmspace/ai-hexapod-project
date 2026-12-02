@@ -5,10 +5,13 @@ Each solid's volume properties come from OCCT (BRepGProp): a printed part at its
 at its VENDOR mass spread evenly through its STEP solid or datasheet box. The links are the sim's: "torso" in the body
 frame (cad.body.body_solids, the battery at battery_x, plus MASS_WIRING_ALLOWANCE_G spread evenly over the body's
 bounding box with the battery at BATT_X: the wiring stays put when the pack moves), "coxa", "femur" and "tibia" in
-their link frames (cad.leg.link_solids; all six legs share them). The CoM report stands the robot at the walk stance,
-every coxa at 0; with the arm it adds ARM_MASS as a point at the arm pad's centre plus ARM_COM_OFFSET. A tripod's
-margin is the signed distance (plan view) from the CoM to the nearest edge of the triangle its three feet's contact
-points make, negative outside.
+their link frames (cad.leg.link_solids; all six legs share them). The SO-101's base on the arm pad (arm_base,
+arm_base_collar, the pan STS3215: `arm_base_inertial`, its own entry in the JSON with its collision box) is left out of
+the torso: it is the arm's (spec D8). The CoM report stands the robot at the walk stance, every coxa at 0; with the arm
+it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from the
+official model's inertials. A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of
+the triangle its three feet's contact points make, negative outside; the support margin is the same to the six feet's
+polygon (`support_margin`, the pick's CoM rule, spec D6).
 
 The JSON also records `vendor_sources`, which bought parts came from a vendor STEP and which from a datasheet box: the
 STEPs aren't in git, so a clone without them computes other numbers from the same params.py (`json_numbers`).
@@ -30,7 +33,7 @@ from build123d import Location, Shape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 
-from cad import assembly, body, leg, vendor_parts
+from cad import arm, assembly, body, leg, vendor_parts
 from cad import params as P
 from cad.part import effective_density          # R1: it lives in cad.part (the render CLI uses it); used from here
 from cad.parts import PART_COUNTS, build_all
@@ -140,6 +143,21 @@ def link_inertials(battery_x: float | None = None) -> dict[str, Inertial]:
     return dict(_link_inertials(battery_x))
 
 
+@functools.cache
+def arm_base_inertial() -> Inertial:
+    """The SO-101's base on the arm pad as one body in the body frame: arm_base, arm_base_collar and the pan STS3215
+    where cad.assembly.arm_base_parts places them, each at its density (spec D8). The torso's inertial leaves it out."""
+    return combine([solid_inertial(p.solid, _density(p.kind.split(":", 1)[1])) for p in assembly.arm_base_parts()])
+
+
+@functools.cache
+def arm_base_box() -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """(min, max) corners (mm, body frame) of the arm base's bounding box: the sim's collision box for it."""
+    boxes = [p.solid.bounding_box() for p in assembly.arm_base_parts()]
+    return (tuple(min(getattr(b.min, a) for b in boxes) for a in "XYZ"),
+            tuple(max(getattr(b.max, a) for b in boxes) for a in "XYZ"))
+
+
 def masses_g() -> dict[str, float]:
     """Grams: each link ("torso" with the battery at BATT_X, "coxa", "femur", "tibia"), one "leg" and the "total"."""
     out = {link: i.mass / KG_PER_G for link, i in link_inertials().items()}
@@ -150,21 +168,22 @@ def masses_g() -> dict[str, float]:
 
 # --- the robot at the walk stance ---
 
-def _arm_com_mm() -> tuple[float, float, float]:
-    ox, oy, oz = P.ARM_COM_OFFSET
-    return (P.ARM_PAD_X + ox, oy, P.BODY_TOP_Z + oz)
-
-
 @functools.cache
 def robot_inertial(battery_x: float | None = None, arm: bool = False) -> Inertial:
     """The whole robot at the walk stance (every coxa at 0), body frame, the battery at battery_x (default BATT_X);
-    with arm, ARM_MASS as a point at the arm pad's centre plus ARM_COM_OFFSET."""
+    with arm, the SO-101 and its base stowed (cad.arm.arm_inertial at ARM_STOW_DEG)."""
     li, angles = link_inertials(battery_x), assembly.leg_angles("walk")
     items = [li["torso"]] + [_moved(li[link], assembly.link_location(n, link, angles))
                              for n in LEG_NAMES for link in leg.LINKS]
     if arm:
-        items.append(Inertial(P.ARM_MASS * KG_PER_G, tuple(v * M_PER_MM for v in _arm_com_mm()), (0.0,) * 6))
+        items.append(arm_stowed())
     return combine(items)
+
+
+@functools.cache
+def arm_stowed() -> Inertial:
+    """The SO-101 and its base at the stow (cad.arm.arm_inertial at ARM_STOW_DEG), body frame."""
+    return arm.arm_inertial(P.ARM_STOW_DEG)
 
 
 def battery_x_to_centre() -> float:
@@ -193,22 +212,46 @@ def _segment_distance(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
     return float(np.linalg.norm(p - (a + t * (b - a))))
 
 
-def _triangle_margin(p: np.ndarray, tri: Sequence[np.ndarray]) -> float:
-    """Signed distance (plan view) from p to the triangle's boundary: positive inside, negative outside."""
-    a, b, c = tri
-    if _cross(a, b, c) < 0:
-        b, c = c, b                                                  # counter-clockwise
-    edges = ((a, b), (b, c), (c, a))
+def _hull(pts: Sequence[np.ndarray]) -> list[np.ndarray]:
+    """The points' convex hull, counter-clockwise (Andrew's monotone chain)."""
+    pts = [np.array(p) for p in sorted(tuple(float(v) for v in p) for p in pts)]
+
+    def chain(seq: list[np.ndarray]) -> list[np.ndarray]:
+        out: list[np.ndarray] = []
+        for q in seq:
+            while len(out) >= 2 and _cross(out[-2], out[-1], q) <= 0:
+                out.pop()
+            out.append(q)
+        return out[:-1]
+    return chain(pts) + chain(pts[::-1])
+
+
+def _polygon_margin(p: np.ndarray, pts: Sequence[np.ndarray]) -> float:
+    """Signed distance (plan view) from p to the boundary of the points' convex hull: positive inside, negative
+    outside."""
+    poly = _hull(pts)
+    edges = list(zip(poly, poly[1:] + poly[:1]))
     inside = min(_cross(o, q, p) / float(np.linalg.norm(q - o)) for o, q in edges)
     return inside if inside >= 0 else -min(_segment_distance(p, o, q) for o, q in edges)
+
+
+def _feet_xy() -> dict[str, np.ndarray]:
+    """Each foot's contact point in plan (mm, body frame) at the walk stance, every coxa at 0."""
+    angles = assembly.leg_angles("walk")
+    return {n: np.array([assembly.foot_centre(n, angles).X, assembly.foot_centre(n, angles).Y]) for n in LEG_NAMES}
 
 
 def tripod_margin(com_mm: Sequence[float]) -> float:
     """mm, the smaller of the two tripods' margins at the walk stance: the CoM's (projected onto the ground) signed
     distance to the nearest edge of the tripod's support triangle (its feet's contact points), negative outside."""
-    angles, p = assembly.leg_angles("walk"), np.array(com_mm[:2], dtype=float)
-    feet = {n: assembly.foot_centre(n, angles) for n in LEG_NAMES}
-    return min(_triangle_margin(p, [np.array([feet[n].X, feet[n].Y]) for n in tri]) for tri in tripods())
+    feet, p = _feet_xy(), np.array(com_mm[:2], dtype=float)
+    return min(_polygon_margin(p, [feet[n] for n in tri]) for tri in tripods())
+
+
+def support_margin(com_mm: Sequence[float]) -> float:
+    """mm, the CoM's (projected onto the ground) signed distance to the nearest edge of the six feet's support polygon
+    at the walk stance (their contact points' convex hull), negative outside: the pick's CoM rule (spec D6)."""
+    return _polygon_margin(np.array(com_mm[:2], dtype=float), list(_feet_xy().values()))
 
 
 def com_report() -> dict[str, dict]:
@@ -225,23 +268,33 @@ def com_report() -> dict[str, dict]:
 
 # --- the JSON and the Markdown report ---
 
+def _centre_half(lo: Sequence[float], hi: Sequence[float]) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """A box's (min, max) corners in mm as its centre and half sizes in m."""
+    return (tuple((a + b) / 2 * M_PER_MM for a, b in zip(lo, hi)),
+            tuple((b - a) / 2 * M_PER_MM for a, b in zip(lo, hi)))
+
+
 def properties() -> CadMassProperties:
     """The sim's mass properties from the CAD as it stands: the link inertials (the battery at BATT_X), the torso's
-    collision box (the body's bounding box), the total mass and params.py's hash."""
+    collision box (the body's bounding box), the total mass (the torso and six legs: without the arm, its base
+    included), params.py's hash, and the arm base's inertial and collision box (spec D8)."""
     li = link_inertials()
-    lo, hi = body_box()
+    torso_c, torso_h = _centre_half(*body_box())
+    base_c, base_h = _centre_half(*arm_base_box())
     return CadMassProperties(
         torso=li["torso"], coxa=li["coxa"], femur=li["femur"], tibia=li["tibia"],
-        torso_box_center=tuple((a + b) / 2 * M_PER_MM for a, b in zip(lo, hi)),
-        torso_box_half=tuple((b - a) / 2 * M_PER_MM for a, b in zip(lo, hi)),
+        torso_box_center=torso_c, torso_box_half=torso_h,
         total_mass=li["torso"].mass + 6 * sum(li[link].mass for link in leg.LINKS),
-        params_sha256=params_sha256())
+        params_sha256=params_sha256(),
+        arm_base=arm_base_inertial(), arm_base_box_center=base_c, arm_base_box_half=base_h)
 
 
 def _numbers(p: CadMassProperties) -> list[float]:
     out = [p.total_mass, *p.torso_box_center, *p.torso_box_half]
     for i in (p.torso, p.coxa, p.femur, p.tibia):
         out += [i.mass, *i.com, *i.inertia]
+    if p.arm_base is not None:
+        out += [p.arm_base.mass, *p.arm_base.com, *p.arm_base.inertia, *p.arm_base_box_center, *p.arm_base_box_half]
     return out
 
 
@@ -281,8 +334,9 @@ def json_numbers(path: Path = MASS_PROPS_PATH) -> tuple[bool, str]:
     committed = load_mass_properties(path)
     if committed is None:
         return False, f"{Path(path).name} missing"
-    same = all(math.isclose(a, b, rel_tol=_JSON_RTOL, abs_tol=1e-12)
-               for a, b in zip(_numbers(committed), _numbers(properties())))
+    theirs, ours = _numbers(committed), _numbers(properties())
+    same = len(theirs) == len(ours) and all(math.isclose(a, b, rel_tol=_JSON_RTOL, abs_tol=1e-12)
+                                            for a, b in zip(theirs, ours))
     here, built = vendor_sources(), json_vendor_sources(path)
     text = ("match this CAD" if same else "differ from this CAD") + f" (here {_sources_text(here)})"
     if built != here:
@@ -302,10 +356,14 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
     """The Markdown mass report: per link and total (props), the vendor sources it was built from, and the com_report
     table (report)."""
     leg_g = sum(i.mass for i in (props.coxa, props.femur, props.tibia)) / KG_PER_G
-    ax, ay, az = _arm_com_mm()
+    stowed = arm_stowed()
+    arm_g, base_g = stowed.mass / KG_PER_G, arm_base_inertial().mass / KG_PER_G
+    ax, ay, az = (v / M_PER_MM for v in stowed.com)
+    stow = ", ".join(f"{v:g}" for v in P.ARM_STOW_DEG)
     where = {"no_arm": f"battery at BATT_X {P.BATT_X:g}",
-             "arm": f"arm {P.ARM_MASS:g} g at ({ax:g}, {ay:g}, {az:g}), battery at BATT_X {P.BATT_X:g}",
-             "arm_battery_rearmost": f"arm on, battery at BATT_X_MIN {P.BATT_X_MIN:g}"}
+             "arm": f"SO-101 stowed (ARM_STOW_DEG {stow}): {arm_g:.0f} g at ({ax:.1f}, {ay:.1f}, {az:.1f}); battery "
+                    f"at BATT_X {P.BATT_X:g}",
+             "arm_battery_rearmost": f"arm stowed, battery at BATT_X_MIN {P.BATT_X_MIN:g}"}
     lines = [
         "# Mass report", "",
         f"Generated by `cad.mass_report` from `cad/params.py` (sha256 `{props.params_sha256[:12]}`). Printed parts "
@@ -319,9 +377,11 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         _row("torso", props.torso, f"body, battery at BATT_X {P.BATT_X:g}"),
         _row("coxa (each leg)", props.coxa, "coxa link"),
         _row("femur (each leg)", props.femur, "femur link"),
-        _row("tibia (each leg)", props.tibia, "tibia link"), "",
+        _row("tibia (each leg)", props.tibia, "tibia link"),
+        _row("arm base (arm_base, collar, pan STS3215)", props.arm_base, "body"), "",
         f"Each leg {leg_g:.1f} g, six legs {6 * leg_g:.1f} g, torso {props.torso.mass / KG_PER_G:.1f} g. "
-        f"**Total {props.total_mass / KG_PER_G:.0f} g.**", "",
+        f"**Total {props.total_mass / KG_PER_G:.0f} g** without the arm. The arm adds {arm_g:.0f} g: its base "
+        f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials).", "",
         "## Centre of mass at the walk stance", "",
         "Every coxa at 0. Tripod margin: the CoM's distance inside the nearer edge of either tripod's support triangle "
         f"(negative outside). The battery rail runs BATT_X {P.BATT_X_MIN:g} .. {P.BATT_X_MAX:g}.", "",
