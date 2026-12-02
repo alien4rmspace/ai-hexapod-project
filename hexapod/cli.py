@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from .arm import PickScript, check_pick_zone
 from .config import LEG_NAMES, GaitParams, RobotConfig
 from .gaits import GAITS
 from .model_builder import TERRAINS
@@ -31,18 +32,38 @@ def add_sim_args(parser: argparse.ArgumentParser) -> None:
                         "default: centred, resting on top")
     a = parser.add_argument_group("arm")
     a.add_argument("--no-arm", action="store_true", help="the bare robot, without the SO-101 arm")
+    a.add_argument("--pick", type=float, nargs=2, default=None, metavar=("X", "Y"),
+                   help="put a 150 g item on the ground at X, Y mm (body frame: forward, left; in the pick zone) and "
+                        "pick it up, lift it, put it back and stow; the robot stands still meanwhile")
 
 
 def sim_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace,
                   log_path: str | Path | None) -> Simulation:
-    """Build the simulation; bad settings exit with a usage message instead of a traceback."""
+    """Build the simulation (with --pick, the item on the ground there); bad settings exit with a usage message
+    instead of a traceback."""
     params = GaitParams(cycle_time=args.cycle, step_height=args.step_height, max_stride=args.stride,
                         body_height=args.height, stance_reach=args.reach)
+    item = None
     try:
-        cfg = RobotConfig(payload_mass=args.payload,
-                          payload_pos=tuple(args.payload_pos) if args.payload_pos else None, arm=not args.no_arm)
+        if args.pick is not None:
+            if args.no_arm:
+                raise ValueError("--pick needs the arm: drop --no-arm")
+            check_pick_zone(args.pick)
+            item = (args.pick[0] / 1000, args.pick[1] / 1000)     # mm, body frame -> m, world frame: alike at spawn
+        cfg = RobotConfig(payload_mass=args.payload, payload_pos=tuple(args.payload_pos) if args.payload_pos else None,
+                          arm=not args.no_arm, arm_item=item)
         return Simulation(cfg=cfg, gait_params=params, gait=args.gait, terrain=args.terrain,
                           seed=args.seed, log_path=log_path)
+    except ValueError as err:
+        parser.error(str(err))
+
+
+def pick_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace, sim: Simulation) -> PickScript | None:
+    """The --pick script for sim (None without --pick); one it can't play exits with a usage message."""
+    if args.pick is None:
+        return None
+    try:
+        return PickScript(sim, tuple(args.pick))
     except ValueError as err:
         parser.error(str(err))
 

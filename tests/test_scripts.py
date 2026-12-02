@@ -1,6 +1,9 @@
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,3 +67,20 @@ def test_record_without_arm(tmp_path):
 def test_negative_payload_flag_rejected(tmp_path):
     res = run_script("record.py", "--seconds", "0.1", "--payload", "-1", "--out", str(tmp_path / "n.mp4"))
     assert res.returncode == 2 and "payload" in res.stderr and "Traceback" not in res.stderr
+
+
+def test_record_pick(tmp_path):
+    """--pick X Y (mm): the item on the ground there, the arm picking it, the robot standing still."""
+    res = run_script("record.py", "--seconds", "1", "--pick", "300", "0", "--out", str(tmp_path / "pick.mp4"))
+    assert res.returncode == 0, res.stderr
+    assert "Pick: above" in res.stdout                       # 1 s in: reaching over the item
+    assert float(re.search(r"walked (\S+) m", res.stdout).group(1)) < 0.005
+
+
+@pytest.mark.parametrize("flags,message", [(["--pick", "300", "0", "--no-arm"], "--pick needs the arm"),
+                                           (["--pick", "400", "0"], "pick zone")])
+def test_bad_pick_gives_message_not_traceback(tmp_path, flags, message):
+    res = run_script("record.py", *flags, "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
+    assert res.returncode == 2
+    assert message in res.stderr and "Traceback" not in res.stderr
+    assert not (tmp_path / "x.csv").exists()

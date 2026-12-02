@@ -10,14 +10,19 @@ placement is params': the official `base` frame is level, a translation only (`m
 
 The tool point is the `gripperframe` site on the gripper body, at the fixed jaw's tip (its inner face). The site's x
 axis is the approach axis: it points out of the jaws, along the gripper body's -z (the wrist-roll axis, toward the
-fingertips; test_approach_axis_runs_out_of_the_jaws). The gripper points straight down when it is (0, 0, -1).
+fingertips; test_approach_axis_runs_out_of_the_jaws). The gripper points straight down when it is (0, 0, -1). Its z
+axis is the jaws' closing axis: a held item's centre sits GRASP_OFFSET along it from the tool point (the sim's
+arm_grasp site).
+
+PickScript plays the pick in the sim (spec D6, D10); it only drives a Simulation, so this module stays free of MuJoCo.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 from dataclasses import dataclass
-from typing import Sequence
+from typing import TYPE_CHECKING, Callable, Generator, Iterator, Sequence
 
 import numpy as np
 
@@ -26,13 +31,19 @@ from cad import so101
 
 from .config import GaitParams, RobotConfig, leg_mounts
 
+if TYPE_CHECKING:
+    from .sim import Simulation
+
 ARM_JOINTS: tuple[str, ...] = so101.joint_names()
 ACTUATORS: tuple[str, ...] = tuple("arm_" + j for j in ARM_JOINTS)
 GRAVITY = 9.81             # m/s^2 along -z: MuJoCo's default, the sim's
 TOOL_SITE = "gripperframe"
 _DOWN = np.array([0.0, 0.0, -1.0])
 _ROLL = ARM_JOINTS.index("wrist_roll")
+_GRIPPER = ARM_JOINTS.index("gripper")
 _MM = 1000.0               # mm per m: params.py is in mm
+GRASP_OFFSET = P.ARM_ITEM_SIZE[1] / 2 / _MM   # m: a held item's centre from the tool point along the closing axis,
+                                              # half its 40 mm side (the item against the fixed jaw's inner face)
 
 # solve_ik: damped least squares on central-difference Jacobians over the five arm joints (not the gripper)
 IK_JOINTS = 5
@@ -48,6 +59,8 @@ IK_MAX_STEP = 0.1          # rad: the most any joint moves in one step
 IK_FD_STEP = 1e-7          # rad: the Jacobian's central-difference step
 IK_ITERS = 200
 IK_STOP = 1e-10            # rad: a step this small ends the iteration
+GRASP_TOL = 1e-4           # m: grasp_ik re-solves until its tool target moves less than this
+GRASP_ITERS = 20
 
 
 # --- frames ---
@@ -256,6 +269,54 @@ def solve_ik(target: np.ndarray, q0: np.ndarray | None = None, down: bool = True
     return best
 
 
+def _level_roll(q: np.ndarray, side: float) -> float:
+    """The wrist roll (rad) that levels the closing axis (the tool frame's z) at q's other joints, pointing it to the
+    side of y's sign. The roll turns the tool frame about the approach axis, so z(roll + a) = cos(a) z(roll) + sin(a)
+    z(roll + 90 deg); exact when the approach axis is the roll axis, and grasp_ik iterates anyway."""
+    q = np.array(q, dtype=float)
+    roll = q[_ROLL]
+    z0 = tool_transform(q)[:3, 2]
+    q[_ROLL] = roll + math.pi / 2
+    z90 = tool_transform(q)[:3, 2]
+    a = math.atan2(-z0[2], z90[2])                 # z(roll + a)[2] = 0; a + pi is the other root
+    if (math.cos(a) * z0[1] + math.sin(a) * z90[1]) * side < 0:
+        a += math.pi
+    return float(math.remainder(roll + a, 2 * math.pi))
+
+
+def closing_axis(q: Sequence[float]) -> np.ndarray:
+    """The jaws' closing axis at q (torso frame, unit): the tool frame's z, from the fixed jaw toward the moving one."""
+    return tool_transform(q)[:3, 2]
+
+
+def grasp_ik(centre: np.ndarray, q0: np.ndarray | None = None, clear: float = 0.0,
+             side: float | None = None) -> IKResult:
+    """Joint angles that put the grasp point (GRASP_OFFSET along the closing axis from the tool point, where a held
+    item's centre sits: the sim's arm_grasp) clear (m) short of centre (torso frame, m) along the closing axis, i.e.
+    with the fixed jaw that much further off: solve_ik(down=True) on the tool target centre - (GRASP_OFFSET + clear) *
+    closing axis. The wrist roll is set each round (through q0's, which solve_ik holds) to level the closing axis,
+    across an unturned item's 40 mm side, pointing it to side's sign of y: by default away from the robot's centre
+    line (centre's side of y = 0, left on it), so the fixed jaw on the inner side keeps the approach plane's turn from
+    x smaller. It re-solves until the tool target moves less than GRASP_TOL. The gripper keeps q0's value (0 without
+    q0). The result's error is the grasp point's, and ok also needs it within ARM_IK_TOL."""
+    centre = np.asarray(centre, dtype=float)
+    if side is None:
+        side = 1.0 if centre[1] >= 0 else -1.0
+    q = _seed(centre) if q0 is None else _angles(q0).copy()
+    target, result = None, None
+    for _ in range(GRASP_ITERS):
+        q[_ROLL] = _level_roll(q, side)
+        aim = centre - (GRASP_OFFSET + clear) * closing_axis(q)
+        if target is not None and np.linalg.norm(aim - target) < GRASP_TOL:
+            break
+        target = aim
+        result = solve_ik(target, q, down=True)
+        q = result.q.copy()
+    tool = tool_transform(result.q)
+    error = float(np.linalg.norm(tool[:3, 3] + (GRASP_OFFSET + clear) * tool[:3, 2] - centre))
+    return dataclasses.replace(result, error=error, ok=result.ok and error * _MM <= P.ARM_IK_TOL)
+
+
 # --- the pick zone and the stow ---
 
 def front_feet_x() -> float:
@@ -276,3 +337,207 @@ def pick_targets() -> list[np.ndarray]:
 def stow_pose() -> np.ndarray:
     """The stowed arm's joint angles (rad, ARM_JOINTS order): params.ARM_STOW_DEG (measured by cad.arm.stow_search)."""
     return np.radians(np.asarray(P.ARM_STOW_DEG, dtype=float))
+
+
+# --- the scripted pick (spec D6, D10) ---
+
+PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the jaws' tips (6.4 mm
+                           # past the tool point) then pass 30 mm or more over the item's top
+PICK_OPEN = math.radians(50.0)   # the gripper opened: the jaws 64 mm apart where they meet the item; its footprint
+                                 # spans up to 55 mm along the closing axis (turned 16 deg off its 40 mm side at the
+                                 # zone's near corners), plus the fixed jaw's clearance
+PICK_JAW_MARGIN = 0.0015   # m: the open jaws come down this far clear of the item's extent along the closing axis
+PICK_SPEED = math.radians(90.0)  # rad/s: a move takes its biggest joint change at this average speed (min-jerk)
+PICK_MIN_MOVE = 0.3        # s: the shortest move
+PICK_SETTLE = 0.2          # s: the wait at a waypoint before the grasp point is measured
+PICK_CORRECTIONS = 2       # the measured miss is fed back into the aim this many times at "above", "down" and "lift"
+PICK_CLOSE_SPEED = math.radians(30.0)   # rad/s: the gripper closes this fast
+PICK_GRIP_LAG = math.radians(3.0)       # the jaws are on the item once the gripper lags its target by this
+PICK_HOLD = 1.0            # s: the item is held up this long (spec D6)
+PICK_PHASES = ("stow", "above", "down", "close", "lift", "hold", "lower", "release", "stow")
+_UP = np.array([0.0, 0.0, 1.0])
+
+
+def check_pick_zone(item_xy: Sequence[float]) -> None:
+    """ValueError unless item_xy (mm, body frame) is in the pick zone: ARM_PICK_X by ARM_PICK_Y (spec D6)."""
+    x, y = item_xy
+    (x0, x1), (y0, y1) = P.ARM_PICK_X, P.ARM_PICK_Y
+    if not (x0 <= x <= x1 and y0 <= y <= y1):
+        raise ValueError(f"({x:g}, {y:g}) mm is outside the pick zone: x {x0:g} to {x1:g}, y {y0:g} to {y1:g} mm")
+
+
+class PickScript:
+    """The scripted pick in the sim (spec D6): from the stow, reach above the item, lower the open jaws round it, close
+    them and weld it on (Simulation.set_grasp), lift it ARM_LIFT and hold it PICK_HOLD, lower it back, release it and
+    stow again (`phase`, PICK_PHASES; "done" after). step() plays one control period; the robot stands still all the
+    while (the gait command held at zero: all six feet stay down).
+
+    item_xy is the item's centre, mm in the body frame (the world's at spawn); it must be in the pick zone (ARM_PICK_X,
+    ARM_PICK_Y) and where the item is. Every pose is a grasp_ik pose, its aim a point in the torso frame, taken from the
+    item's measured centre in the current torso frame. The open jaws come down with the fixed jaw clear of the item
+    (_jaw_clearance), so closing slides the item onto it. At "above", "down" and "lift" the measured miss of the grasp
+    point (of the item's centre once it's welded on) is fed back into the aim PICK_CORRECTIONS times: the position
+    servos sag under load. ValueError when item_xy is out of the zone or not where the item is, or a pose has no IK
+    (the waypoints are checked up front); RuntimeError when the closed jaws don't hold the item where the weld can
+    take it."""
+
+    def __init__(self, sim: Simulation, item_xy: tuple[float, float]):
+        check_pick_zone(item_xy)
+        x, y = item_xy
+        if sim.cfg.arm_item is None:
+            raise ValueError("no item to pick (RobotConfig.arm_item is None)")
+        self.sim = sim
+        self._side = 1.0 if y >= 0 else -1.0       # grasp_ik's: the closing axis away from the centre line
+        self._centre = centre = self._item_point()
+        if (miss := np.linalg.norm(centre[:2] * _MM - (x, y))) > P.ARM_GRASP_RADIUS:
+            raise ValueError(f"the item is {miss:.0f} mm from ({x:g}, {y:g}) mm: at "
+                             f"({centre[0] * _MM:.0f}, {centre[1] * _MM:.0f}) mm")
+        self._clear = self._jaw_clearance(centre)
+        down = self._solve("down", centre, None, self._clear)
+        self._above_q = self._solve("above", centre + PICK_ABOVE * _UP, down.q, self._clear).q
+        self._solve("lift", centre + P.ARM_LIFT / _MM * _UP, down.q, 0.0)
+        self.phase = PICK_PHASES[0]
+        self._steps = self._script()
+
+    # --- playing ---
+    def step(self) -> bool:
+        """One control period of the script; True once it's done (and then nothing more happens)."""
+        if self.phase == "done":
+            return True
+        try:
+            next(self._steps)
+        except StopIteration:
+            self.phase = "done"
+        return self.phase == "done"
+
+    def run(self, timeout: float = 20.0) -> None:
+        """Plays the script to the end; TimeoutError after timeout s of sim time."""
+        start = self.sim.time
+        while not self.step():
+            if self.sim.time - start > timeout:
+                raise TimeoutError(f"the pick wasn't done after {timeout:g} s (phase {self.phase})")
+
+    def _script(self) -> Iterator[None]:
+        stow, lift = stow_pose(), P.ARM_LIFT / _MM * _UP
+        yield from self._move(stow)
+        self.phase = "above"
+        yield from self._move(_gripper_at(self._above_q, PICK_OPEN))      # the jaws open on the way
+        aim = yield from self._correct(self._centre + PICK_ABOVE * _UP, lambda: self._item_point() + PICK_ABOVE * _UP,
+                                       self._clear, self._grasp_point)
+        self.phase = "down"
+        yield from self._move_to(aim := aim - PICK_ABOVE * _UP, self._clear)
+        aim = yield from self._correct(aim, self._item_point, self._clear, self._grasp_point)
+        self.phase = "close"
+        yield from self._close()
+        if not self.sim.set_grasp(True):
+            miss = np.linalg.norm(self._grasp_point() - self._item_point())
+            raise RuntimeError(f"the closed jaws hold the item's centre {miss * _MM:.1f} mm from the grasp point; "
+                               f"the weld takes it within {P.ARM_GRASP_RADIUS:g} mm")
+        grip = self.sim.data.joint("arm_gripper").qpos[0]     # the weld holds the item: the jaws just stay on it
+        self.sim.set_arm_targets(_gripper_at(self.sim.arm_targets, grip))
+        up = self.sim.data.body("item").xpos + lift     # world: the item lifted from where it was grasped
+        self.phase = "lift"
+        yield from self._move_to(aim := self._commanded_grasp() + lift, 0.0)
+        aim = yield from self._correct(aim, lambda: self._torso_point(up), 0.0, self._item_point)
+        self.phase = "hold"
+        yield from self._wait(PICK_HOLD)
+        self.phase = "lower"
+        yield from self._move_to(aim - lift, 0.0)
+        yield from self._wait(PICK_SETTLE)
+        self.phase = "release"
+        self.sim.set_grasp(False)
+        yield from self._move(_gripper_at(self.sim.arm_targets, PICK_OPEN))
+        self.phase = "stow"
+        yield from self._move_to(aim - lift + PICK_ABOVE * _UP, 0.0)
+        yield from self._move(stow)
+        yield from self._wait(PICK_SETTLE)
+
+    # --- motions: each yields once per control period ---
+    def _step(self) -> None:
+        self.sim.controller.set_command(0.0, 0.0, 0.0)
+        self.sim.step()
+
+    def _wait(self, seconds: float) -> Iterator[None]:
+        for _ in range(round(seconds / self.sim.cfg.control_dt)):
+            self._step()
+            yield
+
+    def _move(self, q: np.ndarray) -> Iterator[None]:
+        """From the current targets to q: a minimum-jerk ramp, its biggest joint change at PICK_SPEED on average."""
+        start, goal = self.sim.arm_targets.copy(), np.asarray(q, dtype=float)
+        seconds = max(PICK_MIN_MOVE, float(np.abs(goal - start).max()) / PICK_SPEED)
+        n = max(1, round(seconds / self.sim.cfg.control_dt))
+        for k in range(1, n + 1):
+            s = k / n
+            self.sim.set_arm_targets(start + (goal - start) * s ** 3 * (10 - 15 * s + 6 * s * s))
+            self._step()
+            yield
+
+    def _move_to(self, aim: np.ndarray, clear: float) -> Iterator[None]:
+        """To the grasp_ik pose for aim and clear (from the current targets), the gripper's target kept."""
+        q = self.sim.arm_targets
+        yield from self._move(_gripper_at(self._solve(self.phase, aim, q, clear).q, q[_GRIPPER]))
+
+    def _correct(self, aim: np.ndarray, want: Callable[[], np.ndarray], clear: float,
+                 measure: Callable[[], np.ndarray]) -> Generator[None, None, np.ndarray]:
+        """PICK_CORRECTIONS times: settle, measure the miss of measure() from where it should be (want(), clear short
+        along the closing axis; all torso frame), shift the aim by it and move there; then settle. Returns the aim."""
+        aim = np.array(aim, dtype=float)
+        for _ in range(PICK_CORRECTIONS):
+            yield from self._wait(PICK_SETTLE)
+            aim += want() - clear * closing_axis(self.sim.arm_targets) - measure()
+            yield from self._move_to(aim, clear)
+        yield from self._wait(PICK_SETTLE)
+        return aim
+
+    def _close(self) -> Iterator[None]:
+        """Closes the jaws at PICK_CLOSE_SPEED until they stop on the item (the gripper PICK_GRIP_LAG behind its
+        target) and holds them there, or to the closed end; then settles."""
+        closed = joint_limits()[_GRIPPER, 0]
+        q = self.sim.arm_targets.copy()
+        while q[_GRIPPER] > closed:
+            q[_GRIPPER] = max(closed, q[_GRIPPER] - PICK_CLOSE_SPEED * self.sim.cfg.control_dt)
+            self.sim.set_arm_targets(q)
+            self._step()
+            yield
+            if (at := self.sim.data.joint("arm_gripper").qpos[0]) - q[_GRIPPER] > PICK_GRIP_LAG:
+                self.sim.set_arm_targets(_gripper_at(q, at))
+                break
+        yield from self._wait(PICK_SETTLE)
+
+    # --- points, torso frame ---
+    def _torso_point(self, world: np.ndarray) -> np.ndarray:
+        torso = self.sim.data.body("torso")
+        return torso.xmat.reshape(3, 3).T @ (np.asarray(world) - torso.xpos)
+
+    def _grasp_point(self) -> np.ndarray:
+        return self._torso_point(self.sim.data.site("arm_grasp").xpos)
+
+    def _item_point(self) -> np.ndarray:
+        return self._torso_point(self.sim.data.body("item").xpos)
+
+    def _commanded_grasp(self) -> np.ndarray:
+        """Where the targets put the grasp point, unsagged."""
+        tool = tool_transform(self.sim.arm_targets)
+        return tool[:3, 3] + GRASP_OFFSET * tool[:3, 2]
+
+    def _jaw_clearance(self, centre: np.ndarray) -> float:
+        """m: how far short of the item's centre the grasp point comes down (grasp_ik's clear): the item's half-extent
+        along the closing axis (its footprint seen along it), less GRASP_OFFSET, plus PICK_JAW_MARGIN."""
+        axis = self.sim.data.body("torso").xmat.reshape(3, 3) @ closing_axis(grasp_ik(centre, side=self._side).q)
+        item = self.sim.data.body("item").xmat.reshape(3, 3)          # both world
+        extent = float(np.abs(item.T @ axis) @ np.divide(P.ARM_ITEM_SIZE, 2 * _MM))
+        return max(0.0, extent - GRASP_OFFSET) + PICK_JAW_MARGIN
+
+    def _solve(self, name: str, aim: np.ndarray, q0: np.ndarray | None, clear: float) -> IKResult:
+        ik = grasp_ik(aim, q0, clear, self._side)
+        if not ik.ok:
+            raise ValueError(f"no IK for the pick's {name} pose at {np.round(aim * _MM, 1)} mm (torso frame): "
+                             f"error {ik.error * _MM:.1f} mm, tilt {ik.tilt_deg:.1f} deg")
+        return ik
+
+
+def _gripper_at(q: np.ndarray, gripper: float) -> np.ndarray:
+    q = np.array(q, dtype=float)
+    q[_GRIPPER] = gripper
+    return q

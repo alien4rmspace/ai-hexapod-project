@@ -7,8 +7,9 @@ Keys (click the viewer window first):
 The top-right panel shows each servo's load as % of stall: 1 s average / recent peak;
 '!' marks a servo whose average is over its sustained limit. Every run is logged to logs/.
 
-Example:
+Examples:
     python view.py --gait tripod --terrain bumpy --payload 0.8
+    python view.py --pick 300 0     (the arm picks an item off the ground; the keys drive the robot once it's done)
 """
 
 import argparse
@@ -20,7 +21,7 @@ from pathlib import Path
 import mujoco
 import mujoco.viewer
 
-from hexapod.cli import add_sim_args, sim_from_args, summary
+from hexapod.cli import add_sim_args, pick_from_args, sim_from_args, summary
 from hexapod.keys import HELP, KeyControls
 
 
@@ -46,6 +47,8 @@ def main() -> None:
     if not args.no_log:
         log_path = args.log or Path("logs") / f"run_{datetime.now():%Y%m%d_%H%M%S}.csv"
     sim = sim_from_args(parser, args, log_path)
+    pick = pick_from_args(parser, args, sim)
+    phase = None
     keys = KeyControls(sim.controller)
     pressed: "queue.Queue[int]" = queue.Queue()
     reported_over: set[str] = set()
@@ -67,7 +70,11 @@ def main() -> None:
                     print(change)
 
             with viewer.lock():
-                sim.step()
+                if pick is None or pick.step():   # the pick plays one control period; once it's done, the keys drive
+                    sim.step()
+            if pick is not None and pick.phase != phase:
+                phase = pick.phase
+                print(f"[{sim.time:6.1f} s] pick: {phase}")
             viewer.set_texts([
                 (None, mujoco.mjtGridPos.mjGRID_TOPLEFT, *status_text(sim, keys)),
                 (None, mujoco.mjtGridPos.mjGRID_TOPRIGHT, *sim.monitor.columns()),
