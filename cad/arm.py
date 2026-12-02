@@ -903,8 +903,9 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     """The stow search's cheap screen (spec D5): (CoM z in mm, q in deg) of each grid pose whose ARM_COLLISION boxes
     (each round its link's meshes) keep D5's box, need at most ARM_STOW_TORQUE_FRAC of the sustained torque (exact:
     the statics need no solids) and come no nearer than ARM_STOW_CLEAR to the robot's items (their oriented boxes) or
-    to each other (links that don't share a joint), by the separating axes: a pose it drops has a box within the
-    clearance, so its solids are near it too. The pan at STOW_PAN_DEG, the gripper closed, the wrist roll at
+    to each other (links that don't share a joint), by the separating axes. The boxes hold the solids, so a pose it
+    keeps may still fail the exact rules (stow_passes), and one it drops breaks them or comes within the boxes' slack
+    of breaking them. The pan at STOW_PAN_DEG, the gripper closed, the wrist roll at
     STOW_ROLLS_DEG; the shoulder's boxes aren't held to the robot (they don't move: the exact report has them). Sorted
     by the CoM's height."""
     lift, elbow, flex = _stow_grid()
@@ -954,8 +955,8 @@ def stow_search() -> tuple[float, ...]:
     """Measures ARM_STOW_DEG (spec D5): of the screen's poses (stow_screen) that pass every D5 rule exactly
     (stow_passes), the one with the smallest lidar shadow (lidar_shadow_deg), then the lowest CoM. Shadows within
     STOW_SHADOW_TOL_DEG of the smallest count as equal: the shoulder-lift servo stands in the scan plane in every pose,
-    so the shadows differ by tenths of a degree, the CoM by tens of mm. The poses are tried in that order until one
-    passes. Needs the STEPs (FETCH)."""
+    so the shadows span under 2 deg over the whole screen, the CoM some 60 mm. The poses are tried in that order until
+    one passes. Needs the STEPs (FETCH)."""
     _need_steps()
     cands = stow_screen()
     shadow = {q: lidar_shadow_deg(q) for _, q in cands}
