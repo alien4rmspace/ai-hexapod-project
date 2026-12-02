@@ -5,10 +5,17 @@ servo_damping_ratio) whose force is capped at the servo's stall torque, plus
 joint damping equal to stall / no-load speed (the motor's back-EMF). Together
 they give the DC-motor torque-speed line: full stall torque at rest, zero
 torque at the datasheet no-load speed.
+
+The arm (cfg.arm, spec D9): the SO-101's base fixed on the torso at the mount, then the official chain from cad.so101
+(links, joints, inertials, the gripperframe site), its joints on the same servo model (cfg.arm_servo). Its actuators
+and sensors follow the legs' (actuators 18-23). Its collision shapes are the ARM_COLLISION primitives, and the official
+meshes are its visuals when they're present. cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the
+start, that Simulation.set_grasp turns on.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import warnings
 import xml.etree.ElementTree as ET
@@ -16,15 +23,21 @@ import xml.etree.ElementTree as ET
 import mujoco
 import numpy as np
 
-from .config import JOINT_NAMES, GaitParams, RobotConfig, leg_mounts
+from cad import params as P
+from cad import so101
+
+from . import arm as harm
+from .config import JOINT_NAMES, GaitParams, RobotConfig, ServoSpec, leg_mounts
 from .kinematics import leg_ik
 
 TERRAINS = ("flat", "bumpy")
 SPAWN_CLEARANCE = 0.005  # torso spawns this far above its standing height
 
+# Robot geoms touch the floor and the item, never each other; the item touches everything.
 _ROBOT_COLLISION = {"contype": "1", "conaffinity": "2"}
 _FLOOR_COLLISION = {"contype": "2", "conaffinity": "1"}
 _NO_COLLISION = {"contype": "0", "conaffinity": "0"}
+_ITEM_COLLISION = {"contype": "3", "conaffinity": "3"}
 
 _BODY_RGBA = "0.25 0.27 0.30 1"
 _SERVO_RGBA = "0.08 0.08 0.08 1"
@@ -32,6 +45,9 @@ _LEFT_RGBA = "0.95 0.55 0.15 1"
 _RIGHT_RGBA = "0.20 0.55 0.90 1"
 _FOOT_RGBA = "0.15 0.15 0.15 1"
 _PAYLOAD_RGBA = "0.85 0.75 0.25 1"
+_ARM_RGBA = "1 0.82 0.12 1"  # the official model's printed parts; its STS3215s are _SERVO_RGBA
+_ITEM_RGBA = "0.80 0.15 0.15 1"
+_MM = 1000.0  # mm per m: params.py is in mm
 
 
 def _fmt(*values: float) -> str:
@@ -64,7 +80,7 @@ def _terrain_elevation(seed: int, n: int, half_size: float) -> np.ndarray:
     return height / height.max()
 
 
-def _add_assets(root: ET.Element, terrain: str, seed: int) -> None:
+def _add_assets(root: ET.Element, cfg: RobotConfig, terrain: str, seed: int) -> None:
     asset = ET.SubElement(root, "asset")
     ET.SubElement(asset, "texture", name="skybox", type="skybox", builtin="gradient",
                   rgb1="0.35 0.55 0.75", rgb2="0 0 0", width="512", height="3072")
@@ -79,11 +95,29 @@ def _add_assets(root: ET.Element, terrain: str, seed: int) -> None:
         ET.SubElement(asset, "hfield", name="terrain", nrow=str(n), ncol=str(n),
                       size=_fmt(half, half, 0.03, 0.05),
                       elevation=" ".join(f"{v:.5f}" for v in elevation.ravel()))
+    if cfg.arm and so101.assets_present():
+        for name in sorted({mesh.name for _, mesh in _arm_visuals()}):
+            ET.SubElement(asset, "mesh", name=f"arm_{name}", file=(so101.ASSETS_DIR / f"{name}.stl").as_posix())
 
 
 def _inertial(body: ET.Element, inertial) -> None:
     ET.SubElement(body, "inertial", pos=_fmt(*inertial.com), mass=_fmt(inertial.mass),
                   fullinertia=_fmt(*inertial.inertia))
+
+
+def _add_servo(actuator: ET.Element, sensor: ET.Element, name: str, servo: ServoSpec, lo: float, hi: float,
+               cfg: RobotConfig) -> None:
+    """The servo on joint `name`: a position actuator (ctrl range lo..hi rad) and its pos, vel and load sensors."""
+    ET.SubElement(actuator, "position", name=name, joint=name,
+                  kp=_fmt(servo.stall_torque / math.radians(cfg.servo_stall_error_deg)),
+                  forcerange=_fmt(-servo.stall_torque, servo.stall_torque),
+                  forcelimited="true", ctrlrange=_fmt(lo, hi),
+                  dampratio=_fmt(cfg.servo_damping_ratio))
+    ET.SubElement(sensor, "jointpos", name=f"{name}_pos", joint=name)
+    ET.SubElement(sensor, "jointvel", name=f"{name}_vel", joint=name)
+    # Drive output (P + D, capped at stall): what the STS "present load" register reports,
+    # scaled to N*m. Motor torque = load - back-EMF damping * velocity (servo_torques()).
+    ET.SubElement(sensor, "actuatorfrc", name=f"{name}_load", actuator=name)
 
 
 def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
@@ -137,6 +171,115 @@ def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
     ET.SubElement(tibia, "site", name=f"{mount.name}_foot", pos=_fmt(0, 0, -t), size="0.005")
 
 
+def _arm_links() -> tuple[so101.Link, ...]:
+    """The official links the sim builds, parents first: all but the stock `base`. Ours takes its place and its name
+    (body arm_base, at the official base frame), so each link's body is arm_<official name>, its parent's too."""
+    return tuple(link for link in so101.links() if link.parent is not None)
+
+
+def _arm_visuals() -> list[tuple[so101.Link, so101.Mesh]]:
+    """The official visual meshes (not their collision-class duplicates) of the links the sim builds."""
+    return [(link, mesh) for link in _arm_links() for mesh in link.meshes if not mesh.collision]
+
+
+def _arm_base_box(cfg: RobotConfig) -> tuple[np.ndarray, np.ndarray]:
+    """The arm base's collision box, (centre, half-size) in the torso frame, m: the CAD's, or without it the pad's
+    square (ARM_BASE_REAR_X to the pad's front edge, +-ARM_PAD_HALF) from BODY_TOP_Z up to the pan output."""
+    mp = cfg.mass_props
+    if mp is not None and mp.arm_base_box_center is not None:
+        return np.array(mp.arm_base_box_center), np.array(mp.arm_base_box_half)
+    lo = np.array([P.ARM_BASE_REAR_X, -P.ARM_PAD_HALF, P.BODY_TOP_Z])
+    hi = np.array([P.ARM_PAD_X + P.ARM_PAD_HALF, P.ARM_PAD_HALF, P.BODY_TOP_Z + P.ARM_BASE_PAN_Z])
+    return (lo + hi) / 2 / _MM, (hi - lo) / 2 / _MM
+
+
+def _add_arm_primitive(body: ET.Element, shape: tuple, group: str) -> None:
+    """One ARM_COLLISION shape (mm, in its link's frame) in the robot's collision class."""
+    style = dict(group=group, rgba=_ARM_RGBA, **_ROBOT_COLLISION)
+    if shape[0] == "box":
+        _, half, pos, quat = shape
+        ET.SubElement(body, "geom", type="box", size=_fmt(*np.divide(half, _MM)), pos=_fmt(*np.divide(pos, _MM)),
+                      quat=_fmt(*quat), **style)
+    elif shape[0] == "capsule":
+        _, r, p0, p1 = shape
+        ET.SubElement(body, "geom", type="capsule", size=_fmt(r / _MM), fromto=_fmt(*np.divide([*p0, *p1], _MM)),
+                      **style)
+    else:
+        raise ValueError(f"unknown ARM_COLLISION shape {shape[0]!r}")
+
+
+def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
+    """The arm base, a fixed child of the torso at the mount (its frame the official `base` frame), then the SO-101's
+    links with their joints, inertials, collision primitives and mesh visuals (when present), and the arm_tool and
+    arm_grasp sites."""
+    mount = harm.mount_transform()[:3, 3]  # a translation: the base frame is level
+    base = ET.SubElement(torso, "body", name="arm_base", pos=_fmt(*mount))
+    centre, half = _arm_base_box(cfg)
+    cad = cfg.mass_props.arm_base if cfg.mass_props is not None else None
+    if cad is not None:  # the CAD's inertial, moved from the torso frame to the base's; the box is collision only
+        _inertial(base, dataclasses.replace(cad, com=tuple(np.subtract(cad.com, mount))))
+        mass = {"density": "0"}
+    else:  # estimate mode: the box carries ARM_BASE_EST_G
+        mass = {"mass": _fmt(P.ARM_BASE_EST_G / 1000)}
+    ET.SubElement(base, "geom", name="arm_base", type="box", size=_fmt(*half), pos=_fmt(*(centre - mount)),
+                  rgba=_BODY_RGBA, **mass, **_ROBOT_COLLISION)
+
+    meshes = so101.assets_present()
+    limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))  # the pan clipped to ARM_PAN_RANGE_DEG
+    servo = cfg.arm_servo
+    bodies = {"arm_base": base}
+    for link in _arm_links():
+        body = bodies[f"arm_{link.name}"] = ET.SubElement(bodies[f"arm_{link.parent}"], "body",
+                                                          name=f"arm_{link.name}", pos=_fmt(*link.pos),
+                                                          quat=_fmt(*link.quat))
+        lo, hi = limits[link.joint]
+        ET.SubElement(body, "joint", name=f"arm_{link.joint}", axis=_fmt(*link.axis), range=_fmt(lo, hi),
+                      damping=_fmt(servo.stall_torque / servo.no_load_speed), armature=_fmt(cfg.servo_armature))
+        _inertial(body, link.inertial)
+        for shape in P.ARM_COLLISION[link.name]:  # drawn only when the meshes aren't there
+            _add_arm_primitive(body, shape, group="3" if meshes else "0")
+    if meshes:
+        for link, mesh in _arm_visuals():
+            ET.SubElement(bodies[f"arm_{link.name}"], "geom", type="mesh", mesh=f"arm_{mesh.name}",
+                          pos=_fmt(*mesh.pos), quat=_fmt(*mesh.quat), group="2",
+                          rgba=_SERVO_RGBA if mesh.name.startswith("sts3215") else _ARM_RGBA, **_NO_COLLISION)
+
+    # The tool point (gripperframe, on the fixed jaw's inner face) and the grasp point: the held item's centre, half
+    # its ARM_ITEM_SIZE[1] side on along the tool frame's z, the jaws' closing axis (as cad.arm.held_item_point).
+    link_name, pos, quat = so101.site(harm.TOOL_SITE)
+    gripper = bodies[f"arm_{link_name}"]
+    ET.SubElement(gripper, "site", name="arm_tool", pos=_fmt(*pos), quat=_fmt(*quat), size="0.004", rgba="0 1 0 1")
+    closing = np.zeros(3)
+    mujoco.mju_rotVecQuat(closing, np.array([0.0, 0.0, 1.0]), np.divide(quat, np.linalg.norm(quat)))
+    grasp = np.add(pos, P.ARM_ITEM_SIZE[1] / 2 / _MM * closing)
+    ET.SubElement(gripper, "site", name="arm_grasp", pos=_fmt(*grasp), quat=_fmt(*quat), size="0.004",
+                  rgba="1 0 1 1")
+
+
+def _add_arm_contacts(root: ET.Element) -> None:
+    """Contacts left out (spec D9): the torso (a crude ground shape; the CAD checks the arm's clearance to the body)
+    with every arm body, and each arm body with its parent (the arm base with the shoulder too). The robot class never
+    touches itself anyway: these keep holding if the arm's class changes."""
+    contact = ET.SubElement(root, "contact")
+    for link in so101.links():
+        ET.SubElement(contact, "exclude", body1="torso", body2=f"arm_{link.name}")
+    for link in _arm_links():
+        ET.SubElement(contact, "exclude", body1=f"arm_{link.parent}", body2=f"arm_{link.name}")
+
+
+def _add_item(world: ET.Element, root: ET.Element, cfg: RobotConfig) -> None:
+    """The item, a free box resting on the ground at cfg.arm_item, and the `grasp` weld from the gripper to it, off."""
+    half = np.divide(P.ARM_ITEM_SIZE, 2 * _MM)
+    item = ET.SubElement(world, "body", name="item", pos=_fmt(*cfg.arm_item, half[2]))
+    ET.SubElement(item, "freejoint", name="item")
+    ET.SubElement(item, "geom", name="item", type="box", size=_fmt(*half), mass=_fmt(cfg.arm_item_mass),
+                  rgba=_ITEM_RGBA, **_ITEM_COLLISION)
+    equality = ET.SubElement(root, "equality")
+    # No relpose: Simulation.set_grasp writes the item's pose relative to the gripper when it turns the weld on.
+    ET.SubElement(equality, "weld", name="grasp", body1=f"arm_{so101.site(harm.TOOL_SITE)[0]}", body2="item",
+                  active="false")
+
+
 def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat", seed: int = 0) -> str:
     if terrain not in TERRAINS:
         raise ValueError(f"terrain must be one of {TERRAINS}, got {terrain!r}")
@@ -152,7 +295,7 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
                   specular="0.1 0.1 0.1")
     ET.SubElement(visual, "global", offwidth="1920", offheight="1080", azimuth="135", elevation="-25")
     ET.SubElement(visual, "quality", shadowsize="4096")
-    _add_assets(root, terrain, seed)
+    _add_assets(root, cfg, terrain, seed)
 
     world = ET.SubElement(root, "worldbody")
     ET.SubElement(world, "light", pos="0 0 3", dir="0 0 -1", directional="true")
@@ -195,6 +338,11 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
                   xyaxes="1 -1 0 0.4 0.4 1.2")
     for i, mount in enumerate(leg_mounts(cfg)):
         _add_leg(torso, cfg, mount, i)
+    if cfg.arm:
+        _add_arm(torso, cfg)
+        _add_arm_contacts(root)
+    if cfg.arm_item is not None:
+        _add_item(world, root, cfg)
 
     actuator = ET.SubElement(root, "actuator")
     sensor = ET.SubElement(root, "sensor")
@@ -204,23 +352,19 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
     ranges = cfg.joint_ranges_deg()
     for mount in leg_mounts(cfg):
         for j, (jname, servo) in enumerate(zip(JOINT_NAMES, cfg.servos())):
-            name = f"{mount.name}_{jname}"
             lo, hi = ranges[j]
-            ET.SubElement(actuator, "position", name=name, joint=name,
-                          kp=_fmt(servo.stall_torque / math.radians(cfg.servo_stall_error_deg)),
-                          forcerange=_fmt(-servo.stall_torque, servo.stall_torque),
-                          forcelimited="true", ctrlrange=_fmt(math.radians(lo), math.radians(hi)),
-                          dampratio=_fmt(cfg.servo_damping_ratio))
-            ET.SubElement(sensor, "jointpos", name=f"{name}_pos", joint=name)
-            ET.SubElement(sensor, "jointvel", name=f"{name}_vel", joint=name)
-            # Drive output (P + D, capped at stall): what the STS "present load" register reports,
-            # scaled to N*m. Motor torque = load - back-EMF damping * velocity (servo_torques()).
-            ET.SubElement(sensor, "actuatorfrc", name=f"{name}_load", actuator=name)
+            _add_servo(actuator, sensor, f"{mount.name}_{jname}", servo, math.radians(lo), math.radians(hi), cfg)
+    if cfg.arm:
+        for name, (lo, hi) in zip(harm.ACTUATORS, harm.joint_limits()):
+            _add_servo(actuator, sensor, name, cfg.arm_servo, lo, hi, cfg)
 
+    # Standing on the neutral stance, the arm stowed, the item resting where it was put, unturned.
     pose = stand_pose(cfg, gait_params)
+    arm = [*harm.stow_pose()] if cfg.arm else []
+    item = [] if cfg.arm_item is None else [*cfg.arm_item, P.ARM_ITEM_SIZE[2] / 2 / _MM, 1, 0, 0, 0]
     keyframe = ET.SubElement(root, "keyframe")
-    ET.SubElement(keyframe, "key", name="stand", qpos=_fmt(0, 0, spawn_z, 1, 0, 0, 0, *pose),
-                  ctrl=_fmt(*pose))
+    ET.SubElement(keyframe, "key", name="stand", qpos=_fmt(0, 0, spawn_z, 1, 0, 0, 0, *pose, *arm, *item),
+                  ctrl=_fmt(*pose, *arm))
 
     ET.indent(root)
     return ET.tostring(root, encoding="unicode")

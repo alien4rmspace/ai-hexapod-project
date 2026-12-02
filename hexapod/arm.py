@@ -274,8 +274,5 @@ def pick_targets() -> list[np.ndarray]:
 
 
 def stow_pose() -> np.ndarray:
-    """The stowed arm's joint angles (rad, ARM_JOINTS order), from params.ARM_STOW_DEG (Task 4 adds it)."""
-    deg = getattr(P, "ARM_STOW_DEG", None)
-    if deg is None:
-        raise NotImplementedError("params.ARM_STOW_DEG isn't set yet (the stow search, Task 4)")
-    return np.radians(np.asarray(deg, dtype=float))
+    """The stowed arm's joint angles (rad, ARM_JOINTS order): params.ARM_STOW_DEG (measured by cad.arm.stow_search)."""
+    return np.radians(np.asarray(P.ARM_STOW_DEG, dtype=float))

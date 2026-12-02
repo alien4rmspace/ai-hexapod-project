@@ -13,7 +13,7 @@ def _id(m, obj, name):
 
 def test_model_compiles_with_named_parts():
     m = load_model()
-    assert m.nu == 18
+    assert m.nu == 18 + 6  # the legs' first, then the arm's (test_arm_model)
     for i, leg in enumerate(LEG_NAMES):
         for j, joint in enumerate(JOINT_NAMES):
             assert _id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, f"{leg}_{joint}") == 3 * i + j
@@ -22,7 +22,7 @@ def test_model_compiles_with_named_parts():
 
 
 def test_total_mass_matches_config():
-    assert load_model(RobotConfig(mass_props=None)).body_mass.sum() == pytest.approx(4.2, abs=1e-6)
+    assert load_model(RobotConfig(mass_props=None, arm=False)).body_mass.sum() == pytest.approx(4.2, abs=1e-6)
 
 
 def test_default_model_mass_matches_config():
@@ -99,7 +99,7 @@ def test_no_payload_block_by_default():
 
 
 def test_payload_adds_mass():
-    m = load_model(RobotConfig(mass_props=None, payload_mass=0.8))
+    m = load_model(RobotConfig(mass_props=None, payload_mass=0.8, arm=False))
     assert m.body_mass.sum() == pytest.approx(5.0, abs=1e-6)
 
 

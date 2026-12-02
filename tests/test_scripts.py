@@ -17,6 +17,7 @@ def test_record_and_plot(tmp_path):
     log = video.with_suffix(".csv")
     assert log.exists()
     assert "walked" in res.stdout
+    assert "arm on" in res.stdout and "Arm servo load" in res.stdout
 
     res = run_script("plot_log.py", str(log))
     assert res.returncode == 0, res.stderr
@@ -50,6 +51,14 @@ def test_record_with_payload_flags(tmp_path):
                      "--out", str(tmp_path / "p.mp4"))
     assert res.returncode == 0, res.stderr
     assert "payload 0.80 kg" in res.stdout
+
+
+def test_record_without_arm(tmp_path):
+    out = tmp_path / "bare.mp4"
+    res = run_script("record.py", "--seconds", "0.2", "--no-arm", "--out", str(out))
+    assert res.returncode == 0, res.stderr
+    assert "arm off" in res.stdout and "Arm servo load" not in res.stdout
+    assert "arm_" not in out.with_suffix(".csv").read_text().splitlines()[0]
 
 
 def test_negative_payload_flag_rejected(tmp_path):

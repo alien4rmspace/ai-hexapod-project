@@ -10,7 +10,17 @@ from typing import Sequence
 import mujoco
 import numpy as np
 
-from .config import RobotConfig
+from .config import JOINT_NAMES, RobotConfig, ServoSpec
+
+
+def servo_for(actuator: str, cfg: RobotConfig) -> ServoSpec:
+    """The servo behind an actuator, by name: <leg>_coxa, _femur and _tibia the legs' three, arm_<joint> the arm's."""
+    if actuator.startswith("arm_"):
+        return cfg.arm_servo
+    joint = actuator.rsplit("_", 1)[-1]
+    if joint not in JOINT_NAMES:
+        raise ValueError(f"no servo for the actuator {actuator!r}")
+    return cfg.servos()[JOINT_NAMES.index(joint)]
 
 
 def servo_torques(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
@@ -42,10 +52,10 @@ class TorqueMonitor:
 
     @classmethod
     def from_model(cls, model: mujoco.MjModel, cfg: RobotConfig) -> "TorqueMonitor":
-        servos = cfg.servos()
         names = [model.actuator(i).name for i in range(model.nu)]
-        stall = np.array([servos[i % 3].stall_torque for i in range(model.nu)])
-        sustained = np.array([servos[i % 3].sustained_fraction for i in range(model.nu)])
+        servos = [servo_for(name, cfg) for name in names]
+        stall = np.array([s.stall_torque for s in servos])
+        sustained = np.array([s.sustained_fraction for s in servos])
         return cls(names, stall, sustained)
 
     def update(self, torques: np.ndarray, dt: float) -> None:
@@ -63,7 +73,7 @@ class TorqueMonitor:
         return [name for name, over in zip(self.names, self._over_mask()) if over]
 
     def columns(self) -> tuple[str, str]:
-        """Two text columns for the viewer: leg names, and 'avg/peak' % per servo.
+        """Two text columns for the viewer: leg names (the arm's rows name their joints), and 'avg/peak' % per servo.
 
         avg is the 1 s average, peak the recent peak (decays over peak_hold seconds);
         '!' marks a servo whose average is over its sustained limit.
@@ -72,7 +82,11 @@ class TorqueMonitor:
         labels = ["Load % avg/peak"]
         values = ["coxa      femur      tibia"]
         for start in range(0, len(self.names), 3):
-            labels.append(self.names[start].split("_")[0])
+            group = self.names[start:start + 3]
+            if group[0].startswith("arm_"):
+                labels.append("arm " + "/".join(name.removeprefix("arm_") for name in group))
+            else:
+                labels.append(group[0].split("_")[0])
             cells = []
             for i in range(start, min(start + 3, len(self.names))):
                 mark = "!" if over[i] else " "

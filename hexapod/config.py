@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass, field
 
 from cad import params as P
+from cad import so101
 
 from .cad_props import CadMassProperties, load_mass_properties
 
@@ -74,6 +75,15 @@ class RobotConfig:
     payload_pos: tuple[float, float, float] | None = None
     payload_size: tuple[float, float, float] = (0.08, 0.08, 0.06)  # full length, width, height in m
 
+    # The SO-101 arm (spec D7, D8): on its base on the arm pad, stowed; False gives the bare robot. Its mass is the
+    # CAD's arm base (ARM_BASE_EST_G in estimate mode) plus the official model's links.
+    arm: bool = True
+    arm_servo: ServoSpec = STS3215  # all six arm joints
+    # An item for the arm to pick: a free box (ARM_ITEM_SIZE) resting on the ground with its centre at this (x, y) in
+    # metres, world frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
+    arm_item: tuple[float, float] | None = None
+    arm_item_mass: float = P.ARM_ITEM_MASS_G / 1000  # kg
+
     # Servos
     coxa_servo: ServoSpec = STS3215
     femur_servo: ServoSpec = STS3250
@@ -97,10 +107,25 @@ class RobotConfig:
     def __post_init__(self) -> None:
         if self.payload_mass < 0:
             raise ValueError(f"payload can't be negative (got {self.payload_mass} kg)")
+        if self.arm_item is not None and not self.arm:
+            raise ValueError("an arm_item needs the arm (arm=True)")
+        if self.arm_item_mass <= 0:
+            raise ValueError(f"the item's mass must be positive (got {self.arm_item_mass} kg)")
 
     def mass_with_payload(self) -> float:
+        """The robot's mass: the bare robot (the CAD's total_mass, or total_mass in estimate mode), the arm and the
+        payload. The arm_item isn't counted: it's a separate body on the ground until grasped."""
         base = self.mass_props.total_mass if self.mass_props is not None else self.total_mass
-        return base + self.payload_mass
+        return base + self.arm_mass() + self.payload_mass
+
+    def arm_mass(self) -> float:
+        """The arm's mass, kg (0 without it): its base on the pad (the CAD's arm_base, or ARM_BASE_EST_G without one)
+        and the SO-101's links (the official inertials, the stock base left out: ours replaces it)."""
+        if not self.arm:
+            return 0.0
+        cad_base = self.mass_props.arm_base if self.mass_props is not None else None
+        base = cad_base.mass if cad_base is not None else P.ARM_BASE_EST_G / 1000
+        return base + sum(link.inertial.mass for link in so101.links() if link.parent is not None)
 
     def payload_centre(self) -> tuple[float, float, float]:
         """Payload block centre as (forward, sideways + right, up) from the body centre."""

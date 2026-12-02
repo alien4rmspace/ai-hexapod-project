@@ -138,7 +138,7 @@ def test_unreachable_targets_are_counted():
 
 
 def _femur_avg(sim):
-    return sim.monitor.pct_avg.reshape(6, 3)[:, 1]
+    return sim.monitor.pct_avg[:18].reshape(6, 3)[:, 1]  # the legs' servos; the arm's follow
 
 
 def test_payload_raises_femur_load():
@@ -159,9 +159,10 @@ def test_walks_with_payload():
 
 
 def test_forward_payload_loads_front_legs_more():
-    # On the estimated robot (its CoM centred), so the payload's effect alone is measured: the CAD robot's own CoM
-    # sits about 10 mm back (cad.mass_report), loading its rear femurs about 20 % more than the front ones.
-    sim = Simulation(cfg=RobotConfig(mass_props=None, payload_mass=1.0, payload_pos=(0.08, 0.0, 0.05)))
+    # On the estimated bare robot (its CoM centred), so the payload's effect alone is measured: the CAD robot's own CoM
+    # sits about 10 mm back (cad.mass_report), loading its rear femurs about 20 % more than the front ones, and the
+    # arm's sits forward.
+    sim = Simulation(cfg=RobotConfig(mass_props=None, payload_mass=1.0, payload_pos=(0.08, 0.0, 0.05), arm=False))
     run(sim, 2.0)
     femur = dict(zip(("LF", "LM", "LR", "RF", "RM", "RR"), _femur_avg(sim)))
     assert femur["LF"] + femur["RF"] > 1.2 * (femur["LR"] + femur["RR"])

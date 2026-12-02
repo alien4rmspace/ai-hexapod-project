@@ -74,7 +74,7 @@ def test_stale_when_hash_differs(tmp_path):
 
 def test_model_uses_cad_inertials(tmp_path):
     props = load_mass_properties(_fake_props(tmp_path))
-    m = load_model(RobotConfig(mass_props=props))
+    m = load_model(RobotConfig(mass_props=props, arm=False))
     assert m.body("torso").mass[0] == pytest.approx(props.torso.mass)
     assert m.body("LF_femur").ipos == pytest.approx(props.femur.com)
     assert m.body_mass.sum() == pytest.approx(props.total_mass)
@@ -82,8 +82,19 @@ def test_model_uses_cad_inertials(tmp_path):
 
 def test_payload_counts_with_cad_inertials(tmp_path):
     props = load_mass_properties(_fake_props(tmp_path))
-    m = load_model(RobotConfig(mass_props=props, payload_mass=0.5))
+    m = load_model(RobotConfig(mass_props=props, payload_mass=0.5, arm=False))
     assert m.body_mass.sum() == pytest.approx(props.total_mass + 0.5)
+
+
+def test_old_json_with_the_arm_estimates_its_base(tmp_path):
+    """A JSON without arm_base (written before the arm): the arm base falls back to ARM_BASE_EST_G, model and config
+    agreeing on the mass."""
+    from cad import params as P
+    cfg = RobotConfig(mass_props=load_mass_properties(_fake_props(tmp_path)))
+    m = load_model(cfg)
+    assert m.body("arm_base").mass[0] == pytest.approx(P.ARM_BASE_EST_G / 1000)
+    assert m.body_mass.sum() == pytest.approx(cfg.mass_with_payload())
+    assert cfg.mass_with_payload() == pytest.approx(cfg.mass_props.total_mass + cfg.arm_mass())
 
 
 def test_stale_props_warn(tmp_path):

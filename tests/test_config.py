@@ -4,6 +4,7 @@ import math
 import pytest
 
 from cad import params as P
+from cad import so101
 from hexapod.config import GaitParams, RobotConfig, leg_mounts
 from hexapod.controller import check_gait_params
 
@@ -38,13 +39,33 @@ def test_leg_mounts():
 
 
 def test_payload_defaults_to_none():
-    cfg = RobotConfig(mass_props=None)
+    cfg = RobotConfig(mass_props=None, arm=False)
     assert cfg.payload_mass == 0.0
     assert cfg.mass_with_payload() == pytest.approx(4.2)
 
 
 def test_payload_adds_to_total():
-    assert RobotConfig(mass_props=None, payload_mass=0.8).mass_with_payload() == pytest.approx(5.0)
+    assert RobotConfig(mass_props=None, payload_mass=0.8, arm=False).mass_with_payload() == pytest.approx(5.0)
+
+
+def test_arm_adds_its_base_and_links():
+    links = sum(link.inertial.mass for link in so101.links() if link.parent is not None)   # the stock base left out
+    estimate = RobotConfig(mass_props=None)
+    assert estimate.arm_mass() == pytest.approx(P.ARM_BASE_EST_G / 1000 + links)
+    assert estimate.mass_with_payload() == pytest.approx(4.2 + estimate.arm_mass())
+    assert RobotConfig(arm=False).arm_mass() == 0.0
+    cad = RobotConfig()
+    if cad.mass_props is not None and cad.mass_props.arm_base is not None:
+        assert cad.arm_mass() == pytest.approx(cad.mass_props.arm_base.mass + links)
+        assert cad.mass_with_payload() == pytest.approx(cad.mass_props.total_mass + cad.arm_mass())
+
+
+def test_arm_defaults():
+    cfg = RobotConfig()
+    assert cfg.arm and cfg.arm_servo.name == "STS3215" and cfg.arm_item is None
+    assert cfg.arm_item_mass == pytest.approx(P.ARM_ITEM_MASS_G / 1000)
+    with pytest.raises(ValueError):
+        RobotConfig(arm_item=(0.3, 0.0), arm_item_mass=0.0)
 
 
 def test_negative_payload_rejected():

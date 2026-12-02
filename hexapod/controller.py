@@ -1,4 +1,4 @@
-"""Turns a velocity command into 18 servo targets: gait -> foot targets -> IK."""
+"""Turns a velocity command into the 18 leg servo targets: gait -> foot targets -> IK. (The arm's are Simulation's.)"""
 
 from __future__ import annotations
 
@@ -52,8 +52,9 @@ class HexapodController:
         self.unreachable_steps = 0  # control steps where some foot target was out of reach
         self._mounts = leg_mounts(cfg)
         self._gen = GaitGenerator(self._mounts, self.params, gait)
-        self._ctrl_lo = model.actuator_ctrlrange[:, 0].copy()
-        self._ctrl_hi = model.actuator_ctrlrange[:, 1].copy()
+        legs = 3 * len(self._mounts)  # the legs' actuators come first; the arm's, if any, follow
+        self._ctrl_lo = model.actuator_ctrlrange[:legs, 0].copy()
+        self._ctrl_hi = model.actuator_ctrlrange[:legs, 1].copy()
         self._target_cmd = np.zeros(3)
         self._cmd = np.zeros(3)
         self._height_target = self.params.body_height

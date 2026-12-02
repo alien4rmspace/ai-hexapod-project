@@ -1,5 +1,8 @@
 """Plot servo load from a run log: % of stall per servo over time, with sustained limits.
 
+One panel per leg joint (coxa, femur, tibia; the six legs in each), and one for the arm's six joints when the log has
+them.
+
 Example:
     python plot_log.py logs/run_20261124_153000.csv
 Saves a PNG next to the CSV.
@@ -39,21 +42,29 @@ def main() -> None:
         raise SystemExit(f"{args.csv} has no data rows")
     t = np.array([float(r["time"]) for r in rows])
     gaits = sorted({r["gait"] for r in rows})
-    servos = RobotConfig().servos()
+    cfg = RobotConfig()
+    # Each panel: a servo type, its title, and the actuators in it (a CSV column prefix and the legend's label).
+    panels = [(servo, jname, [(f"{leg}_{jname}", leg) for leg in LEG_NAMES])
+              for jname, servo in zip(JOINT_NAMES, cfg.servos())]
+    arm = [c.removesuffix("_torque") for c in rows[0] if c.startswith("arm_") and c.endswith("_torque")]
+    if arm:
+        panels.append((cfg.arm_servo, "arm", [(name, name.removeprefix("arm_")) for name in arm]))
 
-    fig, axes = plt.subplots(3, 1, figsize=(11, 9), sharex=True)
-    for ax, jname, servo in zip(axes, JOINT_NAMES, servos):
-        for leg in LEG_NAMES:
-            torque = np.array([float(r[f"{leg}_{jname}_torque"]) for r in rows])
+    fig, axes = plt.subplots(len(panels), 1, figsize=(11, 3 * len(panels)), sharex=True)
+    for ax, (servo, title, actuators) in zip(axes, panels):
+        for column, label in actuators:
+            torque = np.array([float(r[f"{column}_torque"]) for r in rows])
             pct = np.abs(torque) / servo.stall_torque * 100
-            ax.plot(t, moving_average(pct, t, AVERAGE_WINDOW_S), label=leg, linewidth=1.4)
+            ax.plot(t, moving_average(pct, t, AVERAGE_WINDOW_S), label=label, linewidth=1.4)
         limit = servo.sustained_fraction * 100
         ax.axhline(limit, color="crimson", linestyle="--", linewidth=1)
         ax.text(t[0], limit, f" sustained limit {limit:.0f}%", color="crimson", va="bottom", fontsize=8)
-        ax.set_ylabel(f"{jname} ({servo.name})\n% of stall, 1 s avg")
+        ax.set_ylabel(f"{title} ({servo.name})\n% of stall, 1 s avg")
         ax.set_ylim(0, max(limit * 1.4, ax.get_ylim()[1]))
         ax.grid(alpha=0.3)
     axes[0].legend(ncol=6, fontsize=8, loc="upper right")
+    if arm:
+        axes[-1].legend(ncol=6, fontsize=8, loc="upper right")
     axes[-1].set_xlabel("time (s)")
     fig.suptitle(f"Servo load — {args.csv.name} — gait: {', '.join(gaits)}")
     fig.tight_layout()

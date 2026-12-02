@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .config import GaitParams, RobotConfig
+from .config import LEG_NAMES, GaitParams, RobotConfig
 from .gaits import GAITS
 from .model_builder import TERRAINS
 from .sim import Simulation
@@ -29,6 +29,8 @@ def add_sim_args(parser: argparse.ArgumentParser) -> None:
     p.add_argument("--payload-pos", type=float, nargs=3, default=None, metavar=("FWD", "SIDE", "UP"),
                    help="payload centre from the body centre in m (sideways + right); "
                         "default: centred, resting on top")
+    a = parser.add_argument_group("arm")
+    a.add_argument("--no-arm", action="store_true", help="the bare robot, without the SO-101 arm")
 
 
 def sim_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace,
@@ -38,7 +40,7 @@ def sim_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace,
                         body_height=args.height, stance_reach=args.reach)
     try:
         cfg = RobotConfig(payload_mass=args.payload,
-                          payload_pos=tuple(args.payload_pos) if args.payload_pos else None)
+                          payload_pos=tuple(args.payload_pos) if args.payload_pos else None, arm=not args.no_arm)
         return Simulation(cfg=cfg, gait_params=params, gait=args.gait, terrain=args.terrain,
                           seed=args.seed, log_path=log_path)
     except ValueError as err:
@@ -49,16 +51,23 @@ def summary(sim: Simulation) -> str:
     """Plain-text end-of-run summary."""
     x, y, _ = sim.base_position()
     dist = (x * x + y * y) ** 0.5
-    avg = sim.monitor.pct_avg.reshape(-1, 3)
-    peak = sim.monitor.pct_peak.reshape(-1, 3)
+    legs = 3 * len(LEG_NAMES)  # the legs' servos first, then the arm's
+    avg = sim.monitor.pct_avg[:legs].reshape(-1, 3)
+    peak = sim.monitor.pct_peak[:legs].reshape(-1, 3)
     lines = [
-        f"Robot mass {sim.cfg.mass_with_payload():.2f} kg (payload {sim.cfg.payload_mass:.2f} kg)",
+        f"Robot mass {sim.cfg.mass_with_payload():.2f} kg (payload {sim.cfg.payload_mass:.2f} kg, "
+        f"arm {'on' if sim.cfg.arm else 'off'})",
         f"Simulated {sim.time:.1f} s, walked {dist:.3f} m "
         f"(average {dist / max(sim.time, 1e-9):.3f} m/s), heading {sim.base_rpy()[2] * 57.2958:+.0f} deg",
         "Servo load, worst leg (% of stall): "
         + ", ".join(f"{j} avg {avg[:, k].max():.0f} / peak {peak[:, k].max():.0f}"
                     for k, j in enumerate(("coxa", "femur", "tibia"))),
     ]
+    if sim.cfg.arm:
+        arm_avg, arm_peak = sim.monitor.pct_avg[legs:], sim.monitor.pct_peak[legs:]
+        worst = sim.monitor.names[legs + int(arm_avg.argmax())]
+        lines.append(f"Arm servo load (% of stall): worst avg {arm_avg.max():.0f} ({worst}) / "
+                     f"peak {arm_peak.max():.0f}")
     over = sim.monitor.over_limit()
     lines.append("Over sustained limit at end: " + (", ".join(over) if over else "none"))
     if sim.controller.unreachable_steps:
