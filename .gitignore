@@ -17,3 +17,5 @@ cad/vendor/*.stp
 cad/out/*
 !cad/out/mass_properties.json
 cad/urdf/
+cad/vendor/so101/assets/
+cad/vendor/so101/step/

@@ -1,0 +1,161 @@
+"""The SO-101 data module: the official MJCF parsed with the standard library, and the vendor fetch table."""
+import math
+import random
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from cad import so101, vendor_fetch
+
+REPO = Path(__file__).resolve().parents[2]
+WAVESHARE = "waveshare_mounting_plate_so101_v2"
+
+
+def test_joints_match_the_official_model():
+    assert so101.joint_names() == ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
+    pan = next(l for l in so101.links() if l.joint == "shoulder_pan")
+    assert pan.range_rad == pytest.approx((-1.9198621771937616, 1.9198621771937634))
+
+
+def test_links_in_official_order_base_first():
+    ls = so101.links()
+    assert [l.name for l in ls] == ["base", "shoulder", "upper_arm", "lower_arm", "wrist", "gripper",
+                                    "moving_jaw_so101_v1"]
+    assert ls[0].parent is None and ls[0].joint is None and ls[0].axis is None
+    assert [l.parent for l in ls[1:]] == [l.name for l in ls[:-1]]
+    assert all(l.axis == (0.0, 0.0, 1.0) for l in ls[1:])
+
+
+def test_arm_mass_above_the_base():
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.485006, abs=1e-6)
+
+
+def test_tool_site():
+    body, pos, _ = so101.site("gripperframe")
+    assert body == "gripper" and pos == pytest.approx((-0.0079, -0.000218121, -0.0981274))
+
+
+def test_collision_meshes_flagged():
+    shoulder = next(l for l in so101.links() if l.name == "shoulder")
+    assert {(m.name, m.collision) for m in shoulder.meshes} >= {("sts3215_03a_v1", True), ("sts3215_03a_v1", False)}
+    base = so101.links()[0]
+    assert not any(m.collision for m in base.meshes)
+
+
+# --- forward kinematics: a stdlib FK from links() against MuJoCo's ---
+
+def _qmul(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return (w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2)
+
+
+def _qrot(q, v):
+    w, x, y, z = q
+    u = (x, y, z)
+    c1 = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    t = tuple(2 * c for c in c1)
+    c2 = (u[1] * t[2] - u[2] * t[1], u[2] * t[0] - u[0] * t[2], u[0] * t[1] - u[1] * t[0])
+    return tuple(v[i] + w * t[i] + c2[i] for i in range(3))
+
+
+def _unit(q):
+    n = math.sqrt(sum(c * c for c in q))
+    return tuple(c / n for c in q)
+
+
+def _fk(q_by_joint):
+    poses = {}
+    for l in so101.links():
+        pos, quat = l.pos, _unit(l.quat)
+        if l.parent is None:
+            poses[l.name] = (pos, quat)
+            continue
+        ppos, pquat = poses[l.parent]
+        wpos = tuple(a + b for a, b in zip(ppos, _qrot(pquat, pos)))
+        wquat = _qmul(pquat, quat)
+        if l.joint is not None:
+            half = q_by_joint[l.joint] / 2
+            axis = l.axis
+            wquat = _qmul(wquat, (math.cos(half),) + tuple(math.sin(half) * a for a in axis))
+        poses[l.name] = (wpos, wquat)
+    return poses
+
+
+def test_fk_matches_mujoco():
+    mujoco = pytest.importorskip("mujoco")
+    root = ET.parse(so101.XML_PATH).getroot()
+    for parent in root.iter():
+        for child in list(parent):
+            if child.tag == "asset" or (child.tag == "geom" and child.get("mesh")):
+                parent.remove(child)
+    model = mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+    data = mujoco.MjData(model)
+    rng = random.Random(7)
+    for _ in range(5):
+        q = {}
+        for l in so101.links():
+            if l.joint is None:
+                continue
+            lo, hi = l.range_rad
+            q[l.joint] = rng.uniform(lo, hi)
+            data.qpos[model.joint(l.joint).qposadr[0]] = q[l.joint]
+        mujoco.mj_forward(model, data)
+        for name, (pos, quat) in _fk(q).items():
+            b = model.body(name).id
+            assert pos == pytest.approx(tuple(data.xpos[b]), abs=1e-9), name
+            want = tuple(data.xquat[b])
+            sign = 1 if sum(a * c for a, c in zip(quat, want)) >= 0 else -1
+            assert tuple(sign * c for c in quat) == pytest.approx(want, abs=1e-9), name
+
+
+def test_parses_without_assets(tmp_path, monkeypatch):
+    (tmp_path / "so101_new_calib.xml").write_bytes(so101.XML_PATH.read_bytes())
+    monkeypatch.setattr(so101, "XML_PATH", tmp_path / "so101_new_calib.xml")
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path / "assets")
+    monkeypatch.setattr(so101, "STEP_DIR", tmp_path / "step")
+    assert len(so101.links()) == 7
+    assert not so101.assets_present() and not so101.steps_present()
+
+
+def test_so101_is_stdlib_only():
+    code = ("import cad.so101, sys; "
+            "bad = [m for m in ('numpy', 'build123d', 'OCP') if m in sys.modules]; assert not bad, bad")
+    r = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_every_mesh_has_a_step():
+    meshes = {m.name for l in so101.links() for m in l.meshes}
+    assert set(so101.STEP_FOR_MESH) == meshes - {WAVESHARE}
+    steps = {v for k, v in so101.STEP_FOR_MESH.items() if not k.startswith("sts3215")}
+    assert len(steps) == 10 == len({v for v in steps})
+    # every value resolves from STEP_DIR when the files are here (the STS3215 ones to cad/vendor/STS3215_03a.step)
+    if so101.steps_present():
+        assert all((so101.STEP_DIR / v).resolve().exists() for v in so101.STEP_FOR_MESH.values())
+
+
+def test_fetch_table_lists_every_mesh_and_step():
+    rows = vendor_fetch.FILES["so101"]
+    assert len(rows) == 23
+    rels = {r[0] for r in rows}
+    xml_meshes = {m.get("file") for m in ET.parse(so101.XML_PATH).getroot().iter("mesh")}
+    assert {f"assets/{f}" for f in xml_meshes} <= rels
+    assert sum(r.startswith("step/") for r in rels) == 10
+    for rel, url, size, sha in rows:
+        assert url.startswith("https://raw.githubusercontent.com/TheRobotStudio/SO-ARM100/main/")
+        assert size > 0 and re.fullmatch(r"[0-9a-f]{64}", sha)
+
+
+def test_fetch_is_a_no_op_when_everything_verifies(capsys, monkeypatch):
+    if not (so101.assets_present() and so101.steps_present()):
+        pytest.skip("vendor files not present")
+    monkeypatch.setattr(vendor_fetch, "_download",
+                        lambda *a, **k: pytest.fail("downloaded although every file verifies"))
+    assert vendor_fetch.main(["so101"]) == 0
+    assert "downloaded 0" in capsys.readouterr().out

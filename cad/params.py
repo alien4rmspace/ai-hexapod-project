@@ -419,6 +419,25 @@ ARM_PAD_RIB_GAP = 0.5      # those walls' inner faces off the thickened square
 ARM_PASS_D = 20.0          # cable pass-through for the arm, through the pad's centre into the body
 ARM_KEEPOUT = (80.0, 80.0, 150.0)  # box kept free above the arm pad (x, y, z), centred on the pad, standing on its top
                                    # face (brief: keep the area free of other components)
+# SO-101 arm checks and pick task (docs/superpowers/specs/2026-12-02-so101-arm-design.md)
+ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and beside it by this (spec D3 sweep check)
+ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, mast and legs by this (spec D5)
+ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
+ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
+ARM_PICK_X = (260.0, 340.0)  # mm: pick zone, ground points in the body frame x (27 to 107 mm ahead of the front feet; spec D6)
+ARM_PICK_Y = (-60.0, 60.0)   # mm: pick zone, y
+ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_GRID over the zone
+ARM_PICK_TOOL_Z = 20.0     # mm: the tool point's height above the ground at the pick
+ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
+ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
+ARM_ITEM_MASS_G = 150.0    # g: the item held at the tool point (a drink bottle, a few cans)
+ARM_ITEM_SIZE = (60.0, 40.0, 40.0)  # mm: the item, a free box on the ground
+ARM_PICK_MARGIN = 50.0     # mm: while picking, the CoM projects at least this far inside the six-foot support polygon
+ARM_PICK_DRIFT = 5.0       # mm: the scripted pick keeps the body within this of where it started
+ARM_PICK_TILT_DEG = 2.0    # deg: and within this of its starting tilt
+ARM_LIFT = 80.0            # mm: the scripted pick lifts the item this far
+ARM_GRASP_RADIUS = 15.0    # mm: the grasp weld turns on only with the tool point this close to the item's centre
+ARM_BASE_EST_G = 100.0     # g: the arm base's mass in estimate mode only (no CAD mass properties for it)
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
 # each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running
