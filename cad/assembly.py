@@ -7,9 +7,10 @@ Robot frame = the body frame (x forward, y left, z up, z = 0 at the femur axes);
 the stance. Each leg's links sit at hip_location(leg) * cad.leg.link_locations(angles), the angles in the sim's
 convention (coxa, femur, tibia) from the stance (cad.stances), each leg at its own coxa angle.
 
-Placed parts: `label` is unique and usable as a STEP name (the body's labels as cad.body.body_solids gives them,
-"{LEG}_{part}" on the legs: LF_coxa_bracket, LF_sts3250, LF_femur, LF_sts3215, LF_tibia, LF_foot_cap); `link` is
-"torso" or "{LEG}_{coxa|femur|tibia}" (the sim's joint names); `kind` is "printed:<part>" or "vendor:<name>".
+Placed parts: `label` is unique and usable as a STEP name (the body's labels as cad.body.body_solids gives them, the
+arm base's as arm_base_parts gives them, "{LEG}_{part}" on the legs: LF_coxa_bracket, LF_sts3250, LF_femur,
+LF_sts3215, LF_tibia, LF_foot_cap); `link` is "torso" or "{LEG}_{coxa|femur|tibia}" (the sim's joint names); `kind`
+is "printed:<part>" or "vendor:<name>".
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from typing import Mapping, Sequence
 
 from build123d import Compound, Location, Shape, Vector
 
-from cad import body, leg
+from cad import body, leg, vendor_parts
 from cad import params as P
 from cad.parts import PART_COUNTS
 from cad.stances import STANCES
@@ -67,13 +68,26 @@ def leg_parts(leg_name: str, angles: Sequence[float]) -> list[Placed]:
             for link, items in leg.link_solids().items() for label, solid in items]
 
 
+def arm_base_parts() -> list[Placed]:
+    """The SO-101's base on the arm pad (spec D2, link "torso"): arm_base, arm_base_collar and the pan STS3215
+    ("arm_pan_servo") where cad.arm puts it. The arm's turning links aren't placed (cad.arm.link_solids)."""
+    from cad.parts import arm_base, arm_base_collar
+    base = arm_base.build()
+    servo = vendor_parts.load("sts3215").solid.moved(base.datums["pan_servo"])
+    return [Placed("arm_base", base.solid, "torso", "printed:arm_base"),
+            Placed("arm_base_collar", arm_base_collar.build().solid, "torso", "printed:arm_base_collar"),
+            Placed("arm_pan_servo", servo, "torso", "vendor:sts3215")]
+
+
 @functools.cache
 def _torso(battery_x: float | None) -> tuple[Placed, ...]:
-    return tuple(Placed(label, solid, "torso", kind) for label, solid, kind in body.body_solids(battery_x))
+    return tuple([Placed(label, solid, "torso", kind) for label, solid, kind in body.body_solids(battery_x)]
+                 + arm_base_parts())
 
 
 def torso(battery_x: float | None = None) -> list[Placed]:
-    """The body's solids (link "torso"), the battery at battery_x (default BATT_X)."""
+    """The body's solids (link "torso"), the battery at battery_x (default BATT_X), then the arm's base
+    (arm_base_parts)."""
     return list(_torso(battery_x))
 
 

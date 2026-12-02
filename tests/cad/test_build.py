@@ -152,8 +152,9 @@ def test_bearing_seats_counted_from_the_solid():
 
 
 def test_bom_from_the_cad():
-    """The BOM: screws by length and the nuts (the arm mount's on a line of their own), one 623 per joint, the bought
-    parts as the robot places them, and every printed part with its count, material, print settings and STEP."""
+    """The BOM: screws by length and the nuts (the arm mount's named on a line of their own), one 623 per joint, the
+    bought parts as the robot places them (the arm's pan STS3215 among them), and every printed part with its count,
+    material, print settings and STEP."""
     parts = build_all()
     text = build.bom_markdown(parts)
     screws, nuts = fastener_bom(parts)
@@ -161,11 +162,11 @@ def test_bom_from_the_cad():
         assert f"| M3 x {n} | {k} |" in text
     arm = build.arm_mount_nuts()
     assert arm == P.ARM_MOUNT_HOLES
-    assert f"| M3 hex nut | {nuts - arm} |" in text
-    assert f"Arm mount, for later: {arm} M3 hex nuts" in text
+    assert f"| M3 hex nut | {nuts} |" in text
+    assert f"Arm mount: {arm} of those nuts" in text and "`arm_base`'s 4 screws" in text
     assert f"| 623 ball bearing (3 x 10 x 4) | {len(LEG_NAMES) * len(JOINT_NAMES)} |" in text
     placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
-    assert placed["sts3215"] == 12 and placed["sts3250"] == 6
+    assert placed["sts3215"] == 13 and placed["sts3250"] == 6                # 12 in the legs, the arm's pan servo
     for name, k in placed.items():
         assert f"| {name} | {k} |" in text
     for name, part in parts.items():

@@ -438,6 +438,49 @@ ARM_PICK_TILT_DEG = 2.0    # deg: and within this of its starting tilt
 ARM_LIFT = 80.0            # mm: the scripted pick lifts the item this far
 ARM_GRASP_RADIUS = 15.0    # mm: the grasp weld turns on only with the tool point this close to the item's centre
 ARM_BASE_EST_G = 100.0     # g: the arm base's mass in estimate mode only (no CAD mass properties for it)
+# SO-101 arm base (spec D2; cad.arm places the arm, cad.parts.arm_base and arm_base_collar hold its pan STS3215). The
+# arm frame of these comments: origin on the pan output (the official shoulder frame, on the pan servo's horn face),
+# x forward (the arm's direction at pan 0), y left, z up. The pan servo stands output up, its far end toward -x, so
+# its servo x is the arm's -x
+ARM_BASE_PAN_Z = 54.2      # measured (cad.arm.lowest_pan_z): the pan output above BODY_TOP_Z, the lowest (to 0.1 mm) at
+                           # which the shoulder sweep clears: the bracket's lower arm reaches 46.2 below the output,
+                           # ARM_SWEEP_CLEAR over the flange. The row "arm shoulder sweep clears (D2)" fails when it
+                           # no longer clears
+ARM_PAN_RANGE_DEG = 104.0  # measured (cad.arm.pan_range_that_clears): the shoulder pan's range is +- this, the largest
+                           # (whole deg, at most the official 110) the sweep clears: one degree past it the bracket's
+                           # lower arm touches the pan servo's own connector pins (STS3215 STEP; the stock arm's fit)
+ARM_BASE_REAR_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2   # = 50: the base's rear face (body x), the arm keep-out's rear edge,
+                           # 1 mm ahead of the deck (DECK_FRONT_X)
+ARM_BASE_FLANGE_T = M3_HEAD_H + MIN_WALL   # = 6: the flange on the pad; its four M3 heads counterbored flush, MIN_WALL
+                           # of flange under them
+ARM_PAN_HOUSING = (35.2, 12.4)   # measured (STS3215 STEP): the housing's far end (servo x) and half-width; the
+                           # datasheet's body gives 35.0 and 12.35. Its near end is shaft_from_end
+ARM_PAN_SEAT_X = 29.9      # measured (STS3215 STEP): the servo x where the bottom cover's raised middle ends; from
+                           # there to the far end the underside is flat at the bottom case holes' mouths, where the
+                           # tower seats it
+ARM_PAN_COVER_DEPTH = 34.7  # measured (STS3215 STEP): the bottom cover's underside below the housing top; the tower
+                           # steps down under it, SERVO_CLEAR clear, ahead of ARM_PAN_SEAT_X + SERVO_CLEAR
+ARM_TOWER_FRONT = STS3215_GEOM.case_holes[6][0] - SERVO_SCREW_CBORE_D / 2 - MIN_WALL
+                           # = 27.55: the tower behind the pan servo rises from the flange this far behind the pan axis
+                           # (servo x) and back: MIN_WALL ahead of the far-end case screws' counterbores (their heads
+                           # under the tower, driven from below before the base goes on the pad)
+ARM_COLLAR_Z = (-26.0, -8.0)  # the collar's underside and top (arm z), the tower's top under it: inside the stock
+                              # holder's envelope and ARM_SWEEP_CLEAR or more inside the bracket's arms (its lower arm's
+                              # top 35, its upper arm's lip 3 below the pan output)
+ARM_COLLAR_R = 20.5        # the collar's outline round the pan axis ahead of it (the output end): the bracket's side
+                           # wall sweeps 22.8 from the axis (STEP) there, less ARM_SWEEP_CLEAR, rounded down
+ARM_COLLAR_BOLT_Y = ARM_PAN_HOUSING[1] + SERVO_CLEAR + M3_CLEAR / 2 + MIN_WALL
+                           # = 17.6: the collar's two through-bolts beside the servo (y +-), MIN_WALL off its pocket;
+                           # the collar keeps MIN_WALL round them (22.3, inside the stock holder's -22.45)
+ARM_COLLAR_ENVELOPE = ((-66.0, 14.2), (-22.45, 25.2), (-26.7, 4.7))
+                           # measured (test_collar_envelope_is_the_stock_holders): the stock Base_motor_holder_SO101's
+                           # bounding box in the arm frame, (x0, x1), (y0, y1), (z0, z1), rounded outward to 0.01; the
+                           # collar stays inside it (spec D2)
+ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan servo's horns turn with the shoulder:
+                           # the sweep leaves its STEP out within this of the axis above ARM_PAN_HORN_UNDER and below
+                           # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact
+ARM_PAN_HORN_UNDER = 0.8   # measured (STS3215 STEP): the horn disc's underside below the housing top
+ARM_PAN_IDLER_TOP = 32.6   # measured (STS3215 STEP): the rear idler horn's top face below the housing top
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
 # each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running

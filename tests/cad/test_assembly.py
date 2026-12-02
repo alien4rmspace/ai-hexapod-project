@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from build123d import Vector
 
-from cad import assembly, body, checks, leg
+from cad import arm, assembly, body, checks, leg
 from cad import params as P
 from cad.parts import PART_COUNTS
 from cad.stances import STANCES
@@ -54,14 +54,16 @@ def test_feet_on_ground_at_each_stance():
 # --- the assembly ---
 
 def test_robot_parts_and_labels():
-    """The body's solids as body_solids gives them, then each leg's six as "{LEG}_{part}" on the sim's links;
-    labels unique and usable as STEP names; kinds as body_solids'."""
+    """The body's solids as body_solids gives them and the arm's base (arm_base_parts), then each leg's six as
+    "{LEG}_{part}" on the sim's links; labels unique and usable as STEP names; kinds as body_solids'."""
     parts = assembly.robot()
     labels = [p.label for p in parts]
     assert len(labels) == len(set(labels))
     assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", label) for label in labels)
     torso = [p for p in parts if p.link == "torso"]
-    assert [(p.label, p.kind) for p in torso] == [(label, kind) for label, _, kind in body.body_solids()]
+    assert [(p.label, p.kind) for p in torso] == [(label, kind) for label, _, kind in body.body_solids()] + [
+        ("arm_base", "printed:arm_base"), ("arm_base_collar", "printed:arm_base_collar"),
+        ("arm_pan_servo", "vendor:sts3215")]
     for n in LEG_NAMES:
         for link, items in leg.link_solids().items():
             got = [p for p in parts if p.link == f"{n}_{link}"]
@@ -405,6 +407,11 @@ def test_run_all(monkeypatch, capsys):
         margin = by[f"adjacent legs, coxa margin: {name}"]
         assert not margin.hard and margin.ok
         assert ("contact would start" in margin.value) == (ADJACENT_MARGIN[name] is not None)
+    # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) its rows fail hard, naming them
+    no_steps = [] if not arm.steps_missing() else [r for r in results if r.name in checks.ARM_STEP_ROWS]
+    assert all(r.hard and not r.ok and arm.steps_missing() in r.value for r in no_steps)
+    assert by[checks.ARM_SWEEP_ROW].hard and not by[checks.ARM_RANGE_ROW].hard
+    results = [r for r in results if r not in no_steps]
     assert [r.name for r in results if r.hard and not r.ok] == []
     monkeypatch.setattr(checks, "run_all", lambda: results)
     assert checks.main() == 0

@@ -2,7 +2,7 @@
 import pytest
 from build123d import Box, Location, Vector
 
-from cad import assembly, body, checks, mass_report, vendor_parts
+from cad import arm, assembly, body, checks, mass_report, vendor_parts
 from cad import params as P
 from cad.mass_report import (combine, com_report, effective_density, link_inertials, robot_inertial, solid_inertial,
                              vendor_inertial)
@@ -85,10 +85,13 @@ def _wiring() -> list:
 
 def test_robot_inertial_matches_the_posed_solids():
     """Brute force: every solid of the robot at the walk stance (cad.assembly), measured where it stands, plus the
-    wiring allowance, against the link inertials moved to the stance."""
+    wiring allowance, against the link inertials moved to the stance. The arm's base is the arm's (ARM_MASS, with the
+    arm only), not the robot's."""
     parts = build_all()
     items = _wiring()
     for p in assembly.robot("walk"):
+        if p.label in arm.BASE_LABELS:
+            continue
         what, name = p.kind.split(":")
         if what == "printed":
             items.append(solid_inertial(p.solid, effective_density(parts[name])))

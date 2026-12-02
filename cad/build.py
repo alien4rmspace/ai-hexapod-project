@@ -76,7 +76,7 @@ def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
 
 def arm_mount_nuts() -> int:
     """The arm mount's nuts: one in a pocket under each of the top plate's arm-pad holes (body_top counts them among
-    its nuts). The arm's screws come with the arm."""
+    its nuts). arm_base's screws go into them."""
     return len(body_top.arm_holes()) * PART_COUNTS["body_top"]
 
 
@@ -154,15 +154,15 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     screws, nuts = fastener_bom(parts)
     arm = arm_mount_nuts()
     by_len = {n: {name: part.screws.count(n) * PART_COUNTS[name] for name, part in parts.items()} for n in screws}
-    nut_in = {name: part.nuts * PART_COUNTS[name] - (arm if name == "body_top" else 0) for name, part in parts.items()}
+    nut_in = {name: part.nuts * PART_COUNTS[name] for name, part in parts.items()}
     lines += ["### Fasteners", "",
               f"M3 only: socket head cap screws (ISO 4762, {P.M3_HEAD_D:g} mm head) and hex nuts (ISO 4032, "
               f"{P.M3_NUT_H:g} mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.", "",
               "| Item | Count | Goes in |", "|---|---|---|"]
     lines += [f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |" for n in sorted(screws)]
-    lines += [f"| M3 hex nut | {nuts - arm} | {_used_in(nut_in)} |", "",
-              f"Arm mount, for later: {arm} M3 hex nuts in the pockets under the top plate's arm pad (`body_top`); "
-              f"the arm brings its own {P.ARM_MOUNT_HOLES} screws.", "",
+    lines += [f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |", "",
+              f"Arm mount: {arm} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
+              f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange.", "",
               "Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, "
               "wiring, medium threadlocker.", ""]
 

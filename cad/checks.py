@@ -44,13 +44,14 @@ relative placement of two prepared shapes: a bracket on its own hip's servo at o
 all six legs and stances (the body's repeated parts share one solid, cad.body.body_parts).
 
 What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probes, support-free), fit_checks (the
-leg parts' fits, and each rider against its holder over its joint's range), leg_checks (FK, self-collision, range
-of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's
-checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions), robot_checks (the
-sweeps above), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks
-(cad.stiffness: the foot's deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is
-a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.mass_report, cad.stiffness, cad.urdf) that the
-part tests call too, so a test and its run_all row can't drift apart.
+leg parts' fits, and each rider against its holder over its joint's range; the arm base's), leg_checks (FK,
+self-collision, range of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task
+11's and Task 12's checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions),
+robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's shoulder sweep over its pan range on the arm base,
+spec D2; it uses this kernel), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON),
+stiffness_checks (cad.stiffness: the foot's deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in
+MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
+cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -120,7 +121,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import assembly, body, leg, mass_report, stiffness, urdf, vendor_parts
+from cad import arm, assembly, body, leg, mass_report, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
@@ -827,19 +828,24 @@ def _each(found: dict, text: Callable[[Sequence], str] = _listed) -> tuple[bool,
 
 _SHIFTS = (-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2)    # a rider anywhere in its axial play (R22)
 BATT_PAST_LEGS_ROW = "battery slides out past the rear legs"
+ARM_FIT_ROW = "servo fits: arm_base"
+ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
+ARM_RANGE_ROW = "arm pan range (D2)"
+ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_SWEEP_ROW)        # the hard rows that fail without the arm's STEPs (arm.FETCH)
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
 def part_checks() -> list[CheckResult]:
     """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
-    cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap) and the bottom plate's tie slots MIN_WALL off its edge; the
-    support-free scan for the parts printed without supports or bridges (the tibia and its cap; the other parts carry
-    short bridges the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
+    cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap; the arm base's round its screws, bolts and the servo pocket)
+    and the bottom plate's tie slots MIN_WALL off its edge; the support-free scan for the parts printed without
+    supports or long bridges (the tibia and its cap, the arm base and its collar; the other parts carry short bridges
+    the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
     (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/."""
     from cad.fasteners import nut_wall_violations
     from cad.part import first_layer_area, fits_bed, overhangs, print_bbox, probe_misses
-    from cad.parts import body_bottom, build_all, coxa_bracket, foot_cap
+    from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
     from cad.parts import tibia as tibia_mod
     out = []
@@ -853,7 +859,7 @@ def part_checks() -> list[CheckResult]:
         out.append(CheckResult(f"nut walls: {name}", not bad and part.nuts == len(part.nut_pockets),
                                f"{len(part.nut_pockets)} pockets, {len(bad)} under M3_NUT_WALL, {part.nuts} nuts",
                                True))
-    for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap):              # their walls round holes, lips, the cap's
+    for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap, arm_base, arm_base_collar):   # walls round holes, lips
         probes, part = mod.wall_probes(), mod.build()
         miss = probe_misses(part, probes)
         out.append(CheckResult(f"walls: {part.name}", not miss, f"{len(probes)} wall probes, " + _listed(miss), True))
@@ -861,7 +867,7 @@ def part_checks() -> list[CheckResult]:
     n = min(walls, key=walls.get)
     out.append(CheckResult("walls: body_bottom tie slots", walls[n] >= P.MIN_WALL,
                            f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
-    for name in ("tibia", "foot_cap"):
+    for name in ("tibia", "foot_cap", "arm_base", "arm_base_collar"):
         bad = overhangs(parts[name])
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
     out.append(CheckResult(STEP_SHAPED_ROW, not vendor_parts.step_shaped_prints_missing(),
@@ -882,13 +888,24 @@ def rear_boss_row() -> CheckResult:
                            "check its idler_boss_h reaches"), True)
 
 
+def arm_fit_rows() -> list[CheckResult]:
+    """Spec D2, hard: the pan STS3215 in the arm base (cad.arm.servo_fit_overlaps: seated on the tower, SERVO_CLEAR
+    inside the walls and the collar; it needs the STS3215 STEP, so without the arm's STEPs the row fails naming them)
+    and the base on the pad, the collar on the base (cad.arm.base_fit_problems)."""
+    missing = arm.steps_missing()
+    fit = (False, missing) if missing else (not (h := arm.servo_fit_overlaps()), _listed(h))
+    return [CheckResult(ARM_FIT_ROW, *fit, True),
+            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True)]
+
+
 def fit_checks() -> list[CheckResult]:
     """The leg parts' fits (cad.parts): each servo in its seat (and the STEP stand-ins), the axle screws clear of the
     servos, the bracket's case-screw pads out of the housing's clearance, the nut slots (R21), the femur's knee-lead
     groove (R25, R28), the cap on the tibia; each rider against its holder over its joint's range (the femur in the
     bracket, every JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the
     clevis room and the tibia off the femur's flank; the room behind the STS3250 for its rear boss
-    (coxa_bracket.rear_boss_room: idler_boss_h reaches no geometry while the servo is a placeholder box)."""
+    (coxa_bracket.rear_boss_room: idler_boss_h reaches no geometry while the servo is a placeholder box); the arm
+    base's (arm_fit_rows)."""
     from cad.part import probe_misses
     from cad.parts import coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
@@ -922,6 +939,7 @@ def fit_checks() -> list[CheckResult]:
     knee_degs = leg._even(*P.KNEE_RANGE_DEG, P.JOINT_SWEEP_STEP_DEG[1])
     ok, text = _each({f"{round(d, 1):g}": tibia_mod.femur_end_overlaps(d) for d in knee_degs})
     out.append(CheckResult("knee range: tibia and cap vs femur end and STS3215 (R26)", ok, f"knee deg {text}", True))
+    out += arm_fit_rows()
     for name, part, probes in (("bracket inside the femur's clevis", bracket, coxa_bracket.clevis_probes()),
                                ("tibia off the femur's flank", tibia, tibia_mod.flank_probes()),
                                ("knee cavity open below", femur, femur_mod.knee_cavity_probes())):
@@ -1152,6 +1170,42 @@ def robot_checks() -> list[CheckResult]:
     return out
 
 
+def arm_checks() -> list[CheckResult]:
+    """Spec D2. Hard: the shoulder sweep (cad.arm.shoulder_sweep: the shoulder link over +-ARM_PAN_RANGE_DEG every
+    degree, ARM_SWEEP_CLEAR from both base parts, the body's solids and every coxa link, no contact with the pan
+    servo's housing), its closest pair and pose. Reported: the pan range, measured (ARM_PAN_RANGE_DEG: the largest
+    whole-degree range that clears, at most the official one; what one degree more meets). Both need the arm's STEPs:
+    without them the sweep row fails, naming them."""
+    missing = arm.steps_missing()
+    if missing:
+        return [CheckResult(ARM_SWEEP_ROW, False, missing, True), CheckResult(ARM_RANGE_ROW, False, missing, False)]
+    sw = arm.shoulder_sweep()
+    r, c, s = sw.report, sw.report.closest, sw.pan_servo
+    text = (f"{c.mm:.3f} mm ({c.a} to {c.b} at {c.pose}; ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}) over "
+            f"+-{P.ARM_PAN_RANGE_DEG:g} deg every {arm.PAN_STEP_DEG:g}, the pan output {P.ARM_BASE_PAN_Z:g} over the "
+            "pad; " + (f"pan servo housing: no contact, closest {s.mm:.3f} mm at {s.pose}" if not r.collisions else
+                       f"{len(r.collisions)} collisions: " + ", ".join(f"{k.a} into {k.b} {k.volume:g} mm^3 at "
+                                                                    f"{k.pose}" for k in r.collisions[:4])))
+    out = [CheckResult(ARM_SWEEP_ROW, arm.sweep_clears(r), text, True)]
+    official, nxt = arm.official_pan_range_deg(), P.ARM_PAN_RANGE_DEG + 1
+    if nxt > official + 1e-9:
+        out.append(CheckResult(ARM_RANGE_ROW, True, f"the official +-{official:.0f} deg: the sweep clears all of it",
+                               False))
+        return out
+    meets = []
+    for deg in (nxt, -nxt):
+        p = arm.pan_angle_report(deg)
+        if p.collisions:
+            meets.append(f"{p.collisions[0].a} touches {p.collisions[0].b} at {p.collisions[0].pose}")
+        elif p.closest.mm < P.ARM_SWEEP_CLEAR - arm.MM_TOL:
+            meets.append(f"{p.closest.a} {p.closest.mm:.2f} mm from {p.closest.b} at {p.closest.pose}")
+    out.append(CheckResult(ARM_RANGE_ROW, bool(meets),
+                           f"+-{P.ARM_PAN_RANGE_DEG:g} deg of the official +-{official:.0f} (ARM_PAN_RANGE_DEG, "
+                           "measured); one degree more: " + ("; ".join(meets) or "clears too, so it isn't the largest"),
+                           False))
+    return out
+
+
 JSON_FRESH_ROW = "mass_properties.json fresh (R5)"   # the hard row cad.build mends itself (it refreshes the file, R45)
 
 
@@ -1246,7 +1300,7 @@ def urdf_checks() -> list[CheckResult]:
 
 
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
-                                                 robot_checks, mass_checks, stiffness_checks, urdf_checks]
+                                                 robot_checks, arm_checks, mass_checks, stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 
 
