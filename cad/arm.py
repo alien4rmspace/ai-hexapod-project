@@ -42,10 +42,10 @@ held to the base (the shoulder sweep is). Joint angles are in degrees but where 
   exact rules on the solids in order of the smallest lidar shadow (within STOW_SHADOW_TOL_DEG) and the lowest CoM.
 - The lidar's shadow (D4): `lidar_shadow_deg`, the azimuth span the solids cut within LIDAR_SHADOW_SLAB of
   LIDAR_SCAN_Z seen from LIDAR_XY, from their tessellations (`shadow_intervals`, each solid's span).
-- The pick (D6): `pick_poses` (solve_ik at each pick target), `pick_clearance_report` (the robot at the walk stance,
-  itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR), the item's torques (`item_torques`, `held_torque`,
-  `heaviest_item` at the zone's far corners, at the tool point or the held item's centre, `held_item_point`) and the
-  CoM's margin in the six feet's polygon (`pick_com_margin`).
+- The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
+  `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
+  the item's torques (`item_torques`, `held_torque`, `heaviest_item` at the zone's far corners, at the tool point or
+  the held item's centre, `held_item_point`) and the CoM's margin in the six feet's polygon (`pick_com_margin`).
 - The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from the official model.
 """
 from __future__ import annotations
@@ -960,11 +960,13 @@ def lidar_shadow_deg(q_deg: Sequence[float]) -> float:
 
 @functools.cache
 def _pick_poses() -> tuple[tuple[np.ndarray, shared.IKResult], ...]:
-    return tuple((t, shared.solve_ik(t)) for t in shared.pick_targets())
+    return tuple((t, shared.grasp_ik(t, side=shared.grasp_side(t[1]))) for t in shared.pick_targets())
 
 
 def pick_poses() -> list[tuple[np.ndarray, shared.IKResult]]:
-    """(target, IK result) for each of hexapod.arm.pick_targets (torso frame, m): solve_ik's pose, the gripper at 0."""
+    """(target, IK result) for each of hexapod.arm.pick_targets (torso frame, m): grasp_ik's pose, as PickScript holds
+    an item there (the held item's centre, arm_grasp, on the target; the closing axis level and on grasp_side's side;
+    the tool point, then, at the target's height too), the gripper at 0. The result's error is the held centre's."""
     return list(_pick_poses())
 
 

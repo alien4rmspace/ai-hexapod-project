@@ -176,4 +176,5 @@ def test_grasp_ik_puts_the_grasp_point_on_the_centre():
         grasp = tool[:3, 3] + P.ARM_ITEM_SIZE[1] / 2 / 1000 * tool[:3, 2]
         assert ik.ok and np.linalg.norm(grasp - centre) < 1e-4
         assert abs(tool[2, 2]) < np.sin(np.radians(1.0))              # the closing axis level,
-        assert tool[1, 2] * (1 if centre[1] >= 0 else -1) > np.cos(np.radians(20.0))   # out from the centre line
+        assert tool[1, 2] * harm.grasp_side(centre[1]) > np.cos(np.radians(20.0))   # out from the centre line
+    assert harm.grasp_side(0.0) == 1.0 and harm.grasp_side(-1e-9) == -1.0             # left on it

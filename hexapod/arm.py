@@ -284,6 +284,13 @@ def _level_roll(q: np.ndarray, side: float) -> float:
     return float(math.remainder(roll + a, 2 * math.pi))
 
 
+def grasp_side(y: float) -> float:
+    """The side (+1 left, -1 right) the closing axis points to for an item at y (torso frame, any unit): away from the
+    robot's centre line, left on it. The fixed jaw is then on the inner side, which keeps the approach plane's turn
+    from x smaller at the zone's near corners. grasp_ik's default; PickScript and cad.arm.pick_poses use it."""
+    return 1.0 if y >= 0 else -1.0
+
+
 def closing_axis(q: Sequence[float]) -> np.ndarray:
     """The jaws' closing axis at q (torso frame, unit): the tool frame's z, from the fixed jaw toward the moving one."""
     return tool_transform(q)[:3, 2]
@@ -295,13 +302,12 @@ def grasp_ik(centre: np.ndarray, q0: np.ndarray | None = None, clear: float = 0.
     item's centre sits: the sim's arm_grasp) clear (m) short of centre (torso frame, m) along the closing axis, i.e.
     with the fixed jaw that much further off: solve_ik(down=True) on the tool target centre - (GRASP_OFFSET + clear) *
     closing axis. The wrist roll is set each round (through q0's, which solve_ik holds) to level the closing axis,
-    across an unturned item's 40 mm side, pointing it to side's sign of y: by default away from the robot's centre
-    line (centre's side of y = 0, left on it), so the fixed jaw on the inner side keeps the approach plane's turn from
-    x smaller. It re-solves until the tool target moves less than GRASP_TOL. The gripper keeps q0's value (0 without
-    q0). The result's error is the grasp point's, and ok also needs it within ARM_IK_TOL."""
+    across an unturned item's 40 mm side, pointing it to side's sign of y: by default grasp_side(centre's y). It
+    re-solves until the tool target moves less than GRASP_TOL. The gripper keeps q0's value (0 without q0). The
+    result's error is the grasp point's, and ok also needs it within ARM_IK_TOL."""
     centre = np.asarray(centre, dtype=float)
     if side is None:
-        side = 1.0 if centre[1] >= 0 else -1.0
+        side = grasp_side(centre[1])
     q = _seed(centre) if q0 is None else _angles(q0).copy()
     target, result = None, None
     for _ in range(GRASP_ITERS):
@@ -387,7 +393,7 @@ class PickScript:
         if sim.cfg.arm_item is None:
             raise ValueError("no item to pick (RobotConfig.arm_item is None)")
         self.sim = sim
-        self._side = 1.0 if y >= 0 else -1.0       # grasp_ik's: the closing axis away from the centre line
+        self._side = grasp_side(y)       # once, from item_xy: the measured y can cross 0 on the centre line
         self._centre = centre = self._item_point()
         if (miss := np.linalg.norm(centre[:2] * _MM - (x, y))) > P.ARM_GRASP_RADIUS:
             raise ValueError(f"the item is {miss:.0f} mm from ({x:g}, {y:g}) mm: at "

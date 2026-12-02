@@ -1268,8 +1268,9 @@ def arm_stow_checks() -> list[CheckResult]:
 
 
 def arm_pick_checks() -> list[CheckResult]:
-    """Spec D6 over the pick zone's grid (hexapod.arm.pick_targets, solve_ik; the robot at the walk stance). Hard:
-    every target reached (IK error within ARM_IK_TOL, the gripper within ARM_PICK_TILT_MAX_DEG of straight down,
+    """Spec D6 over the pick zone's grid (hexapod.arm.pick_targets, cad.arm.pick_poses: grasp_ik, the poses the
+    scripted pick holds an item in; the robot at the walk stance). Hard: every target reached (the held item's centre
+    within ARM_IK_TOL, the gripper within ARM_PICK_TILT_MAX_DEG of straight down,
     inside the joint ranges); every pose clears the robot and itself by ARM_SWEEP_CLEAR, only the jaws near the ground
     (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's sustained torque; the
     CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
@@ -1283,8 +1284,9 @@ def arm_pick_checks() -> list[CheckResult]:
     out = [CheckResult(PICK_REACH_ROW, not bad,
                        (f"{len(bad)} of {len(poses)} targets out of reach: {', '.join(bad[:4])}; " if bad else
                         f"all {len(poses)} targets ({P.ARM_PICK_GRID} x {P.ARM_PICK_GRID}, x {P.ARM_PICK_X[0]:g} .. "
-                        f"{P.ARM_PICK_X[1]:g}, y {P.ARM_PICK_Y[0]:g} .. {P.ARM_PICK_Y[1]:g}, the tool point "
-                        f"{P.ARM_PICK_TOOL_Z:g} over the ground): ") +
+                        f"{P.ARM_PICK_X[1]:g}, y {P.ARM_PICK_Y[0]:g} .. {P.ARM_PICK_Y[1]:g}, the held item's "
+                        f"centre and, the closing axis level, the tool point {P.ARM_PICK_TOOL_Z:g} over the "
+                        "ground; grasp_ik): ") +
                        f"worst error {err[1].error * 1000:.3f} mm at {arm._target_text(err[0])} (ARM_IK_TOL "
                        f"{P.ARM_IK_TOL:g}), worst tilt {tilt[1].tilt_deg:.1f} deg at {arm._target_text(tilt[0])} "
                        f"(ARM_PICK_TILT_MAX_DEG {P.ARM_PICK_TILT_MAX_DEG:g})", True)]

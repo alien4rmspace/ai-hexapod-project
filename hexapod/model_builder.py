@@ -51,6 +51,9 @@ _PAYLOAD_RGBA = "0.85 0.75 0.25 1"
 _ARM_RGBA = "1 0.82 0.12 1"  # the official model's printed parts; its STS3215s are _SERVO_RGBA
 _ITEM_RGBA = "0.80 0.15 0.15 1"
 _MM = 1000.0  # mm per m: params.py is in mm
+_TRACK_POS = (-0.6, -0.6, 0.4)   # m: the track camera from the CoM it follows, aimed at it (its xyaxes)
+_TRACK_ARM_ZOOM = 1.3            # with the arm, the camera this much further out along that line: the stowed arm's
+                                 # top in frame as well as the feet (the bare robot's camera unchanged)
 
 
 def _fmt(*values: float) -> str:
@@ -339,8 +342,8 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
                       size=_fmt(*(s / 2 for s in cfg.payload_size)), pos=_fmt(fwd, -side, up),
                       mass=_fmt(cfg.payload_mass), rgba=_PAYLOAD_RGBA, **_ROBOT_COLLISION)
     ET.SubElement(torso, "site", name="imu", size="0.01", rgba="0 1 0 1")
-    ET.SubElement(torso, "camera", name="track", mode="trackcom", pos="-0.6 -0.6 0.4",
-                  xyaxes="1 -1 0 0.4 0.4 1.2")
+    track = tuple(v * _TRACK_ARM_ZOOM for v in _TRACK_POS) if cfg.arm else _TRACK_POS
+    ET.SubElement(torso, "camera", name="track", mode="trackcom", pos=_fmt(*track), xyaxes="1 -1 0 0.4 0.4 1.2")
     for i, mount in enumerate(leg_mounts(cfg)):
         _add_leg(torso, cfg, mount, i)
     if cfg.arm:

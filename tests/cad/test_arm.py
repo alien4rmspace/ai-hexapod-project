@@ -174,7 +174,14 @@ def test_lidar_shadow_covers_the_shoulder():
 # --- the pick (D6) ---
 
 def test_pick_zone_reachable():
-    assert len(arm.pick_poses()) == P.ARM_PICK_GRID ** 2 and all(r.ok for _, r in arm.pick_poses())
+    """Every pick pose is the one the scripted pick holds an item in (grasp_ik): the held item's centre on the target,
+    the closing axis level and on grasp_side's side of the centre line."""
+    poses = arm.pick_poses()
+    assert len(poses) == P.ARM_PICK_GRID ** 2 and all(r.ok for _, r in poses)
+    for target, r in poses:
+        assert np.linalg.norm(arm.held_item_point(r.q) - target) < 1e-4
+        axis = harm.closing_axis(r.q)
+        assert abs(axis[2]) < np.sin(np.radians(1.0)) and axis[1] * harm.grasp_side(target[1]) > 0
 
 
 @needs_steps
@@ -251,7 +258,9 @@ def test_item_torques_add_up():
         tau = harm.holding_torques(r.q) + arm.item_torques(r.q, kg, point)
         assert abs(tau[harm.ARM_JOINTS.index(joint)]) == pytest.approx(SUSTAINED, rel=1e-9)
         assert np.abs(tau).max() <= SUSTAINED * (1 + 1e-9)
-    assert arm.heaviest_item(True)[0] < arm.heaviest_item(False)[0]
+    # the closing axis level and lateral: the 20 mm from the tool point to the held centre runs along the shoulder
+    # lift's axis, so the two agree (173.7 g each at (340, -60) mm)
+    assert arm.heaviest_item(True)[0] == pytest.approx(arm.heaviest_item(False)[0], abs=0.01)
 
 
 # --- the mass (D8) ---

@@ -67,6 +67,22 @@ def test_bare_robot_is_the_old_model():
     assert m.neq == 0 and m.nexclude == 0 and m.nmesh == 0 and m.nsite == 1 + 6
 
 
+def test_track_camera_frames_the_stowed_arm():
+    """record.py's track camera (aimed at the CoM it follows) stands far enough out with the arm that every arm geom's
+    bounding sphere is inside record.py's 960 x 540 frame at the stand; the bare robot's camera is the old one."""
+    m = load_model()
+    d = _stand(m)
+    mujoco.mj_comPos(m, d)
+    mujoco.mj_camlight(m, d)
+    cam = m.camera("track").id
+    half = math.tan(math.radians(m.cam_fovy[cam]) / 2) * np.array([960 / 540, 1.0])
+    for g in (g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name.startswith("arm_")):
+        centre = (d.geom_xpos[g] - d.cam_xpos[cam]) @ d.cam_xmat[cam].reshape(3, 3)    # x right, y up, -z ahead
+        for axis in (0, 1):
+            assert abs(centre[axis] / -centre[2]) + m.geom_rbound[g] / -centre[2] < half[axis], (m.geom(g).name, axis)
+    assert load_model(RobotConfig(arm=False)).cam_pos[0] == pytest.approx([-0.6, -0.6, 0.4])
+
+
 def test_mass_counts_the_arm():
     cfg = RobotConfig()
     assert load_model(cfg).body_mass.sum() == pytest.approx(cfg.mass_with_payload(), abs=1e-6)
