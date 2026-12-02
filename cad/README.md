@@ -415,7 +415,7 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
   - It clears the body, deck, Jetson, mast and the legs over the walk gait by 8.0 mm (3 required).
   - Its foremost point is at x 157.5 mm, behind the front feet at 232.9, and it stays within |y| ≤ 35.5 mm (60
     allowed).
-  - Holding it takes 0.239 N·m at `elbow_flex`, under 25 % of the servo's sustained torque (0.243).
+  - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
   - The robot's CoM with it is at (1.66, 0.33, 46.29) mm at the walk stance, and the tripod's stability margin is
     120.4 mm (113.0 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
