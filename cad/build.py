@@ -7,9 +7,10 @@ bill of materials.
 
 In order:
 1. Every printed part (cad.parts.build_all; the part modules cache their builds for what follows).
-2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box. A
-   missing STEP that printed parts are trimmed to (vendor_parts.STEP_SHAPED_PRINTS, R47) gets a loud line naming
-   the print STEPs that differ from the validated ones, here and again at the end.
+2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box, and
+   the SO-101's meshes and STEPs (`so101_status`). A missing STEP that printed parts are trimmed to
+   (vendor_parts.STEP_SHAPED_PRINTS, R47) gets a loud line naming the print STEPs that differ from the validated
+   ones, here and again at the end.
 3. cad.checks.run_all (about 4 min), every check of Tasks 4-16. --checks-only stops here (the URDF row has written
    cad/urdf). So does a failing hard check, with nothing else written: no STEP of a part that fails a check. A part
    that can't be built, or a check that raises, is a failing hard row too. The one hard row the build mends itself
@@ -24,9 +25,10 @@ In order:
    (R45, `mass_json_reason`): OCCT's last-digit noise between runs must not dirty git, nor a clone without the
    gitignored STEPs overwrite it. Its rows in the table are taken again afterwards.
 7. Stiffness: the foot's deflection under the governing force (cad.stiffness, from the caches run_all filled).
-8. The URDF and the MJCF: run_all's URDF row wrote them into cad/urdf (cad.urdf.check), so the build lists them and
-   doesn't write them twice.
-9. Renders into cad/out/renders: the robot (cad.assembly.render) and each printed part in its print pose.
+8. The URDF and the MJCF, the SO-101 in them: run_all's URDF row wrote them into cad/urdf (cad.urdf.check), so the
+   build lists them and doesn't write them twice.
+9. Renders into cad/out/renders: the robot with the SO-101 stowed (cad.assembly.render; without its STEPs the arm is
+   left out, as in step 5) and each printed part in its print pose.
 10. The BOM, rewritten into cad/README.md between BOM_START and BOM_END (`bom_markdown`).
 Then the PASS/FAIL table (cad.checks.table), each failing hard check on a line of its own (its name or value names
 the part), and the run time. The exit code is 1 if a hard check fails, else 0.
@@ -43,7 +45,7 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import assembly, checks, mass_report, stiffness, urdf, vendor_parts
+from cad import arm, assembly, checks, mass_report, so101, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.checks import CheckResult
 from cad.part import BuiltPart, effective_density, print_bbox
@@ -128,14 +130,26 @@ def vendor_status() -> dict[str, str]:
     return out
 
 
+def so101_status() -> str:
+    """What this build models the SO-101 with (its committed XML always gives the links, joints and inertials): its
+    official meshes (the URDF's visuals, cad.urdf) or its collision boxes in their place, and its STEPs (the arm's
+    checks, the robot's STEP and renders, cad.arm) or what is missing and how to get it."""
+    meshes = ("official meshes in the URDF" if so101.assets_present() else
+              f"collision boxes in the URDF: its meshes aren't in cad/vendor/so101/assets ({arm.FETCH})")
+    missing = arm.steps_missing()
+    return f"{meshes}; " + (f"STEPs: {missing}" if missing else "official STEPs in the checks, STEP and renders")
+
+
 def _used_in(per_part: Mapping[str, int]) -> str:
     return ", ".join(f"{name} {k}" for name, k in per_part.items() if k)
 
 
 def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     """The README's BOM block: the printed parts (count, material, print settings, print-pose size, mass each, STEP),
-    the M3 screws by length and the nuts with the parts they go in (the arm mount's nuts on a line of their own), the
-    623 bearings (bearing_seats) and the bought parts as the robot places them (cad.assembly.robot)."""
+    the M3 screws by length and the nuts with the parts they go in (the arm mount's nuts and the arm base's collar
+    bolts on a line of their own), the 623 bearings (bearing_seats), the bought parts as the robot places them
+    (cad.assembly.robot; a count that includes the arm's pan servo says so: the SO-101 kit brings the arm's servos)
+    and the SO-101 kit (its links' official mass, so101_status)."""
     lines = ["<!-- Written by `python -m cad.build` from the CAD: edits between the BOM markers are overwritten. -->",
              "", "### Printed parts", "",
              "Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies.", "",
@@ -153,7 +167,7 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               ", ".join(f"{g:.0f} g of {m}" for m, g in grams.items()) + " (add some for brims and purging).", ""]
 
     screws, nuts = fastener_bom(parts)
-    arm = arm_mount_nuts()
+    pad_nuts = arm_mount_nuts()
     by_len = {n: {name: part.screws.count(n) * PART_COUNTS[name] for name, part in parts.items()} for n in screws}
     nut_in = {name: part.nuts * PART_COUNTS[name] for name, part in parts.items()}
     lines += ["### Fasteners", "",
@@ -162,8 +176,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "| Item | Count | Goes in |", "|---|---|---|"]
     lines += [f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |" for n in sorted(screws)]
     lines += [f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |", "",
-              f"Arm mount: {arm} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
-              f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange.", "",
+              f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
+              f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange. `arm_base_collar`'s "
+              f"{parts['arm_base'].nuts} through-bolts go down `arm_base`'s side walls into its "
+              f"{parts['arm_base'].nuts} nuts.", "",
               "Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, "
               "wiring, medium threadlocker.", ""]
 
@@ -173,13 +189,23 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"{_used_in(seats)} |", ""]
 
     placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
+    pan = Counter(p.kind.split(":", 1)[1] for p in assembly.arm_base_parts() if p.kind.startswith("vendor:"))
     status = vendor_status()
+    links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) / mass_report.KG_PER_G
+
+    def count(name: str) -> str:
+        k = placed[name]
+        return (f"{k} ({k - pan[name]} + the arm's pan servo, in `arm_base`; the SO-101 kit supplies all six of the "
+                f"arm's servos)" if pan[name] else f"{k}")
     lines += ["### Bought parts", "",
               "Counted as the CAD places them. *Model* is what this build used: a vendor STEP, or the datasheet box "
               "that stands in until it arrives (`cad/vendor/MANIFEST.md`).", "",
               "| Part | Count | Mass each (g) | Model | Numbers from |", "|---|---|---|---|---|"]
-    lines += [f"| {name} | {placed[name]} | {spec.mass_g:g} | {status[name]} | {spec.source} |"
+    lines += [f"| {name} | {count(name)} | {spec.mass_g:g} | {status[name]} | {spec.source} |"
               for name, spec in P.VENDOR.items()]
+    lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
+              f"the SO-101 follower arm kit; the mass is its links' (official inertials), its stock base unused "
+              f"(`arm_base` replaces it) |"]
     return "\n".join(lines) + "\n"
 
 
@@ -361,6 +387,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     clock.log("bought parts:")
     for name, text in vendor_status().items():
         print(f"    {name}: {text}")
+    print(f"    so101: {so101_status()}")
     _warn_step_shaped(clock)
     results = checks.run_all()
     clock.log(f"checks: {len(results)} rows")

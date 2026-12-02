@@ -1,4 +1,5 @@
-"""Task 16: the URDF from the CAD, and the MJCF MuJoCo compiles from it."""
+"""Task 16: the URDF from the CAD, and the MJCF MuJoCo compiles from it; the SO-101 in it (arm plan, Task 7)."""
+import shutil
 import struct
 import xml.etree.ElementTree as ET
 
@@ -11,13 +12,15 @@ from build123d import Compound, Location  # noqa: E402
 from OCP.BRep import BRep_Tool  # noqa: E402
 from OCP.TopLoc import TopLoc_Location  # noqa: E402
 
-from cad import assembly, body, checks, leg, mass_report, urdf  # noqa: E402
+from cad import assembly, body, checks, leg, mass_report, so101, urdf  # noqa: E402
 from cad import params as P  # noqa: E402
 from cad.stances import STANCES  # noqa: E402
 from cad.urdf import COLLISION_TOL, VISUAL_TOL, write_mjcf, write_urdf  # noqa: E402
+from hexapod import arm as harm  # noqa: E402
 from hexapod.cad_props import Inertial  # noqa: E402
 from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, leg_mounts  # noqa: E402
 from hexapod.kinematics import leg_fk, leg_to_body  # noqa: E402
+from hexapod.model_builder import load_model  # noqa: E402
 
 CFG = RobotConfig(mass_props=None)
 # The brief's test had the tibia at -70 .. 70 (the knee from 20); R26 raised the knee to 28, so the limits come from
@@ -25,6 +28,21 @@ CFG = RobotConfig(mass_props=None)
 RANGES_DEG = {"coxa": P.COXA_RANGE_DEG, "femur": P.FEMUR_RANGE_DEG,
               "tibia": (P.KNEE_RANGE_DEG[0] - 90.0, P.KNEE_RANGE_DEG[1] - 90.0)}
 FOOT_MM = P.TIBIA_LEN - P.FOOT_R          # knee axis -> foot centre, down the tibia
+ARM_LINKS = tuple(link for link in so101.links() if link.parent is not None)   # the stock base is ours, in base_link
+LEG_JOINTS = len(LEG_NAMES) * len(JOINT_NAMES)
+FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)      # cad.arm's self-contact pose: the wrist in the shoulder servo
+REACH_LF_KNEE_DEG = (-40.0, 50.0, 0.0, 0.0, 0.0, 0.0)  # the arm swung left and down: its wrist on the LF knee
+BASE_COXA = {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
+BASE_SHOULDER = ("arm_shoulder", "base_link")
+needs_meshes = pytest.mark.skipif(not so101.assets_present(),
+                                  reason="the SO-101 meshes aren't here: run python -m cad.vendor_fetch so101")
+
+
+def _want_mass() -> float:
+    """kg, R-C: mass_report's robot (total_mass: the torso and six legs), its arm base and the SO-101's links (the
+    official inertials; its stock base is left out, ours replaces it)."""
+    p = mass_report.properties()
+    return p.total_mass + p.arm_base.mass + sum(link.inertial.mass for link in ARM_LINKS)
 
 
 @pytest.fixture(scope="module")
@@ -47,11 +65,14 @@ def mjcf(mjcf_path):
     return mujoco.MjModel.from_xml_path(str(mjcf_path))
 
 
-def _pose(model, angles_deg: dict[str, tuple[float, float, float]]):
+def _pose(model, angles_deg: dict[str, tuple[float, float, float]], arm=None):
+    """MjData at the legs' angles (deg, per leg) and the arm's joints at arm (rad, ARM_JOINTS order; None: 0)."""
     data = mujoco.MjData(model)
     for n, a in angles_deg.items():
         for j, v in zip(JOINT_NAMES, np.radians(a)):
             data.qpos[model.joint(f"{n}_{j}").qposadr[0]] = v
+    for j, v in zip(harm.ARM_JOINTS, np.zeros(6) if arm is None else arm):
+        data.qpos[model.joint(f"arm_{j}").qposadr[0]] = v
     mujoco.mj_kinematics(model, data)
     return data
 
@@ -59,8 +80,9 @@ def _pose(model, angles_deg: dict[str, tuple[float, float, float]]):
 # --- the brief's tests ---
 
 def test_joints_and_limits(model):
-    """18 hinges, every one limited to params' range (R26: derived, not the brief's -70 .. 70 for the tibia)."""
-    assert model.njnt == 18
+    """The legs' 18 hinges, every one limited to params' range (R26: derived, not the brief's -70 .. 70 for the
+    tibia), and the arm's 6."""
+    assert model.njnt == LEG_JOINTS + len(harm.ARM_JOINTS)
     for n in LEG_NAMES:
         for j in JOINT_NAMES:
             jnt = model.joint(f"{n}_{j}")
@@ -70,10 +92,30 @@ def test_joints_and_limits(model):
             assert jnt.range == pytest.approx(np.radians(CFG.joint_ranges_deg()[JOINT_NAMES.index(j)]))
 
 
-def test_mass_matches_report(model):
-    """The URDF's mass is this CAD's (mass_report.properties), as urdf.check compares it: the committed JSON's equals it
-    only with the vendor STEPs it was written from (a clone without the gitignored STEPs builds boxes)."""
-    assert model.body_mass.sum() == pytest.approx(mass_report.properties().total_mass, abs=1e-6)
+def test_arm_in_the_urdf(model):
+    """The arm plan's: 24 hinges, the SO-101's six named as the sim's (arm_<joint>) and limited to
+    hexapod.arm.joint_limits() (the official ranges, the pan narrowed to +-ARM_PAN_RANGE_DEG by spec D2); at the stow
+    the tool frame (arm_tool, on the official gripperframe site) is where the shared FK puts it."""
+    assert model.njnt == 24
+    for j, (lo, hi) in zip(harm.ARM_JOINTS, harm.joint_limits()):
+        jnt = model.joint(f"arm_{j}")
+        assert jnt.type[0] == mujoco.mjtJoint.mjJNT_HINGE and model.jnt_limited[jnt.id]
+        assert jnt.range == pytest.approx((lo, hi))
+    assert model.joint("arm_shoulder_pan").range == pytest.approx(np.radians((-1, 1)) * P.ARM_PAN_RANGE_DEG)
+    tool = harm.tool_transform(harm.stow_pose())
+    data = _pose(model, {}, harm.stow_pose())
+    assert data.body("arm_tool").xpos == pytest.approx(tool[:3, 3], abs=0.5e-3)
+    assert data.body("arm_tool").xmat.reshape(3, 3) == pytest.approx(tool[:3, :3], abs=1e-9)
+
+
+def test_urdf_mass_with_arm(model):
+    """The arm plan's (R-C): the URDF's mass is mass_report.properties().total_mass (the torso and six legs: the
+    committed JSON's equals it only with the vendor STEPs it was written from; a clone without the gitignored STEPs
+    builds boxes), plus the arm base (properties().arm_base) and the SO-101's links (so101's inertials, the stock base
+    left out), as urdf.check compares it."""
+    p = mass_report.properties()
+    arm = p.arm_base.mass + sum(link.inertial.mass for link in ARM_LINKS)
+    assert model.body_mass.sum() == pytest.approx(p.total_mass + arm, abs=1e-6)
 
 
 def test_feet_at_walk_stance(model):
@@ -89,10 +131,10 @@ def test_mjcf_written(urdf_path, mjcf_path, mjcf):
     base_link-coxa contacts (R44); mj_saveLastXML writes 6 significant digits, so the mass holds to that."""
     assert mjcf_path == urdf_path.parent / "hexapod_cad.xml"
     files = {m.get("filename") for m in ET.parse(urdf_path).getroot().iter("mesh")}
-    assert mjcf.nu == 0 and mjcf.njnt == 18 and mjcf.nmesh == len(files)
-    assert mjcf.body_mass.sum() == pytest.approx(mass_report.properties().total_mass, rel=1e-5)
+    assert mjcf.nu == 0 and mjcf.njnt == 24 and mjcf.nmesh == len(files)
+    assert mjcf.body_mass.sum() == pytest.approx(_want_mass(), rel=1e-5)
     excluded = {tuple(sorted(mjcf.body(b).name for b in divmod(int(x), 1 << 16))) for x in mjcf.exclude_signature}
-    assert excluded == {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
+    assert excluded == BASE_COXA | {BASE_SHOULDER}
 
 
 # --- joints ---
@@ -109,6 +151,12 @@ def test_effort_and_velocity(urdf_path, model):
             assert float(lim.get("velocity")) == pytest.approx(servo.no_load_speed)
             assert model.jnt_actfrcrange[model.joint(f"{n}_{j}").id] == pytest.approx(
                 [-servo.stall_torque, servo.stall_torque])
+    servo = CFG.arm_servo                                            # spec D3: the legs' STS3215 model
+    for j in harm.ARM_JOINTS:
+        lim = joints[f"arm_{j}"].find("limit")
+        assert joints[f"arm_{j}"].get("type") == "revolute"
+        assert float(lim.get("effort")) == pytest.approx(servo.stall_torque)
+        assert float(lim.get("velocity")) == pytest.approx(servo.no_load_speed)
 
 
 def test_joint_frames(model):
@@ -126,6 +174,56 @@ def test_joint_frames(model):
             assert jnt.axis == pytest.approx(axis) and jnt.pos == pytest.approx((0, 0, 0))
             assert model.body(jnt.bodyid[0]).name == f"{m.name}_{j}"
         assert model.body(f"{m.name}_foot").jntnum[0] == 0
+
+
+def test_arm_link_frames_are_the_shared_fk(model):
+    """Every arm link body (arm_<official link>) and the tool frame sit where hexapod.arm puts them (the sim's and the
+    CAD's frames), at the stow and with every joint turned: the mount on base_link, the joints' origins, turns and
+    axes, and the gripperframe site's place on the gripper. The tool frame is fixed to the gripper."""
+    lim = harm.joint_limits()
+    for q in (harm.stow_pose(), lim[:, 0] + 0.3 * (lim[:, 1] - lim[:, 0])):
+        data = _pose(model, {}, q)
+        frames = harm.link_transforms(q)
+        for link in ARM_LINKS:
+            b = data.body(f"arm_{link.name}")
+            assert b.xpos == pytest.approx(frames[link.name][:3, 3], abs=1e-9), link.name
+            assert b.xmat.reshape(3, 3) == pytest.approx(frames[link.name][:3, :3], abs=1e-9), link.name
+        tool = harm.tool_transform(q)
+        assert data.body("arm_tool").xpos == pytest.approx(tool[:3, 3], abs=1e-9)
+        assert data.body("arm_tool").xmat.reshape(3, 3) == pytest.approx(tool[:3, :3], abs=1e-9)
+    assert model.body("arm_shoulder").parentid[0] == model.body("base_link").id
+    assert model.body("arm_tool").parentid[0] == model.body("arm_gripper").id and model.body("arm_tool").jntnum[0] == 0
+    for link in ARM_LINKS:
+        jnt = model.joint(f"arm_{link.joint}")
+        assert model.body(jnt.bodyid[0]).name == f"arm_{link.name}" and jnt.pos == pytest.approx((0, 0, 0))
+        assert jnt.axis == pytest.approx(link.axis)
+
+
+def _rot(axis: int, a: float) -> np.ndarray:
+    """A turn by a about the frame's axis (0 x, 1 y, 2 z), right-handed."""
+    c, s = np.cos(a), np.sin(a)
+    i, j = (axis + 1) % 3, (axis + 2) % 3
+    r = np.eye(3)
+    r[i, i], r[i, j], r[j, i], r[j, j] = c, -s, s, c
+    return r
+
+
+_HALF = float(np.sqrt(0.5))
+
+
+@pytest.mark.parametrize("quat", sorted({link.quat for link in so101.links()}
+                                        | {m.quat for link in so101.links() for m in link.meshes}
+                                        | {so101.site(harm.TOOL_SITE)[2],
+                                           (_HALF, 0.0, _HALF, 0.0), (_HALF, 0.0, -_HALF, 0.0),   # pitch +-90
+                                           (0.5, 0.5, 0.5, -0.5), (0.5, -0.5, 0.5, 0.5),           # and a roll
+                                           (0.3, -0.4, 0.5, 0.7), (0.0, 0.0, 0.0, 1.0)}))
+def test_quat_rpy(quat):
+    """urdf.quat_rpy: a MuJoCo quaternion (w, x, y, z; normalised as MuJoCo does) as URDF's roll, pitch and yaw, the
+    turn Rz(yaw) Ry(pitch) Rx(roll), including at pitch +-90 deg (every official mesh pose is quarter turns)."""
+    want = np.zeros(9)
+    mujoco.mju_quat2Mat(want, np.divide(quat, np.linalg.norm(quat)))
+    roll, pitch, yaw = urdf.quat_rpy(quat)
+    assert _rot(2, yaw) @ _rot(1, pitch) @ _rot(0, roll) == pytest.approx(want.reshape(3, 3), abs=1e-12)
 
 
 def test_link_frames_match_the_cad(model):
@@ -163,9 +261,13 @@ def _assert_same(a: Inertial, b: Inertial) -> None:
 
 def test_inertials_match_the_report(model):
     """Each body's mass, CoM and full inertia tensor (its products' signs too) are mass_report's link inertials; the
-    tibia's is split between the tibia and the foot (its foot cap), which together are mass_report's tibia."""
+    tibia's is split between the tibia and the foot (its foot cap), which together are mass_report's tibia. base_link
+    carries the arm base too (spec D9: it is fixed), each arm link its official inertial; the tool frame none."""
     li = mass_report.link_inertials()
-    _assert_same(_inertial(model, "base_link"), li["torso"])
+    _assert_same(_inertial(model, "base_link"), mass_report.combine([li["torso"], mass_report.arm_base_inertial()]))
+    for link in ARM_LINKS:
+        _assert_same(_inertial(model, f"arm_{link.name}"), link.inertial)
+    assert model.body("arm_tool").mass[0] == 0
     for n in LEG_NAMES:
         _assert_same(_inertial(model, f"{n}_coxa"), li["coxa"])
         _assert_same(_inertial(model, f"{n}_femur"), li["femur"])
@@ -179,6 +281,75 @@ def test_inertials_match_the_report(model):
 
 
 # --- geometry ---
+
+def _boxes(m, body: str, collide: bool) -> np.ndarray:
+    """A body's box geoms that collide (or the visual ones), each (size, pos, quat with w >= 0), sorted; m."""
+    rows = []
+    for g in range(m.ngeom):
+        if (m.geom_bodyid[g] == m.body(body).id and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX
+                and bool(m.geom_contype[g] or m.geom_conaffinity[g]) == collide):
+            q = m.geom_quat[g] * (1 if m.geom_quat[g][0] >= 0 else -1)
+            rows.append((*m.geom_size[g], *m.geom_pos[g], *q))
+    return np.array(sorted(rows))
+
+
+def test_arm_collision_is_the_sims(model):
+    """Each arm link collides as its ARM_COLLISION boxes (spec D1), as the sim's does (hexapod.model_builder): the same
+    sizes, places and turns in the link's frame."""
+    sim = load_model()
+    for link in ARM_LINKS:
+        ours = _boxes(model, f"arm_{link.name}", collide=True)
+        assert len(ours) == len(P.ARM_COLLISION[link.name])
+        assert ours == pytest.approx(_boxes(sim, f"arm_{link.name}", collide=True), abs=1e-9), link.name
+
+
+def _mesh_geoms(m, body: str) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """A body's visual mesh geoms: (mesh name, pos, quat with w >= 0), sorted; the sim's mesh names lose "arm_"."""
+    out = []
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] == m.body(body).id and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            q = m.geom_quat[g] * (1 if m.geom_quat[g][0] >= 0 else -1)
+            out.append((m.mesh(m.geom_dataid[g]).name.removeprefix("arm_"), m.geom_pos[g].copy(), q))
+    return sorted(out, key=lambda r: (r[0], *np.round(r[1], 6)))
+
+
+@needs_meshes
+def test_arm_visuals_are_the_official_meshes(urdf_path, model):
+    """With the SO-101 meshes here, each arm link's visuals are its official meshes (not their collision-class
+    duplicates), copied byte for byte beside the URDF's own and placed as the sim places them."""
+    sim = load_model()
+    for link in ARM_LINKS:
+        ours, theirs = _mesh_geoms(model, f"arm_{link.name}"), _mesh_geoms(sim, f"arm_{link.name}")
+        assert [r[0] for r in ours] == sorted(m.name for m in link.meshes if not m.collision)
+        assert [r[0] for r in ours] == [r[0] for r in theirs]
+        for (_, p, q), (_, p2, q2) in zip(ours, theirs):
+            assert p == pytest.approx(p2, abs=1e-6) and q == pytest.approx(q2, abs=1e-6)
+        assert len(_boxes(model, f"arm_{link.name}", collide=False)) == 0
+    for name in {m.name for link in ARM_LINKS for m in link.meshes}:
+        copied = urdf_path.parent / "meshes" / f"{name}.stl"
+        assert copied.read_bytes() == (so101.ASSETS_DIR / f"{name}.stl").read_bytes()
+
+
+def test_export_without_the_meshes(urdf_path, monkeypatch, tmp_path):
+    """On a clone without the SO-101 meshes the URDF draws each arm link as its collision boxes and names no file of
+    theirs; it compiles (with the URDF's own meshes) to the same joints and mass."""
+    monkeypatch.setattr(so101, "assets_present", lambda: False)
+    text = urdf.urdf_text()
+    (tmp_path / "meshes").mkdir()
+    for p in (urdf_path.parent / "meshes").glob("*.stl"):
+        if p.stem.endswith(("_visual", "_collision")):
+            shutil.copy(p, tmp_path / "meshes" / p.name)
+    path = tmp_path / urdf.URDF_NAME
+    path.write_text(text, encoding="utf-8")
+    m = mujoco.MjModel.from_xml_path(str(path))
+    assert m.njnt == 24 and m.body_mass.sum() == pytest.approx(_want_mass(), abs=1e-6)
+    files = {el.get("filename") for el in ET.parse(path).getroot().iter("mesh")}
+    assert files and all(f.endswith(("_visual.stl", "_collision.stl")) for f in files)
+    for link in ARM_LINKS:
+        name = f"arm_{link.name}"
+        assert _boxes(m, name, collide=False) == pytest.approx(_boxes(m, name, collide=True), abs=1e-12)
+        assert not _mesh_geoms(m, name)
+
 
 def test_foot_sphere(model):
     """The foot's one collision geom is a FOOT_R sphere on its body's origin (the foot centre)."""
@@ -203,9 +374,11 @@ def _stl(path) -> tuple[np.ndarray, np.ndarray, int]:
 
 
 def _cad_solids() -> dict:
-    """Each mesh's solids from the CAD, in its link frame (mm): the foot cap in the foot frame."""
+    """Each mesh's solids from the CAD, in its link frame (mm): the body's and the arm base's in base_link's, the foot
+    cap in the foot frame."""
     ls = leg.link_solids()
-    return {"base_link": [s for _, s, _ in body.body_solids()], "coxa": [s for _, s in ls["coxa"]],
+    return {"base_link": [s for _, s, _ in body.body_solids()] + [p.solid for p in assembly.arm_base_parts()],
+            "coxa": [s for _, s in ls["coxa"]],
             "femur": [s for _, s in ls["femur"]], "tibia": [s for label, s in ls["tibia"] if label != "foot_cap"],
             "foot": [s.moved(Location((0, 0, FOOT_MM))) for label, s in ls["tibia"] if label == "foot_cap"]}
 
@@ -223,22 +396,27 @@ def _spans(mesh: tuple[np.ndarray, np.ndarray], box: tuple[np.ndarray, np.ndarra
 
 
 def test_meshes_are_the_cad_in_link_frames(urdf_path):
-    """Every mesh (STL in mm, scale 0.001) spans its solids' bounding box in its link frame, to within its deflection:
-    each visual mesh the CAD's link, each collision mesh its collision_solids entry, the coxa's, femur's and tibia's
-    their links again, and base_link's pieces together the whole body. The meshes folder holds just these."""
+    """Every mesh of the CAD (STL in mm, scale 0.001) spans its solids' bounding box in its link frame, to within its
+    deflection: each visual mesh the CAD's link (base_link's with the arm base), each collision mesh its
+    collision_solids entry (the arm base one of base_link's pieces), the coxa's, femur's and tibia's their links again,
+    and base_link's pieces together the whole body. The SO-101's meshes are the official ones, in m (no scale), when
+    they're here (test_arm_visuals_are_the_official_meshes). The meshes folder holds just these."""
     meshes = {}
     for link in ET.parse(urdf_path).getroot().iter("link"):
         for use in ("visual", "collision"):
             for el in link.iter(use):
                 mesh = el.find("geometry/mesh")
                 if mesh is not None:
-                    assert mesh.get("scale") == "0.001 0.001 0.001"
-                    meshes[mesh.get("filename")] = use
+                    meshes[mesh.get("filename")] = (use, mesh.get("scale"))
     pieces = [f"base_link_{p}" for p in urdf.base_collision_pieces()]
-    want = ({f"meshes/{link}_visual.stl": "visual" for link in ("base_link", "coxa", "femur", "tibia", "foot")}
-            | {f"meshes/{name}_collision.stl": "collision" for name in (*pieces, "coxa", "femur", "tibia")})
-    assert meshes == want
-    assert {p.name for p in (urdf_path.parent / "meshes").iterdir()} == {f.split("/")[1] for f in want}
+    assert "base_link_arm_base" in pieces
+    mm = "0.001 0.001 0.001"
+    want = ({f"meshes/{link}_visual.stl": ("visual", mm) for link in ("base_link", "coxa", "femur", "tibia", "foot")}
+            | {f"meshes/{name}_collision.stl": ("collision", mm) for name in (*pieces, "coxa", "femur", "tibia")})
+    arm = ({f"meshes/{m.name}.stl": ("visual", None) for link in ARM_LINKS for m in link.meshes if not m.collision}
+           if so101.assets_present() else {})
+    assert meshes == want | arm
+    assert {p.name for p in (urdf_path.parent / "meshes").iterdir()} == {f.split("/")[1] for f in want | arm}
     stl = {f: _stl(urdf_path.parent / f) for f in want}
     tol = {"visual": VISUAL_TOL[0], "collision": COLLISION_TOL[0]}
     cad = _cad_solids()
@@ -293,7 +471,7 @@ def test_plates_tiled_by_convex_prisms():
 def _contact_poses() -> dict[str, tuple[float, float, float] | None]:
     """R44's poses, every leg alike: qpos 0; each stance; its stride extremes (cad.checks); femur and knee at both range
     ends, the other joints at the stance, with the coxa at 0 and at both its range ends; the R27 boundary pose; and the
-    gait's poses (cad.body.gait_angles)."""
+    gait's poses (cad.body.gait_angles). The tests take each with the arm's joints at 0 and stowed (spec D5)."""
     out: dict[str, tuple[float, float, float] | None] = {"qpos 0": None}
     for s, st in STANCES.items():
         a = st.sim_angles_deg()
@@ -309,14 +487,26 @@ def _contact_poses() -> dict[str, tuple[float, float, float] | None]:
 
 
 def test_no_self_contact(model, mjcf):
-    """R44: the MJCF has no contact in any of the poses; the URDF compiled as it is has only the base_link-coxa ones
-    the MJCF excludes (the femurs and tibias clear base_link's pieces: one hull of the body or of a plate fills the
-    plates' cut-outs for the legs' sweeps, where the femurs pass at the ends of the coxa range)."""
-    base_coxa = {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
-    poses = _contact_poses()
-    assert {p: h for p, a in poses.items() if (h := urdf.self_contacts(mjcf, a))} == {}
-    assert {p: h for p, a in poses.items() if (h := set(urdf.self_contacts(model, a)) - base_coxa)} == {}
-    assert set(urdf.self_contacts(model)) == base_coxa
+    """R44: the MJCF has no contact in any of the poses, the arm's joints at 0 or stowed; the URDF compiled as it is
+    has only the base_link-coxa ones and the base_link-arm_shoulder one the MJCF excludes (the femurs and tibias clear
+    base_link's pieces: one hull of the body or of a plate fills the plates' cut-outs for the legs' sweeps, where the
+    femurs pass at the ends of the coxa range; the shoulder turns on the arm base's pan servo, which is base_link's)."""
+    poses = {(p, arm): a for p, a in _contact_poses().items() for arm in (None, P.ARM_STOW_DEG)}
+    assert {p: h for p, a in poses.items() if (h := urdf.self_contacts(mjcf, a, p[1]))} == {}
+    assert {p: h for p, a in poses.items()
+            if (h := set(urdf.self_contacts(model, a, p[1])) - BASE_COXA - {BASE_SHOULDER})} == {}
+    assert set(urdf.self_contacts(model)) == BASE_COXA | {BASE_SHOULDER}
+
+
+def test_arm_contacts_are_seen(mjcf):
+    """The MJCF collides the arm with itself, the legs and the body as the sim does (only the neighbouring links and
+    the base-shoulder pair are left out): cad.arm's folded pose puts the wrist in the shoulder servo, and the arm swung
+    left and down puts its wrist on the LF knee, the legs at the walk stance."""
+    walk = STANCES["walk"].sim_angles_deg()
+    assert ("arm_shoulder", "arm_wrist") in urdf.self_contacts(mjcf, walk, FOLDED_DEG)
+    reach = urdf.self_contacts(mjcf, walk, REACH_LF_KNEE_DEG)
+    assert ("LF_femur", "arm_wrist") in reach
+    assert all(other.startswith("LF_") for other, _ in reach)
 
 
 def test_urdf_points_mujoco_at_the_mjcf(urdf_path):
@@ -339,7 +529,7 @@ def test_meshing_leaves_the_cad_untouched(tmp_path):
     """Meshing stores a triangulation on the shape it meshes, and the build caches' solids are shared (one STS3215 at
     six hips): write_urdf meshes copies, so the cached solids' faces carry what they carried before."""
     shapes = ([s for items in leg.link_solids().values() for _, s in items]
-              + [s for _, s, _ in body.body_solids()])
+              + [s for _, s, _ in body.body_solids()] + [p.solid for p in assembly.arm_base_parts()])
     before = _triangulations(shapes)
     write_urdf(tmp_path)
     assert _triangulations(shapes) == before
@@ -348,13 +538,15 @@ def test_meshing_leaves_the_cad_untouched(tmp_path):
 # --- run_all ---
 
 def test_urdf_row_in_run_all(monkeypatch, tmp_path):
-    """run_all reports (not hard) that the URDF and the MJCF it writes into cad/urdf compile in MuJoCo with the 18
-    joints, no actuators and the CAD's mass, the MJCF free of self-contact at qpos 0 and the stances, with each mesh's
-    triangle count."""
+    """run_all reports (not hard) that the URDF and the MJCF it writes into cad/urdf compile in MuJoCo with the 24
+    joints, no actuators and the CAD's mass with the arm, the MJCF free of self-contact at qpos 0 and the stances with
+    the arm's joints at 0 and stowed, with each of its own meshes' triangle count."""
     monkeypatch.setattr(urdf, "URDF_DIR", tmp_path)
     assert checks.urdf_checks in checks.CHECKS
     (row,) = checks.urdf_checks()
     assert row.name == "URDF compiles in MuJoCo" and row.ok and not row.hard
-    assert "18 joints, 0 actuators" in row.value and "no self-contact" in row.value
+    assert "24 joints, 0 actuators" in row.value and "no self-contact" in row.value
+    assert "walk, low, tall, the arm at 0 and stowed" in row.value
+    assert f"{_want_mass() * 1000:.1f} g" in row.value
     assert f"in {len(urdf.base_collision_pieces())} pieces" in row.value
     assert (tmp_path / "hexapod.urdf").exists() and (tmp_path / "hexapod_cad.xml").exists()

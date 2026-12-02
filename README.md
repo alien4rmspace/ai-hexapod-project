@@ -1,8 +1,9 @@
 # Hexapod gait simulator (MuJoCo)
 
-A MuJoCo model of the hexapod (18 servos: STS3215 on coxa and tibia, STS3250 on
+A MuJoCo model of the hexapod (18 leg servos: STS3215 on coxa and tibia, STS3250 on
 femur) with tripod, ripple and wave gaits, keyboard driving, and a live readout of
-each servo's load against its sustained limit.
+each servo's load against its sustained limit. It carries a LeRobot SO-101 arm (six
+more STS3215s) stowed on its top plate, and the arm can pick an item off the ground.
 
 ## Install
 
@@ -56,10 +57,37 @@ python view.py --gait wave --cycle 1.5 --step-height 0.04 --height 0.12 --terrai
 | `--terrain` | flat | flat, or bumpy: a 6 m × 6 m patch of bumps up to 3 cm with flat ground beyond (`--seed` picks the layout) |
 | `--payload` | 0 | extra mass carried on the body, kg (see below) |
 | `--payload-pos` | centred on top | payload centre from the body centre: forward, sideways (+ right), up, in m |
+| `--no-arm` | off | the bare robot, without the SO-101 arm |
+| `--pick X Y` | none | pick up an item at X, Y mm (see below) |
 
 Settings the legs can't reach, at any body height the keys allow, are rejected at
 start-up with a message. If the robot is ever asked for an out-of-reach foot position
 while running, the end-of-run summary says how often.
+
+## The arm
+
+The default robot carries the SO-101 arm stowed: 24 servos, the legs' 0–17 and the
+arm's 18–23 (`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`,
+`wrist_roll`, `gripper`), in the actuator order. `--no-arm` gives the bare robot.
+
+```powershell
+python view.py --pick 300 0
+```
+
+```powershell
+python record.py --seconds 12 --pick 300 0 --out videos/arm_pick.mp4
+```
+
+`--pick X Y` puts a 150 g box (60 × 40 × 40 mm) on the ground at X, Y mm in the body
+frame (forward, left) and plays the scripted pick: the arm reaches above the box,
+lowers its open jaws round it, closes them, lifts it 80 mm, holds it for 1 s, puts it
+back, lets go and stows. The robot stands still meanwhile. The box must be in the pick
+zone: x 260 to 340 mm and y −60 to 60 mm, just ahead of the front feet. The grasp is a
+weld that turns on once the jaws close on the box, not friction.
+
+The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
+fetches them. Without them the sim draws the arm as its collision boxes and works the
+same.
 
 ## Carry a payload
 
@@ -71,9 +99,11 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (4.52 kg
-from the CAD, so `--payload 1.0` makes a 5.52 kg robot). By default it sits centred on
-top of the body: on the top of the CAD body's bounding box, level with the lidar's top.
+The payload is a gold block on the body, added on top of the robot's own mass (5.09 kg
+from the CAD with the arm, 4.52 kg without, so `--payload 1.0` makes a 6.09 kg robot).
+By default it sits centred on top of the body: on the top of the CAD body's bounding
+box, level with the lidar's top. It is a notional mass, so the stowed arm passes
+through it without touching it.
 `--payload-pos` places its centre relative to the body centre: forward, sideways
 (positive to the right) and up, in metres. A higher block raises the centre of mass;
 an off-centre block shifts load onto the legs on that side. The top-left panel and
@@ -110,7 +140,9 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.52 kg in all). After changing `cad/params.py`, rebuild it with
+and bought parts (4.52 kg without the arm). The arm adds its printed base, from the
+same file, and the SO-101's links, from its official model (576 g in all). After
+changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
 date. The CAD, its build and its checks are described in [cad/README.md](cad/README.md).
 
@@ -128,7 +160,8 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Servos.** Each servo's drive (P term plus a D term, `servo_damping_ratio`) is
   capped at stall: 4.90 N·m for the STS3250, 2.94 N·m for the STS3215. On top of that
   is the motor's back-EMF damping (stall ÷ no-load speed). The servo slows under
-  load, reaching zero torque at its datasheet top speed.
+  load, reaching zero torque at its datasheet top speed. The arm's six use the legs'
+  12 V STS3215 model.
 - **Load readout.** This is the servo's total motor torque, which tracks current and
   therefore heating. The average uses a 1 s time constant, so brief swing spikes
   aren't flagged; the recent peak shows them.
@@ -159,14 +192,18 @@ to inspect it or open it in MuJoCo's own viewer.
   a step response recorded on the real robot.
 - **Not modelled:** gear friction, backlash, deadband, bus latency and battery sag.
 - **No leg-to-leg collisions.** The leg shapes are placeholders, so collisions
-  between legs would be meaningless. Legs only collide with the ground.
+  between legs would be meaningless. Legs only collide with the ground, the arm and
+  the pick's item.
+  The arm collides with the legs, itself, the ground and the item, as boxes fitted to
+  its meshes, but not with the body: the CAD checks its clearance to the body.
 - **Gait switching.** A switch waits for the end of the cycle, but no gait has all
   six feet down at that moment. One or two feet jump between the ground and
   mid-swing, and those servos briefly spike. The robot stays upright.
 - **Fast swings.** At a 1 s cycle, wave and ripple swing each leg in 0.17 s and
   0.33 s, so servo peaks briefly reach 100–115% of stall. A servo being pushed
   backwards can momentarily exceed its stall torque. A longer `--cycle` eases this.
-- **Not included yet:** the gripper, RL training and real-robot code.
+- **Not included yet:** carrying an item while walking (the pick puts it back), driving
+  the arm from the keyboard, RL training and real-robot code.
 
 ## Tests
 
@@ -183,6 +220,7 @@ One test opens the viewer window for 2 seconds to check that it starts.
 | `hexapod/config.py` | the sim's robot config (geometry from `cad/params.py`), servo specs, gait defaults |
 | `hexapod/cad_props.py` | reads the CAD's mass file, `cad/out/mass_properties.json` |
 | `hexapod/kinematics.py` | leg inverse/forward kinematics |
+| `hexapod/arm.py` | the SO-101's kinematics, IK and statics, and the scripted pick |
 | `hexapod/model_builder.py` | generates the MuJoCo model |
 | `hexapod/gaits.py` | tripod / ripple / wave foot trajectories |
 | `hexapod/controller.py` | command → foot targets → servo targets, settings check |

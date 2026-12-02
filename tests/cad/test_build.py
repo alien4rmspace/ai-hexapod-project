@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import assembly, build, checks, mass_report, vendor_parts
+from cad import arm, assembly, build, checks, mass_report, so101, vendor_parts
 from cad import params as P
 from cad.build import fastener_bom
 from cad.checks import CheckResult
@@ -152,23 +152,35 @@ def test_bearing_seats_counted_from_the_solid():
 
 
 def test_bom_from_the_cad():
-    """The BOM: screws by length and the nuts (the arm mount's named on a line of their own), one 623 per joint, the
-    bought parts as the robot places them (the arm's pan STS3215 among them), and every printed part with its count,
-    material, print settings and STEP."""
+    """The BOM: screws by length and the nuts (the arm base's among them; the arm mount's named on a line of their
+    own, with the collar's through-bolts), one 623 per joint, the bought parts as the robot places them (the arm's pan
+    STS3215 among them, labelled: the SO-101 kit brings the arm's servos) and the SO-101 kit, and every printed part
+    with its count, material, print settings and STEP."""
     parts = build_all()
     text = build.bom_markdown(parts)
     screws, nuts = fastener_bom(parts)
     for n, k in screws.items():
         assert f"| M3 x {n} | {k} |" in text
-    arm = build.arm_mount_nuts()
-    assert arm == P.ARM_MOUNT_HOLES
+    base = parts["arm_base"]
+    for n in set(base.screws):                                       # the flange's 4 and the collar's 2 through-bolts
+        assert f"arm_base {base.screws.count(n)}" in next(line for line in text.splitlines()
+                                                          if line.startswith(f"| M3 x {n} |"))
+    assert f"arm_base {base.nuts} |" in next(line for line in text.splitlines() if line.startswith("| M3 hex nut |"))
+    arm_nuts = build.arm_mount_nuts()
+    assert arm_nuts == P.ARM_MOUNT_HOLES
     assert f"| M3 hex nut | {nuts} |" in text
-    assert f"Arm mount: {arm} of those nuts" in text and "`arm_base`'s 4 screws" in text
+    assert f"Arm mount: {arm_nuts} of those nuts" in text and "`arm_base`'s 4 screws" in text
+    assert f"`arm_base_collar`'s {base.nuts} through-bolts" in text
     assert f"| 623 ball bearing (3 x 10 x 4) | {len(LEG_NAMES) * len(JOINT_NAMES)} |" in text
     placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
     assert placed["sts3215"] == 13 and placed["sts3250"] == 6                # 12 in the legs, the arm's pan servo
     for name, k in placed.items():
-        assert f"| {name} | {k} |" in text
+        if name != "sts3215":
+            assert f"| {name} | {k} |" in text
+    assert ("| sts3215 | 13 (12 + the arm's pan servo, in `arm_base`; the SO-101 kit supplies all six of the arm's "
+            "servos) |") in text
+    links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) * 1000
+    assert f"| so101 | 1 | {links_g:.0f} | {build.so101_status()} |" in text
     for name, part in parts.items():
         walls, infill = P.PRINT_SETTINGS[part.print_class]
         assert (f"| {name} | {PART_COUNTS[name]} | {part.material} | {walls} walls, {infill:.0%} infill |"
@@ -182,6 +194,26 @@ def test_vendor_status_follows_the_files():
     assert set(status) == set(P.VENDOR)
     for name, text in status.items():
         assert text.startswith("STEP") == vendor_parts.load(name).from_step, name
+
+
+@pytest.mark.parametrize("meshes", [True, False])
+@pytest.mark.parametrize("steps", ["", f"the SO-101 STEPs aren't in cad/vendor/so101/step: {arm.FETCH}"])
+def test_so101_status_follows_the_files(monkeypatch, meshes, steps):
+    """The SO-101's line: its official meshes (the URDF's visuals) or the collision boxes in their place, and its STEPs
+    (the arm's checks, the robot's STEP and renders) or what is missing; the fetch command for whichever is missing."""
+    monkeypatch.setattr(so101, "assets_present", lambda: meshes)
+    monkeypatch.setattr(arm, "steps_missing", lambda: steps)
+    text = build.so101_status()
+    assert ("official meshes" in text) == meshes and ("collision boxes" in text) == (not meshes)
+    assert ("official STEPs" in text) == (not steps) and steps in text
+    assert ("python -m cad.vendor_fetch so101" in text) == (not meshes or bool(steps))
+
+
+def test_build_says_what_models_the_arm(monkeypatch, capsys):
+    """The build's first lines give the SO-101's vendor status with the bought parts'."""
+    monkeypatch.setattr(checks, "run_all", lambda: [CheckResult("fine", True, "ok", True)])
+    assert build.main(["--checks-only"]) == 0
+    assert f"    so101: {build.so101_status()}" in capsys.readouterr().out
 
 
 def test_bom_block_rewritten_between_markers(tmp_path):

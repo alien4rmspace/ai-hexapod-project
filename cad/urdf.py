@@ -4,10 +4,11 @@
                                       (default cad/urdf, gitignored)
 
 A deliverable beside the sim, not part of it: hexapod.model_builder builds its own MuJoCo model and reads the CAD's
-masses from cad/out/mass_properties.json. No arm is modelled.
+masses from cad/out/mass_properties.json.
 
 Links, in hexapod.kinematics' frames (positions in m): `base_link` is the body frame, the body's solids
-(cad.body.body_solids, the battery at BATT_X) and mass_report's torso inertial (with the wiring allowance); per leg
+(cad.body.body_solids, the battery at BATT_X) and the SO-101's base on the arm pad (cad.assembly.arm_base_parts: it is
+fixed, spec D9), with mass_report's torso inertial (with the wiring allowance) and arm base inertial; per leg
 `{LEG}_coxa`, `{LEG}_femur` and `{LEG}_tibia` in their link frames (cad.leg.link_solids, the same for every leg), and
 `{LEG}_foot`, fixed to the tibia at the foot centre (TIBIA_LEN - FOOT_R down the tibia axis), its collision a FOOT_R
 sphere there. The foot carries the foot cap (its mass, inertia and visual mesh) and the tibia the rest of its link:
@@ -20,6 +21,15 @@ hip, turned by the leg's yaw), the femur and tibia about -y at (COXA_LEN, 0, 0) 
 links. Limits are hexapod.config's joint ranges in rad (the sim's convention: the tibia is the knee less 90), effort
 the servo's stall torque (N m) and velocity its no-load speed (rad/s). URDF limits are per joint, so the R27 coupled
 limit (with the femur at its floor the knee folds only to KNEE_MIN_AT_FEMUR_MIN) isn't in them.
+
+The arm (spec D9), named as the sim names it (hexapod.model_builder): the official SO-101 links but the stock base
+(cad.so101), `arm_<link>`, each on its joint `arm_<joint>` in the official frames, the shoulder's on base_link at the
+mount (hexapod.arm.mount_transform), with the official inertials. Limits are hexapod.arm.joint_limits() (the pan
+narrowed to ARM_PAN_RANGE_DEG, spec D2), effort and velocity the arm servo's (the legs' STS3215 model, spec D3).
+`arm_tool`, a frame without mass fixed to the gripper at the official gripperframe site, is the sim's arm_tool site
+(the tool point). Each link collides as its ARM_COLLISION boxes, as in the sim; its visuals are the official meshes
+(their visual-class ones, in m) copied from cad/vendor/so101/assets when they're there, else the same boxes. The
+official placements are quaternions; URDF takes roll, pitch and yaw (`quat_rpy`).
 
 Meshes: binary STL in mm (scale 0.001), which the six legs share: `meshes/<link>_visual.stl` per link type, meshed at
 VISUAL_TOL, and `meshes/<name>_collision.stl` per collision mesh (`collision_solids`), at COLLISION_TOL (absolute
@@ -35,7 +45,9 @@ pieces (`base_collision_pieces`): the plate slab as prisms over a convex tiling 
 and its hull overlaps base_link's at rest; there is no free joint, so base_link is welded to the world and MuJoCo's
 parent-child filter doesn't apply. A URDF can't exclude a contact (MuJoCo ignores <contact> in its <mujoco> element),
 so `write_mjcf` adds the base_link-{LEG}_coxa excludes to the MJCF: in MuJoCo, load hexapod_cad.xml (the URDF says so
-in its header).
+in its header). The arm base is a piece of its own ("arm_base"); the shoulder turns on its pan servo, so the
+base_link-arm_shoulder contact is excluded the same way. The other arm links collide with base_link, the legs and each
+other (MuJoCo's parent-child filter leaves out each link and its neighbour, as the sim's excludes do).
 
 The <mujoco> element sets MuJoCo's compiler: meshdir, the visual geoms kept (discardvisual false), inertias balanced
 and the static foot bodies kept (fusestatic false, for the tests); and strippath, so MuJoCo finds a mesh as meshdir
@@ -47,6 +59,7 @@ from __future__ import annotations
 import argparse
 import functools
 import math
+import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Sequence
@@ -59,9 +72,10 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.StlAPI import StlAPI_Writer
 from OCP.TopoDS import TopoDS_Compound
 
-from cad import body, leg, mass_report
+from cad import assembly, body, leg, mass_report, so101
 from cad import params as P
 from cad.stances import STANCES
+from hexapod import arm as harm
 from hexapod.cad_props import Inertial
 from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, leg_mounts
 
@@ -71,41 +85,68 @@ VISUAL_TOL = (0.1, 0.3)       # mm and rad: the visual meshes' linear and angula
 COLLISION_TOL = (2.0, 0.5)    # mm and rad: the collision meshes' (not a part dimension)
 STL_FACES_MAX = 200_000       # MuJoCo's STL reader takes at most this many triangles
 FOOT_LABEL = "foot_cap"       # the tibia link's solid the foot link carries
+ARM_BASE_PIECE = "arm_base"   # base_link's collision piece for the arm base
+ARM_TOOL = "arm_tool"         # the tool frame link, at the official gripperframe site (the sim's arm_tool site)
 _PLATES = ("body_bottom", "body_top")
 _ARC_CHORD = 2.0     # mm: the plate outline's arcs (the noses, convex) as chords this long, 0.02 mm in (not a part dim)
 _SIN_EPS = 1e-9      # a turn whose sine is under this is straight (not a dimension)
 _LEN_EPS = 1e-6      # mm: points closer than this are one (not a dimension)
+_GIMBAL_EPS = 1e-9   # a turn whose pitch's cosine is under this is pitched +-90 deg (not a dimension)
 _AXES = {"coxa": "0 0 1", "femur": "0 -1 0", "tibia": "0 -1 0"}
 _MUJOCO = {"meshdir": "meshes", "strippath": "true", "discardvisual": "false", "balanceinertia": "true",
            "fusestatic": "false"}
 _HEADER = ("Generated by cad.urdf from the CAD (python -m cad.urdf). In MuJoCo load hexapod_cad.xml beside it, not "
            "this file: it also excludes the contacts between base_link and each {LEG}_coxa, whose hulls overlap at the "
-           "yaw joint, and a URDF can't exclude a contact.")
+           "yaw joint, and between base_link and arm_shoulder, which turns on the arm base's pan servo; a URDF can't "
+           "exclude a contact.")
 
 
 # --- the links ---
 
 def link_solids() -> dict[str, list[tuple[str, Shape]]]:
-    """(label, solid) per URDF link type in its frame, mm: "base_link" the body's, "coxa", "femur" and "tibia"
-    cad.leg's (the tibia's without its foot cap), "foot" the foot cap in the foot frame (origin at the foot centre)."""
+    """(label, solid) per URDF link type in its frame, mm: "base_link" the body's and the arm base's
+    (cad.assembly.arm_base_parts), "coxa", "femur" and "tibia" cad.leg's (the tibia's without its foot cap), "foot" the
+    foot cap in the foot frame (origin at the foot centre). The SO-101's links are the official model's."""
     ls = leg.link_solids()
     to_foot = Location((0.0, 0.0, P.TIBIA_LEN - P.FOOT_R))
-    return {"base_link": [(label, s) for label, s, _ in body.body_solids()],
+    return {"base_link": [(label, s) for label, s, _ in body.body_solids()]
+            + [(p.label, p.solid) for p in assembly.arm_base_parts()],
             "coxa": ls["coxa"], "femur": ls["femur"],
             "tibia": [(label, s) for label, s in ls["tibia"] if label != FOOT_LABEL],
             "foot": [(label, s.moved(to_foot)) for label, s in ls["tibia"] if label == FOOT_LABEL]}
 
 
 def inertials() -> dict[str, Inertial]:
-    """Per URDF link type, SI in its frame: mass_report's link inertials, the tibia's split between the tibia and the
-    foot (each its solids' inertials, as mass_report combines them)."""
+    """Per URDF link type, SI in its frame: mass_report's link inertials, base_link's with the arm base
+    (mass_report.arm_base_inertial), the tibia's split between the tibia and the foot (each its solids' inertials, as
+    mass_report combines them)."""
     li, solids = mass_report.link_inertials(), link_solids()
 
     def of(link: str) -> Inertial:          # mass_report's own density per solid (a printed part's or a VENDOR mass)
         return mass_report.combine([mass_report.solid_inertial(s, mass_report._density(label))
                                     for label, s in solids[link]])
-    return {"base_link": li["torso"], "coxa": li["coxa"], "femur": li["femur"],
-            "tibia": of("tibia"), "foot": of("foot")}
+    return {"base_link": mass_report.combine([li["torso"], mass_report.arm_base_inertial()]),
+            "coxa": li["coxa"], "femur": li["femur"], "tibia": of("tibia"), "foot": of("foot")}
+
+
+def arm_links() -> tuple[so101.Link, ...]:
+    """The official SO-101 links the export builds, parents first: all but the stock `base` (base_link carries ours)."""
+    return tuple(link for link in so101.links() if link.parent is not None)
+
+
+def arm_body(official: str) -> str:
+    """The export's link for an official SO-101 link: `arm_<link>` as in the sim, base_link for the stock base."""
+    return "base_link" if official == so101.links()[0].name else f"arm_{official}"
+
+
+def arm_mass() -> float:
+    """kg: the arm on the robot (R-C), its base (mass_report.arm_base_inertial) and the SO-101's links."""
+    return mass_report.arm_base_inertial().mass + sum(link.inertial.mass for link in arm_links())
+
+
+def _arm_meshes() -> list[str]:
+    """The official visual meshes (not their collision-class duplicates) of the links the export builds, by name."""
+    return sorted({m.name for link in arm_links() for m in link.meshes if not m.collision})
 
 
 # --- collision ---
@@ -207,6 +248,7 @@ def _base_pieces() -> tuple[tuple[str, tuple[Shape, ...]], ...]:
             out["deck"].append(s)
         else:
             out["core"].append(s)
+    out[ARM_BASE_PIECE] = [p.solid for p in assembly.arm_base_parts()]
     for k, c in enumerate(convex_polygons(outline_polygon())):
         face = Face(Wire.make_polygon([Vector(x, y, 0.0) for x, y in c], close=True))
         out[f"plates_{k:02d}"] = [body.prism(face, z0, z1)]
@@ -219,26 +261,32 @@ def base_collision_pieces() -> dict[str, list[Shape]]:
     legs' swept footprints were cut from with BODY_LEG_CLEAR (cad.body.plate_outline), so no leg reaches one; a hull
     of the plates themselves would fill those cut-outs. The other body solids go with where they stand: "hip_{LEG}"
     each hip's coxa STS3215 and pad, "deck" everything on or over the top plate (the deck, the lidar mast and their
-    components) and "core" the rest (the spacers, the battery on its rail and the parts on the bottom plate)."""
+    components), "core" the rest (the spacers, the battery on its rail and the parts on the bottom plate) and
+    "arm_base" the arm base (arm_base, its collar and the pan STS3215)."""
     return {name: list(v) for name, v in _base_pieces()}
 
 
 def collision_solids() -> dict[str, list[Shape]]:
     """Each collision mesh's solids (mm, in its link's frame) by mesh name: base_link's pieces ("base_link_<piece>")
-    and the coxa's, femur's and tibia's links (the tibia without its foot cap). The foot collides as its sphere."""
+    and the coxa's, femur's and tibia's links (the tibia without its foot cap). The foot collides as its sphere, the
+    arm's links as their ARM_COLLISION boxes."""
     ls = link_solids()
     return {**{f"base_link_{name}": v for name, v in base_collision_pieces().items()},
             **{j: [s for _, s in ls[j]] for j in JOINT_NAMES}}
 
 
-def self_contacts(model, angles_deg: Sequence[float] | None = None) -> list[tuple[str, str]]:
+def self_contacts(model, angles_deg: Sequence[float] | None = None,
+                  arm_deg: Sequence[float] | None = None) -> list[tuple[str, str]]:
     """The pairs of bodies (names, sorted) in contact in the compiled model (mujoco.MjModel) with every leg at
-    angles_deg (the sim's (coxa, femur, tibia), deg; None: every joint at 0)."""
+    angles_deg (the sim's (coxa, femur, tibia), deg; None: every joint at 0) and the arm's joints at arm_deg (deg,
+    hexapod.arm.ARM_JOINTS order; None: at 0)."""
     import mujoco
     data = mujoco.MjData(model)
     for n in LEG_NAMES:
         for j, a in zip(JOINT_NAMES, angles_deg or (0.0, 0.0, 0.0)):
             data.qpos[model.joint(f"{n}_{j}").qposadr[0]] = math.radians(a)
+    for j, a in zip(harm.ARM_JOINTS, [0.0] * len(harm.ARM_JOINTS) if arm_deg is None else arm_deg):
+        data.qpos[model.joint(f"arm_{j}").qposadr[0]] = math.radians(a)
     mujoco.mj_forward(model, data)
     return sorted({tuple(sorted(model.body(model.geom_bodyid[g]).name for g in (c.geom1, c.geom2)))
                    for c in data.contact[:data.ncon]})
@@ -254,21 +302,40 @@ def _origin(parent: ET.Element, xyz: Sequence[float] = (0.0, 0.0, 0.0), rpy: Seq
     ET.SubElement(parent, "origin", xyz=_v(*xyz), rpy=_v(*rpy))
 
 
-def _geometry(link: ET.Element, use: str) -> ET.Element:
+def quat_rpy(quat: Sequence[float]) -> tuple[float, float, float]:
+    """A MuJoCo quaternion (w, x, y, z; normalised, as MuJoCo does) as URDF's (roll, pitch, yaw): the turn
+    Rz(yaw) Ry(pitch) Rx(roll). Pitched +-90 deg (gimbal lock) the yaw is 0 and the roll takes the turn about z."""
+    w, x, y, z = np.asarray(quat, dtype=float) / np.linalg.norm(quat)
+    r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                  [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                  [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+    cos_pitch = math.hypot(r[0, 0], r[1, 0])
+    pitch = math.atan2(-r[2, 0], cos_pitch)
+    if cos_pitch < _GIMBAL_EPS:                              # r = [[0, s r01, ...], [0, cos(roll), ...], [-s, 0, 0]]
+        return math.atan2(-r[2, 0] * r[0, 1], r[1, 1]), pitch, 0.0
+    return math.atan2(r[2, 1], r[2, 2]), pitch, math.atan2(r[1, 0], r[0, 0])
+
+
+def _geometry(link: ET.Element, use: str, xyz: Sequence[float] = (0.0, 0.0, 0.0),
+              rpy: Sequence[float] = (0.0, 0.0, 0.0)) -> ET.Element:
     g = ET.SubElement(link, use)
-    _origin(g)
+    _origin(g, xyz, rpy)
     return ET.SubElement(g, "geometry")
+
+
+def _inertial(link: ET.Element, inertial: Inertial) -> None:
+    i = ET.SubElement(link, "inertial")
+    _origin(i, inertial.com)
+    ET.SubElement(i, "mass", value=_v(inertial.mass))
+    xx, yy, zz, xy, xz, yz = inertial.inertia
+    ET.SubElement(i, "inertia", ixx=_v(xx), ixy=_v(xy), ixz=_v(xz), iyy=_v(yy), iyz=_v(yz), izz=_v(zz))
 
 
 def _link(robot: ET.Element, name: str, mesh: str, inertial: Inertial, collision: Sequence[str] | float) -> None:
     """A link: its inertial, its visual mesh (meshes/<mesh>_visual.stl), and its collision: meshes by name
     (meshes/<name>_collision.stl, collision_solids) or a sphere of that radius (m)."""
     el = ET.SubElement(robot, "link", name=name)
-    i = ET.SubElement(el, "inertial")
-    _origin(i, inertial.com)
-    ET.SubElement(i, "mass", value=_v(inertial.mass))
-    xx, yy, zz, xy, xz, yz = inertial.inertia
-    ET.SubElement(i, "inertia", ixx=_v(xx), ixy=_v(xy), ixz=_v(xz), iyy=_v(yy), iyz=_v(yz), izz=_v(zz))
+    _inertial(el, inertial)
     scale = _v(*[mass_report.M_PER_MM] * 3)
     ET.SubElement(_geometry(el, "visual"), "mesh", filename=f"meshes/{mesh}_visual.stl", scale=scale)
     if isinstance(collision, (int, float)):
@@ -287,8 +354,49 @@ def _joint(robot: ET.Element, name: str, kind: str, parent: str, child: str, xyz
     return el
 
 
+def _arm_box(link: ET.Element, use: str, shape: tuple) -> None:
+    """One ARM_COLLISION shape (mm, in its link's frame) as a URDF box (m): the export takes boxes only, all the fit
+    made (a capsule has no URDF form)."""
+    if shape[0] != "box":
+        raise ValueError(f"the URDF export takes ARM_COLLISION boxes only, not a {shape[0]!r}")
+    _, half, pos, quat = shape
+    ET.SubElement(_geometry(link, use, np.multiply(pos, mass_report.M_PER_MM), quat_rpy(quat)), "box",
+                  size=_v(*np.multiply(half, 2 * mass_report.M_PER_MM)))
+
+
+def _arm(robot: ET.Element, cfg: RobotConfig, meshes: bool) -> None:
+    """The SO-101's links and joints (as the sim's, hexapod.model_builder._add_arm) and the tool frame, ARM_TOOL. The
+    shoulder's joint is on base_link at the mount (a translation: the official base frame is level). Each link's
+    visuals are its official meshes (meshes/<name>.stl, in m) with meshes, else its collision boxes."""
+    mount = harm.mount_transform()[:3, 3]
+    limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))
+    servo = cfg.arm_servo
+    for link in arm_links():
+        on_base = arm_body(link.parent) == "base_link"
+        el = _joint(robot, f"arm_{link.joint}", "revolute", arm_body(link.parent), arm_body(link.name),
+                    np.add(link.pos, mount) if on_base else link.pos, quat_rpy(link.quat))
+        ET.SubElement(el, "axis", xyz=_v(*link.axis))
+        lo, hi = limits[link.joint]
+        ET.SubElement(el, "limit", lower=_v(lo), upper=_v(hi), effort=_v(servo.stall_torque),
+                      velocity=_v(servo.no_load_speed))
+        el = ET.SubElement(robot, "link", name=arm_body(link.name))
+        _inertial(el, link.inertial)
+        if meshes:
+            for m in link.meshes:
+                if not m.collision:
+                    ET.SubElement(_geometry(el, "visual", m.pos, quat_rpy(m.quat)), "mesh",
+                                  filename=f"meshes/{m.name}.stl")
+        for use in ("collision",) if meshes else ("visual", "collision"):
+            for shape in P.ARM_COLLISION[link.name]:
+                _arm_box(el, use, shape)
+    body_name, pos, quat = so101.site(harm.TOOL_SITE)
+    _joint(robot, ARM_TOOL, "fixed", arm_body(body_name), ARM_TOOL, pos, quat_rpy(quat))
+    ET.SubElement(robot, "link", name=ARM_TOOL)
+
+
 def urdf_text() -> str:
-    """The URDF (its meshes as write_urdf writes them): base_link, then per leg its coxa, femur, tibia and foot."""
+    """The URDF (its meshes as write_urdf writes them): base_link, then per leg its coxa, femur, tibia and foot, then
+    the SO-101's links and its tool frame (the official meshes as its visuals when they're here, cad.so101)."""
     inertial, cfg = inertials(), RobotConfig(mass_props=None)
     robot = ET.Element("robot", name="hexapod")
     ET.SubElement(ET.SubElement(robot, "mujoco"), "compiler", **_MUJOCO)
@@ -312,6 +420,7 @@ def urdf_text() -> str:
         foot = f"{m.name}_foot"
         _joint(robot, foot, "fixed", parent, foot, (0.0, 0.0, -cfg.tibia_length))
         _link(robot, foot, "foot", inertial["foot"], cfg.foot_radius)
+    _arm(robot, cfg, so101.assets_present())
     ET.indent(robot)
     return f'<?xml version="1.0"?>\n<!-- {_HEADER} -->\n' + ET.tostring(robot, encoding="unicode") + "\n"
 
@@ -344,8 +453,9 @@ def stl_triangles(path: Path) -> int:
 
 
 def write_urdf(out_dir: Path = URDF_DIR) -> Path:
-    """Write out_dir/hexapod.urdf and its meshes (out_dir/meshes/<link>_visual.stl per link type and
-    <name>_collision.stl per collision_solids entry; any other STL there, left from an older layout, is removed);
+    """Write out_dir/hexapod.urdf and its meshes (out_dir/meshes/<link>_visual.stl per link type,
+    <name>_collision.stl per collision_solids entry and, when they're here, the SO-101's official visual meshes copied
+    as <name>.stl; any other STL there, left from an older layout or a build with the SO-101's meshes, is removed);
     return the URDF's path."""
     out_dir = Path(out_dir)
     meshes = out_dir / "meshes"
@@ -357,6 +467,9 @@ def write_urdf(out_dir: Path = URDF_DIR) -> Path:
     for name, solids in collision_solids().items():
         written.add(meshes / f"{name}_collision.stl")
         write_stl(solids, meshes / f"{name}_collision.stl", COLLISION_TOL)
+    if so101.assets_present():
+        for name in _arm_meshes():
+            written.add(shutil.copyfile(so101.ASSETS_DIR / f"{name}.stl", meshes / f"{name}.stl"))
     for stale in set(meshes.glob("*.stl")) - written:
         stale.unlink()
     path = out_dir / URDF_NAME
@@ -366,7 +479,8 @@ def write_urdf(out_dir: Path = URDF_DIR) -> Path:
 
 def write_mjcf(urdf_path: Path) -> Path:
     """Compile the URDF in MuJoCo, save MuJoCo's XML of it beside it as hexapod_cad.xml with a contact exclude between
-    base_link and each {LEG}_coxa (R44: what the URDF can't say), and return its path."""
+    base_link and each {LEG}_coxa (R44: what the URDF can't say) and between base_link and the arm link on the
+    pan joint (arm_shoulder), and return its path."""
     import mujoco                                                   # mujoco only for the MJCF
     urdf_path = Path(urdf_path)
     model = mujoco.MjModel.from_xml_path(str(urdf_path))
@@ -376,45 +490,52 @@ def write_mjcf(urdf_path: Path) -> Path:
     contact = root.find("contact")
     if contact is None:
         contact = ET.SubElement(root, "contact")
-    for n in LEG_NAMES:
-        ET.SubElement(contact, "exclude", body1="base_link", body2=f"{n}_coxa")
+    on_base = [arm_body(link.name) for link in arm_links() if arm_body(link.parent) == "base_link"]
+    for name in [f"{n}_coxa" for n in LEG_NAMES] + on_base:
+        ET.SubElement(contact, "exclude", body1="base_link", body2=name)
     ET.indent(root)
     path.write_text(ET.tostring(root, encoding="unicode") + "\n", encoding="utf-8")
     return path
 
 
 def check(out_dir: Path | None = None) -> tuple[bool, str]:
-    """Write the URDF and the MJCF into out_dir (default URDF_DIR) and load both in MuJoCo: whether each has the 18
-    joints, no actuators and the CAD's mass (mass_report; the MJCF to the 6 significant digits mj_saveLastXML
-    writes) and the MJCF no self-contact at qpos 0 and the stances, and a line saying so with each mesh's triangle
-    count. Without mujoco nothing is written."""
+    """Write the URDF and the MJCF into out_dir (default URDF_DIR) and load both in MuJoCo: whether each has the 24
+    joints (the legs' and the arm's), no actuators and the CAD's mass with the arm (R-C: mass_report's total, the arm
+    base and the SO-101's links; the MJCF to the 6 significant digits mj_saveLastXML writes) and the MJCF no
+    self-contact at qpos 0 and the stances, the arm's joints at 0 and stowed (ARM_STOW_DEG, as the robot walks), and a
+    line saying so with each of its own meshes' triangle count. Without mujoco nothing is written."""
     try:
         import mujoco
     except ImportError:
         return True, "mujoco isn't installed: not compiled"
     out_dir = URDF_DIR if out_dir is None else Path(out_dir)
-    want = mass_report.properties().total_mass
+    want = mass_report.properties().total_mass + arm_mass()
     try:
         urdf = write_urdf(out_dir)
         models = {URDF_NAME: (mujoco.MjModel.from_xml_path(str(urdf)), 1e-9),
                   MJCF_NAME: (mujoco.MjModel.from_xml_path(str(write_mjcf(urdf))), 1e-5)}
     except (OSError, ValueError) as e:
         return False, str(e)
-    ok = all(m.njnt == len(LEG_NAMES) * len(JOINT_NAMES) and m.nu == 0
+    ok = all(m.njnt == len(LEG_NAMES) * len(JOINT_NAMES) + len(harm.ARM_JOINTS) and m.nu == 0
              and math.isclose(m.body_mass.sum(), want, rel_tol=rel) for m, rel in models.values())
     poses = {"qpos 0": None, **{s: st.sim_angles_deg() for s, st in STANCES.items()}}
-    hits = {p: h for p, a in poses.items() if (h := self_contacts(models[MJCF_NAME][0], a))}
+    arms = {"at 0": None, "stowed": P.ARM_STOW_DEG}
+    hits = {f"{p}, the arm {k}": h for p, a in poses.items() for k, q in arms.items()
+            if (h := self_contacts(models[MJCF_NAME][0], a, q))}
     g = mass_report.KG_PER_G
     each = "; ".join(f"{name} {m.njnt} joints, {m.nu} actuators, {m.body_mass.sum() / g:.1f} g"
                      for name, (m, _) in models.items())
     contact = (f"{MJCF_NAME} self-contact: " + "; ".join(f"{p} {h}" for p, h in hits.items()) if hits else
-               f"no self-contact in {MJCF_NAME} at {', '.join(poses)}")
-    tris = {p.stem: stl_triangles(p) for p in sorted((out_dir / "meshes").glob("*.stl"))}
+               f"no self-contact in {MJCF_NAME} at {', '.join(poses)}, the arm at 0 and stowed")
+    tris = {p.stem: stl_triangles(p) for p in sorted((out_dir / "meshes").glob("*.stl"))
+            if p.stem.endswith(("_visual", "_collision"))}             # its own, not the SO-101's copies
     pieces = [v for k, v in tris.items() if k.startswith("base_link_") and k.endswith("_collision")]
     tri_text = ", ".join(f"{k} {v}" for k, v in tris.items() if not (k.startswith("base_link_") and
                                                                       k.endswith("_collision")))
-    return ok and not hits, (f"{each} (the CAD's {want / g:.1f} g); {contact}; mesh triangles: {tri_text}, "
-                             f"base_link collision {sum(pieces)} in {len(pieces)} pieces")
+    arm = (f"the SO-101's {len(_arm_meshes())} official meshes copied" if so101.assets_present() else
+           "the SO-101 drawn as its collision boxes (its meshes aren't in cad/vendor/so101/assets)")
+    return ok and not hits, (f"{each} (the CAD's {want / g:.1f} g with the arm); {contact}; mesh triangles: "
+                             f"{tri_text}, base_link collision {sum(pieces)} in {len(pieces)} pieces; {arm}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
