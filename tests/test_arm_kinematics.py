@@ -170,12 +170,8 @@ def test_unreachable_target_not_ok():
     assert not arm.solve_ik(np.array([0.9, 0.0, 0.0])).ok
 
 
-def test_stow_pose_waits_for_task_4():
-    if hasattr(P, "ARM_STOW_DEG"):
-        assert arm.stow_pose() == pytest.approx(np.radians(P.ARM_STOW_DEG))
-    else:
-        with pytest.raises(NotImplementedError):
-            arm.stow_pose()
+def test_stow_pose_is_the_params_stow():
+    assert arm.stow_pose() == pytest.approx(np.radians(P.ARM_STOW_DEG))
 
 
 # --- collision primitives ---

@@ -408,7 +408,7 @@ BODY_HIP_MARGIN = MIN_WALL  # both plates stay whole this far round each hip's k
 # Arm pad (brief section 6): ARM_MOUNT_HOLES x M3_CLEAR on the ARM_MOUNT_PITCH square, on the top plate
 ARM_PAD_X = 90.0           # pad centre x (y = 0), level with the front hips
 ARM_PAD_T = 8.0            # top plate thickness under the pad: an M3 nut pocket from its underside under each hole
-                           # keeps M3_NUT_WALL above it (the arm's screws come with the arm, not in the BOM)
+                           # keeps M3_NUT_WALL above it (arm_base's M3 screws are in the BOM; the kit's own screws aren't)
 ARM_PAD_HALF = float(math.ceil(ARM_MOUNT_PITCH / 2 + (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3)))
                            # = 26: half-size of that thickened square: ARM_MOUNT_PITCH / 2 + the walled nut hex's
                            # corner, (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 25.66, rounded up; its local ribs are the
@@ -418,7 +418,7 @@ ARM_PASS_D = 20.0          # cable pass-through for the arm, through the pad's c
 ARM_KEEPOUT = (80.0, 80.0, 150.0)  # box kept free above the arm pad (x, y, z), centred on the pad, standing on its top
                                    # face (brief: keep the area free of other components)
 # SO-101 arm checks and pick task (docs/superpowers/specs/2026-12-02-so101-arm-design.md)
-ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and beside it by this (spec D3 sweep check)
+ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and beside it by this (spec D2 sweep check)
 ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, mast and legs by this (spec D5)
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
@@ -428,7 +428,8 @@ ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -10.0)   # measured (cad.arm.stow_
 ARM_PICK_X = (260.0, 340.0)  # mm: pick zone, ground points in the body frame x (27 to 107 mm ahead of the front feet; spec D6)
 ARM_PICK_Y = (-60.0, 60.0)   # mm: pick zone, y
 ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_GRID over the zone
-ARM_PICK_TOOL_Z = 20.0     # mm: the tool point's height above the ground at the pick
+ARM_PICK_TOOL_Z = 20.0     # mm: the height above the ground of the held item's centre (the grasp point) at the pick,
+                           # where the reach check (grasp_ik) and the pick hold it
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
 ARM_ITEM_MASS_G = 150.0    # g: the item held at the tool point (a drink bottle, a few cans)

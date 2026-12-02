@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -62,7 +63,12 @@ def fetch(name: str) -> tuple[int, int, list[str]]:
         if _verified(path, size, sha):
             kept += 1
             continue
-        data = _download(url)
+        try:
+            data = _download(url)
+        except (urllib.error.URLError, OSError) as e:      # URLError is an OSError; a timeout or reset is too
+            print(f"  could not download {rel}: {getattr(e, 'reason', e)}", file=sys.stderr)
+            failed.append(rel)
+            continue
         if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
             failed.append(rel)
             continue
@@ -80,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     kept, got, failed = fetch(argv[0])
     print(f"{argv[0]}: {kept} present and verified, downloaded {got}, failed {len(failed)}")
     for rel in failed:
-        print(f"  failed (size or sha256 mismatch): {rel}", file=sys.stderr)
+        print(f"  failed (download error, or size or sha256 mismatch): {rel}", file=sys.stderr)
     return 1 if failed else 0
 
 

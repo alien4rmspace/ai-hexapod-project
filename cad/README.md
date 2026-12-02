@@ -323,7 +323,7 @@ Build the arm from its kit as TheRobotStudio's guide says, all but its stock bas
 
 **Before you start:** give the arm's six servos IDs 1–6 in joint order: `shoulder_pan` 1, `shoulder_lift` 2,
 `elbow_flex` 3, `wrist_flex` 4, `wrist_roll` 5, `gripper` 6, the order of the sim's arm actuators (18–23). They are on
-a bus of their own (see [Electronics](#electronics)), so they don't clash with the legs' 1–6.
+a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't clash with the legs' 1–18 (which also start at 1).
 
 1. **Pan servo into the base.** Plug the arm's bus lead (from the second servo adapter) into either of the pan
    servo's connectors, on its underside, and lay the lead into the slot along the middle of `arm_base`'s tower, out
@@ -333,7 +333,9 @@ a bus of their own (see [Electronics](#electronics)), so they don't clash with t
    rocking. The other connector takes the stock arm's lead up to `shoulder_lift`.
 2. **Collar.** Slide `arm_base`'s two nuts into the slots in its side walls from the channels in its rear face.
    Lower `arm_base_collar` over the servo's output end and fit its two M3 × 35 through-bolts down the side walls into
-   the nuts.
+   the nuts. After the first print, rock the pan servo in the base and collar by hand. The collar's pocket has
+   0.5 mm a side of play (`SERVO_CLEAR`), which is about 5 mm at the gripper (spec D2). If the servo moves, shim it
+   or reprint the collar tighter.
 3. **Base onto the pad.** Set the base on the arm pad and fit four M3 × 12 down through the flange's counterbores
    into the pad's nuts under the top plate. Run the lead from the base's rear face back to the second servo adapter
    on the deck. Keep it rearward, in the slot: the shoulder's sweep was checked against the lead on that route

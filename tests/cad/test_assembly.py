@@ -287,6 +287,15 @@ def test_body_obstacles_hold_the_whole_body():
                                                           "battery_latch", "battery_latch_open")}
 
 
+def test_legs_are_checked_against_the_arm_base():
+    """The legs-vs-body pairs include the arm's base on the pad (arm_base, its collar, the pan servo), each against
+    the front legs; the arm's own body items (cad.arm's stow and pick checks) don't, as the shoulder sits on the pan
+    servo."""
+    pairs = checks._leg_body_pairs("LF", assembly.leg_angles("walk"))
+    assert {"arm_base", "arm_base_collar", "arm_pan_servo"} <= {b.name for _, b in pairs}
+    assert not {"arm_base", "arm_base_collar", "arm_pan_servo"} & {i.name for i in checks._body_items()}
+
+
 def test_r27_boundary_against_the_body():
     """R27: the coupled boundary pose (femur at FEMUR_RANGE_DEG[0], knee KNEE_MIN_AT_FEMUR_MIN) folds the foot
     under the yaw axis; at every coxa angle of every leg it clears the body (bottom plate, its yaw bosses and

@@ -31,7 +31,7 @@ class CadMassProperties:
     tibia: Inertial
     torso_box_center: tuple[float, float, float]
     torso_box_half: tuple[float, float, float]
-    total_mass: float  # kg: the torso and six legs, without the arm (its base included)
+    total_mass: float  # kg: the torso and six legs; the arm and its base are left out of the torso inertial
     params_sha256: str
     # The SO-101's base on the arm pad (arm_base, arm_base_collar, the pan STS3215) in the torso frame, and its
     # collision box; the torso's inertial leaves it out. None in a JSON written before the arm (spec D8).

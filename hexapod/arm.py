@@ -333,8 +333,9 @@ def front_feet_x() -> float:
 
 
 def pick_targets() -> list[np.ndarray]:
-    """The reach check's tool targets (torso frame, m): an ARM_PICK_GRID x ARM_PICK_GRID grid over ARM_PICK_X by
-    ARM_PICK_Y, ARM_PICK_TOOL_Z above the ground at the walk stance (WALK_HEIGHT below the femur axes)."""
+    """The held item's centres at the pick (torso frame, m): an ARM_PICK_GRID x ARM_PICK_GRID grid over ARM_PICK_X by
+    ARM_PICK_Y, ARM_PICK_TOOL_Z above the ground at the walk stance (WALK_HEIGHT below the femur axes). grasp_ik
+    solves each for the grasp point (cad.arm.pick_poses uses it so), and the holding test holds the item there."""
     z = (P.ARM_PICK_TOOL_Z - P.WALK_HEIGHT) / _MM
     return [np.array([x / _MM, y / _MM, z]) for x in np.linspace(*P.ARM_PICK_X, P.ARM_PICK_GRID)
             for y in np.linspace(*P.ARM_PICK_Y, P.ARM_PICK_GRID)]

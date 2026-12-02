@@ -15,6 +15,9 @@ from cad.paths import hits
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES
 
+needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
+                                      reason="cad/vendor/STS3215_03a.step isn't here")
+
 S = femur_mod.pitch_stack(P.STS3215_GEOM)          # the yaw stack, coxa (leg) frame z = COXA_SERVO_Z + s
 Z_BOT_OUT, Z_BOT_IN = P.COXA_SERVO_Z + S.arm_out, P.COXA_SERVO_Z + S.arm_in   # bottom plate -11.85 .. -4.85
 Z_TOP_IN, Z_TOP_OUT = P.COXA_SERVO_Z, P.COXA_SERVO_Z + S.plate_out           # top plate 33.15 .. 37.15
@@ -44,6 +47,7 @@ def test_nothing_below_body_floor():
         assert solid.bounding_box().min.Z >= P.BODY_FLOOR - 1e-6, label
 
 
+@needs_servo_step
 @pytest.mark.parametrize("leg_name", LEG_NAMES)
 def test_coxa_servo_on_hip_axis(leg_name, solids):
     """The coxa STS3215's output axis passes through the hip xy within 0.1 mm: its servo frame sits
@@ -231,6 +235,7 @@ def test_bracket_insertion_path_is_clear(leg_name, shift):
 
 # --- coxa servo mount: supplied case screws, far-end pair on each face ---
 
+@needs_servo_step
 @pytest.mark.parametrize("leg_name", ["LF", "RR"])
 def test_coxa_case_screws(leg_name, solids):
     """The supplied case screws, far-end pair on each face. Top pair through the top plate, counterbored

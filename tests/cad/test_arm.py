@@ -48,6 +48,18 @@ def test_stow_clear_and_boxed():
     assert arm.stow_box_problems(P.ARM_STOW_DEG) == []
 
 
+@needs_steps
+def test_stow_box_problems_name_the_broken_bound():
+    """Poses that break D5's box are reported, each naming its bound: reaching out ahead of the front feet, swung
+    sideways past ARM_STOW_HALF_Y, and (reaching down) under the top plate."""
+    ahead = arm.stow_box_problems((0.0, 0.0, 0.0, 0.0, 0.0, -10.0))
+    assert len(ahead) == 1 and "ahead of the front feet" in ahead[0]
+    aside = arm.stow_box_problems((90.0, *P.ARM_STOW_DEG[1:]))
+    assert len(aside) == 1 and "ARM_STOW_HALF_Y" in aside[0]
+    down = arm.stow_box_problems((0.0, 40.0, 0.0, 0.0, 0.0, -10.0))
+    assert any("under the top plate" in p for p in down)
+
+
 def test_stow_holding_torque():
     lim = P.ARM_STOW_TORQUE_FRAC * STS3215.sustained_fraction * STS3215.stall_torque
     assert np.abs(harm.holding_torques(np.radians(P.ARM_STOW_DEG))).max() <= lim

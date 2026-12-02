@@ -677,8 +677,18 @@ def adjacent_contact_coxa(stance: str) -> float | None:
 
 # --- legs against the body ---
 
+@functools.cache
+def _arm_base_items() -> tuple[_Item, ...]:
+    """The arm's base on the pad (arm_base, arm_base_collar, the pan servo; assembly.arm_base_parts), which the legs
+    must clear too. Not part of _body_items: the arm's own checks (cad.arm) clear the turning links of the base
+    separately, and the shoulder is mounted on the pan servo."""
+    return tuple(_Item(p.label, _prep(p.solid), Location(), "torso", "torso", False) for p in assembly.arm_base_parts())
+
+
 def _leg_body_pairs(leg_name: str, angles: Sequence[float]) -> list[tuple[_Item, _Item]]:
-    return [(a, b) for a in _leg_items(leg_name, _key(angles)) for b in _body_items() if _against_body(a, b)]
+    """A leg's items against the body's and the arm base's."""
+    return [(a, b) for a in _leg_items(leg_name, _key(angles)) for b in (*_body_items(), *_arm_base_items())
+            if _against_body(a, b)]
 
 
 def leg_body_collisions(leg_name: str, angles: Sequence[float]) -> list[Collision]:

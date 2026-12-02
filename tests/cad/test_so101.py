@@ -4,6 +4,7 @@ import random
 import re
 import subprocess
 import sys
+import urllib.error
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -150,6 +151,22 @@ def test_fetch_table_lists_every_mesh_and_step():
     for rel, url, size, sha in rows:
         assert url.startswith("https://raw.githubusercontent.com/TheRobotStudio/SO-ARM100/main/")
         assert size > 0 and re.fullmatch(r"[0-9a-f]{64}", sha)
+
+
+def test_fetch_reports_a_network_error_per_file(capsys, monkeypatch, tmp_path):
+    """A download that raises URLError counts as that file's failure with a one-line message, not a traceback; every
+    file is tried and the exit code is 1. (An empty directory stands in for cad/vendor/so101; nothing is fetched.)"""
+    def boom(url):
+        raise urllib.error.URLError("no route to host")
+    monkeypatch.setitem(vendor_fetch.SET_DIRS, "so101", tmp_path)
+    monkeypatch.setattr(vendor_fetch, "_download", boom)
+    n = len(vendor_fetch.FILES["so101"])
+    assert vendor_fetch.fetch("so101") == (0, 0, [r[0] for r in vendor_fetch.FILES["so101"]])
+    assert vendor_fetch.main(["so101"]) == 1
+    cap = capsys.readouterr()
+    assert f"downloaded 0, failed {n}" in cap.out
+    assert cap.err.count("could not download") == 2 * n and "no route to host" in cap.err
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_fetch_is_a_no_op_when_everything_verifies(capsys, monkeypatch):
