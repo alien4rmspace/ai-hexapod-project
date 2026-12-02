@@ -19,7 +19,9 @@ rear (cad.arm.pan_servo_location: the official sts3215_03a_v1 pose on the base b
   of the rear face.
 - The pan servo's bus lead lays in a slot (BUS_CABLE_W) along the tower's middle, open at its top and out of the
   rear face toward the deck's servo adapter: the lead plugs into the servo's underside and lays in, then the servo
-  goes on and closes the slot's top, and the collar over it.
+  goes on and closes the slot's top, and the collar over it. Off its plug the lead turns toward the tower
+  (BUS_LEAD_BEND_R) and runs over the flange to the slot's mouth, then along the slot's floor (cad.arm.pan_lead_route:
+  the shoulder sweep holds it ARM_SWEEP_CLEAR off the shoulder link).
 Print pose: on the flange; the counterbores' and nut slots' roofs are short bridges.
 """
 from __future__ import annotations

@@ -410,7 +410,7 @@ def test_run_all(monkeypatch, capsys):
     # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) its rows fail hard, naming them
     no_steps = [] if not arm.steps_missing() else [r for r in results if r.name in checks.ARM_STEP_ROWS]
     assert all(r.hard and not r.ok and arm.steps_missing() in r.value for r in no_steps)
-    assert by[checks.ARM_SWEEP_ROW].hard and not by[checks.ARM_RANGE_ROW].hard
+    assert by[checks.ARM_SWEEP_ROW].hard and not by[checks.ARM_RANGE_ROW].hard and not by[checks.ARM_PLUG_ROW].hard
     results = [r for r in results if r not in no_steps]
     assert [r.name for r in results if r.hard and not r.ok] == []
     monkeypatch.setattr(checks, "run_all", lambda: results)

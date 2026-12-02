@@ -448,7 +448,9 @@ ARM_BASE_PAN_Z = 54.2      # measured (cad.arm.lowest_pan_z): the pan output abo
                            # no longer clears
 ARM_PAN_RANGE_DEG = 104.0  # measured (cad.arm.pan_range_that_clears): the shoulder pan's range is +- this, the largest
                            # (whole deg, at most the official 110) the sweep clears: one degree past it the bracket's
-                           # lower arm touches the pan servo's own connector pins (STS3215 STEP; the stock arm's fit)
+                           # lower arm touches the pan servo's own connector pins (STS3215 STEP; the stock arm's fit).
+                           # An upper bound: the plugs fitted over those pins (BUS_PLUG, unmeasured) aren't in the
+                           # sweep; the row "arm pan servo plugs vs shoulder (BUS_PLUG estimate)" reports them
 ARM_BASE_REAR_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2   # = 50: the base's rear face (body x), the arm keep-out's rear edge,
                            # 1 mm ahead of the deck (DECK_FRONT_X)
 ARM_BASE_FLANGE_T = M3_HEAD_H + MIN_WALL   # = 6: the flange on the pad; its four M3 heads counterbored flush, MIN_WALL

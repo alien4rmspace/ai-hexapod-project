@@ -185,6 +185,60 @@ def test_pan_range_is_the_largest_that_clears():
         assert not (arm.pan_angle_clears(nxt) and arm.pan_angle_clears(-nxt))
 
 
+# --- the pan servo's bus lead and plugs ---
+
+def test_pan_lead_route():
+    """The lead from either plug: from where its bend off the plug ends (BUS_LEAD_BEND_R behind the connector, at the
+    bend's height), to the bus slot's mouth at the tower's front, laid on the slot's floor (the flange's top) on its
+    middle, and out of the rear face; the base leaves it room all the way (base_fit_problems, which needs no STEP)."""
+    w, t = P.BUS_LEAD
+    x, _, z = P.STS3215_GEOM.cable_exit
+    floor = P.BODY_TOP_Z + P.ARM_BASE_FLANGE_T + t / 2
+    for port in arm.LEAD_PORTS:
+        (a, ha), (b, hb), (c, hc) = arm.pan_lead_route(port)
+        y = P.BUS_PLUG[1] / 2 * (1 if port == 0 else -1)
+        bend_end = (arm.pan_servo_location() * Location((x + P.BUS_LEAD_BEND_R, y, z - P.BUS_PLUG[2]
+                                                         - P.BUS_LEAD_BEND_R))).position
+        assert tuple(a) == pytest.approx(tuple(bend_end), abs=1e-9)
+        assert (b.X, b.Y, b.Z) == pytest.approx((P.ARM_PAD_X - P.ARM_TOWER_FRONT + t / 2, 0.0, floor), abs=1e-9)
+        assert (c.X, c.Y, c.Z) == pytest.approx((P.ARM_BASE_REAR_X, 0.0, floor), abs=1e-9)
+        assert ha == hb == hc == (t / 2, w / 2, t / 2)
+    assert arm.base_fit_problems() == []
+
+
+@needs_steps
+def test_pan_lead_clears():
+    """The lead on that route is one of the shoulder sweep's obstacles (the hard row) and clears the shoulder link by
+    ARM_SWEEP_CLEAR over the pan range, from either plug."""
+    items, _ = arm._obstacles(P.ARM_BASE_PAN_Z)
+    assert {f"arm_pan_servo lead (port {p})" for p in arm.LEAD_PORTS} <= {it.name for it in items}
+    g = arm.lead_gap()
+    assert g.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, g
+
+
+@needs_steps
+def test_pan_lead_from_its_bend_corner_fails():
+    """As the pan_z - 0.5 test does for the flange: the lead's run started at its bend's corner instead (cad.leg's
+    station, BUS_LEAD_BEND_R nearer the connector, inside the lead's own bend: the review's model) fails, so the
+    sweep sees the lead where it binds, near the plug at the pan range's ends."""
+    g = arm.lead_gap(from_corner=True)
+    assert g.mm < P.ARM_SWEEP_CLEAR - arm.MM_TOL, g
+
+
+@needs_steps
+def test_plug_row_is_reported():
+    """The pan servo's plugs (BUS_PLUG, unmeasured) where the stock arm puts them, and the lead's bend off them: a
+    reported row (the base can't move them) naming the estimate, failing while the shoulder touches a plug or comes
+    within ARM_SWEEP_CLEAR of the bend."""
+    from cad import checks
+    r, s = checks.arm_plug_row(), arm.plug_sweep()
+    assert r.name == checks.ARM_PLUG_ROW and not r.hard
+    assert "BUS_PLUG" in r.value and "unmeasured" in r.value
+    assert r.ok == (s.worst is None and s.bend.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL)
+    assert len(s.touching) == len(arm.LEAD_PORTS) and all(0 <= k <= len(s.degs) for k in s.touching)
+    assert (s.worst is None) == (s.depth == 0.0 and not any(s.touching))
+
+
 # --- the STEPs against the official meshes ---
 
 def _stl_vertices(path: Path) -> np.ndarray:

@@ -48,9 +48,9 @@ leg parts' fits, and each rider against its holder over its joint's range; the a
 self-collision, range of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task
 11's and Task 12's checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions),
 robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's shoulder sweep over its pan range on the arm base,
-spec D2; it uses this kernel), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON),
-stiffness_checks (cad.stiffness: the foot's deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in
-MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
+the pan servo's lead among its obstacles, and its plugs reported, spec D2; it uses this kernel), mass_checks
+(cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness: the foot's
+deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
 cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
@@ -831,6 +831,7 @@ BATT_PAST_LEGS_ROW = "battery slides out past the rear legs"
 ARM_FIT_ROW = "servo fits: arm_base"
 ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
 ARM_RANGE_ROW = "arm pan range (D2)"
+ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
 ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_SWEEP_ROW)        # the hard rows that fail without the arm's STEPs (arm.FETCH)
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
@@ -1172,38 +1173,64 @@ def robot_checks() -> list[CheckResult]:
 
 def arm_checks() -> list[CheckResult]:
     """Spec D2. Hard: the shoulder sweep (cad.arm.shoulder_sweep: the shoulder link over +-ARM_PAN_RANGE_DEG every
-    degree, ARM_SWEEP_CLEAR from both base parts, the body's solids and every coxa link, no contact with the pan
-    servo's housing), its closest pair and pose. Reported: the pan range, measured (ARM_PAN_RANGE_DEG: the largest
-    whole-degree range that clears, at most the official one; what one degree more meets). Both need the arm's STEPs:
-    without them the sweep row fails, naming them."""
+    degree, ARM_SWEEP_CLEAR from both base parts, the pan servo's bus lead on its route into arm_base, the body's
+    solids and every coxa link, no contact with the pan servo's housing), its closest pair and pose, and the lead's
+    closest. Reported: the pan range, measured (ARM_PAN_RANGE_DEG: the largest whole-degree range that clears, at most
+    the official one; what one degree more meets), an upper bound while the plugs aren't measured; and the pan servo's
+    plugs (BUS_PLUG, an unmeasured estimate, where the stock arm puts them) with the lead's bend off them against the
+    shoulder (cad.arm.plug_sweep). All need the arm's STEPs: without them the sweep row fails, naming them."""
     missing = arm.steps_missing()
     if missing:
-        return [CheckResult(ARM_SWEEP_ROW, False, missing, True), CheckResult(ARM_RANGE_ROW, False, missing, False)]
-    sw = arm.shoulder_sweep()
+        return [CheckResult(ARM_SWEEP_ROW, False, missing, True), CheckResult(ARM_RANGE_ROW, False, missing, False),
+                CheckResult(ARM_PLUG_ROW, False, missing, False)]
+    sw, lead = arm.shoulder_sweep(), arm.lead_gap()
     r, c, s = sw.report, sw.report.closest, sw.pan_servo
     text = (f"{c.mm:.3f} mm ({c.a} to {c.b} at {c.pose}; ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}) over "
             f"+-{P.ARM_PAN_RANGE_DEG:g} deg every {arm.PAN_STEP_DEG:g}, the pan output {P.ARM_BASE_PAN_Z:g} over the "
-            "pad; " + (f"pan servo housing: no contact, closest {s.mm:.3f} mm at {s.pose}" if not r.collisions else
-                       f"{len(r.collisions)} collisions: " + ", ".join(f"{k.a} into {k.b} {k.volume:g} mm^3 at "
-                                                                    f"{k.pose}" for k in r.collisions[:4])))
+            f"pad; the pan lead into arm_base: {lead.mm:.3f} mm ({lead.b} at {lead.pose}); " +
+            (f"pan servo housing: no contact, closest {s.mm:.3f} mm at {s.pose}" if not r.collisions else
+             f"{len(r.collisions)} collisions: " + ", ".join(f"{k.a} into {k.b} {k.volume:g} mm^3 at {k.pose}"
+                                                            for k in r.collisions[:4])))
     out = [CheckResult(ARM_SWEEP_ROW, arm.sweep_clears(r), text, True)]
     official, nxt = arm.official_pan_range_deg(), P.ARM_PAN_RANGE_DEG + 1
+    bound = "; an upper bound: the plugs fitted over the pins aren't measured (the plug row)"
     if nxt > official + 1e-9:
-        out.append(CheckResult(ARM_RANGE_ROW, True, f"the official +-{official:.0f} deg: the sweep clears all of it",
-                               False))
-        return out
-    meets = []
-    for deg in (nxt, -nxt):
-        p = arm.pan_angle_report(deg)
-        if p.collisions:
-            meets.append(f"{p.collisions[0].a} touches {p.collisions[0].b} at {p.collisions[0].pose}")
-        elif p.closest.mm < P.ARM_SWEEP_CLEAR - arm.MM_TOL:
-            meets.append(f"{p.closest.a} {p.closest.mm:.2f} mm from {p.closest.b} at {p.closest.pose}")
-    out.append(CheckResult(ARM_RANGE_ROW, bool(meets),
-                           f"+-{P.ARM_PAN_RANGE_DEG:g} deg of the official +-{official:.0f} (ARM_PAN_RANGE_DEG, "
-                           "measured); one degree more: " + ("; ".join(meets) or "clears too, so it isn't the largest"),
-                           False))
+        out.append(CheckResult(ARM_RANGE_ROW, True, f"the official +-{official:.0f} deg: the sweep clears all of it"
+                               + bound, False))
+    else:
+        meets = []
+        for deg in (nxt, -nxt):
+            p = arm.pan_angle_report(deg)
+            if p.collisions:
+                meets.append(f"{p.collisions[0].a} touches {p.collisions[0].b} at {p.collisions[0].pose}")
+            elif p.closest.mm < P.ARM_SWEEP_CLEAR - arm.MM_TOL:
+                meets.append(f"{p.closest.a} {p.closest.mm:.2f} mm from {p.closest.b} at {p.closest.pose}")
+        out.append(CheckResult(ARM_RANGE_ROW, bool(meets),
+                               f"+-{P.ARM_PAN_RANGE_DEG:g} deg of the official +-{official:.0f} (ARM_PAN_RANGE_DEG, "
+                               "measured); one degree more: " +
+                               ("; ".join(meets) or "clears too, so it isn't the largest") + bound, False))
+    out.append(arm_plug_row())
     return out
+
+
+def arm_plug_row() -> CheckResult:
+    """Reported (the base can't move them): the shoulder against the pan servo's plugs and the lead's bend off them,
+    cad.arm.plug_sweep. The STEPs must be there."""
+    ps = arm.plug_sweep()
+    n = len(ps.degs)
+    est = "BUS_PLUG ({:g} x {:g} x {:g} mm) is an unmeasured estimate (a Feetech lead to measure)".format(*P.BUS_PLUG)
+    if ps.worst is None:
+        text = f"{est}; where the stock arm puts the plugs the shoulder touches neither"
+    else:
+        touch = ", ".join(f"plug {i} at {k} of {n} pan angles" for i, k in enumerate(ps.touching))
+        text = (f"{est}; where the stock arm puts the plugs the shoulder touches {touch}: worst {ps.worst.volume:g} "
+                f"mm^3, {ps.depth:.2f} mm deep (the overlap's thinnest side), {ps.worst.a} into {ps.worst.b} at "
+                f"{ps.worst.pose}")
+    b = ps.bend
+    text += ("; the lead's bend off its plug (BUS_LEAD_BEND_R, before arm_base's route): " +
+             (f"{b.mm:.3f} mm ({b.a} to {b.b} at {b.pose}; ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g})" if b.a else
+              f"clears ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}"))
+    return CheckResult(ARM_PLUG_ROW, ps.worst is None and b.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, text, False)
 
 
 JSON_FRESH_ROW = "mass_properties.json fresh (R5)"   # the hard row cad.build mends itself (it refreshes the file, R45)
