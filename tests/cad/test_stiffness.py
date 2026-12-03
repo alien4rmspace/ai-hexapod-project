@@ -322,9 +322,39 @@ def test_femur_couples_override_their_spans():
 
 
 def test_rows_carry_the_layer_direction():
+    """The tibia's rows whose stress sample sits in its cheeks (s < TIBIA_KNEE_R) bend across the layers (review I2)."""
     t = stiffness.link_tables()
     assert all(r.along for r in t["femur"])
-    assert all(r.along == (r.s >= P.TIBIA_KNEE_R) for r in t["tibia"])
+    assert all(r.along == (r.s_stress >= P.TIBIA_KNEE_R) for r in t["tibia"])
+
+
+def test_a_station_straddling_the_cheeks_end_goes_by_its_stress_sample():
+    """Today's tibia station 14.82-19.76 is centred past the cheeks' end, but its weakest sample (16.06) is in them."""
+    straddling = [r for r in stiffness.link_tables()["tibia"] if r.s - r.ds / 2 < P.TIBIA_KNEE_R < r.s + r.ds / 2]
+    assert len(straddling) == 1
+    r = straddling[0]
+    assert r.s > P.TIBIA_KNEE_R > r.s_stress and not r.along
+
+
+def test_peaks_take_their_loads_at_the_stress_sample(monkeypatch):
+    """A row's stress is taken at its stress sample's own section, s_stress (review I1; 0.0 is a place, not None); its
+    deflection stays at the station's centre."""
+    case = next(c for c in stiffness.cases() if c.name == "LC3 walk 0")
+
+    def evaluate(row):
+        monkeypatch.setattr(stiffness, "link_tables", lambda housing=False: {"femur": (row,)})
+        return stiffness.evaluate(case)
+
+    def peak(row):
+        return evaluate(row).peaks["femur"]
+    row = stiffness.Row(110.0, 5.0, 1e3, 5e4, 6.0, 25.0, 1e3, 3e-3, s_stress=108.0)
+    at_sample, at_centre = evaluate(row), evaluate(row._replace(s_stress=None))
+    assert at_sample.peaks["femur"].s == 108.0 and at_centre.peaks["femur"].s == 110.0
+    assert at_sample.peaks["femur"].mpa == pytest.approx(peak(row._replace(s=108.0, s_stress=None)).mpa)
+    assert at_sample.peaks["femur"].mpa != pytest.approx(at_centre.peaks["femur"].mpa)
+    assert (at_sample.along_mm, at_sample.lateral_mm) == (at_centre.along_mm, at_centre.lateral_mm)
+    at_zero = peak(row._replace(s=2.5, s_stress=0.0))
+    assert at_zero.s == 0.0 and at_zero.mpa == pytest.approx(peak(row._replace(s=0.0, s_stress=None)).mpa)
 
 
 def test_rows_bend_as_their_samples_in_series_and_stress_at_the_weakest():
@@ -336,7 +366,7 @@ def test_rows_bend_as_their_samples_in_series_and_stress_at_the_weakest():
             assert r.i_in == pytest.approx(n / sum(1 / x.i for x in st.samples)) and r.i_in >= w.i
             assert r.i_lat == pytest.approx(n / sum(1 / x.i_lat for x in st.samples))
             assert (r.c_in, r.c_lat) == (w.c, w.c_lat)
-            assert (r.z_in, r.z_lat) == pytest.approx((w.i / w.c, w.i_lat / w.c_lat))
+            assert (r.z_in, r.z_lat) == pytest.approx((w.i / w.c, w.i_lat / w.c_lat)) and r.s_stress == w.s
 
 
 def test_rows_twist_as_their_torsion_samples_in_series_and_shear_at_the_weakest():

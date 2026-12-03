@@ -315,6 +315,12 @@ class Row(NamedTuple):
     source: str = "cut"      # "cut" (a section cut), "couple" (its j a plate couple's) or "lattice"
     z_in: float | None = None   # mm^3, the section moduli for the stress; None: i / c
     z_lat: float | None = None
+    s_stress: float | None = None   # mm, where the stress fields' section lies (the stress is taken there); None: s
+
+
+def _stress_s(r: Row) -> float:
+    """mm along the link, where the row's stress is taken: its stress sample's s, else its own."""
+    return r.s if r.s_stress is None else r.s_stress
 
 
 def _in_couple(r: Row, couples: Sequence) -> Row:
@@ -354,8 +360,8 @@ def _link_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
             j = st.ds / sum(ds / _prandtl(link, x.s)[0] for x, ds in _torsion_samples(st))
             rows.append(Row(st.s, st.ds, _series([x.i for x in st.samples]), _series([x.i_lat for x in st.samples]),
                             w.c, w.c_lat, j, _prandtl(link, w.s)[1],
-                            along=not (link == "tibia" and st.s < P.TIBIA_KNEE_R),   # the cheeks bend across them
-                            z_in=w.i / w.c, z_lat=w.i_lat / w.c_lat))
+                            along=not (link == "tibia" and w.s < P.TIBIA_KNEE_R),    # the cheeks bend across them
+                            z_in=w.i / w.c, z_lat=w.i_lat / w.c_lat, s_stress=w.s))
         if link == "femur":
             rows = [_in_couple(r, couples) for r in rows]
         out.append((link, tuple(rows)))
@@ -367,10 +373,10 @@ def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
     - for the deflection, its samples in series: i_in and i_lat over every sample, j over Prandtl solves on their
       skins (cad.torsion) at most TORSION_STEP apart (`_torsion_samples`), except inside the femur's plate couples
       (femur.torsion_couples), which set j;
-    - for the stress, its weakest sample (the smallest in-plane I): its farthest fibres, section moduli and the peak
-      shear of its own Prandtl solve (none inside a couple).
-    The tibia's rows short of TIBIA_KNEE_R (its cheeks) bend across the layers. housing: count the knee servo's
-    housing in the femur's torsion (not yet: the tables are the same either way)."""
+    - for the stress, its weakest sample (the smallest in-plane I), at its own s (s_stress): its farthest fibres,
+      section moduli and the peak shear of its own Prandtl solve (none inside a couple).
+    The tibia's rows whose stress sample is short of TIBIA_KNEE_R (in its cheeks) bend across the layers. housing:
+    count the knee servo's housing in the femur's torsion (not yet: the tables are the same either way)."""
     return dict(_link_tables())
 
 
@@ -566,7 +572,7 @@ class Peak(NamedTuple):
     mpa: float           # sigma_eq at the row
     allowable: float     # MPa, its allowable (cad.loads.allowable_mpa)
     link: str
-    s: float             # mm along the link: the row's station
+    s: float             # mm along the link: where the row's stress is taken (its stress sample)
     case: str            # the load case's name
 
 
@@ -587,20 +593,21 @@ def _stress_mpa(r: Row, m_in: float, m_lat: float, torque: float) -> float:
 
 
 def evaluate(case: loads.LoadCase, housing: bool = False) -> CaseResult:
-    """The case on the leg (link_tables(housing)): the foot's deflection along its in-plane force and sideways, and per
-    link its peak, the row with the largest sigma_eq over its allowable (the case's kind, along or across the layers;
-    LC1, which has none, against LC2's, for reporting only)."""
+    """The case on the leg (link_tables(housing)): the foot's deflection along its in-plane force and sideways (each
+    row at its station's centre), and per link its peak, the row with the largest sigma_eq over its allowable (the
+    case's kind, along or across the layers; LC1, which has none, against LC2's, for reporting only), its loads taken
+    at its stress sample's own section."""
     contact, force = loads.leg_plane(case.stance).contact, np.array(case.force)
     kind = "LC2" if case.kind == "LC1" else case.kind
     along = side = 0.0
     peaks = {}
     for link, rows in link_tables(housing).items():
-        points = [link_point(case.stance, link, r.s) for r in rows]
-        a, b = link_deflection(rows, points, contact, force, case.lateral)
+        a, b = link_deflection(rows, [link_point(case.stance, link, r.s) for r in rows], contact, force, case.lateral)
         along, side = along + a, side + b
-        peaks[link] = max((Peak(_stress_mpa(r, *section_loads(p, e, contact, force, case.lateral)),
-                                loads.allowable_mpa(kind, r.along), link, r.s, case.name)
-                           for r, (p, e) in zip(rows, points)), key=lambda k: k.mpa / k.allowable)
+        peaks[link] = max((Peak(_stress_mpa(r, *section_loads(*link_point(case.stance, link, _stress_s(r)), contact,
+                                                               force, case.lateral)),
+                                loads.allowable_mpa(kind, r.along), link, _stress_s(r), case.name) for r in rows),
+                          key=lambda k: k.mpa / k.allowable)
     return CaseResult(case, along, side, peaks)
 
 
