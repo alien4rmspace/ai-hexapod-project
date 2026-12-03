@@ -235,6 +235,41 @@ def _beam_faces() -> tuple[float, float]:
     return tuple(sorted((y0k + sk.plate_out * zk, y0k + sk.arm_out * zk)))
 
 
+def _far_wall() -> tuple[float, float]:
+    """x of the knee box's far-end wall: its servo-side face and its outer face, toward the hip."""
+    gk = P.STS3215_GEOM
+    x_in = P.FEMUR_LEN - (gk.body[0] - gk.shaft_from_end + P.SERVO_CLEAR)
+    return x_in, x_in - P.FEMUR_END_WALL_T
+
+
+def _underside_z(x: float) -> float:
+    """z of the beam's underside at x: -FEMUR_HALF_H to the hip box's end, rising from there to -FEMUR_KNEE_UNDER at
+    the far-end wall's servo-side face."""
+    x_in, _ = _far_wall()
+    slope = (P.FEMUR_HALF_H - P.FEMUR_KNEE_UNDER) / (x_in - P.FEMUR_HIP_BOX_END)
+    return -P.FEMUR_HALF_H + max(0.0, x - P.FEMUR_HIP_BOX_END) * slope
+
+
+def torsion_couples() -> list[torsion.Couple]:
+    """Where the femur carries torsion as a plate couple (spec s5, s9): two plates fixed between stiff boxes, bending
+    in their own planes. Each couple's J replaces the cut sections' between its s0 and s1 (cad.stiffness.link_tables).
+    - The hip clevis, s 0 to PITCH_CLEVIS_R: the horn and idler cheeks, PITCH_CHEEK_T and PITCH_IDLER_CHEEK_T thick by
+      2 x FEMUR_HALF_H tall, h their centres apart in the hip's pitch stack; free at the axis end (a cantilever).
+    - The beam, FEMUR_HIP_BOX_END to the knee box's far-end wall (its outer face): the top and bottom flanges, MIN_WALL
+      thick by the beam's width, h their centres apart at mid-span, between the hip box and the knee box."""
+    from cad import torsion          # not at the top: cad.torsion imports cad.stiffness, which imports this module
+    sh, tall, t = pitch_stack(P.STS3250_GEOM), 2 * P.FEMUR_HALF_H, P.MIN_WALL
+    h_cheeks = abs(sh.horn_cheek_in + sh.horn_cheek_out - sh.idler_cheek_in - sh.idler_cheek_out) / 2
+    clevis = torsion.couple_j(P.PITCH_CLEVIS_R, h_cheeks, P.PITCH_CHEEK_T * tall ** 3 / 12,
+                              P.PITCH_IDLER_CHEEK_T * tall ** 3 / 12, cantilever=True)
+    x0, (_, x1) = P.FEMUR_HIP_BOX_END, _far_wall()
+    y_lo, y_hi = _beam_faces()
+    flange = t * (y_hi - y_lo) ** 3 / 12
+    h_flanges = (P.FEMUR_HALF_H - t / 2) - (_underside_z((x0 + x1) / 2) + t / 2)
+    return [torsion.Couple(0.0, P.PITCH_CLEVIS_R, clevis),
+            torsion.Couple(x0, x1, torsion.couple_j(x1 - x0, h_flanges, flange, flange))]
+
+
 class TiePair(NamedTuple):
     """A zip-tie slot pair through a wall (a lead's clip point): the tie comes out of one slot, over
     the lead on the wall's open side, back through the other, and closes behind the wall."""
@@ -285,11 +320,9 @@ def build() -> BuiltPart:
     knee = _frame((L, y0k, 0), P.KNEE_SERVO_Z_DIR, P.KNEE_SERVO_X_DIR)   # tibia STS3215 servo frame
 
     # Knee box extents along x and z.
-    x_far_in = L - (gk.body[0] - gk.shaft_from_end + P.SERVO_CLEAR)      # far-end wall, servo side
-    x_far_out = x_far_in - P.FEMUR_END_WALL_T
+    x_far_in, x_far_out = _far_wall()                                    # far-end wall, servo side and outer face
     z_under, z_top_in = -P.FEMUR_KNEE_UNDER, gk.body[1] / 2 + P.SERVO_CLEAR
-    slope = (H - P.FEMUR_KNEE_UNDER) / (x_far_in - hip_end)
-    z_bot = lambda x: -H + max(0.0, x - hip_end) * slope                 # noqa: E731
+    z_bot = _underside_z
 
     # --- hip: two cheeks (round ends filled to the bed), the hub, and a closed box joining the
     # cheeks: bridge wall at x = PITCH_CLEVIS_R, flanges, an end wall where the beam starts ---

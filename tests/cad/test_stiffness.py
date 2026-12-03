@@ -1,12 +1,14 @@
-"""Task 15: foot deflection from beam theory on the printed links (R41: the foot force)."""
+"""Task 15: foot deflection from beam theory on the printed links (R41: the foot force); the leg redesign's Task 3:
+the load cases LC1-LC3 on both bending axes and torsion, and the direction-aware strength rows."""
 import math
 
 import numpy as np
 import pytest
 from build123d import Align, Box, Cylinder, Location, Plane, Vector
 
-from cad import checks, mass_report, stiffness
+from cad import checks, loads, mass_report, stiffness, torsion
 from cad import params as P
+from cad.parts import femur as femur_mod
 from cad.stances import STANCES
 from cad.stiffness import (beam_deflection, beam_stations, foot_deflection_mm, section_properties,
                            section_second_moment, tripod_forces)
@@ -119,7 +121,8 @@ def test_link_stations_cover_the_links():
 
 def test_femur_neck_is_found():
     """R42: the femur's weakest section is the neck where the knee plate's hub hole meets the arm's plug window
-    (x 107.5 .. 110.45), far weaker than the 27,074 mm^4 the stations alone found at 102.5; the integration takes it."""
+    (x 107.5 .. 110.45), far weaker than the 27,074 mm^4 the stations alone found at 102.5: its stations' stress rows
+    take it, and their deflection counts it over its own length (Task 3's ruling)."""
     w = stiffness.weakest_sections()["femur"]
     assert 107.5 <= w.s <= 111.0 and w.i < 5000.0
     assert sum(st.i < 5000.0 for st in stiffness.link_beams()["femur"]) == 2      # the two stations either side of 110
@@ -144,11 +147,16 @@ def test_levers_follow_the_stance(stance):
 
 
 def test_deflection_is_the_sum_over_the_links():
+    """Each link's share is F d^2 ds / (E I) over its rows, I the station's samples in series (Task 3's ruling): no more
+    than R42's weakest-sample integration gives."""
     for stance in ("walk", "low"):
         c = stiffness.compliance(stance)
         f = stiffness.governing_force().newtons
-        for link, beam in stiffness.link_beams().items():
-            assert c[link] * f == pytest.approx(beam_deflection(beam, lambda s: stiffness.lever(stance, link, s), f))
+        for link, rows in stiffness.link_tables().items():
+            d = [stiffness.lever(stance, link, r.s) for r in rows]
+            assert c[link] * f == pytest.approx(sum(f * x * x * r.ds / (P.PETG_E * r.i_in) for x, r in zip(d, rows)))
+            weakest = beam_deflection(stiffness.link_beams()[link], lambda s: stiffness.lever(stance, link, s), f)
+            assert c[link] * f <= weakest
         assert foot_deflection_mm(stance) == pytest.approx(f * sum(c.values()))
         assert stiffness.deflection_mm(stance, f) == pytest.approx(foot_deflection_mm(stance))
 
@@ -221,9 +229,11 @@ def test_stiffness_rows_in_run_all():
     assert f"{foot_deflection_mm(worst):.2f} mm at {worst}" in hard.value
     assert f"{stiffness.governing_force().newtons:.1f} N" in hard.value and "not FEA" in hard.value
     reported = ["stiffness: under the brief's force", "stiffness: static foot forces", "stiffness: weakest sections",
-                "stiffness: peak bending stress"]
-    assert sorted(by) == sorted(reported + [hard.name])
-    assert not any(by[n].hard for n in reported)
+                "stiffness: peak bending stress", "stiffness: LC2 sideways foot deflection"]
+    strength = ["strength: LC2 fatigue", "strength: LC3 stall envelope"]
+    assert sorted(by) == sorted(reported + strength + [hard.name])
+    assert not any(by[n].hard for n in reported) and all(by[n].hard for n in strength)
+    assert (checks.LC2_SIDEWAYS_ROW, checks.LC2_STRENGTH_ROW, checks.LC3_STRENGTH_ROW) == (reported[-1], *strength)
     brief = by["stiffness: under the brief's force"]
     assert "33.0 N" in brief.value and brief.ok
     for stance in ("walk", "low"):
@@ -266,3 +276,175 @@ def test_link_offset_fallbacks_reported():
     row = next(r for r in checks.stiffness_checks() if r.name == "stiffness: weakest sections")
     for link, k in fb.items():
         assert f"{link} {k.failed} failed, {k.vanished} thinner than the skin, of {k.faces} faces" in row.value
+
+
+# --- the load cases LC1-LC3: both bending axes and torsion (leg redesign, Task 3) ---
+
+def test_unit_load_on_a_cantilever():
+    """One straight link along u, the contact h below its tip: bending both ways and torsion against closed forms."""
+    L, F, h = 100.0, 10.0, 50.0
+    st = stiffness.stations(L, 1.0)
+    rows = [stiffness.Row(s, ds, 1e4, 2e3, 5.0, 5.0, 3e3, 0.0) for s, ds in st]
+    pts = [(np.array([s, 0.0]), np.array([1.0, 0.0])) for s, _ in st]
+    contact = np.array([L, -h])
+    along, _ = stiffness.link_deflection(rows, pts, contact, np.array([0.0, F]), 0.0)
+    assert along == pytest.approx(F * L**3 / (3 * P.PETG_E * 1e4), rel=1e-3)
+    _, lat = stiffness.link_deflection(rows, pts, contact, np.zeros(2), F)
+    assert lat == pytest.approx(F * L**3 / (3 * P.PETG_E * 2e3) + F * h * h * L / (P.PETG_G * 3e3), rel=1e-3)
+
+
+def test_unit_load_counts_shear_where_ga_is_set():
+    """Rows with ga add F L / ga under a force square to the link, and nothing under one along it."""
+    L, F, ga = 100.0, 10.0, 5e4
+    st = stiffness.stations(L, 1.0)
+    rows = [stiffness.Row(s, ds, 1e4, 2e3, 5.0, 5.0, 3e3, 0.0) for s, ds in st]
+    pts = [(np.array([s, 0.0]), np.array([1.0, 0.0])) for s, _ in st]
+    contact = np.array([L, 0.0])
+    with_ga = [r._replace(ga=ga) for r in rows]
+    for force, shear in ((np.array([0.0, F]), F * L / ga), (np.array([F, 0.0]), 0.0)):
+        bending, _ = stiffness.link_deflection(rows, pts, contact, force, 0.0)
+        assert stiffness.link_deflection(with_ga, pts, contact, force, 0.0)[0] == pytest.approx(bending + shear)
+
+
+@pytest.mark.parametrize("stance", ["walk", "low"])
+def test_lc1_equals_the_vertical_integration(stance):
+    """The 3-D method under a vertical force is today's F d^2 / (E I) sum, link by link (cut rows)."""
+    case = next(c for c in stiffness.cases() if c.name == f"LC1 {stance}")
+    assert stiffness.evaluate(case).along_mm == pytest.approx(
+        stiffness.deflection_mm(stance, case.force[1]), rel=1e-6)
+
+
+def test_femur_couples_override_their_spans():
+    rows = stiffness.link_tables()["femur"]
+    for c in femur_mod.torsion_couples():
+        inside = [r for r in rows if c.s0 <= r.s < c.s1]
+        assert inside and all(r.j == pytest.approx(c.j) and r.source == "couple" for r in inside)
+
+
+def test_rows_carry_the_layer_direction():
+    t = stiffness.link_tables()
+    assert all(r.along for r in t["femur"])
+    assert all(r.along == (r.s >= P.TIBIA_KNEE_R) for r in t["tibia"])
+
+
+def test_rows_bend_as_their_samples_in_series_and_stress_at_the_weakest():
+    """Task 3's ruling: a cut row's i_in and i_lat are its station's samples in series, 1/i = sum(ds_k / i_k) / ds; its
+    c's and section moduli z = i / c are its weakest sample's (the smallest in-plane I)."""
+    for link, beam in stiffness.link_beams().items():
+        for r, st in zip(stiffness.link_tables()[link], beam, strict=True):
+            n, w = len(st.samples), st.weakest
+            assert r.i_in == pytest.approx(n / sum(1 / x.i for x in st.samples)) and r.i_in >= w.i
+            assert r.i_lat == pytest.approx(n / sum(1 / x.i_lat for x in st.samples))
+            assert (r.c_in, r.c_lat) == (w.c, w.c_lat)
+            assert (r.z_in, r.z_lat) == pytest.approx((w.i / w.c, w.i_lat / w.c_lat))
+
+
+def test_rows_twist_as_their_torsion_samples_in_series_and_shear_at_the_weakest():
+    """j is the series mean of Prandtl solves at samples at most TORSION_STEP apart, each standing for its share of
+    the station; tau is the weakest sample's own solve. The femur's station at 112.5 has the neck's last 0.45 mm
+    (J 1,354) at its weakest sample and about 4,150 mm^4 beyond."""
+    beam = stiffness.link_beams()["femur"]
+    picked = [stiffness._torsion_samples(st) for st in beam]
+    assert all(sum(ds for _, ds in p) == pytest.approx(st.ds) for p, st in zip(picked, beam))
+    s = [x.s for p in picked for x, _ in p]
+    assert max(b - a for a, b in zip(s, s[1:])) <= stiffness.TORSION_STEP + 0.02   # samples are nudged off faces
+
+    def solve(x):
+        ras = torsion.raster(femur_mod.build().solid, Plane(origin=(x.s, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0)))
+        return torsion.prandtl(torsion.skin(ras, SKIN), ras.res)
+    k = next(k for k, st in enumerate(beam) if st.s == pytest.approx(112.5))
+    r = stiffness.link_tables()["femur"][k]
+    assert r.j == pytest.approx(beam[k].ds / sum(ds / solve(x)[0] for x, ds in picked[k]))
+    assert r.tau == pytest.approx(solve(beam[k].weakest)[1])
+    assert solve(beam[k].weakest)[0] < 0.5 * r.j
+
+
+def test_every_station_has_finite_stiffness():                          # Review Focus 5
+    for link, rows in stiffness.link_tables().items():
+        for r in rows:
+            assert all(math.isfinite(v) and v > 0 for v in (r.i_in, r.i_lat, r.j)), (link, r.s)
+
+
+def test_strength_rows_use_the_conservative_tables(monkeypatch):        # Review Focus 2
+    seen = []
+    real = stiffness.case_results
+    monkeypatch.setattr(stiffness, "case_results", lambda housing=False: seen.append(housing) or real(housing))
+    rows = {r.name: r for r in checks.stiffness_checks()}
+    assert rows[checks.LC2_STRENGTH_ROW].hard and rows[checks.LC3_STRENGTH_ROW].hard
+    assert not rows[checks.LC2_SIDEWAYS_ROW].hard
+    assert False in seen and seen.count(True) <= 1                    # the sideways row may also ask with it
+
+
+def test_todays_leg_passes_the_strength_rows():
+    rows = {r.name: r for r in checks.stiffness_checks()}
+    assert rows[checks.LC2_STRENGTH_ROW].ok and rows[checks.LC3_STRENGTH_ROW].ok
+
+
+def test_sections_bend_both_ways_and_planes_can_follow_the_axis():
+    """Each sample also bends about the in-plane axis square to the joint axis (i_lat, c_lat); plane_at, when given,
+    cuts sample s instead of the plane moved along its normal."""
+    bar = _bar(10, 20)                                                   # 10 along y (the joint axis), 20 along z
+    plain = beam_stations(bar, Plane.YZ, 100.0, Vector(0, 1, 0), skin_only=False)
+    x = plain[3].samples[0]
+    assert (x.i, x.c) == pytest.approx((10 * 20**3 / 12, 10.0))
+    assert (x.i_lat, x.c_lat) == pytest.approx((20 * 10**3 / 12, 5.0))
+    cut = []
+    by_plane_at = beam_stations(bar, Plane.YZ, 100.0, Vector(0, 1, 0), skin_only=False,
+                                plane_at=lambda s: cut.append(s) or Plane.YZ.offset(s))
+    assert by_plane_at == plain and len(cut) == sum(len(st.samples) for st in plain)
+
+
+def test_section_loads_are_the_moment_about_the_section():
+    """m_in, the sideways bending moment and the torque are the 3-D moment r x F (u, lateral, w as x, y, z) about the
+    section's point, taken about the joint axis, the in-plane normal to the section's axis and along that axis."""
+    p, e = np.array([30.0, 20.0]), np.array([math.cos(0.4), math.sin(0.4)])
+    contact, force, lateral = np.array([150.0, -90.0]), np.array([12.0, 35.0]), 16.0
+    d = contact - p
+    m = np.cross([d[0], 0.0, d[1]], [force[0], lateral, force[1]])
+    m_in, m_lat, torque = stiffness.section_loads(p, e, contact, force, lateral)
+    assert m_in == pytest.approx(-m[1])
+    assert torque == pytest.approx(m @ [e[0], 0.0, e[1]])
+    assert m_lat == pytest.approx(m @ [-e[1], 0.0, e[0]])
+
+
+@pytest.mark.parametrize("stance", ["walk", "low"])
+def test_link_points_follow_the_links(stance):
+    """The femur's sections lie on the hip-knee line and the tibia's on the knee-contact line (straight today), each
+    at today's lever from the foot; the tangents are unit and point along the link."""
+    lp = loads.leg_plane(stance)
+    for link, start, end, length in (("femur", lp.hip, lp.knee, P.FEMUR_LEN),
+                                     ("tibia", lp.knee, lp.contact + [0.0, P.FOOT_R], P.TIBIA_LEN - P.FOOT_R)):
+        e = (end - start) / np.linalg.norm(end - start)
+        for s in (0.0, 0.4 * length, length):
+            p, t = stiffness.link_point(stance, link, s)
+            assert p == pytest.approx(start + s * e, abs=1e-6) and t == pytest.approx(e, abs=1e-9)
+            assert abs(lp.contact[0] - p[0]) == pytest.approx(stiffness.lever(stance, link, s), abs=1e-6)
+
+
+def test_femur_couples_come_from_its_layout():
+    """The hip clevis (s 0 to PITCH_CLEVIS_R, cantilever) and the beam (FEMUR_HIP_BOX_END to the knee box's far-end
+    wall), near the spec's working model: cheeks 6 x 34, 57 apart, 20 long, /4; flanges 49 x 3, 31 apart, 41 long."""
+    clevis, beam = femur_mod.torsion_couples()
+    assert (clevis.s0, clevis.s1) == (0.0, P.PITCH_CLEVIS_R)
+    assert beam.s0 == P.FEMUR_HIP_BOX_END and beam.s1 == pytest.approx(80.5)
+    cheek, flange = 6 * 34**3 / 12, 3 * 49**3 / 12
+    assert clevis.j == pytest.approx(torsion.couple_j(20.0, 57.0, cheek, cheek, cantilever=True), rel=0.05)
+    assert beam.j == pytest.approx(torsion.couple_j(41.0, 31.0, flange, flange), rel=0.10)
+
+
+def test_strength_and_sideways_rows_name_their_numbers():
+    """The strength rows give, per stance, each link's worst peak (MPa, s, allowable); the sideways row both stances
+    with the housing and without."""
+    rows = {r.name: r for r in checks.stiffness_checks()}
+    results = stiffness.case_results()
+    for name, kind in ((checks.LC2_STRENGTH_ROW, "LC2"), (checks.LC3_STRENGTH_ROW, "LC3")):
+        for stance in ("walk", "low"):
+            for link in ("femur", "tibia"):
+                p = max((r.peaks[link] for r in results if r.case.kind == kind and r.case.stance == stance),
+                        key=lambda q: q.mpa / q.allowable)
+                assert f"{link} {p.mpa:.1f} MPa at s {p.s:.1f} mm (allowable {p.allowable:.1f}" in rows[name].value
+    side = rows[checks.LC2_SIDEWAYS_ROW].value
+    for housing in (True, False):
+        for r in stiffness.case_results(housing):
+            if r.case.kind == "LC2":
+                assert f"{r.case.stance} {r.lateral_mm:.2f} mm" in side

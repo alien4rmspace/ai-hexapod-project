@@ -1384,13 +1384,42 @@ def _stress_text(link: str, weak: stiffness.Stress, peak: stiffness.Stress) -> s
     return text + ("" if peak.at == weak.at else f"; its peak {part(peak)}")
 
 
+LC2_SIDEWAYS_ROW = "stiffness: LC2 sideways foot deflection"
+LC2_STRENGTH_ROW = "strength: LC2 fatigue"
+LC3_STRENGTH_ROW = "strength: LC3 stall envelope"
+
+
+def _lateral_text(results: Sequence[stiffness.CaseResult]) -> str:
+    return ", ".join(f"{r.case.stance} {r.lateral_mm:.2f} mm" for r in results if r.case.kind == "LC2")
+
+
+def _peaks_text(results: Sequence[stiffness.CaseResult], kind: str) -> str:
+    """Per stance, each link's worst peak over the kind's cases: its MPa, s, allowable and case."""
+    out = []
+    for stance in stiffness.STANCES_CHECKED:
+        rs = [r for r in results if r.case.kind == kind and r.case.stance == stance]
+        worst = [max((r.peaks[link] for r in rs), key=lambda p: p.mpa / p.allowable) for link in rs[0].peaks]
+        out.append(f"{stance}: " + ", ".join(f"{p.link} {p.mpa:.1f} MPa at s {p.s:.1f} mm (allowable "
+                                             f"{p.allowable:.1f}, {p.case})" for p in worst))
+    return "; ".join(out)
+
+
+def _within(results: Sequence[stiffness.CaseResult], kind: str) -> bool:
+    return all(p.mpa <= p.allowable for r in results if r.case.kind == kind for p in r.peaks.values())
+
+
 def stiffness_checks() -> list[CheckResult]:
     """Task 15 (cad.stiffness: beam theory on the printed links' skins, not FEA). Hard: the foot's deflection under
     the governing force (R41: the larger of the brief's force and the worst static foot force with the arm on, x
     SHOCK_FACTOR), the worse of the walk and low poses, under DEFLECTION_MAX. Reported: the deflection under the
     brief's own force, the static foot forces, each link's weakest section (R42: sampled every SAMPLE_STEP) with how
     often a section face's skin offset fell back to the whole face (cad.stiffness.offset_fallbacks), and its bending
-    stress there and at its peak against PETG_STRENGTH_MPA."""
+    stress there and at its peak against PETG_STRENGTH_MPA.
+    The leg redesign's load cases (cad.loads, cad.stiffness.case_results): hard, the LC2 (fatigue) and LC3 (stall)
+    stresses, every link's peak sigma_eq within its allowable along or across the layers, judged without the knee
+    servo's housing in torsion (its grip depends on how its crush ribs print); reported, the LC2 sideways deflection
+    with the housing and without, judged with it against LATERAL_DEFLECTION_TARGET (spec s8: without it is the
+    fallback)."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
     b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
@@ -1406,6 +1435,11 @@ def stiffness_checks() -> list[CheckResult]:
                    "samples" for link, k in stiffness.offset_fallbacks().items())
     sigma = stiffness.stresses()
     peak = max(r.mpa for _, r in sigma.values())
+    lc, lc_housing = stiffness.case_results(False), stiffness.case_results(True)   # the hard rows read the first
+    side = max(r.lateral_mm for r in lc_housing if r.case.kind == "LC2")
+    lc2 = next(r.case for r in lc if r.case.kind == "LC2")
+    stress = ("sigma_eq = sqrt((sigma_in + sigma_lat)^2 + 3 tau^2) on the links' skins, the knee servo's housing not "
+              "in torsion, against the strength along or across the layers")
     return [
         CheckResult("stiffness: foot deflection", d[worst] < P.DEFLECTION_MAX,
                     f"{d[worst]:.2f} mm at {worst} under {g.newtons:.1f} N ({g.source}); {_mm_by_stance(d)} "
@@ -1421,6 +1455,15 @@ def stiffness_checks() -> list[CheckResult]:
         CheckResult("stiffness: peak bending stress", peak < P.PETG_STRENGTH_MPA,
                     f"M c / I under {g.newtons:.1f} N, skin only, against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "
                     "(layer to layer): " + "; ".join(_stress_text(link, *r) for link, r in sigma.items()), False),
+        CheckResult(LC2_SIDEWAYS_ROW, side <= P.LATERAL_DEFLECTION_TARGET,
+                    f"{_lateral_text(lc_housing)} with the knee servo's housing in torsion; {_lateral_text(lc)} "
+                    f"without (LATERAL_DEFLECTION_TARGET {P.LATERAL_DEFLECTION_TARGET:g} mm, judged with it); "
+                    f"{lc2.lateral:.1f} N sideways with {lc2.force[1]:.1f} N vertical at the foot", False),
+        CheckResult(LC2_STRENGTH_ROW, _within(lc, "LC2"),
+                    f"{stress} / FATIGUE_FACTOR {P.FATIGUE_FACTOR:g}: {_peaks_text(lc, 'LC2')}", True),
+        CheckResult(LC3_STRENGTH_ROW, _within(lc, "LC3"),
+                    f"{stress} / ULTIMATE_FACTOR {P.ULTIMATE_FACTOR:g}, the worst of the four stall sign pairs: "
+                    f"{_peaks_text(lc, 'LC3')}", True),
     ]
 
 
