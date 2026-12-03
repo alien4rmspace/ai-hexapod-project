@@ -39,6 +39,7 @@ TIBIA_LOAD_NM = 0.3        # knee joint torque
 SHOCK_FACTOR = 2.0         # dynamic load multiplier
 DEFLECTION_MAX = 1.0       # allowed foot deflection under the governing load, mm (cad.stiffness)
 PETG_E = 1800.0            # PETG Young's modulus, MPa
+PETG_NU = 0.38             # PETG Poisson's ratio (typical datasheet value; the body's shell check)
 PETG_STRENGTH_MPA = 14.0   # printed PETG's layer-to-layer strength, MPa, conservative: the Prusament PETG
                            # technical datasheet v1.1 (Prusa Polymers, 16-02-2022) gives interlayer adhesion 18 +- 4
                            # MPa, taken at its low end (printed tensile yield 47 +- 2 horizontal, 50 +- 1 vertical xz).
