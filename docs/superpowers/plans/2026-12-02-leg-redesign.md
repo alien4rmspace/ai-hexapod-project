@@ -33,7 +33,7 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
    with bolts across y, can't print without supports on either piece:
    - above s 85 the yoke's front view sweeps out (±13 → ±30), so a tongue rising from the shank sits inside the
      yoke's swept walls, and its print-bed face (the horn side) would be thinner than `MIN_WALL` against them;
-   - below s 85 the shank's side view bows out (up to 1.9 mm off the yoke's straight lean), so a yoke socket or
+   - below s 85 the shank's side view curves back in (0.9 mm off the yoke's straight lean by s 95), so a yoke socket or
      tongue reaching past s 85 would overhang the yoke's print bed or show a step.
 
    The seam stays at s 85, flush on all four faces. Instead:
@@ -144,8 +144,8 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
    the fold sweep, the R26 knee range, the adjacent-leg sweep and the URDF. They come from `leg.link_solids`, not
    from `femur.build()` or `tibia.build()` alone. Tests: Task 6, `test_shank_rides_in_every_sweep`; Task 10,
    `test_plate_rides_with_the_femur`.
-4. **The bow is the knob when the adjacent-leg check is tight** (spec §13). Changing `TIBIA_BOW_MAX` or the knots
-   must keep the axis C1 and tangent at s 150, or fail loudly. Test: Task 5, `test_bow_stays_c1_or_refuses`.
+4. **The bow is the knob when the adjacent-leg check is tight** (spec §13). Changing `TIBIA_LEAN` or `TIBIA_BOW_END`
+   must keep the axis C1 and tangent at the shoulder, or fail loudly. Test: Task 5, `test_bow_stays_c1_or_refuses`.
 5. **Windows can land exactly on a station.** A section that cuts no material, or only slivers, must raise, not
    return J = 0 (an infinite twist) or a NaN. Test: Task 2, `test_empty_sections_are_errors`; Task 3,
    `test_every_station_has_finite_stiffness`.
@@ -820,9 +820,7 @@ the bending-only sum no longer equals the foot's LC1 deflection:
   |---|---|---|
   | `TIBIA_JOINT_S` | 85.0 | the yoke–shank seam, the yoke's straight lean ends here |
   | `TIBIA_LEAN` | 10.0 | out (+x) at the seam |
-  | `TIBIA_BOW_MAX` | 14.0 | |
-  | `TIBIA_BOW_AT` | 100.0 | |
-  | `TIBIA_BOW_END` | 150.0 | |
+  | `TIBIA_BOW_END` | `TIBIA_LEN` − `FOOT_R` − `TIBIA_SPIGOT_L` (152) | the sweep meets the chord at the shoulder, so the spigot stays on it (the user's pick, 2026-12-03: one sweep, no bump) |
   | `SHANK_CHORD` | 5.0 | chord section, square |
   | `SHANK_W` | (26.0, 18.0) | across y, at the seam and at the foot block's top |
   | `SHANK_D` | (24.0, 18.0) | in the leg plane, same two places |
@@ -837,10 +835,10 @@ the bending-only sum no longer equals the foot's LC1 deflection:
 - Produces in `cad/parts/tibia.py`:
   - **`bow(s: float) -> float`:** mm out (+x) from the chord, C1 everywhere.
     - Straight `TIBIA_LEAN · s / TIBIA_JOINT_S` up to the seam.
-    - Cubic Hermite to `TIBIA_BOW_MAX` at `TIBIA_BOW_AT`, slope 0 there.
-    - Cubic Hermite back to 0 at `TIBIA_BOW_END`, slope 0.
+    - One cubic Hermite from the seam (value `TIBIA_LEAN`, the lean's slope) back to 0 at `TIBIA_BOW_END`, slope 0:
+      a single sweep, peaking at about 10.4 mm at s 91.
     - 0 beyond.
-    - Raises `ValueError` unless 0 < `TIBIA_JOINT_S` < `TIBIA_BOW_AT` < `TIBIA_BOW_END` ≤ the shoulder's s,
+    - Raises `ValueError` unless 0 < `TIBIA_JOINT_S` < `TIBIA_BOW_END` ≤ the shoulder's s,
       `TIBIA_LEN − FOOT_R − TIBIA_SPIGOT_L` = 152, so the spigot stays on the chord. The foot block (s 142–152)
       follows the axis.
     - Reads the constants from `P` on every call (no cache), so a test can change them.
@@ -895,21 +893,24 @@ the bending-only sum no longer equals the foot's LC1 deflection:
 
 
   def test_bow_matches_the_spec():
-      assert [round(tibia.bow(s), 6) for s in (0, 85, 100, 150, 168)] == [0, 10, 14, 0, 0]
-      for knot in (85.0, 100.0, 150.0):
+      assert [round(tibia.bow(s), 6) for s in (0, 85, 152, 168)] == [0, 10, 0, 0]
+      for knot in (85.0, 152.0):
           left = (tibia.bow(knot) - tibia.bow(knot - 1e-3)) / 1e-3
           right = (tibia.bow(knot + 1e-3) - tibia.bow(knot)) / 1e-3
           assert left == pytest.approx(right, abs=1e-2)
-      steep = max(abs(_slope(tibia.bow, s)) for s in range(101, 150))
-      assert math.degrees(math.atan(steep)) == pytest.approx(23.0, abs=1.5)
+      peak = max(range(85, 153), key=tibia.bow)                          # one sweep: a single maximum, no bump
+      assert peak == 91 and tibia.bow(peak) == pytest.approx(10.36, abs=0.05)
+      steep = max(abs(_slope(tibia.bow, s)) for s in range(86, 152))
+      assert math.degrees(math.atan(steep)) == pytest.approx(14.4, abs=1.0)
 
 
-  @pytest.mark.parametrize("peak", [10.0, 18.0])
-  def test_bow_stays_c1_or_refuses(monkeypatch, peak):                    # Review Focus 4
-      monkeypatch.setattr(P, "TIBIA_BOW_MAX", peak)
-      assert tibia.bow(P.TIBIA_BOW_AT) == pytest.approx(peak)
+  @pytest.mark.parametrize("lean", [8.0, 12.0])
+  def test_bow_stays_c1_or_refuses(monkeypatch, lean):                    # Review Focus 4
+      monkeypatch.setattr(P, "TIBIA_LEAN", lean)
+      assert tibia.bow(P.TIBIA_JOINT_S) == pytest.approx(lean)
+      assert _slope(tibia.bow, P.TIBIA_JOINT_S + 1e-3) == pytest.approx(lean / P.TIBIA_JOINT_S, abs=1e-3)
       assert _slope(tibia.bow, P.TIBIA_BOW_END - 1e-3) == pytest.approx(0.0, abs=1e-3)
-      monkeypatch.setattr(P, "TIBIA_BOW_AT", 80.0)
+      monkeypatch.setattr(P, "TIBIA_BOW_END", 160.0)                       # past the shoulder: the spigot would tilt
       with pytest.raises(ValueError):
           tibia.bow(90.0)
 
@@ -1586,7 +1587,7 @@ the bending-only sum no longer equals the foot's LC1 deflection:
 
   The reported rows to read are:
   - LC2 sideways: ≤ 2 mm with the housing, about 3.6–3.9 without;
-  - the adjacent-leg margin (spec §13: if it fails, `TIBIA_BOW_MAX` is the knob, and that change comes back to the
+  - the adjacent-leg margin (spec §13: if it fails, `TIBIA_LEAN` is the knob, and that change comes back to the
     user);
   - support-free.
 

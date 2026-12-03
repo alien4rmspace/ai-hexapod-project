@@ -316,15 +316,20 @@ plate's hub slot from below. A floor printed with the femur fails on two counts:
 
 ### 7.2 Tibia: a yoke and a bowed lattice shank
 
-**Axis (my call):**
-- The tibia's centreline leaves the knee leaning outward (+x, the front), bows out 14 mm at s = 100,
-  and returns to the straight knee-to-foot chord at s = 150, meeting it tangentially. The foot, the
+**Axis (the user's pick, 2026-12-03: one sweep from knee to toe, not a bump mid-shin):**
+- The tibia's centreline leaves the knee leaning outward (+x, the front) and sweeps back in one curve
+  to the straight knee-to-foot chord at the shoulder, s 152, meeting it tangentially. The foot, the
   spigot and the toe angle are exactly as today.
 - The bow puts the tibia's shape on the side of the leg that is in tension under the governing load.
-- The curve's slope is continuous everywhere, with no kink at the joint:
-  - the yoke is straight, leaning 10 mm out by s = 85 (its front face is planar);
-  - one cubic carries on from the yoke's slope to the 14 mm peak at s 100 (slope 0 there);
-  - a second cubic runs from the peak back to the chord at s 150, tangent to it (steepest about 23°).
+- The curve's slope is continuous everywhere, with no kink at the joint and no straight run on the
+  shank:
+  - the yoke is straight, leaning 10 mm out by s = 85 (its front face is planar, so the curve can't
+    start higher);
+  - one cubic carries on from the yoke's slope back to the chord at the shoulder, tangent to it. It
+    peaks at 10.4 mm at s 91 and is steepest at about 14°.
+- **Why not the first version's bump:** a 14 mm peak at s 100, back on the chord by s 150, read as a
+  bump in the middle of the shin. The user asked for the leg to arch to the point. The femur stays
+  straight (it prints on its flat top, §6.3), so the arch is the tibia's, from the knee to the toe.
 
 **The yoke (knee to s = 85), prints on its front face as today:**
 - The cheeks, hub, bearing seat, axle hole and the fold keep-out (`_femur_keepout`,
@@ -547,7 +552,7 @@ Every existing check must still pass:
 | Shank 26 → 18 × 24 → 18, symmetric, chords 5 × 5 | meets the 2 mm target with margin at the slimmest look; symmetric because the one-sided taper looked lopsided | constants |
 | Joint at s 85, the yoke sweeping in on an S-curve from s 57 | the user asked for a rounded, blended transition; 8 mm wasn't room for one | the shank is 20 mm shorter; constants |
 | 60° diagonals in the side faces | keeps the idler face's bridges ≤ 16 mm; same shear stiffness as 50° | — |
-| The bow: 14 mm, peak at s 100, tangent at s 150, no kink at the joint | reads clearly in side view; keeps the foot and toe angle exact | two constants |
+| The sweep: the yoke's lean carried on in one curve to the shoulder (s 152), peak 10.4 mm at s 91, no kink | the user's pick (2026-12-03): one arch from knee to toe instead of a bump mid-shin; keeps the foot and toe angle exact | one constant (`TIBIA_LEAN` is the knob) |
 | Up-and-down stiffness traded down (still ≤ 0.4 mm) | the surplus is better spent sideways | add depth to the shank |
 | Femur underside straight, not curved (§6.3) | the curve can't print in the femur's pose | a second web, or supports |
 
@@ -572,7 +577,8 @@ Every existing check must still pass:
   of walking, with the shank joint.
 - **The bow and the neighbouring legs:** the adjacent-leg check's margin is 2.3 mm at the tall stance
   today. The bow moves the shank outward along its own leg, which mostly opens the gap to the
-  neighbours, but the hard check decides. If it fails, `BOW_MAX` is the knob.
+  neighbours, but the hard check decides. If it fails, `TIBIA_LEAN` (the yoke's lean, which sets the
+  sweep) is the knob.
 - **Lattice print quality:** the idler face's 16 mm diagonal bridges are at the precedent's edge.
   Print one shank first.
 - **The shank joint:**
