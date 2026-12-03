@@ -137,7 +137,8 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
    knee angle in `KNEE_RANGE_DEG`. The joint bolts need an L key's path inside the yoke. Tests: Task 6,
    `test_joint_bolts_reachable`; Task 10, `test_plate_fixings_reachable_with_the_tibia_on`.
 2. **Loose crush ribs.** With the housing not counted, the hard strength rows must still pass, and LC2 must stay
-   below today's ~6 mm. Tests: Task 3, `test_strength_rows_use_the_conservative_tables`; Task 7,
+   below today's ~6 mm once the belly plate closes the box. Tests: Task 3,
+   `test_strength_rows_use_the_conservative_tables`; Task 7, `test_lc2_with_the_housing_beats_today`; Task 10,
    `test_lc2_without_the_housing_beats_today`.
 3. **The new pieces must ride in every sweep.** The belly plate goes with the femur, and the shank with the tibia, in
    the fold sweep, the R26 knee range, the adjacent-leg sweep and the URDF. They come from `leg.link_solids`, not
@@ -625,8 +626,19 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
 
 **Files:**
 - Modify: `cad/parts/femur.py`, `cad/params.py`, `cad/part.py` (`overhangs` gains `bridge`), `cad/mass_report.py`
-  (`part_mass_g`)
-- Test: `tests/cad/test_femur.py`
+  (`part_mass_g`), `cad/stiffness.py` (the web's `ga`; LC1 through the unit-load method)
+- Test: `tests/cad/test_femur.py`, `tests/cad/test_stiffness.py`
+
+**LC1 from here on (pre-flight ruling).** The web's `ga` rows are the first rows with a shear term, so from this task
+the bending-only sum no longer equals the foot's LC1 deflection:
+- `stiffness.deflection_mm(stance, force)` and `compliance(stance)` route through `link_deflection` (a vertical force
+  at the contact, along-the-force deflection per link), so the hard LC1 row includes shear now, and the bow and the
+  lattice from Task 6.
+- Replace Task 3's `test_lc1_equals_the_vertical_integration` with `test_lc1_shear_is_the_ga_rows`. For each stance,
+  LC1's `along_mm` minus the same computed with every row's `ga` set to None (`r._replace(ga=None)`, through
+  `link_deflection`) equals Σ F · (e × û)² / ga · ds over the rows that have `ga`. Here û is the force's unit vector
+  and e the row's tangent from `link_point`, to 1e-6. The bending part's equality with today's integration was
+  proven in Task 3 and stays in git history.
 
 **Interfaces:**
 - Consumes: Task 3's `torsion_couples`, `stiffness.case_results`.
@@ -1259,8 +1271,9 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
           assert (a.j > b.j) if lo <= a.s < hi else (a.j == b.j)
 
 
-  def test_lc2_without_the_housing_beats_today():                        # Review Focus 2
-      lat = {r.case.stance: r.lateral_mm for r in stiffness.case_results(False) if r.case.kind == "LC2"}
+  def test_lc2_with_the_housing_beats_today():                           # Review Focus 2
+      # No belly plate yet: without the housing the knee box is as open as today's (spec 11: about 4 mm with it)
+      lat = {r.case.stance: r.lateral_mm for r in stiffness.case_results(True) if r.case.kind == "LC2"}
       assert lat["walk"] < 6.07 and lat["low"] < 5.38
   ```
   For the elided `crush_rib` test, use a `Box(20, 10, 10)` as the servo and a `Rib` whose plane stands 1 mm off the
@@ -1459,7 +1472,7 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
   4. Don't start Step 2 without the user's answer.
 
 - [ ] **Step 2: Write the failing tests.** These hold for (a) and (c). For (b) there is no plate to test. Task 7's
-  `test_lc2_without_the_housing_beats_today` already pins the gain, and the LC2 sideways row stays a reported miss
+  `test_lc2_with_the_housing_beats_today` already pins the gain, and the LC2 sideways row stays a reported miss
   (spec §11: about 4 mm without the plate). Go straight to Task 11.
 
   ```python
@@ -1511,6 +1524,11 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
   def test_lc2_target_with_the_housing():
       lat = {r.case.stance: r.lateral_mm for r in stiffness.case_results(True) if r.case.kind == "LC2"}
       assert max(lat.values()) <= P.LATERAL_DEFLECTION_TARGET           # spec 8: 1.41 / 1.48
+
+
+  def test_lc2_without_the_housing_beats_today():                        # Review Focus 2
+      lat = {r.case.stance: r.lateral_mm for r in stiffness.case_results(False) if r.case.kind == "LC2"}
+      assert lat["walk"] < 6.07 and lat["low"] < 5.38                    # spec 8: 3.85 / 3.63
   ```
 
 - [ ] **Step 3: Run them to see them fail.** Run: `python -m pytest tests/cad/test_belly_plate.py -q`. Expected:
