@@ -661,24 +661,35 @@ def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
     return tuple(float(c) + 0.0 for c in np.linalg.solve(rows, want))
 
 
+def _box_corners(prim: tuple) -> np.ndarray:
+    """A P.ARM_COLLISION box's 8 corners (8, 3; mm, its link's frame)."""
+    from hexapod.arm import _quat_matrix
+    _, half, centre, quat = prim
+    signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    return np.array(centre) + (signs * np.array(half)) @ _quat_matrix(quat).T
+
+
 def tip_clearance_mm() -> float:
-    """How far the lower fingertip clears the ground at the pick, mm (spec F4: P.ARM_TIP_CLEAR): the lowest vertex of
-    both fingers' plates over every cad.arm.pick_poses() pose, at the pose's own gripper angle (0, grasp_ik's), above
-    the ground at the walk stance (z = -WALK_HEIGHT, torso frame). With the current params: the pick poses' cache and
-    hexapod.arm's (its tool site's among them) are cleared first, so a changed P.FINRAY_TOOL_POS moves the poses.
-    ValueError if a pose's IK isn't ok."""
+    """How far the lower fingertip clears the ground at the pick, mm (spec F4: P.ARM_TIP_CLEAR): the lowest point of
+    both fingers, their plates' vertices and their finger boxes' corners in P.ARM_COLLISION (each link's last entry,
+    fit_collision's; the sim's contact shapes, whose lowest corner sits about 0.3 mm below the plates'), over every
+    cad.arm.pick_poses() pose, at the pose's own gripper angle (0, grasp_ik's), above the ground at the walk stance
+    (z = -WALK_HEIGHT, torso frame). With the current params: the pick poses' cache and hexapod.arm's (its tool
+    site's among them) are cleared first, so a changed P.FINRAY_TOOL_POS moves the poses. ValueError if a pose's IK
+    isn't ok."""
     from cad import arm
     from cad import params as P
     from hexapod import arm as shared
     for cached in (arm._pick_poses, shared._site, shared._chain, shared._subtrees):
         cached.cache_clear()
-    plates = {link: _finger(link)[0] / 1000 for link in (FIXED, MOVING)}       # m, each link's frame
+    fingers = {link: np.vstack([_finger(link)[0], _box_corners(P.ARM_COLLISION[link][-1])]) / 1000
+               for link in (FIXED, MOVING)}                                    # m, each link's frame
     low = math.inf
     for target, ik in arm.pick_poses():
         if not ik.ok:
             raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm: error {ik.error * 1000:.2f} mm, "
                              f"tilt {ik.tilt_deg:.1f} deg")
         frames = shared.link_transforms(ik.q)
-        for link, pts in plates.items():
+        for link, pts in fingers.items():
             low = min(low, float((pts @ frames[link][2, :3]).min() + frames[link][2, 3]))
     return low * 1000 + P.WALK_HEIGHT

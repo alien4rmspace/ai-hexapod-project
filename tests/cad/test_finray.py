@@ -268,8 +268,9 @@ def test_tool_point_on_the_fixed_finger_box():
 
 @needs_finray
 def test_tips_clear_the_ground():
-    """At every pick pose the lower fingertip (both fingers' plates, the gripper at the poses' 0) clears the ground by
-    ARM_TIP_CLEAR, to 0.1 mm (spec F4)."""
+    """At every pick pose the lower fingertip clears the ground by ARM_TIP_CLEAR, to 0.1 mm (spec F4): the lower of
+    both fingers' plates and their two finger boxes in P.ARM_COLLISION (the sim's contact shapes, whose lowest corner
+    sits about 0.3 mm below the plates'), the gripper at the poses' 0."""
     from cad import finray_fit
     assert finray_fit.tip_clearance_mm() == approx(P.ARM_TIP_CLEAR, abs=0.1)
 
