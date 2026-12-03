@@ -251,26 +251,61 @@ def test_tool_point_is_measured():
 
 def test_tool_point_on_the_fixed_finger_box():
     """The stored tool point against the fixed finger's box (P.ARM_COLLISION["gripper"][2]: fitted over the same two
-    plates, its centre rounded to 0.1 mm and its half sizes out to 0.1, so to 0.15 here), in the official site's frame
-    (x the approach axis, z the closing axis toward the moving finger): FINRAY_GRIP_DEPTH back from the box's tip end,
-    midway across it and on its inner face (spec F4)."""
+    plates, its centre rounded to 0.1 mm and its half sizes out to 0.1, so to 0.15 here): on its inner face, the one
+    toward the moving finger (the official site's z, the closing axis), and midway across it along the plates'
+    thickness (the site's y) (spec F4). Its depth from the tip is test_tool_point_is_measured's."""
     from hexapod.arm import _quat_matrix
     _, half, centre, quat = P.ARM_COLLISION["gripper"][2]
     site = _quat_matrix(so101.official_site("gripperframe")[2])
-    turn = np.abs(site.T @ _quat_matrix(quat))             # the box's axes along the site's: quarter turns
-    assert np.allclose(turn.round(6), turn.round()) and np.allclose(turn.sum(0), 1.0)
-    extent = turn @ np.array(half)                         # the box's half sizes along the site's x, y, z
-    tool = site.T @ (np.array(P.FINRAY_TOOL_POS) - centre)
-    assert extent[0] - tool[0] == approx(P.FINRAY_GRIP_DEPTH, abs=0.15)
-    assert tool[1] == approx(0.0, abs=0.15)
-    assert tool[2] == approx(extent[2], abs=0.15)
+    box = _quat_matrix(quat)
+    near = np.abs(box.T @ site)                            # [box axis, site axis]
+    i, j = int(np.argmax(near[:, 1])), int(np.argmax(near[:, 2]))
+    assert i != j
+    tool = box.T @ (np.array(P.FINRAY_TOOL_POS) - centre)  # in the box's frame
+    assert tool[j] * np.sign(box[:, j] @ site[:, 2]) == approx(half[j], abs=0.15)
+    assert tool[i] == approx(0.0, abs=0.15)
 
 
 @needs_finray
-def test_fixed_tip_clears_the_ground():
-    """At every pick pose the fixed finger's plates clear the ground by ARM_TIP_CLEAR, to 0.1 mm (spec F4)."""
+def test_tips_clear_the_ground():
+    """At every pick pose the lower fingertip (both fingers' plates, the gripper at the poses' 0) clears the ground by
+    ARM_TIP_CLEAR, to 0.1 mm (spec F4)."""
     from cad import finray_fit
-    assert finray_fit.fixed_tip_clearance_mm() == approx(P.ARM_TIP_CLEAR, abs=0.1)
+    assert finray_fit.tip_clearance_mm() == approx(P.ARM_TIP_CLEAR, abs=0.1)
+
+
+CREST_FACE_MM = 1.0        # spec F6: each finger box's inner face lies within this of its blades' ridge crests
+
+
+@needs_finray
+def test_finger_box_faces_lie_on_the_crests():
+    """Each finger's box in P.ARM_COLLISION (the gripper's third, the moving jaw's second) has its inner face, the one
+    toward the other finger, on the ridge crests (spec F6): along the finger's length (the crest line's span,
+    finray_fit.crest_line), every point of that face over each plate's mid-thickness lies within CREST_FACE_MM of the
+    plate's surface (sampled every 0.25 mm)."""
+    from cad import finray_fit
+    base, tip = finray_fit.crest_line()
+    tris = _tris("finray_blade")
+    for link, k in (("gripper", 2), ("moving_jaw_so101_v1", 1)):
+        _, half, centre, quat = P.ARM_COLLISION[link][k]
+        axes, centre = _rot(quat), np.array(centre)
+        plates = [m for m in finray_fit.so101_link(link).meshes if m.name == "finray_blade" and m.collision]
+        assert len(plates) == 2, link
+        for m in plates:
+            r, pos = _rot(m.quat), np.array(m.pos) * 1000
+            facing = -r[:, 0]                                  # the ridged side, toward the other finger
+            f = int(np.argmax(np.abs(axes.T @ facing)))
+            normal = axes[:, f] * np.sign(axes[:, f] @ facing)
+            ends = [r @ e + pos for e in (base, tip)]          # the crest line, at the plate's mid-thickness
+            ends = [e + (half[f] - (e - centre) @ normal) * normal for e in ends]      # onto the face
+            n = int(np.ceil(np.linalg.norm(ends[1] - ends[0]) / 0.25)) + 1
+            placed = tris @ r.T + pos
+            worst = max(float(np.linalg.norm(finray_fit._point_tri(np.broadcast_to(p, (len(placed), 3)), placed) - p,
+                                             axis=1).min())
+                        for p in np.linspace(ends[0], ends[1], n))
+            assert worst <= CREST_FACE_MM, (
+                f"P.ARM_COLLISION[{link!r}][{k}]'s inner face stands {worst:.2f} mm off the plate at {pos.round(2)}'s "
+                f"ridge crests: rerun finray_fit.fit_collision()")
 
 
 @needs_finray

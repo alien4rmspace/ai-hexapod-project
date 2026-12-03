@@ -56,7 +56,7 @@ IK_LEAN_DEG = 20.0         # solve_ik(down=True) aims the approach axis this far
                            # under that servo's sustained 0.97. With the STS3250 (2.45 sustained) straight down would
                            # pass; the lean stays so the pick's poses and its script don't change (spec S1)
 IK_DOWN_WEIGHT = 0.05      # m per unit of the approach axis' error from that aim: about 50 mm per radian
-IK_ROLL_WEIGHT = 0.01      # m per rad of the wrist roll from its start: the roll only swings the tool point's 6.9 mm
+IK_ROLL_WEIGHT = 0.01      # m per rad of the wrist roll from its start: the roll only swings the tool point's 13.8 mm
                            # offset from its axis (the pan can do the same), so it would drift; this holds it
 IK_DAMPING = 1e-3          # m: the damping's lambda, in the residual's units
 IK_MAX_STEP = 0.1          # rad: the most any joint moves in one step

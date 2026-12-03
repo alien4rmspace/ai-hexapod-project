@@ -538,6 +538,8 @@ def jaw_gaps_mm(deg: float, depth: float) -> tuple[float, float]:
 # --- the collision boxes (spec F6) ---
 
 BOX_STEP_MM = 0.1         # a box's centre is rounded to this, its half sizes up to the multiple that still covers
+CREST_SINE = 1e-3         # crest_line: consecutive hull edges whose normals differ by less than this (the sine) are one
+                          # straight run
 
 
 def _box(points: np.ndarray, axes: np.ndarray) -> tuple:
@@ -568,15 +570,46 @@ def _link_points(link: str, mesh: str) -> list[tuple[np.ndarray, np.ndarray]]:
     return out
 
 
+@functools.cache
+def crest_line() -> tuple[np.ndarray, np.ndarray]:
+    """The plate's ridge-crest line in its own frame (mm), its two ends (x, 0, z), base end first: the supporting line
+    of its profile (its vertices seen along its thickness, local y) on its ridged side, which faces the other finger
+    (local -x, FACING): the longest straight run of the profile's convex hull whose outward normal points to -x (its
+    consecutive edges' normals within CREST_SINE). The crests touch it; every other point of the plate lies behind it."""
+    from scipy.spatial import ConvexHull
+    t, _, _, _ = _mesh(PLATE)
+    profile = np.unique(t.reshape(-1, 3)[:, [0, 2]], axis=0)
+    ring = profile[ConvexHull(profile).vertices]                 # counter-clockwise
+    edge = np.roll(ring, -1, axis=0) - ring
+    length = np.linalg.norm(edge, axis=1)
+    normal = np.c_[edge[:, 1], -edge[:, 0]] / length[:, None]     # outward
+    before = np.roll(normal, 1, axis=0)
+    turn = np.abs(normal[:, 0] * before[:, 1] - normal[:, 1] * before[:, 0]) >= CREST_SINE   # edge k starts a run
+    if not turn.any():
+        raise ValueError("the plate's profile hull has no corners")
+    first = int(np.argmax(turn))
+    runs, start = [], first
+    for k in range(first + 1, first + len(ring) + 1):
+        if turn[k % len(ring)]:
+            runs.append((start, k))
+            start = k
+    side = [(sum(length[j % len(ring)] for j in range(a, b)), a, b) for a, b in runs if normal[a % len(ring), 0] < 0]
+    _, a, b = max(side)
+    ends = sorted((ring[a % len(ring)], ring[b % len(ring)]), key=lambda e: e[1])
+    return tuple(np.array([e[0], 0.0, e[1]]) for e in ends)
+
+
 def _finger(link: str) -> tuple[np.ndarray, np.ndarray]:
     """The link's finger: its two plates' vertices (n, 3; the link's frame, mm) and its box's axes (fit_collision's;
-    3x3, as columns): the plate's local z (its length, base to tip), its local y (the thickness) and their cross
-    product."""
+    3x3, as columns): the ridge-crest line's direction, base to tip (crest_line, placed), the plate's local y (the
+    thickness) and their cross product."""
     plates = _link_points(link, PLATE)
     if len(plates) != 2 or not np.allclose(plates[0][1], plates[1][1]):
         raise ValueError(f"{link}: want two plates of one orientation, found {len(plates)}")
     r = plates[0][1]
-    return np.vstack([v for v, _ in plates]), np.column_stack([r[:, 2], r[:, 1], np.cross(r[:, 2], r[:, 1])])
+    base, tip = crest_line()
+    along = r @ ((tip - base) / np.linalg.norm(tip - base))
+    return np.vstack([v for v, _ in plates]), np.column_stack([along, r[:, 1], np.cross(along, r[:, 1])])
 
 
 def fit_collision() -> dict[str, tuple[tuple, ...]]:
@@ -584,11 +617,10 @@ def fit_collision() -> dict[str, tuple[tuple, ...]]:
     - gripper: the STS3215's box as it is (the stock fit), then the fixed jaw's root, its mesh's bounding box square to
       the link, then the fixed finger;
     - moving_jaw_so101_v1: the moving jaw's root (square), then its finger.
-    A finger is one box over both its plates (_finger): its axes are the plate's local z (its length), the thickness
-    axis (local y) and their cross product, and its extent is the plates' bounding box in that frame. Its inner face
-    is the plates' furthest extent toward the other finger. The ridged edge leans about 7.5 deg off local z, away from
-    the other finger toward the tip, so that face meets the ridge crests only at the finger's base and stands off them
-    further out (about 6 mm at FINRAY_GRIP_DEPTH from the tip, the tool point's depth)."""
+    A finger is one box over both its plates, turned to lie along their ridged faces (spec F6; _finger): its axes are
+    the ridge-crest line's direction (crest_line: 7.5 deg off the plate's local z, leaning away from the other finger
+    toward the tip), the thickness axis (local y) and their cross product, and its extent is the plates' bounding box
+    in that frame, so its inner face is the crests' supporting plane."""
     from cad import params as P
     out = {}
     for link, jaw, head in (("gripper", "finray_fixed_jaw", P.ARM_COLLISION["gripper"][:1]),
@@ -629,22 +661,24 @@ def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
     return tuple(float(c) + 0.0 for c in np.linalg.solve(rows, want))
 
 
-def fixed_tip_clearance_mm() -> float:
-    """How far the fixed finger clears the ground at the pick, mm (spec F4: P.ARM_TIP_CLEAR): its two plates' lowest
-    vertex over every cad.arm.pick_poses() pose, above the ground at the walk stance (z = -WALK_HEIGHT, torso frame).
-    With the current params: the pick poses' cache and hexapod.arm's (its tool site's among them) are cleared first, so
-    a changed P.FINRAY_TOOL_POS moves the poses. ValueError if a pose's IK isn't ok."""
+def tip_clearance_mm() -> float:
+    """How far the lower fingertip clears the ground at the pick, mm (spec F4: P.ARM_TIP_CLEAR): the lowest vertex of
+    both fingers' plates over every cad.arm.pick_poses() pose, at the pose's own gripper angle (0, grasp_ik's), above
+    the ground at the walk stance (z = -WALK_HEIGHT, torso frame). With the current params: the pick poses' cache and
+    hexapod.arm's (its tool site's among them) are cleared first, so a changed P.FINRAY_TOOL_POS moves the poses.
+    ValueError if a pose's IK isn't ok."""
     from cad import arm
     from cad import params as P
     from hexapod import arm as shared
     for cached in (arm._pick_poses, shared._site, shared._chain, shared._subtrees):
         cached.cache_clear()
-    pts = _finger(FIXED)[0] / 1000                  # m, the gripper body's frame
+    plates = {link: _finger(link)[0] / 1000 for link in (FIXED, MOVING)}       # m, each link's frame
     low = math.inf
     for target, ik in arm.pick_poses():
         if not ik.ok:
             raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm: error {ik.error * 1000:.2f} mm, "
                              f"tilt {ik.tilt_deg:.1f} deg")
-        t = shared.link_transforms(ik.q)[FIXED]
-        low = min(low, float((pts @ t[2, :3]).min() + t[2, 3]))
+        frames = shared.link_transforms(ik.q)
+        for link, pts in plates.items():
+            low = min(low, float((pts @ frames[link][2, :3]).min() + frames[link][2, 3]))
     return low * 1000 + P.WALK_HEIGHT
