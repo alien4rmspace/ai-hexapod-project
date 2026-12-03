@@ -53,7 +53,7 @@ import argparse
 import functools
 import math
 from pathlib import Path
-from typing import Sequence
+from typing import NamedTuple, Sequence
 
 import numpy as np
 from build123d import Align, Box, Cylinder, Face, Kind, Location, Part, Shape, Vector, Wire, extrude, offset
@@ -78,6 +78,7 @@ _FRAME_TOL = 1e-6  # mm (and unit-vector length): frames that should coincide (n
 _REACH = 100.0      # mm: a check box's reach past the parts it checks (not a part dimension)
 _PLUG_RISE, _PLUG_STEP = 30, 2   # mm: a lead's plug is fed up through the top plate this far, this much at a time
 _LOOP_STEP_DEG = 5.0  # the coxa lead's loop is checked at every this many deg of yaw (not a part dimension)
+_WALL_SAMPLE_PAST = 1.0  # mm: a wall's thickness is sampled this far past its faces (not a part dimension)
 
 
 # --- frames and heights ---
@@ -113,6 +114,26 @@ def top_z() -> tuple[float, float]:
 def spacer_locations() -> list[Location]:
     """Each spacer wall's frame (BODY_SPACERS): its centre, its columns along x."""
     return [Location((x, y, 0.0)) for x, y in P.BODY_SPACERS]
+
+
+class WallLine(NamedTuple):
+    """A wall between the plates, for the body's shell model (cad.body_stiffness): its mid-line in plan from a to b,
+    the half-width to sample its thickness across, and the body_solids() label of the solid that holds it."""
+    name: str
+    a: tuple[float, float]
+    b: tuple[float, float]
+    half: float
+    label: str
+
+
+def wall_lines() -> list[WallLine]:
+    """The walls between the plates: each spacer wall (BODY_SPACERS) end to end along its columns at its y, sampled
+    _WALL_SAMPLE_PAST past its columns' faces."""
+    from cad.parts import body_spacer                                  # it imports this module
+    bx, by = P.BODY_SPACER_BOSS
+    c0, c1 = body_spacer.columns()
+    return [WallLine(f"body_spacer_{i}", (x + c0 - bx / 2, y), (x + c1 + bx / 2, y), by / 2 + _WALL_SAMPLE_PAST,
+                     f"body_spacer_{i}") for i, (x, y) in enumerate(P.BODY_SPACERS)]
 
 
 # --- plan view: the plates' outline and the legs' sweeps ---
