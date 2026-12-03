@@ -467,6 +467,15 @@ def test_mesh_distance_on_known_shapes():
     a = np.array([[(0, 0, 0), (2, 0, 0), (0, 2, 0)]], dtype=float)
     b = np.array([[(0.5, 0.5, -1), (0.5, 0.5, 1), (1.5, 1.5, 1)]], dtype=float)     # stands through a
     assert finray_fit.mesh_distance(a, b) == 0.0
+    # only the facet maths decides these: the corners and centroids (the kd-tree's bound) are 5.1 apart
+    skew_a = np.array([[(-5, 0, 0), (5, 0, 0), (5, 0.1, 0)]], dtype=float)
+    skew_b = np.array([[(0, -5, 1), (0, 5, 1), (0, 5, 1.1)]], dtype=float)         # edge to edge: 1.0
+    assert finray_fit.mesh_distance(skew_a, skew_b) == pytest.approx(1.0)
+    # a facet with a repeated vertex (a zero-length edge) is not allowed to drop the rest
+    flat = np.array([[(0, 0, 0), (2, 0, 0), (0, 2, 0)]], dtype=float)
+    hover = np.array([[(0, 0, 1), (2, 0, 1), (0, 2, 1)], [(0.2, 0.2, 1.5), (0.2, 0.2, 1.5), (0.5, 0.2, 1.5)]])
+    assert finray_fit.mesh_distance(flat, hover) == pytest.approx(1.0)
+    assert finray_fit.mesh_distance(flat, hover[::-1]) == pytest.approx(1.0)
     # a mesh wholly inside another is not 0: the surfaces' distance (here 0.75 mm: the small cube centred in the big)
     big = _cube(0.0) * 2.0
     small = _cube(0.0) * 0.5 + 0.75

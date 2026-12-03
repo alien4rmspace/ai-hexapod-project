@@ -255,6 +255,7 @@ def plate_poses() -> dict[str, tuple[tuple[tuple[float, float, float], tuple[flo
 
 RANGE_STEP_DEG = 0.1      # the closed end is found, and rounded up into the clear side, to this
 OPEN_DEG = 100.0          # the open end, unless the moving jaw meets the gripper link's solids before it
+HORN_SEAT_MM = 11.0       # the moving jaw's facets nearer than this to the hinge axis sit on the STS3215's horn
 SLAB_HALF_MM = 1.0        # jaw_gaps_mm measures within this of the depth, either side, along the approach axis
 SEARCH_DEG = (-30.0, 30.0)    # the closed end is looked for between: touching at the first, clear at the second
 MOVING, FIXED = "moving_jaw_so101_v1", "gripper"
@@ -285,7 +286,11 @@ def _mesh_of(solid, at=None) -> np.ndarray:
         v, t = solid.tessellate(0.05)
         v = np.array([(p.X, p.Y, p.Z) for p in v], dtype=float)
         _MESHES[id(solid)] = (solid, v[np.array(t)])        # the solid kept, so its id isn't reused
-    tris = _MESHES[id(solid)][1]
+    return _apply(_MESHES[id(solid)][1], at)
+
+
+def _apply(tris: np.ndarray, at) -> np.ndarray:
+    """Triangles (n, 3, 3) moved by the Location `at` (None: not moved)."""
     if at is None:
         return tris
     o = at.position
@@ -328,12 +333,16 @@ def _seg_seg(p1, q1, p2, q2) -> np.ndarray:
     dot = lambda x, y: (x * y).sum(axis=1)
     a, e, f = dot(d1, d1), dot(d2, d2), dot(d2, r)
     c, b = dot(d1, r), dot(d1, d2)
+    eps = 1e-12
     with np.errstate(all="ignore"):
         den = a * e - b * b
-        s = np.where(den > 1e-12, np.clip((b * f - c * e) / den, 0, 1), 0.0)
+        s = np.where(den > eps, np.clip((b * f - c * e) / den, 0, 1), 0.0)
         t = (b * s + f) / e
         s = np.where(t < 0, np.clip(-c / a, 0, 1), np.where(t > 1, np.clip((b - c) / a, 0, 1), s))
         t = np.clip(t, 0, 1)
+        # a zero-length segment (a repeated vertex): Ericson's degenerate branches
+        s = np.where(a <= eps, 0.0, np.where(e <= eps, np.clip(-c / a, 0, 1), s))
+        t = np.where(e <= eps, 0.0, np.where(a <= eps, np.clip(f / e, 0, 1), t))
     return np.linalg.norm((p1 + d1 * s[:, None]) - (p2 + d2 * t[:, None]), axis=1)
 
 
@@ -359,7 +368,8 @@ def _tri_distance(ta: np.ndarray, tb: np.ndarray) -> np.ndarray:
     best = np.full(len(ta), np.inf)
     for i in range(3):
         for x, y in ((ta, tb), (tb, ta)):
-            best = np.minimum(best, np.linalg.norm(x[:, i] - _point_tri(x[:, i], y), axis=1))
+            d = np.linalg.norm(x[:, i] - _point_tri(x[:, i], y), axis=1)
+            best = np.minimum(best, np.where(np.isnan(d), np.inf, d))       # a zero-area facet has no interior: its edges decide
     for i in range(3):
         for j in range(3):
             best = np.minimum(best, _seg_seg(ta[:, i], ta[:, (i + 1) % 3], tb[:, j], tb[:, (j + 1) % 3]))
@@ -387,7 +397,10 @@ def mesh_distance(a: np.ndarray, b: np.ndarray) -> float:
         near = ((lo_a[chunk, None] <= hi_b[None, ib] + best) & (hi_a[chunk, None] >= lo_b[None, ib] - best)).all(2)
         r, c = np.nonzero(near)
         if len(r):
-            best = min(best, float(_tri_distance(a[chunk[r]], b[ib[c]]).min()))
+            d = _tri_distance(a[chunk[r]], b[ib[c]])
+            if np.isnan(d).any():
+                raise ValueError("mesh_distance: a facet pair's distance came out NaN")
+            best = min(best, float(d.min()))
     return best
 
 
@@ -407,13 +420,19 @@ def plate_gap_mm(deg: float) -> float:
 
 def moving_jaw_clash(deg: float) -> bool:
     """The moving jaw or its plates touch a solid of the gripper link (the STS3215, fixed jaw, plates) at deg. The jaw
-    sits on the STS3215's horn, and touches it at every angle: that pair is left out."""
+    is bolted on the STS3215's horn: its facets within HORN_SEAT_MM of the hinge axis (the z axis of its link frame)
+    stay against the horn at every angle and are left out of the jaw-to-STS3215 pair; the rest of the jaw is not."""
     solids, _ = _parts()
     locs = _placed(deg)
     for ml, ms in solids[MOVING]:
-        near = [(s, locs[FIXED]) for gl, s in solids[FIXED] if not (ml == "finray_moving_jaw" and gl.startswith("sts3215"))]
-        if _min_distance([(ms, locs[MOVING])], near) == 0.0:
-            return True
+        tris = _mesh_of(ms)
+        seat = ml == "finray_moving_jaw"
+        if seat:
+            radius = np.linalg.norm(tris[:, :, :2], axis=2).min(axis=1)
+        for gl, gs in solids[FIXED]:
+            mine = tris[radius >= HORN_SEAT_MM] if seat and gl.startswith("sts3215") else tris
+            if len(mine) and mesh_distance(_apply(mine, locs[MOVING]), _mesh_of(gs, locs[FIXED])) == 0.0:
+                return True
     return False
 
 
@@ -422,7 +441,7 @@ def gripper_range_deg() -> tuple[float, float]:
 
     Closed: the angle where the moving jaw's plates first touch the fixed jaw's, bisected on the RANGE_STEP_DEG grid, the
     first angle on the clear side. Open: OPEN_DEG, unless the moving jaw or its plates touch the gripper link's solids
-    by then: then the last clear whole degree below it."""
+    at a whole degree from 0 to OPEN_DEG: then the last clear whole degree before the first clash."""
     lo, hi = SEARCH_DEG
     k_touch, k_clear = round(lo / RANGE_STEP_DEG), round(hi / RANGE_STEP_DEG)
     if plate_gap_mm(k_touch * RANGE_STEP_DEG) > 0 or plate_gap_mm(k_clear * RANGE_STEP_DEG) == 0:
@@ -435,15 +454,10 @@ def gripper_range_deg() -> tuple[float, float]:
             k_clear = mid
     closed = round(k_clear * RANGE_STEP_DEG, 1)
     open_ = OPEN_DEG
-    if moving_jaw_clash(open_):
-        a, b = math.ceil(closed), int(OPEN_DEG)      # a is clear (above the closed end), b clashes
-        while b - a > 1:
-            mid = (a + b) // 2
-            if moving_jaw_clash(mid):
-                b = mid
-            else:
-                a = mid
-        open_ = float(a)
+    for whole in range(0, int(OPEN_DEG) + 1):        # whole degrees up from 0 (not assumed monotonic): the first clash
+        if moving_jaw_clash(float(whole)):
+            open_ = float(whole - 1)
+            break
     return closed, open_
 
 
