@@ -144,12 +144,18 @@ def _used_in(per_part: Mapping[str, int]) -> str:
     return ", ".join(f"{name} {k}" for name, k in per_part.items() if k)
 
 
+def arm_servo_parts() -> Counter[str]:
+    """The arm's servos the CAD doesn't place, by VENDOR key: the shoulder lift (P.ARM_LIFT_SERVO) and the elbow, wrist
+    flex, wrist roll and gripper (STS3215). The pan servo is placed, in `arm_base`, and counted with the placed ones."""
+    return Counter({P.ARM_LIFT_SERVO: 1}) + Counter({"sts3215": 4})
+
+
 def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     """The README's BOM block: the printed parts (count, material, print settings, print-pose size, mass each, STEP),
     the M3 screws by length and the nuts with the parts they go in (the arm mount's nuts and the arm base's collar
     bolts on a line of their own), the 623 bearings (bearing_seats), the bought parts as the robot places them
-    (cad.assembly.robot; a count that includes the arm's pan servo says so: the SO-101 kit brings the arm's servos)
-    and the SO-101 kit (its links' official mass, so101_status)."""
+    (cad.assembly.robot) plus the arm's other five servos (arm_servo_parts), which are bought as 12 V parts, and the
+    SO-101 arm's printed links (their official mass with the shoulder lift's STS3250 added, so101_status)."""
     lines = ["<!-- Written by `python -m cad.build` from the CAD: edits between the BOM markers are overwritten. -->",
              "", "### Printed parts", "",
              "Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies.", "",
@@ -193,10 +199,16 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     status = vendor_status()
     links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) / mass_report.KG_PER_G
 
+    unplaced = arm_servo_parts()
+    in_arm = {name: pan[name] + unplaced[name] for name in P.VENDOR}
+    arm_joints = {"sts3215": "shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper",
+                  P.ARM_LIFT_SERVO: "shoulder_lift"}
+
     def count(name: str) -> str:
-        k = placed[name]
-        return (f"{k} ({k - pan[name]} + the arm's pan servo, in `arm_base`; the SO-101 kit supplies all six of the "
-                f"arm's servos)" if pan[name] else f"{k}")
+        k = placed[name] + unplaced[name]
+        if not in_arm[name]:
+            return f"{k}"
+        return f"{k} ({k - in_arm[name]} in the legs; {in_arm[name]} in the arm: {arm_joints[name]})"
     lines += ["### Bought parts", "",
               "Counted as the CAD places them. *Model* is what this build used: a vendor STEP, or the datasheet box "
               "that stands in until it arrives (`cad/vendor/MANIFEST.md`).", "",
@@ -204,8 +216,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     lines += [f"| {name} | {count(name)} | {spec.mass_g:g} | {status[name]} | {spec.source} |"
               for name, spec in P.VENDOR.items()]
     lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
-              f"the SO-101 follower arm kit; the mass is its links' (official inertials), its stock base unused "
-              f"(`arm_base` replaces it) |"]
+              f"the SO-101 follower arm's printed links; the mass is its links' (official inertials, the shoulder lift's "
+              f"STS3250 added), its servos counted above; its stock base unused (`arm_base` replaces it) |"]
     return "\n".join(lines) + "\n"
 
 

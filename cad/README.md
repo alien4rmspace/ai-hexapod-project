@@ -96,8 +96,11 @@ ignored for the box; the build warns, naming the file.
   below: the legs 5 walls and 40 % infill, the frame parts 3 walls and 20 %, the feet 3 walls and 15 %. The mass
   model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
 - **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG at the frame settings. The base prints on its
-  flange, the collar on its underside. The rest of the SO-101 is printed or bought as its kit, but not its stock
-  base.
+  flange, the collar on its underside. The rest of the SO-101 is printed and bought as its own guide says (the arm's servos are
+  bought as 12 V parts: 5 × STS3215-C018 and 1 × STS3250 on the shoulder lift), but not its stock base. The pan
+  servo is held by crush ribs: small ribs in the tower and collar stand `FIT_CRUSH` (0.2 mm a side) proud of the
+  servo's outline, and the servo crushes them as it goes in. Print the
+  collar first and try it on the servo: the right crush depends on your printer.
 - **No supports.** Every part is posed to print without supports. Holes lying along the bed, 6 mm and up, have a
   teardrop roof. What is left is bridges and short overhangs; the longest bridge is the coxa bracket's, about
   26 mm across its servo pocket.
@@ -136,7 +139,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | deck | 1 | PETG | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 56.2 | `deck_x1.step` |
 | lidar_mast | 1 | PETG | 3 walls, 20% infill | 73.0 x 44.0 x 45.7 | 31.5 | `lidar_mast_x1.step` |
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
-| arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.8 | `arm_base_collar_x1.step` |
+| arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.9 | `arm_base_collar_x1.step` |
 
 Filament for one robot, from the mass model: 2232 g of PETG, 35 g of TPU (add some for brims and purging).
 
@@ -168,8 +171,8 @@ Counted as the CAD places them. *Model* is what this build used: a vendor STEP, 
 
 | Part | Count | Mass each (g) | Model | Numbers from |
 |---|---|---|---|---|
-| sts3215 | 13 (12 + the arm's pan servo, in `arm_base`; the SO-101 kit supplies all six of the arm's servos) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
-| sts3250 | 6 | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
+| sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
+| sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
 | d500 | 1 | 45 | datasheet box: ldrobot_d500.step isn't in cad/vendor/ | vendor (Waveshare D500 wiki); STEP pending |
 | battery | 1 | 690 | datasheet box: no STEP | brief |
 | jetson | 1 | 175 | datasheet box: jetson_orin_nano_devkit.step isn't in cad/vendor/ | estimate until the NVIDIA STEP and NVIDIA's mass figure |
@@ -181,13 +184,14 @@ Counted as the CAD places them. *Model* is what this build used: a vendor STEP, 
 | kill_switch | 1 | 20 | datasheet box: no STEP | estimate |
 | fuse | 1 | 10 | datasheet box: no STEP | estimate |
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
-| so101 | 1 | 485 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm kit; the mass is its links' (official inertials), its stock base unused (`arm_base` replaces it) |
+| so101 | 1 | 505 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links; the mass is its links' (official inertials, the shoulder lift's STS3250 added), its servos counted above; its stock base unused (`arm_base` replaces it) |
 <!-- BOM:END -->
 
-The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm, bought as its
-kit and built as its own guide says, less its stock base: `arm_base` and `arm_base_collar` replace it. The kit brings
-the arm's six STS3215s, so the 13th STS3215 above, the arm's pan servo, is one of them; it also brings the arm's own
-screws and leads. The arm's servo adapter, a second Waveshare board in the room the deck keeps for it over the first,
+The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links, built
+as its own guide says, less its stock base: `arm_base` and `arm_base_collar` replace it. Its servos are counted in the
+rows above, bought as 12 V parts: the STS3215 count has the 12 in the legs and 5 in the arm (the pan servo in
+`arm_base`, then the elbow, wrist flex, wrist roll and gripper), and the STS3250 count has the 6 in the legs and the
+arm's shoulder lift. The arm's own screws and leads come with its servos. The arm's servo adapter, a second Waveshare board in the room the deck keeps for it over the first,
 isn't counted yet (see [Electronics](#electronics)).
 
 ## Assembly
@@ -317,7 +321,8 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 
 ### The SO-101
 
-Build the arm from its kit as TheRobotStudio's guide says, all but its stock base (`Base_SO101` and
+Build the arm as TheRobotStudio's guide says, with the servos bought as 12 V parts (5 × STS3215-C018 and 1 ×
+STS3250 on the shoulder lift), all but its stock base (`Base_SO101` and
 `Base_motor_holder_SO101`): `arm_base` and `arm_base_collar` take their place and hold its pan servo, the arm's
 `shoulder_pan` STS3215.
 
@@ -327,15 +332,16 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
 
 1. **Pan servo into the base.** Plug the arm's bus lead (from the second servo adapter) into either of the pan
    servo's connectors, on its underside, and lay the lead into the slot along the middle of `arm_base`'s tower, out
-   of its rear face. Stand the servo on the tower, output shaft up and its far end to the rear, so it closes the
-   slot's top. Fit its two far-end bottom case screws (supplied) up through the flange's underside into its case:
-   their heads sit in counterbores under the seat. These hold the servo; the collar keeps its output end from
-   rocking. The other connector takes the stock arm's lead up to `shoulder_lift`.
+   of its rear face. Press the servo into the tower by hand, output shaft up and its far end to the rear, keeping it
+   square: the tower's ribs drag on its housing, and it closes the slot's top. Fit its two far-end bottom case screws
+   (supplied) up through the flange's underside into its case: their heads sit in counterbores under the seat. The
+   ribs and these screws hold the servo; the collar's ribs keep its output end from rocking. The other connector takes the stock arm's lead up to `shoulder_lift`.
 2. **Collar.** Slide `arm_base`'s two nuts into the slots in its side walls from the channels in its rear face.
-   Lower `arm_base_collar` over the servo's output end and fit its two M3 × 35 through-bolts down the side walls into
-   the nuts. After the first print, rock the pan servo in the base and collar by hand. The collar's pocket has
-   0.5 mm a side of play (`SERVO_CLEAR`), which is about 5 mm at the gripper (spec D2). If the servo moves, shim it
-   or reprint the collar tighter.
+   Press `arm_base_collar` down over the servo's output end (its ribs drag too) and fit its two M3 × 35
+   through-bolts down the side walls into the nuts. Then rock the pan servo in the base and collar by hand: it
+   should not move. Without the ribs the collar's pocket would leave 0.5 mm a side of play (`SERVO_CLEAR`), about
+   5 mm at the gripper (spec D2). If a rib is too tight to press in, scrape it with a blade. If the servo still
+   rocks, reprint with `FIT_CRUSH` + 0.1 mm.
 3. **Base onto the pad.** Set the base on the arm pad and fit four M3 × 12 down through the flange's counterbores
    into the pad's nuts under the top plate. Run the lead from the base's rear face back to the second servo adapter
    on the deck. Keep it rearward, in the slot: the shoulder's sweep was checked against the lead on that route
@@ -393,9 +399,9 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
   stock arm's leads chain the rest. How many ports that board has is unverified too. The second adapter isn't in the
   BOM or the masses yet.
 - **The arm's power:** the same 12 V servo rail as the legs (spec D3). The sim and the checks model all six arm
-  servos as the legs' 12 V STS3215, and every arm torque figure here assumes it. If your kit's servos are the
-  7.4 V STS3215, they give about 2/3 of that torque and need a 7.4 V rail of their own: don't put them on the 12 V
-  one. With them, the stow's holding margin and the 150 g pick under [The arm](#the-arm) no longer hold.
+  servos as 12 V parts (the legs' STS3215 and, on the shoulder lift, an STS3250), and every arm torque figure
+  here assumes it. Buy them as 12 V parts: 5 × STS3215-C018 and 1 × STS3250. A 7.4 V STS3215 gives about 2/3 of
+  that torque and needs a 7.4 V rail of its own: don't put one on the 12 V rail. With them, the stow's holding margin and the 150 g pick under [The arm](#the-arm) no longer hold.
 - **Power:** the XT60 unplugs from below the robot; the fuse sits beside it on the floor; the kill switch is at the
   rear, on the deck's back edge.
 - The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre; the lidar's lead runs
@@ -465,6 +471,8 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 - **R20:** about 1.25 mm in the horn cheek between the centre-screw hole and the horn screws' counterbores
   (squeezed under the screw heads).
 - **R24:** the nut slots' faces are 2.1 mm: the brief's 2 mm rule round nuts, not the 3 mm minimum.
+- **G1:** the pan servo's crush ribs are `CRUSH_RIB_W` (1.0 mm) wide. They are small on purpose: the servo crushes
+  them by `FIT_CRUSH`.
 
 ## Assumptions
 
@@ -491,8 +499,11 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 - **Buck converters:** no part chosen; their boxes are envelopes.
 - **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): they decide whether the
   pan's ±104° holds with its leads plugged in. Check by hand before powering ([The SO-101](#the-so-101)).
-- **The arm's servos:** modelled as the legs' 12 V STS3215 (spec D3); see [Electronics](#electronics) for the
-  7.4 V kit servos.
+- **The arm's servos:** modelled as 12 V parts, 5 × STS3215-C018 and 1 × STS3250 on the shoulder lift (spec D3);
+  see [Electronics](#electronics) for the 7.4 V servos.
+- **The STS3250's housing, horn and rear shaft** are taken equal to the STS3215's. Caliper them before printing the
+  motor holder and the upper arm.
+- **`FIT_CRUSH`** depends on the printer. Print the collar first and try it on the servo.
 - **Estimated masses** in `VENDOR`: the Jetson, ESP32, servo adapter, both bucks, BNO085, kill switch, fuse and
   XT60. The servo adapter's ports, the IMU's holes and the bus plug and lead sizes are estimates too.
 - **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths

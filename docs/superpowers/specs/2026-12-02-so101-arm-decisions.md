@@ -26,12 +26,12 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 
 ## 1. Read this first
 
-1. **Which servos come in your SO-101 kit decides whether the specs hold.** Everything here assumes the 12 V STS3215, the same model as the legs (D3). The 7.4 V kit servos give about two-thirds of the torque. With them, the shoulder could not hold 150 g at the pick zone's far edge (it needs 0.918 N·m against about 0.65 sustained), and the arm would need its own 7.4 V rail. Buy the 12 V kit, or tell me and I'll re-run the numbers for 7.4 V.
+1. **Which servos come in your SO-101 kit decides whether the specs hold.** Everything here assumes the 12 V STS3215, the same model as the legs (D3). The 7.4 V kit servos give about two-thirds of the torque. With them, the shoulder could not hold 150 g at the pick zone's far edge (it needs 0.918 N·m against about 0.65 sustained), and the arm would need its own 7.4 V rail. Buy the 12 V kit, or tell me and I'll re-run the numbers for 7.4 V. *Update:* the arm's servos are now bought as 12 V parts, not as a kit, and the shoulder lift is an STS3250 (see §5).
 2. **The `arm` branch also carries one battery-cap commit.** I branched `arm` from `7c9120f`, the first commit of your `feat/battery-cap` work, not from `main`. That branch has moved on since. If `arm` merges first, that early version of the battery caps lands on `main`, and merging `feat/battery-cap` afterwards conflicts in `cad/README.md` and `cad/checks.py`. The order is your call; the options are at the end of my summary message.
 3. **Before you print and power the arm:**
    - check that the pan turns to ±104° by hand with its lead plugged in;
    - dress the pan lead rearward into the base's slot;
-   - rock the pan servo in the printed base and collar, and shim it if it moves.
+   - rock the pan servo in the printed base and collar; its crush ribs should hold it (§5), and if it still moves, reprint with `FIT_CRUSH` + 0.1 mm (this replaces shimming it).
    The second Waveshare servo adapter for the arm's bus is not in the BOM yet.
 
 ---
@@ -112,3 +112,59 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 - **Minor review findings left as they are:** about 30, triaged by the final reviewer as fine to leave: wording, small duplications, file sizes, internal helpers. The few that could mislead a builder or a fresh clone were fixed in the last commit.
 - **Fixed in the last commit, found on a fresh copy of the repo without the downloaded vendor files:** 8 older body tests failed without `cad/vendor/STS3215_03a.step` instead of skipping. They failed the same way on `main`, so this predates the arm. They now skip, and every arm test skips or passes as it should. The build's arm checks fail with the "run python -m cad.vendor_fetch so101" message.
 - Still outstanding from before this work: the Jetson STEP, the D500 model (needs your yes), STS3250 measurements (R48 femur rework), the Feetech lead measurement, and the Waveshare adapter's port count.
+
+---
+
+## 5. Addendum: grip and STS3250 (branch `arm-grip-sts3250`)
+
+Design: `2026-12-02-arm-grip-and-sts3250-design.md`; plan: `../plans/2026-12-02-arm-grip-and-sts3250.md`. Written
+after the fact, from the build log; nothing here is merged or pushed.
+
+- **The turntable draft: not pursued.** `2026-12-02-arm-turntable-design.md` would have put the arm's weight on two
+  6808 bearings in a printed turntable and left the pan servo to turn it only. You kept the original two-part base
+  after a builder check found the coupling's problem: a single disc stiff enough in twist is about 1,000–2,000 N/mm
+  stiff sideways, so 0.2–0.5 mm of offset would push the shaft with 200–1,000 N. The fixes were two discs with a
+  floating spacer (8–12 mm taller) or a servo free to float in the base, and the height rise was about +22 to +32 mm.
+  The draft stays as a record.
+- **The crush ribs (G1).** The servo's fit in the base and collar had 0.5 mm a side of play (`SERVO_CLEAR`). Small
+  ribs now stand `FIT_CRUSH` (0.2 mm a side) proud of the pockets and the servo crushes them as it goes in. The shape
+  is `CRUSH_RIB_W` 1.0 mm, `CRUSH_RIB_H` 0.7 mm and `CRUSH_RIB_LEAD` 2.0 mm.
+  - Collar: 6 ribs, 18 mm long: 2 per side at servo x 0 and 15 mm, and 2 at the near (output) end, at y ±6 mm.
+  - Tower: 8 ribs, 7.1 mm long: 2 per side at servo x 29.5 and 32.5 mm, and 4 on the rear wall at y ±5 and ±9 mm,
+    beside the lead slot.
+  - All 14 ribs crush the servo's STEP at 1.000 of their designed volume. *Check on the real parts:* print the collar
+    first and try it on the servo, since the right crush depends on the printer. If a rib is too tight, scrape it; if
+    the servo still rocks, reprint with `FIT_CRUSH` + 0.1 mm.
+- **Tower ribs: a ruling.** The design said ribs of full height. The STS3215's housing has a chamfered bottom edge
+  (`ARM_PAN_BOTTOM_CHAMFER`, 1.5 mm), so full-height ribs crushed only 0.82 of their designed volume. The tower's
+  ribs now stop 1.5 mm above the seat. The far-end rib station moved from x 33.5 to 32.5 mm, because the housing's
+  corner starts to round at about x 33.2 mm.
+- **Rib stress: `PETG_YIELD_MPA`, not `PETG_STRENGTH_MPA`.** The design compared the ribs' bearing stress with
+  `PETG_STRENGTH_MPA` (14 MPa, the layer-bond strength). The ribs stand upright and are pushed sideways, along their
+  layers, so the plan compares with the printed in-layer yield, `PETG_YIELD_MPA` (47 MPa, same Prusament datasheet).
+  Against 14 MPa the tower's rear ribs and the collar's near-end ribs would fail; against 47 they pass. *Alternative:*
+  hold to 14 MPa and redesign the ribs larger. *Cost:* new geometry and a reprint.
+  - The worst pick tips the pan with (Mx, My) = (0.24, 1.09) N·m. At ×2 shock and dz 12.55 mm the stresses are: tower
+    rear 26.8 MPa, collar near end 18.4, tower sides 11.9 each, collar sides 4.1 each.
+  - Collar slip: 173.9 N against 250 N needed, from 2 M3 bolts × `M3_CLAMP_N` 500 N (an estimate) × `PETG_FRICTION`
+    0.25 (an estimate). This row is reported, not a hard check. If the collar slips on the real arm, the fix is a
+    locating step.
+- **The STS3250 on the shoulder lift.** Each arm joint now has its own servo spec (`hexapod.config.arm_servo(joint)`;
+  `ARM_LIFT_SERVO = "sts3250"`): the STS3250 has 4.90 N·m stall and holds 0.50 of it, 2.45 N·m sustained; the STS3215 has
+  2.94 N·m stall and holds 0.33 of it, 0.9702 N·m sustained (both at 12 V). The shoulder link
+  carries the STS3250's extra 19.5 g at the lift servo's centre (74.5 g against 55 g).
+- **Per-joint caps.** The arm's torque checks compare each joint with its own servo's sustained torque (2.45 N·m on
+  the shoulder lift, 0.9702 elsewhere). The stow cap is 25 % of each joint's own sustained torque. The heaviest item
+  the arm can hold is now set by the elbow flex, about 0.705 kg, no longer by the shoulder lift. The 150 g pick's
+  thinnest margin moved off the shoulder lift with it. The test `test_holding_150g_every_zone_point`'s guard against
+  a vacuous run went from 0.5 to 0.3, because the shoulder lift now carries about 0.37 of its larger limit.
+- **The stow: unchanged.** The stow search was re-run with the new caps and returned the same pose. `ARM_STOW_DEG`:
+  old `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`, new `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`.
+- **The BOM's servo counts.** The arm's servos are bought as 12 V parts, not as a kit. STS3215: 17 (12 in the legs;
+  5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper). STS3250: 7 (6 in the legs;
+  1 in the arm: shoulder_lift). The *so101* row is now the arm's printed links only, its mass the links' official
+  inertials with the STS3250's extra added. The CAD places only the pan servo; `cad.build.arm_servo_parts()` counts
+  the other five.
+- **Not verified:** the STS3250's housing, horn and rear shaft are taken equal to the STS3215's, so caliper them
+  before printing the motor holder and upper arm. `FIT_CRUSH` depends on the printer. The slip row's friction and
+  clamp force are estimates.
