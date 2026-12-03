@@ -144,7 +144,8 @@ def test_rib_shape():
     r = _test_rib()
     bb = crush_rib.solid(r).bounding_box()
     assert bb.size.X == pytest.approx(20.0) and bb.size.Y == pytest.approx(P.CRUSH_RIB_W)
-    assert bb.size.Z == pytest.approx(P.CRUSH_RIB_H) and P.CRUSH_RIB_H == pytest.approx(0.7)
+    assert bb.size.Z == pytest.approx(P.CRUSH_RIB_H)
+    assert P.CRUSH_RIB_H == pytest.approx(P.SERVO_CLEAR + P.FIT_CRUSH)    # FIT_CRUSH may be tuned (cad/README)
     assert crush_rib.solid(r).volume == pytest.approx(
         0.5 * P.CRUSH_RIB_W * P.CRUSH_RIB_H * (20.0 - P.CRUSH_RIB_LEAD / 2), rel=1e-6)
     full = 0.5 * P.CRUSH_RIB_W * P.FIT_CRUSH ** 2 / P.CRUSH_RIB_H       # the tip's section past SERVO_CLEAR
@@ -181,13 +182,15 @@ def test_rib_row_without_steps(monkeypatch):
 @needs_servo_step
 def test_pan_servo_measures():
     """The STS3215 STEP's values the base and the sweep use: the horns that turn with the shoulder (each within
-    ARM_PAN_TURN_R), the bottom cover the tower steps round, and the housing's far end and half-width."""
+    ARM_PAN_TURN_R), the bottom cover the tower steps round, the housing's far end and half-width, and its bottom
+    edge's chamfer, which the tower's crush ribs stop above (G1)."""
     under, idler_top, r = arm.pan_horn_faces()
     assert (under, idler_top) == pytest.approx((P.ARM_PAN_HORN_UNDER, P.ARM_PAN_IDLER_TOP), abs=1e-3)
     assert r <= P.ARM_PAN_TURN_R
     x1, depth = arm.pan_cover()
     assert (x1, depth) == pytest.approx((P.ARM_PAN_SEAT_X, P.ARM_PAN_COVER_DEPTH), abs=1e-3)
     assert arm.pan_housing_extent() == pytest.approx(P.ARM_PAN_HOUSING, abs=1e-3)
+    assert arm.pan_bottom_chamfer() == pytest.approx(P.ARM_PAN_BOTTOM_CHAMFER, abs=1e-3)
 
 
 @needs_steps

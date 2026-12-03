@@ -13,8 +13,8 @@ The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod'
 on the base body (`pan_servo_location`). cad.assembly.torso() carries the three. `link_solids` gives the links that
 turn (shoulder to the jaw); `stock_base` places the stock base's parts for the checks that measure against them.
 The base parts' crush ribs hold the pan servo (G1 of the 2026-12-02 grip and STS3250 design): `servo_fit_overlaps`
-and `rib_crush_problems` measure their fit on its STEP, and `grip_stresses` and `collar_slip` their load at the worst
-pick's tipping (`pan_tipping_moments`).
+and `rib_crush_problems` measure their fit on its STEP, `grip_stresses` and `collar_slip` their load at the worst
+pick's tipping (`pan_tipping_moments`), and `twist_stresses` at the pan servo's own stall twist (`pan_twist_couple`).
 
 The shoulder sweep (D2, hard: the row "arm shoulder sweep clears (D2)", `shoulder_sweep_report`): the shoulder link's
 solids (the STEPs of the bracket, the shoulder-lift STS3215 and its holder), turned about the pan axis every
@@ -49,7 +49,8 @@ held to the base (the shoulder sweep is). Joint angles are in degrees but where 
   `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
   the item's torques (`item_torques`, `held_torque`, `heaviest_item` at the zone's far corners, each joint against its own servo's sustained torque, at the tool point or
   the held item's centre, `held_item_point`) and the CoM's margin in the six feet's polygon (`pick_com_margin`).
-- The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from the official model.
+- The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from the official model,
+  with the STS3250's extra 19.5 g on the shoulder (so101.links, spec S1).
 """
 from __future__ import annotations
 
@@ -290,6 +291,24 @@ def pan_housing_extent() -> tuple[float, float]:
     return bb.max.X, max(-bb.min.Y, bb.max.Y)
 
 
+def pan_bottom_chamfer() -> float:
+    """Measured from the STS3215 STEP (servo frame): how far above the seat (the far end's underside, at the bottom
+    case holes' mouths) the housing's flat sides and far end start, so where it is full width (ARM_PAN_BOTTOM_CHAMFER:
+    below it the bottom edge is chamfered, and the tower's crush ribs stop there, G1)."""
+    far, half = pan_housing_extent()
+    seat = min(h[2] for h in P.STS3215_GEOM.case_holes)
+    starts = []
+    for f in vendor_parts.load("sts3215").solid.faces():
+        if f.geom_type != GeomType.PLANE:
+            continue
+        n, vs = f.normal_at(), f.vertices()
+        side = abs(abs(n.Y) - 1) < 1e-9 and all(abs(abs(v.Y) - half) < 1e-3 for v in vs)
+        end = abs(n.X - 1) < 1e-9 and all(abs(v.X - far) < 1e-3 for v in vs)
+        if side or end:
+            starts.append(min(v.Z for v in vs))
+    return max(starts) - seat
+
+
 def _pan_servo_solid(pan_z: float | None) -> Shape:
     """The pan STS3215 (its STEP) at pan_servo_location(pan_z)."""
     return vendor_parts.load("sts3215").solid.moved(pan_servo_location(pan_z))
@@ -406,10 +425,14 @@ def _mid_z(ribs: Sequence[Rib]) -> float:
 
 
 def _bearing_area(r: Rib) -> float:
-    """mm^2: a crush rib's face on the housing once crushed: its width at the housing's nominal face (CRUSH_RIB_W
-    tapering to its apex FIT_CRUSH past it) times the length it stands past that face (all but the part of its
-    lead-in under SERVO_CLEAR)."""
-    return P.CRUSH_RIB_W * P.FIT_CRUSH / P.CRUSH_RIB_H * (r.length - P.CRUSH_RIB_LEAD * P.SERVO_CLEAR / P.CRUSH_RIB_H)
+    """mm^2: a crush rib's face on the housing once crushed, its section on the housing's nominal face (SERVO_CLEAR off
+    its wall). Past the lead-in that section is CRUSH_RIB_W * FIT_CRUSH / CRUSH_RIB_H wide (the triangle FIT_CRUSH
+    under its apex). Over the lead-in the apex rises linearly off the wall, so it passes the face x0 = CRUSH_RIB_LEAD *
+    SERVO_CLEAR / CRUSH_RIB_H in, and at x the section is CRUSH_RIB_W * (1 - x0 / x) wide: that stretch adds its
+    integral, CRUSH_RIB_W * (lead - x0 - x0 ln(lead / x0)), not the full width."""
+    w, h, lead = P.CRUSH_RIB_W, P.CRUSH_RIB_H, P.CRUSH_RIB_LEAD
+    x0 = lead * P.SERVO_CLEAR / h                       # where the lead-in's apex passes the housing's face
+    return w * P.FIT_CRUSH / h * (r.length - lead) + w * (lead - x0 - x0 * math.log(lead / x0))
 
 
 def _grip_forces() -> tuple[float, float]:
@@ -429,6 +452,29 @@ def grip_stresses() -> dict[str, float]:
     pitch, roll = _grip_forces()
     return {g: (roll if g.split()[1] in ("+y", "-y") else pitch) / sum(map(_bearing_area, ribs))
             for g, ribs in _rib_groups().items()}
+
+
+def pan_twist_couple() -> tuple[float, float, float]:
+    """The pan servo's own twist about the pan axis on its crush ribs (G1: they hold it from twisting), as (N*m, mm,
+    N): the pan STS3215's stall torque (hexapod.config.arm_servo), whose reaction its case pushes into the housing;
+    the lever of the couple the side ribs hold it with, from the collar's side ribs' mean x to the tower's
+    (_rib_groups); and the side load on each side group, torque over that lever. Stall is the servo's ceiling, so no
+    SHOCK_FACTOR."""
+    from hexapod.config import arm_servo
+    groups = _rib_groups()
+    x = {part: float(np.mean([r.plane.origin.X for s in ("+y", "-y") for r in groups[f"{part} {s}"]]))
+         for part in ("collar", "tower")}
+    torque, lever = arm_servo("shoulder_pan").stall_torque, x["collar"] - x["tower"]
+    return torque, lever, torque * MM / lever
+
+
+def twist_stresses() -> dict[str, float]:
+    """MPa per side group of crush ribs (_rib_groups' +y and -y, the collar's and the tower's): the bearing stress on
+    their crushed faces (_bearing_area) with each taking the whole side load of the pan's stall twist
+    (pan_twist_couple). An upper bound: the end ribs and the case screws share that twist."""
+    force = pan_twist_couple()[2]
+    return {g: force / sum(map(_bearing_area, ribs)) for g, ribs in _rib_groups().items()
+            if g.split()[1] in ("+y", "-y")}
 
 
 def collar_slip() -> tuple[float, float]:
@@ -1182,7 +1228,8 @@ def pick_com_margin() -> tuple[float, np.ndarray]:
 
 def arm_inertial(q_deg: Sequence[float]):
     """The arm as one body at q_deg (torso frame, SI): its base from the geometry (cad.mass_report.arm_base_inertial)
-    and the SO-101's turning links from the official inertials, posed by hexapod.arm.link_transforms."""
+    and the SO-101's turning links (so101.links: the official model's, with the STS3250's extra 19.5 g on the
+    shoulder), posed by hexapod.arm.link_transforms."""
     from cad import mass_report
     from hexapod.cad_props import Inertial
     frames = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))

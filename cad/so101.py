@@ -1,5 +1,8 @@
 """The LeRobot SO-101 follower arm's official model (TheRobotStudio/SO-ARM100, Simulation/SO101/so101_new_calib.xml),
 parsed with the standard library only: the kinematic tree, joint ranges, link inertials, mesh placements and sites.
+`official_links()` is the XML as parsed; `links()` is the arm as fitted on the hexapod (spec S1 of the 2026-12-02 grip
+and STS3250 design): the official model's, with the STS3250's extra 19.5 g on the shoulder for its shoulder lift.
+Everything else reads `links()`.
 
 Units are the XML's: metres, radians, kilograms; quaternions are MuJoCo's (w, x, y, z); every position and
 orientation is in the parent body's frame. The XML is committed (cad/vendor/so101/); its meshes and the STEP files

@@ -155,7 +155,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     the M3 screws by length and the nuts with the parts they go in (the arm mount's nuts and the arm base's collar
     bolts on a line of their own), the 623 bearings (bearing_seats), the bought parts as the robot places them
     (cad.assembly.robot) plus the arm's other five servos (arm_servo_parts), which are bought as 12 V parts, and the
-    SO-101 arm's printed links (their official mass with the shoulder lift's STS3250 added, so101_status)."""
+    SO-101 arm's printed links (so101_status), whose mass is the links with their six servos (the official inertials,
+    the shoulder lift's STS3250 added), so a reader adding up the BOM is told not to count the servos twice."""
     lines = ["<!-- Written by `python -m cad.build` from the CAD: edits between the BOM markers are overwritten. -->",
              "", "### Printed parts", "",
              "Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies.", "",
@@ -210,14 +211,16 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
             return f"{k}"
         return f"{k} ({k - in_arm[name]} in the legs; {in_arm[name]} in the arm: {arm_joints[name]})"
     lines += ["### Bought parts", "",
-              "Counted as the CAD places them. *Model* is what this build used: a vendor STEP, or the datasheet box "
-              "that stands in until it arrives (`cad/vendor/MANIFEST.md`).", "",
+              "Counted as the CAD places them, plus the arm's five servos that it doesn't place (all but the pan "
+              "servo in `arm_base`). *Model* is what this build used: a vendor STEP, or the datasheet box that stands "
+              "in until it arrives (`cad/vendor/MANIFEST.md`).", "",
               "| Part | Count | Mass each (g) | Model | Numbers from |", "|---|---|---|---|---|"]
     lines += [f"| {name} | {count(name)} | {spec.mass_g:g} | {status[name]} | {spec.source} |"
               for name, spec in P.VENDOR.items()]
     lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
-              f"the SO-101 follower arm's printed links; the mass is its links' (official inertials, the shoulder lift's "
-              f"STS3250 added), its servos counted above; its stock base unused (`arm_base` replaces it) |"]
+              f"the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it). "
+              f"{links_g:.0f} g is the links with their six servos (official inertials, the STS3250 added): the servo "
+              f"rows above count them for buying; don't add their mass again |"]
     return "\n".join(lines) + "\n"
 
 

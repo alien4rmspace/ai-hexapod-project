@@ -9,9 +9,10 @@ from build123d import Align, Box, Compound, Location
 
 from cad import arm, arm_screen, assembly, checks, mass_report, so101
 from cad import params as P
+from cad.parts import crush_rib
 from hexapod import arm as harm
 from hexapod.cad_props import load_mass_properties
-from hexapod.config import arm_servos
+from hexapod.config import arm_servo, arm_servos
 
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
 
@@ -290,12 +291,38 @@ def test_pan_tipping_moments():
     assert 0.9 < math.hypot(mx, my) < 1.4 and my > mx > 0     # the pick zone is ahead: mostly pitch
 
 
+def test_bearing_area_is_the_crushed_face():
+    """A rib's bearing area is its section on the housing's nominal face (SERVO_CLEAR off its wall), lead-in and all:
+    over the lead-in that section narrows to nothing where the apex sinks under the face."""
+    for r in (arm._rib_groups()["tower rear"][0], arm._rib_groups()["collar +y"][0]):     # 7.1 and 18 mm long
+        face = crush_rib.solid(r) & r.plane.offset(P.SERVO_CLEAR)
+        assert arm._bearing_area(r) == pytest.approx(face.area, rel=1e-6), r.label
+
+
 def test_grip_stresses_within_the_in_layer_yield():
+    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows: the tower's rear ribs are the
+    worst at 28.1 MPa, and the collar takes 173.9 N sideways (the worst pick's pitch at 2x over the ribs' 12.55 mm)."""
     s = arm.grip_stresses()
     assert set(s) == {"collar near end", "collar +y", "collar -y", "tower rear", "tower +y", "tower -y"}
+    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(28.09, rel=0.02)
     assert max(s.values()) <= P.PETG_YIELD_MPA
     f, cap = arm.collar_slip()
+    assert f == pytest.approx(173.9, rel=0.02)
     assert cap == pytest.approx(2 * P.M3_CLAMP_N * P.PETG_FRICTION)
+
+
+def test_twist_stresses_at_the_pans_stall():
+    """The pan servo's own reaction at its stall, a couple between the collar's side ribs (mean servo x 7.5) and the
+    tower's (31), 23.5 mm apart: 125 N on each side group, worst on the tower's smaller ribs."""
+    torque, lever, force = arm.pan_twist_couple()
+    assert torque == pytest.approx(arm_servo("shoulder_pan").stall_torque)
+    assert lever == pytest.approx(sum(P.ARM_TOWER_RIB_X) / 2 - sum(P.ARM_COLLAR_RIB_X) / 2)
+    assert force == pytest.approx(torque * arm.MM / lever)
+    s = arm.twist_stresses()
+    assert set(s) == {"collar +y", "collar -y", "tower +y", "tower -y"}
+    assert s["tower +y"] == pytest.approx(s["tower -y"]) and s["tower +y"] > s["collar +y"]
+    assert s["tower +y"] == pytest.approx(40.4, rel=0.02)
+    assert max(s.values()) <= P.PETG_YIELD_MPA
 
 
 # --- the mass (D8) ---
@@ -384,3 +411,6 @@ def test_grip_rows():
     rows = {r.name: r for r in checks.arm_fit_rows()}
     assert rows[checks.ARM_GRIP_ROW].hard and rows[checks.ARM_GRIP_ROW].ok
     assert not rows[checks.ARM_SLIP_ROW].hard
+    twist = rows[checks.ARM_TWIST_ROW]
+    assert not twist.hard and twist.ok
+    assert f"{max(arm.twist_stresses().values()):.1f} MPa" in twist.value and "upper bound" in twist.value

@@ -91,7 +91,8 @@ class RobotConfig:
     payload_size: tuple[float, float, float] = (0.08, 0.08, 0.06)  # full length, width, height in m
 
     # The SO-101 arm (spec D7, D8): on its base on the arm pad, stowed; False gives the bare robot. Its mass is the
-    # CAD's arm base (ARM_BASE_EST_G in estimate mode) plus the official model's links.
+    # CAD's arm base (ARM_BASE_EST_G in estimate mode) plus the official model's links, with the STS3250's extra 19.5 g
+    # on the shoulder (so101.links, spec S1).
     arm: bool = True
     # An item for the arm to pick: a free box (ARM_ITEM_SIZE) resting on the ground with its centre at this (x, y) in
     # metres, world frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
@@ -134,7 +135,8 @@ class RobotConfig:
 
     def arm_mass(self) -> float:
         """The arm's mass, kg (0 without it): its base on the pad (the CAD's arm_base, or ARM_BASE_EST_G without one)
-        and the SO-101's links (the official inertials, the stock base left out: ours replaces it)."""
+        and the SO-101's links (the official inertials with the STS3250's extra 19.5 g on the shoulder, so101.links;
+        the stock base left out: ours replaces it)."""
         if not self.arm:
             return 0.0
         cad_base = self.mass_props.arm_base if self.mass_props is not None else None

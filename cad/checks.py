@@ -835,6 +835,7 @@ ARM_FIT_ROW = "servo fits: arm_base"
 ARM_RIB_ROW = "pan servo crush ribs (G1)"
 ARM_GRIP_ROW = "pan servo grip: rib stress at 2x the worst pick (G1)"
 ARM_SLIP_ROW = "pan servo grip: collar slip (G1)"
+ARM_TWIST_ROW = "pan servo grip: rib stress at the pan's stall twist (G1)"
 ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
 ARM_RANGE_ROW = "arm pan range (D2)"
 ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
@@ -912,8 +913,9 @@ def arm_fit_rows() -> list[CheckResult]:
     cad.arm.rib_crush_problems), and the base on the pad, the collar on the base (cad.arm.base_fit_problems). The first
     two need the STS3215 STEP, so without the arm's STEPs they fail naming them. The pan servo's grip (G1): hard, the
     ribs' bearing stress at SHOCK_FACTOR times the worst pick's tipping within PETG_YIELD_MPA (cad.arm.grip_stresses:
-    the ribs stand upright and are pushed along their layers); reported, the collar's side load against its bolts'
-    clamp friction (cad.arm.collar_slip, estimates)."""
+    the ribs stand upright and are pushed along their layers; a printed part that could fail, so hard); reported, the
+    side ribs' bearing stress at the pan servo's own stall twist (cad.arm.twist_stresses, an upper bound) and the
+    collar's side load against its bolts' clamp friction (cad.arm.collar_slip, estimates)."""
     missing = arm.steps_missing()
     fit = (False, missing) if missing else (not (h := arm.servo_fit_overlaps()), _listed(h))
     if missing:
@@ -926,6 +928,8 @@ def arm_fit_rows() -> list[CheckResult]:
                       "housing's flat faces)")
     s, (mx, my) = arm.grip_stresses(), arm.pan_tipping_moments()
     worst = max(s, key=s.get)
+    t, (torque, lever, side) = arm.twist_stresses(), arm.pan_twist_couple()
+    twist = max(t, key=t.get)
     f, cap = arm.collar_slip()
     return [CheckResult(ARM_FIT_ROW, *fit, True), CheckResult(ARM_RIB_ROW, *ribs, True),
             CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True),
@@ -933,6 +937,11 @@ def arm_fit_rows() -> list[CheckResult]:
                         f"worst {s[worst]:.1f} MPa on the {worst} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at "
                         f"{P.SHOCK_FACTOR:g}x the worst pick's tipping ({my:.2f} N*m pitch, {mx:.2f} roll): "
                         + ", ".join(f"{g} {v:.1f}" for g, v in s.items()) + " MPa", True),
+            CheckResult(ARM_TWIST_ROW, t[twist] <= P.PETG_YIELD_MPA,
+                        f"worst {t[twist]:.1f} MPa on the {twist} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at the "
+                        f"pan servo's stall, {torque:g} N*m: {side:.0f} N a side over the {lever:g} mm between the "
+                        "collar's side ribs and the tower's; an upper bound, as the end ribs and the case screws share "
+                        "it", False),
             CheckResult(ARM_SLIP_ROW, f <= cap,
                         f"{f:.0f} N on the collar at worst against its bolts' clamp friction {cap:.0f} N (M3_CLAMP_N "
                         f"{P.M3_CLAMP_N:g} a bolt, PETG_FRICTION {P.PETG_FRICTION:g}: estimates); if it slips, a "

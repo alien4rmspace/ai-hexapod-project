@@ -184,6 +184,8 @@ def test_bom_from_the_cad():
     assert "kit supplies" not in text
     links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) * 1000
     assert f"| so101 | 1 | {links_g:.0f} | {build.so101_status()} |" in text
+    so101_row = next(line for line in text.splitlines() if line.startswith("| so101 |"))
+    assert "with their six servos" in so101_row and "don't add their mass again" in so101_row   # no double count
     for name, part in parts.items():
         walls, infill = P.PRINT_SETTINGS[part.print_class]
         assert (f"| {name} | {PART_COUNTS[name]} | {part.material} | {walls} walls, {infill:.0%} infill |"
