@@ -166,6 +166,18 @@ def masses_g() -> dict[str, float]:
     return out
 
 
+STRUCTURE_PARTS = ("body_bottom", "body_top", "body_spacer", "body_servo_pad", "fuse_panel")
+"""The printed parts that make the body's structure (the closed-box redesign's mass goal counts these)."""
+
+
+def structure_mass_g() -> float:
+    """Grams: the structure's printed parts (STRUCTURE_PARTS that PART_COUNTS lists), each its count x its solid at its
+    effective density."""
+    built = build_all()
+    return sum(PART_COUNTS[k] * solid_inertial(built[k].solid, effective_density(built[k])).mass / KG_PER_G
+               for k in STRUCTURE_PARTS if k in PART_COUNTS)
+
+
 # --- the robot at the walk stance ---
 
 @functools.cache

@@ -455,6 +455,18 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
   femur is thinnest. The build reports the bending stress there. The femur prints flat, so that stress runs along
   the layers, the strong way. If a femur ever cracks there, the fix is to stop the plug window short of x 107.5.
 
+- **The body's shell model** (`cad/body_stiffness.py`, on the FE solver `cad/shell_fe.py`). The two plates and the
+  walls between them are flat shells sampled from the built solids, counting the printed skins only. Its load cases are
+  the twist, each hip at the walk and low stances, the arm pad (stowed and at the pick corner) and the battery floor.
+  The build reports each as a ratio to today's two-plate body, whose numbers are recorded in `params.py`
+  (`BODY_BASELINE_*`, measured on b2d4da5); a value no softer than its baseline (to a relative 1e-9) passes. Also
+  reported: the peak stress against `PETG_STRENGTH_MPA` (today's body reads FAIL: about 21.5 MPa) and the structure's
+  mass against `BODY_STRUCTURE_BASELINE_G`.
+- **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
+  housings' give. The walls' bolted feet are bonded to the plates and the servo housings are rigid.
+- **The arm pad's stowed pose is reported only** (Ruling 14): its deg/(N*m) moves 63 % between the mesh and 0.75 of
+  it (its tilt is tiny and mostly the force's), while the pick pose holds within 3 %, so only the pick pose is judged.
+
 ## Thin walls on purpose
 
 The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets them. Each is named in `params.py`:

@@ -79,6 +79,7 @@ from cad import params as P
 from cad.parts import battery_rail, body_servo_pad, body_top
 from hexapod.config import LEG_NAMES
 
+BASELINE_RTOL = 1e-9                        # a row is ok within this of its baseline (not a part dimension)
 MESH = 4.0                                  # mm, the grids' node spacing (not a part dimension)
 TWIST_STATIONS = (-90.0, -20.0, 20.0, 90.0)  # body x of the sections the twist's shares lie between (not a part
                                             # dimension)
@@ -457,9 +458,11 @@ def baseline_params(commit: str, date: str) -> str:
     if (missing := arm.steps_missing()):
         raise FileNotFoundError(f"the arm pad's baseline needs the arm's STEPs: {missing}")
     measured = f"measured {date} on {commit} (python -m cad.body_stiffness --baseline)"
-    lines = [f"# The body's stiffness baseline: the two-plate body with its spacer walls, {measured}. Per unit load,",
-             "# so the hard rows' ratios don't depend on the loads (cad.body_stiffness)",
-             f"BODY_BASELINE_TWIST_NM_PER_DEG = {twist().nm_per_deg!r}   # N*m/deg, the twist case"]
+    lines = ["# The body's stiffness baseline: the two-plate body with its spacer walls, "
+             + measured.split(" (")[0] + ",",
+             "# by python -m cad.body_stiffness --baseline. Per unit load, so the rows' ratios don't depend on the "
+             "loads",
+             f"BODY_BASELINE_TWIST_NM_PER_DEG = {float(twist().nm_per_deg)!r}   # N*m/deg, the twist case"]
     lines += _table("BODY_BASELINE_HIP_MM_PER_N", [(f"{c.leg} {c.stance}", c.mm_per_n) for c in hip_cases()], 2)
     lines += _table("BODY_BASELINE_PAD_DEG_PER_NM", [(c.pose, c.deg_per_nm) for c in pad_cases()], 2)
     lines += _table("BODY_BASELINE_FLOOR_MM_PER_N", [(" ".join(c.tripod), c.mm_per_n) for c in floor_cases()], 2)

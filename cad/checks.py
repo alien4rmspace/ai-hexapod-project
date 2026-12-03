@@ -52,7 +52,8 @@ the pan servo's lead among its obstacles, and its plugs reported, spec D2; it us
 (the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks (the pick zone, spec D6: reach, clearance, the
 item's torque, the CoM, the shadow while picking and the heaviest item), mass_checks
 (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness: the foot's
-deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
+deflection), body_stiffness_checks (cad.body_stiffness: the body's shell model against today's body, all
+reported) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
 cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
@@ -123,7 +124,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, assembly, body, leg, mass_report, stiffness, urdf, vendor_parts
+from cad import arm, assembly, body, body_stiffness, leg, mass_report, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
@@ -1424,6 +1425,77 @@ def stiffness_checks() -> list[CheckResult]:
     ]
 
 
+def _worst_ratio(now: dict[str, float], baseline: dict[str, float]) -> tuple[str, float]:
+    """The case whose value is the largest multiple of its baseline, and the multiple."""
+    case = max(now, key=lambda k: now[k] / baseline[k])
+    return case, now[case] / baseline[case]
+
+
+def _softer(now: dict[str, float], baseline: dict[str, float]) -> bool:
+    """Some case is softer than its baseline beyond body_stiffness.BASELINE_RTOL (a larger value is softer)."""
+    return any(v > baseline[k] * (1 + body_stiffness.BASELINE_RTOL) for k, v in now.items())
+
+
+def body_stiffness_checks() -> list[CheckResult]:
+    """The closed-box body's goals against today's body (cad.body_stiffness's shell model; the baselines are
+    params.BODY_BASELINE_*, measured on b2d4da5). All reported until the redesign lands. Twist: ok when its stiffness
+    is at least BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its
+    own, reported only: Ruling 14) and battery floor: ok when no case is softer than its baseline (by more than
+    BASELINE_RTOL, relative). Peak stress under PETG_STRENGTH_MPA. Structure mass at least BODY_MASS_CUT_MIN under
+    BODY_STRUCTURE_BASELINE_G. The pad rows read "skipped" (ok) without the arm's STEPs."""
+    tol = body_stiffness.BASELINE_RTOL
+    tw = body_stiffness.twist()
+    ratio = tw.nm_per_deg / P.BODY_BASELINE_TWIST_NM_PER_DEG
+    hip_rows = body_stiffness.hip_cases()
+    hips = {f"{c.leg} {c.stance}": c.mm_per_n for c in hip_rows}
+    hip_case, hip_ratio = _worst_ratio(hips, P.BODY_BASELINE_HIP_MM_PER_N)
+    foot = max(hip_rows, key=lambda c: c.foot_mm)
+    f = stiffness.governing_force().newtons
+    pads = {c.pose: c.deg_per_nm for c in body_stiffness.pad_cases()}
+    floor = {" ".join(c.tripod): c.mm_per_n for c in body_stiffness.floor_cases()}
+    floor_case, floor_ratio = _worst_ratio(floor, P.BODY_BASELINE_FLOOR_MM_PER_N)
+    peaks = body_stiffness.peak_stresses()
+    peak_case = max(peaks, key=lambda k: peaks[k][0])
+    mpa, grid = peaks[peak_case]
+    g = mass_report.structure_mass_g()
+    goal = (1 - P.BODY_MASS_CUT_MIN) * P.BODY_STRUCTURE_BASELINE_G
+    cut = 1 - g / P.BODY_STRUCTURE_BASELINE_G
+    skipped = "skipped: the arm's STEP files are missing"
+    if pads:
+        pick = pads["pick"]
+        pad_ok = pick <= P.BODY_BASELINE_PAD_DEG_PER_NM["pick"] * (1 + tol)
+        pad_text = (f"pick {pick:.4f} deg/(N*m), {pick / P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.2f} of its baseline "
+                    f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f}")
+        stowed = pads["stowed"]
+        stowed_ok = stowed <= P.BODY_BASELINE_PAD_DEG_PER_NM["stowed"] * (1 + tol)
+        stowed_text = (f"reported only: mesh-sensitive (Ruling 14): {stowed:.4f} deg/(N*m), "
+                       f"{stowed / P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.2f} of its baseline "
+                       f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f}")
+    else:
+        pad_ok = stowed_ok = True
+        pad_text = stowed_text = skipped
+    return [
+        CheckResult("body stiffness: twist", ratio >= P.BODY_TWIST_GAIN_MIN * (1 - tol),
+                    f"{tw.nm_per_deg:.2f} N*m/deg, {ratio:.2f} x the baseline {P.BODY_BASELINE_TWIST_NM_PER_DEG:.2f} "
+                    f"(goal {P.BODY_TWIST_GAIN_MIN:g} x); shares behind / at / ahead of the middle hips "
+                    + " / ".join(f"{tw.shares[k]:.2f}" for k in ("behind", "at", "ahead")), False),
+        CheckResult("body stiffness: hips", not _softer(hips, P.BODY_BASELINE_HIP_MM_PER_N),
+                    f"worst {hip_case} {hip_ratio:.2f} of its baseline (1.00 or less is the goal); the body's "
+                    f"largest foot movement {foot.foot_mm:.3f} mm ({foot.leg} {foot.stance}) at {f:.1f} N, next to "
+                    f"DEFLECTION_MAX {P.DEFLECTION_MAX:g} mm", False),
+        CheckResult("body stiffness: arm pad", pad_ok, pad_text, False),
+        CheckResult("body stiffness: arm pad stowed", stowed_ok, stowed_text, False),
+        CheckResult("body stiffness: battery floor", not _softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
+                    f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", False),
+        CheckResult("body stiffness: peak stress", mpa < P.PETG_STRENGTH_MPA,
+                    f"{mpa:.1f} MPa in {grid} ({peak_case}) against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "
+                    "(an indicator: it sits at the rigid bodies' edges)", False),
+        CheckResult("body: structure mass", g <= goal,
+                    f"{g:.1f} g, cut {cut:.1%} (goal {P.BODY_MASS_CUT_MIN:.0%}: at most {goal:.1f} g of "
+                    f"{P.BODY_STRUCTURE_BASELINE_G:g} g)", False),
+    ]
+
+
 def urdf_checks() -> list[CheckResult]:
     """Task 16 (cad.urdf). Reported: the URDF and the MJCF it writes into cad/urdf (gitignored) compile in MuJoCo with
     the 18 joints, no actuators and the CAD's mass; the value lists each mesh's triangle count."""
@@ -1433,7 +1505,7 @@ def urdf_checks() -> list[CheckResult]:
 
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
                                                  robot_checks, arm_checks, arm_stow_checks, arm_pick_checks,
-                                                 mass_checks, stiffness_checks, urdf_checks]
+                                                 mass_checks, stiffness_checks, body_stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 
 

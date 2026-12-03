@@ -38,6 +38,28 @@ FEMUR_LOAD_NM = 1.65       # femur joint torque
 TIBIA_LOAD_NM = 0.3        # knee joint torque
 SHOCK_FACTOR = 2.0         # dynamic load multiplier
 DEFLECTION_MAX = 1.0       # allowed foot deflection under the governing load, mm (cad.stiffness)
+# The body's stiffness baseline: the two-plate body with its spacer walls, measured 2026-12-03 on b2d4da5,
+# by python -m cad.body_stiffness --baseline. Per unit load, so the rows' ratios don't depend on the loads
+BODY_BASELINE_TWIST_NM_PER_DEG = 8.004753773007057   # N*m/deg, the twist case
+BODY_BASELINE_HIP_MM_PER_N = {
+    "LF walk": 0.15338668294876553, "LF low": 0.17192356903808678,
+    "LM walk": 0.04306131758766878, "LM low": 0.05049715987059863,
+    "LR walk": 0.13791575220794594, "LR low": 0.15515544645097007,
+    "RF walk": 0.15325253441173076, "RF low": 0.17177175464930525,
+    "RM walk": 0.04320817954111222, "RM low": 0.05067157718025995,
+    "RR walk": 0.13810631180269584, "RR low": 0.15537386275622492,
+}
+BODY_BASELINE_PAD_DEG_PER_NM = {
+    "stowed": 0.772657590752465, "pick": 0.39054845210933453,
+}
+BODY_BASELINE_FLOOR_MM_PER_N = {
+    "LF LR RM": 0.0022562020286119064, "LM RF RR": 0.0022594966286070433,
+}
+
+BODY_STRUCTURE_BASELINE_G = 407.6   # the structure's mass today, g (mass_report.structure_mass_g), measured 2026-12-03
+                                    # on b2d4da5
+BODY_TWIST_GAIN_MIN = 3.0           # the redesign's goal: the twist stiffness at least this many times the baseline
+BODY_MASS_CUT_MIN = 0.15            # the redesign's goal: the structure's mass cut by at least this fraction
 PETG_E = 1800.0            # PETG Young's modulus, MPa
 PETG_NU = 0.38             # PETG Poisson's ratio (typical datasheet value; the body's shell check)
 PETG_STRENGTH_MPA = 14.0   # printed PETG's layer-to-layer strength, MPa, conservative: the Prusament PETG

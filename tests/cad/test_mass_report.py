@@ -150,3 +150,11 @@ def test_committed_numbers_match_the_cad():
         pytest.skip(f"the JSON was written from other vendor sources ({built}) than these ({here})")
     ok, text = mass_report.json_numbers()
     assert ok, text
+
+
+def test_structure_mass_counts_the_structure():
+    built, n = build_all(), mass_report.PART_COUNTS
+    want = sum(n[k] * solid_inertial(built[k].solid, effective_density(built[k])).mass / mass_report.KG_PER_G
+               for k in mass_report.STRUCTURE_PARTS if k in n)
+    assert mass_report.structure_mass_g() == pytest.approx(want)
+    assert {"body_bottom", "body_top", "body_servo_pad"} <= set(mass_report.STRUCTURE_PARTS)

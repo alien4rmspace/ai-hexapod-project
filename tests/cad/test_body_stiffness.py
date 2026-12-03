@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from build123d import Plane
 
-from cad import arm, body, body_stiffness
+from cad import arm, body, body_stiffness, checks, mass_report
 from cad import params as P
 from cad.parts import body_bottom
 from hexapod.config import LEG_NAMES
@@ -118,3 +118,64 @@ def test_check_runs_in_time():
     body_stiffness.floor_cases()
     body_stiffness.peak_stresses()
     assert time.perf_counter() - start < 120
+
+
+# --- Task 3: the baseline and the rows that compare against it ---
+
+def _rows() -> dict:
+    return {r.name: r for r in checks.body_stiffness_checks()}
+
+
+def test_rows_compare_against_the_baseline(monkeypatch):
+    monkeypatch.setattr(body_stiffness, "twist", lambda mesh=None: body_stiffness.Twist(
+        3.0 * P.BODY_BASELINE_TWIST_NM_PER_DEG, {"behind": .5, "at": .3, "ahead": .2}))
+    rows = _rows()
+    assert rows["body stiffness: twist"].ok and "3.00" in rows["body stiffness: twist"].value
+    assert not any(r.hard for r in rows.values())
+
+
+def test_today_s_body_matches_its_own_baseline():
+    rows = _rows()
+    for name in ("hips", "arm pad", "battery floor"):
+        assert rows[f"body stiffness: {name}"].ok, rows[f"body stiffness: {name}"].value
+    assert "1.00" in rows["body stiffness: hips"].value
+    assert "1.00 x the baseline" in rows["body stiffness: twist"].value and not rows["body stiffness: twist"].ok
+    assert rows["body stiffness: peak stress"].value
+    assert rows["body: structure mass"].value
+
+
+def test_a_softer_hip_case_fails_the_hips_row(monkeypatch):
+    soft = [c._replace(mm_per_n=c.mm_per_n * (1.01 if i == 0 else 1.0))
+            for i, c in enumerate(body_stiffness.hip_cases())]
+    monkeypatch.setattr(body_stiffness, "hip_cases", lambda: soft)
+    row = _rows()["body stiffness: hips"]
+    assert not row.ok and f"{soft[0].leg} {soft[0].stance}" in row.value
+
+
+def test_recomputation_noise_is_not_softer(monkeypatch):
+    noisy = [c._replace(mm_per_n=c.mm_per_n * (1 + body_stiffness.BASELINE_RTOL / 10))
+             for c in body_stiffness.hip_cases()]
+    monkeypatch.setattr(body_stiffness, "hip_cases", lambda: noisy)
+    assert _rows()["body stiffness: hips"].ok
+
+
+def test_the_pad_rows(monkeypatch):
+    rows = _rows()
+    assert rows["body stiffness: arm pad stowed"].hard is False and "Ruling 14" in rows[
+        "body stiffness: arm pad stowed"].value
+    soft = [c._replace(deg_per_nm=c.deg_per_nm * 1.5) if c.pose == "stowed" else c
+            for c in body_stiffness.pad_cases()]
+    monkeypatch.setattr(body_stiffness, "pad_cases", lambda: soft)
+    rows = _rows()
+    assert rows["body stiffness: arm pad"].ok and not rows["body stiffness: arm pad stowed"].ok
+    monkeypatch.setattr(body_stiffness, "pad_cases", lambda: [])
+    rows = _rows()
+    for name in ("arm pad", "arm pad stowed"):
+        assert rows[f"body stiffness: {name}"].ok and rows[f"body stiffness: {name}"].value.startswith("skipped")
+
+
+def test_baseline_keys_cover_every_case():
+    assert set(P.BODY_BASELINE_HIP_MM_PER_N) == {f"{n} {s}" for n in LEG_NAMES for s in ("walk", "low")}
+    assert set(P.BODY_BASELINE_FLOOR_MM_PER_N) == {" ".join(t) for t in mass_report.tripods()}
+    assert set(P.BODY_BASELINE_PAD_DEG_PER_NM) == {"stowed", "pick"}
+    assert type(P.BODY_BASELINE_TWIST_NM_PER_DEG) is float
