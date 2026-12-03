@@ -155,8 +155,9 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     the M3 screws by length and the nuts with the parts they go in (the arm mount's nuts and the arm base's collar
     bolts on a line of their own), the 623 bearings (bearing_seats), the bought parts as the robot places them
     (cad.assembly.robot) plus the arm's other five servos (arm_servo_parts), which are bought as 12 V parts, and the
-    SO-101 arm's printed links (so101_status), whose mass is the links with their six servos (the official inertials,
-    the shoulder lift's STS3250 added), so a reader adding up the BOM is told not to count the servos twice."""
+    SO-101 arm's printed links (so101_status), whose mass is the links with their five servos (the official inertials,
+    the shoulder lift's STS3250 added; the official model puts the pan servo in its base, which isn't counted), so a
+    reader adding up the BOM is told not to count those five twice, and that the pan servo's mass still counts."""
     lines = ["<!-- Written by `python -m cad.build` from the CAD: edits between the BOM markers are overwritten. -->",
              "", "### Printed parts", "",
              "Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies.", "",
@@ -219,8 +220,9 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               for name, spec in P.VENDOR.items()]
     lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
               f"the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it). "
-              f"{links_g:.0f} g is the links with their six servos (official inertials, the STS3250 added): the servo "
-              f"rows above count them for buying; don't add their mass again |"]
+              f"{links_g:.0f} g is the links with their five servos (official inertials, the STS3250 added): the servo "
+              f"rows above count them for buying; don't add their mass again. The pan servo isn't in it: its mass "
+              f"counts in the STS3215 row |"]
     return "\n".join(lines) + "\n"
 
 

@@ -184,15 +184,16 @@ Counted as the CAD places them, plus the arm's five servos that it doesn't place
 | kill_switch | 1 | 20 | datasheet box: no STEP | estimate |
 | fuse | 1 | 10 | datasheet box: no STEP | estimate |
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
-| so101 | 1 | 505 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it). 505 g is the links with their six servos (official inertials, the STS3250 added): the servo rows above count them for buying; don't add their mass again |
+| so101 | 1 | 505 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it). 505 g is the links with their five servos (official inertials, the STS3250 added): the servo rows above count them for buying; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
 <!-- BOM:END -->
 
 The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links,
 built as its own guide says, less its stock base: `arm_base` and `arm_base_collar` replace it. Its servos are counted
 in the rows above, bought as 12 V parts: the STS3215 count has the 12 in the legs and 5 in the arm (the pan servo in
 `arm_base`, then the elbow, wrist flex, wrist roll and gripper), and the STS3250 count has the 6 in the legs and the
-arm's shoulder lift. The row's 505 g is the links with those six servos (the official model's inertials, with the
-STS3250's extra 19.5 g on the shoulder), so when you add up the weights, don't add the arm's servos again. The arm's
+arm's shoulder lift. The row's 505 g is the links with five of those servos, all but the pan servo (the official
+model's inertials, with the STS3250's extra 19.5 g on the shoulder; the official model puts the pan servo in its stock
+base). So when you add up the weights, don't add those five again, but do count the pan servo's 55 g. The arm's
 own screws and leads come with its servos. The arm's servo adapter, a second Waveshare board in the room the deck
 keeps for it over the first, isn't counted yet (see [Electronics](#electronics)).
 

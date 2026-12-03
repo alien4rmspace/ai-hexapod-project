@@ -179,10 +179,11 @@ after the fact, from the build log; nothing here is merged or pushed.
   old `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`, new `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`.
 - **The BOM's servo counts.** The arm's servos are bought as 12 V parts, not as a kit. STS3215: 17 (12 in the legs;
   5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper). STS3250: 7 (6 in the legs;
-  1 in the arm: shoulder_lift). The *so101* row is the arm's printed links. Its 505 g is the links with their six
-  servos (the official inertials, with the STS3250's extra 19.5 g), so it says not to add the servo rows' mass to it
-  (from the final review: a reader adding up the BOM would count about 350 g twice). The CAD places only the pan
-  servo; `cad.build.arm_servo_parts()` counts the other five.
+  1 in the arm: shoulder_lift). The *so101* row is the arm's printed links. Its 505 g is the links with their five
+  servos, all but the pan servo (the official inertials, with the STS3250's extra 19.5 g; the official model puts the
+  pan servo in its stock base, which `links()` leaves out). So the row says not to add those five servos' mass to it,
+  and that the pan servo's still counts (from the final review: a reader adding up the BOM would count about 295 g
+  twice). The CAD places only the pan servo; `cad.build.arm_servo_parts()` counts the other five.
 - **Not verified:**
   - the STS3250's housing, horn and rear shaft are taken equal to the STS3215's, so caliper them before printing the
     motor holder and upper arm;
