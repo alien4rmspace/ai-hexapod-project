@@ -36,7 +36,7 @@ The whole arm (cad.checks' arm_stow_checks and arm_pick_checks). Its links' STEP
 held to the base (the shoulder sweep is). Joint angles are in degrees but where a function says rad (the IK's).
 - The stow (D5, ARM_STOW_DEG): `stow_report` (the robot's solids and keep-outs, the base, the legs over the walk gait
   at every coxa angle, itself; ARM_STOW_CLEAR), `stow_box_problems` (above the top plate, behind the front feet,
-  within ARM_STOW_HALF_Y), `stow_torque` (ARM_STOW_TORQUE_FRAC of the sustained torque). `stow_search` measures
+  within ARM_STOW_HALF_Y), `stow_torque` (ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque). `stow_search` measures
   ARM_STOW_DEG: a grid (STOW_STEP_DEG on the lift, elbow and wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper
   closed) screened on the ARM_COLLISION boxes (`stow_screen`, its vectorised kernel in cad.arm_screen), then the
   exact rules on the solids in order of the smallest lidar shadow (within STOW_SHADOW_TOL_DEG) and the lowest CoM.
@@ -44,7 +44,7 @@ held to the base (the shoulder sweep is). Joint angles are in degrees but where 
   LIDAR_SCAN_Z seen from LIDAR_XY, from their tessellations (`shadow_intervals`, each solid's span).
 - The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
   `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
-  the item's torques (`item_torques`, `held_torque`, `heaviest_item` at the zone's far corners, at the tool point or
+  the item's torques (`item_torques`, `held_torque`, `heaviest_item` at the zone's far corners, each joint against its own servo's sustained torque, at the tool point or
   the held item's centre, `held_item_point`) and the CoM's margin in the six feet's polygon (`pick_com_margin`).
 - The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from the official model.
 """
@@ -694,21 +694,26 @@ def _q_text(q_deg: Sequence[float]) -> str:
 
 # --- the stowed pose (spec D5) ---
 
-def sustained_torque() -> float:
-    """N*m: an arm STS3215's sustained torque (hexapod.config.STS3215: its stall torque times sustained_fraction)."""
-    from hexapod.config import STS3215
-    return STS3215.sustained_fraction * STS3215.stall_torque
+def sustained_torques() -> np.ndarray:
+    """N*m per arm joint, in ARM_JOINTS order: its own servo's sustained torque (hexapod.config.arm_servos: its stall
+    torque times sustained_fraction; the shoulder lift an STS3250, the rest STS3215s)."""
+    from hexapod.config import arm_servos
+    return np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
 
 
-def stow_torque_limit() -> float:
-    """N*m: what the stowed arm may need of each servo to hold itself, ARM_STOW_TORQUE_FRAC of the sustained torque."""
-    return P.ARM_STOW_TORQUE_FRAC * sustained_torque()
+def stow_torque_limits() -> np.ndarray:
+    """N*m per arm joint: what the stowed arm may need of each servo to hold itself, ARM_STOW_TORQUE_FRAC of its
+    sustained torque."""
+    return P.ARM_STOW_TORQUE_FRAC * sustained_torques()
 
 
-def stow_torque(q_deg: Sequence[float]) -> tuple[float, str]:
-    """The largest holding torque (N*m, hexapod.arm.holding_torques) of the arm at q_deg, and its joint."""
+def stow_torque(q_deg: Sequence[float]) -> tuple[float, float, str]:
+    """The holding torque (N*m, hexapod.arm.holding_torques) of the arm at q_deg that is the largest against its own
+    joint's stow limit: (its |torque|, that limit, its joint)."""
     tau = np.abs(shared.holding_torques(np.radians(np.asarray(q_deg, dtype=float))))
-    return float(tau.max()), shared.ARM_JOINTS[int(tau.argmax())]
+    limits = stow_torque_limits()
+    k = int((tau / limits).argmax())
+    return float(tau[k]), float(limits[k]), shared.ARM_JOINTS[k]
 
 
 def closed_gripper_deg() -> float:
@@ -769,7 +774,8 @@ def stow_box_problems(q_deg: Sequence[float]) -> list[str]:
 def stow_passes(q_deg: Sequence[float]) -> bool:
     """Whether the arm at q_deg meets every D5 rule exactly: the holding torque, the box (stow_box_problems) and the
     clearance (stow_report, measured up to ARM_STOW_CLEAR). Needs the STEPs (FETCH)."""
-    return (stow_torque(q_deg)[0] <= stow_torque_limit() and not stow_box_problems(q_deg)
+    tau, limit, _ = stow_torque(q_deg)
+    return (tau <= limit and not stow_box_problems(q_deg)
             and sweep_clears(stow_report(q_deg, P.ARM_STOW_CLEAR), P.ARM_STOW_CLEAR))
 
 
@@ -812,7 +818,7 @@ def stow_grid() -> tuple[np.ndarray, ...]:
 @functools.cache
 def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     """The stow search's cheap screen (spec D5): (CoM z in mm, q in deg) of each grid pose whose ARM_COLLISION boxes
-    (each round its link's meshes) keep D5's box, need at most ARM_STOW_TORQUE_FRAC of the sustained torque (exact:
+    (each round its link's meshes) keep D5's box, need at most ARM_STOW_TORQUE_FRAC of each joint's sustained torque (exact:
     the statics need no solids) and come no nearer than ARM_STOW_CLEAR to the robot's items (their oriented boxes) or
     to each other (cad.arm_screen.self_clear: links that don't share a joint), by the separating axes. The boxes hold
     the solids, so a pose it keeps may still fail the exact rules (stow_passes), and one it drops breaks them or comes
@@ -820,7 +826,7 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     STOW_ROLLS_DEG; the shoulder's boxes aren't held to the robot (they don't move: the exact report has them). Sorted
     by the CoM's height."""
     lift, elbow, flex = stow_grid()
-    clear, front, limit = P.ARM_STOW_CLEAR, stow_front_x(), stow_torque_limit()
+    clear, front, limits = P.ARM_STOW_CLEAR, stow_front_x(), stow_torque_limits()
     olo, ohi, oc, oa, oh = _screen_obstacles()
     boxes = arm_screen.collision_boxes()
     e, w, r = np.meshgrid(elbow, flex, np.array(STOW_ROLLS_DEG), indexing="ij")
@@ -833,7 +839,7 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
         c, ax, corners = arm_screen.placed_boxes(frames)
         ok = ((corners[..., 2].min((1, 2)) >= P.BODY_TOP_Z) & (corners[..., 0].max((1, 2)) <= front)
               & (np.abs(corners[..., 1]).max((1, 2)) <= P.ARM_STOW_HALF_Y))
-        ok &= np.abs(arm_screen.holding_torques_many(frames)).max(1) <= limit
+        ok &= (np.abs(arm_screen.holding_torques_many(frames)) <= limits).all(1)
         idx = np.flatnonzero(ok)
         if not len(idx):
             continue
@@ -1030,12 +1036,14 @@ def item_kg() -> float:
     return P.ARM_ITEM_MASS_G / G_PER_KG
 
 
-def held_torque(q_rad: Sequence[float], kg: float, at_centre: bool = False) -> tuple[float, str]:
-    """The largest holding torque (N*m) at q_rad with an item of kg at the tool point (or at the held item's centre),
-    and its joint."""
+def held_torque(q_rad: Sequence[float], kg: float, at_centre: bool = False) -> tuple[float, float, str]:
+    """The holding torque (N*m) at q_rad with an item of kg at the tool point (or at the held item's centre) that is
+    the largest against its own joint's sustained torque: (its |torque|, that sustained torque, its joint)."""
     point = held_item_point(q_rad) if at_centre else shared.tool_transform(q_rad)[:3, 3]
     tau = np.abs(shared.holding_torques(q_rad) + item_torques(q_rad, kg, point))
-    return float(tau.max()), shared.ARM_JOINTS[int(tau.argmax())]
+    sustained = sustained_torques()
+    k = int((tau / sustained).argmax())
+    return float(tau[k]), float(sustained[k]), shared.ARM_JOINTS[k]
 
 
 def far_corners() -> list[tuple[np.ndarray, shared.IKResult]]:
@@ -1045,14 +1053,14 @@ def far_corners() -> list[tuple[np.ndarray, shared.IKResult]]:
 
 
 def heaviest_item(at_centre: bool = False) -> tuple[float, np.ndarray, str]:
-    """The heaviest item (kg) the arm holds at the zone's far corners within every joint's sustained torque (the
+    """The heaviest item (kg) the arm holds at the zone's far corners within every joint's own sustained torque (the
     torque is linear in the item's mass), the item at the tool point or at the held item's centre: the corner that
     limits it and its joint at the limit."""
-    limit, best = sustained_torque(), None
+    limits, best = sustained_torques(), None
     for target, r in far_corners():
         point = held_item_point(r.q) if at_centre else shared.tool_transform(r.q)[:3, 3]
         a, b = shared.holding_torques(r.q), item_torques(r.q, 1.0, point)
-        kg, j = min(((limit - math.copysign(1.0, b[k]) * a[k]) / abs(b[k]), k) for k in range(len(b)) if b[k] != 0.0)
+        kg, j = min(((limits[k] - math.copysign(1.0, b[k]) * a[k]) / abs(b[k]), k) for k in range(len(b)) if b[k] != 0.0)
         if best is None or kg < best[0]:
             best = (kg, target, shared.ARM_JOINTS[j])
     return best

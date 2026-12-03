@@ -126,7 +126,7 @@ from OCP.TopoDS import TopoDS
 from cad import arm, assembly, body, leg, mass_report, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
-from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
+from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
 from hexapod.kinematics import leg_ik
 
 _TOUCH = 1e-6        # mm: a distance this small is contact (not a part dimension)
@@ -1248,14 +1248,15 @@ def arm_stow_checks() -> list[CheckResult]:
     """Spec D5 at ARM_STOW_DEG (measured: cad.arm.stow_search). Hard: the stowed arm clears the robot (cad.arm.
     stow_report: the body's solids and keep-outs, the arm base but for the shoulder, the legs over the walk gait at
     every coxa angle, itself) by ARM_STOW_CLEAR; its solids stay above the top plate, behind the front feet and
-    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of the sustained torque.
+    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque.
     Reported: its lidar shadow (spec D4). The rows that need the STEPs fail without them, naming them."""
-    q, limit = P.ARM_STOW_DEG, arm.stow_torque_limit()
-    tau, joint = arm.stow_torque(q)
+    q = P.ARM_STOW_DEG
+    tau, limit, joint = arm.stow_torque(q)
     pose = f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
     torque = CheckResult(ARM_STOW_TORQUE_ROW, tau <= limit,
-                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of the sustained "
-                         f"{arm.sustained_torque():.3f}: {limit:.3f}) at {pose}", True)
+                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of its "
+                         f"{arm_servo(joint).name}'s sustained {limit / P.ARM_STOW_TORQUE_FRAC:.3f}: {limit:.3f}) at "
+                         f"{pose}", True)
     missing = arm.steps_missing()
     if missing:
         return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),
@@ -1282,12 +1283,12 @@ def arm_pick_checks() -> list[CheckResult]:
     scripted pick holds an item in; the robot at the walk stance). Hard: every target reached (the held item's centre
     within ARM_IK_TOL, the gripper within ARM_PICK_TILT_MAX_DEG of straight down,
     inside the joint ranges); every pose clears the robot and itself by ARM_SWEEP_CLEAR, only the jaws near the ground
-    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's sustained torque; the
+    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's own servo's sustained torque; the
     CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
     largest lidar shadow over the poses (spec D4), and the heaviest item the arm holds at the zone's far corners, at
     the tool point and at the held item's centre (cad.arm.held_item_point). The rows that need the STEPs fail without
     them, naming them."""
-    poses, sustained, kg = arm.pick_poses(), arm.sustained_torque(), arm.item_kg()
+    poses, kg = arm.pick_poses(), arm.item_kg()
     err = max(poses, key=lambda p: p[1].error)
     tilt = max(poses, key=lambda p: p[1].tilt_deg)
     bad = [arm._target_text(t) for t, r in poses if not r.ok]
@@ -1309,10 +1310,10 @@ def arm_pick_checks() -> list[CheckResult]:
                                f"{_sweep_text(r)} (ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}; the jaws may meet the "
                                "ground)", True))
     held = [(arm.held_torque(r.q, kg), t) for t, r in poses]
-    (tau, joint), at = max(held, key=lambda h: h[0][0])
+    (tau, sustained, joint), at = max(held, key=lambda h: h[0][0] / h[0][1])
     out.append(CheckResult(PICK_TORQUE_ROW, tau <= sustained,
                            f"worst {tau:.3f} N*m at {joint}, {arm._target_text(at)}, with {P.ARM_ITEM_MASS_G:g} g at "
-                           f"the tool point (the STS3215's sustained {sustained:.3f})", True))
+                           f"the tool point (its {arm_servo(joint).name}'s sustained {sustained:.3f})", True))
     m, at = arm.pick_com_margin()
     out.append(CheckResult(PICK_COM_ROW, m >= P.ARM_PICK_MARGIN,
                            f"{m:.1f} mm inside the six feet's polygon at worst, {arm._target_text(at)}, with "
@@ -1325,11 +1326,12 @@ def arm_pick_checks() -> list[CheckResult]:
                                f"{deg:.2f} deg of azimuth at worst, {arm._target_text(at)} (the stow's "
                                f"{arm.lidar_shadow_deg(P.ARM_STOW_DEG):.2f})", False))
     tool, centre = arm.heaviest_item(False), arm.heaviest_item(True)
-    worst = max(((arm.held_torque(r.q, kg, at_centre=True), t) for t, r in poses), key=lambda h: h[0][0])
-    (c_tau, c_joint), c_at = worst
-    out.append(CheckResult(PICK_HEAVIEST_ROW, c_tau <= sustained,
+    worst = max(((arm.held_torque(r.q, kg, at_centre=True), t) for t, r in poses), key=lambda h: h[0][0] / h[0][1])
+    (c_tau, c_sustained, c_joint), c_at = worst
+    tool_sustained = arm.sustained_torques()[arm.shared.ARM_JOINTS.index(tool[2])]
+    out.append(CheckResult(PICK_HEAVIEST_ROW, c_tau <= c_sustained,
                            f"{tool[0] * arm.G_PER_KG:.0f} g at the tool point ({tool[2]} at its sustained "
-                           f"{sustained:.3f} N*m, {arm._target_text(tool[1])}); "
+                           f"{tool_sustained:.3f} N*m, {arm._target_text(tool[1])}); "
                            f"{centre[0] * arm.G_PER_KG:.0f} g at the "
                            f"held item's centre, ARM_ITEM_SIZE[1] / 2 = {P.ARM_ITEM_SIZE[1] / 2:g} mm across the jaws "
                            f"({centre[2]}, {arm._target_text(centre[1])}); {P.ARM_ITEM_MASS_G:g} g at the held item's "

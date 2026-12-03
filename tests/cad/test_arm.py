@@ -11,11 +11,11 @@ from cad import arm, arm_screen, assembly, checks, mass_report, so101
 from cad import params as P
 from hexapod import arm as harm
 from hexapod.cad_props import load_mass_properties
-from hexapod.config import STS3215
+from hexapod.config import arm_servos
 
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
 
-SUSTAINED = STS3215.sustained_fraction * STS3215.stall_torque
+SUSTAINED = np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
 FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)   # the forearm folded back over the upper arm, the wrist flexed down:
                                                 # the wrist meets the shoulder-lift servo (links that share no joint)
 
@@ -60,9 +60,19 @@ def test_stow_box_problems_name_the_broken_bound():
     assert any("under the top plate" in p for p in down)
 
 
+def test_sustained_torques_follow_each_joints_servo():
+    assert arm.sustained_torques() == pytest.approx(SUSTAINED)
+    assert arm.sustained_torques()[harm.ARM_JOINTS.index("shoulder_lift")] == pytest.approx(2.45)
+    assert arm.sustained_torques()[harm.ARM_JOINTS.index("elbow_flex")] == pytest.approx(0.9702)
+
+
 def test_stow_holding_torque():
-    lim = P.ARM_STOW_TORQUE_FRAC * STS3215.sustained_fraction * STS3215.stall_torque
-    assert np.abs(harm.holding_torques(np.radians(P.ARM_STOW_DEG))).max() <= lim
+    tau = np.abs(harm.holding_torques(np.radians(P.ARM_STOW_DEG)))
+    assert (tau <= P.ARM_STOW_TORQUE_FRAC * SUSTAINED).all()
+    t, lim, joint = arm.stow_torque(P.ARM_STOW_DEG)
+    k = harm.ARM_JOINTS.index(joint)
+    assert lim == pytest.approx(P.ARM_STOW_TORQUE_FRAC * SUSTAINED[k]) and t == pytest.approx(tau[k])
+    assert t / lim == pytest.approx((tau / (P.ARM_STOW_TORQUE_FRAC * SUSTAINED)).max())
 
 
 def test_stowed_gripper_is_closed():
@@ -215,8 +225,8 @@ def test_pick_report_sees_the_ground():
 
 
 def test_150g_within_sustained_at_every_pick():
-    worst = max(np.abs(harm.holding_torques(r.q, P.ARM_ITEM_MASS_G / 1000)).max() for _, r in arm.pick_poses())
-    assert worst <= SUSTAINED
+    for _, r in arm.pick_poses():
+        assert (np.abs(harm.holding_torques(r.q, P.ARM_ITEM_MASS_G / 1000)) <= SUSTAINED).all()
 
 
 def test_pick_com_margin():
@@ -268,11 +278,9 @@ def test_item_torques_add_up():
         (_, r), = [(t, r) for t, r in arm.pick_poses() if np.allclose(t, corner)]
         point = arm.held_item_point(r.q) if at_centre else harm.tool_transform(r.q)[:3, 3]
         tau = harm.holding_torques(r.q) + arm.item_torques(r.q, kg, point)
-        assert abs(tau[harm.ARM_JOINTS.index(joint)]) == pytest.approx(SUSTAINED, rel=1e-9)
-        assert np.abs(tau).max() <= SUSTAINED * (1 + 1e-9)
-    # the closing axis level and lateral: the 20 mm from the tool point to the held centre runs along the shoulder
-    # lift's axis, so the two agree (173.7 g each at (340, -60) mm)
-    assert arm.heaviest_item(True)[0] == pytest.approx(arm.heaviest_item(False)[0], abs=0.01)
+        k = harm.ARM_JOINTS.index(joint)
+        assert abs(tau[k]) == pytest.approx(SUSTAINED[k], rel=1e-9)
+        assert (np.abs(tau) <= SUSTAINED * (1 + 1e-9)).all()
 
 
 # --- the mass (D8) ---
