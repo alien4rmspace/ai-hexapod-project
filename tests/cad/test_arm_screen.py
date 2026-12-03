@@ -49,18 +49,45 @@ def test_com_z_is_the_links():
 def test_boxes_are_arm_collision_placed():
     """Every ARM_COLLISION box, its corners where its link's frame (hexapod.arm, mm) puts them."""
     boxes = arm_screen.collision_boxes()
-    assert [(link, tuple(c), tuple(h)) for link, c, h in boxes] == [
+    assert [(link, tuple(c), tuple(h)) for link, c, h, _ in boxes] == [
         (link, tuple(c), tuple(h)) for link, prims in P.ARM_COLLISION.items() for _, h, c, _ in prims]
     q = _poses(5)
     c, ax, corners = arm_screen.placed_boxes(arm_screen.link_transforms_many(q))
     for k, row in enumerate(q):
         f = harm.link_transforms(row)
-        for b, (link, centre, half) in enumerate(boxes):
+        for b, (link, centre, half, rot) in enumerate(boxes):
             r, p = f[link][:3, :3], f[link][:3, 3] * 1000
             assert c[k, b] == pytest.approx(r @ centre + p, abs=1e-9)
-            assert ax[k, b] == pytest.approx(r, abs=1e-12)
-            want = np.array([r @ (centre + s * half) + p for s in arm_screen.CORNER_SIGNS])
+            assert ax[k, b] == pytest.approx(r @ rot, abs=1e-12)
+            want = np.array([r @ (rot @ (s * half) + centre) + p for s in arm_screen.CORNER_SIGNS])
             assert np.abs(corners[k, b] - want).max() <= 1e-9
+
+
+def test_turned_box_placed_like_the_sim(monkeypatch):
+    """A box with a turned quaternion (10 deg about y) is accepted, and its 8 placed corners are the sim's: the link's
+    frame times (the box's centre + its quaternion's rotation of each corner), by the quaternion's own formula."""
+    turn = math.radians(10.0)
+    quat = (math.cos(turn / 2), 0.0, math.sin(turn / 2), 0.0)      # (w, x, y, z): 10 deg about y
+    prim = ("box", (7.0, 11.0, 3.0), (5.0, -2.0, 9.0), quat)
+    link = next(iter(P.ARM_COLLISION))
+    monkeypatch.setattr(P, "ARM_COLLISION", {**P.ARM_COLLISION, link: (prim,)})
+    arm_screen.collision_boxes.cache_clear()
+    try:
+        q = _poses(1)
+        frames = arm_screen.link_transforms_many(q)
+        corners = arm_screen.placed_boxes(frames)[2]
+        b = [x[0] for x in arm_screen.collision_boxes()].index(link)
+        w, x, y, z = quat
+        f = frames[link][0]
+        for k, s in enumerate(arm_screen.CORNER_SIGNS):
+            v = s * np.array(prim[1])
+            t = 2 * np.cross((x, y, z), v)                      # v + w t + u x t: the quaternion's rotation of v
+            turned = v + w * t + np.cross((x, y, z), t)
+            want = f[:3, :3] @ (np.array(prim[2]) + turned) + f[:3, 3] * 1000
+            assert corners[0, b, k] == pytest.approx(want, abs=1e-9)
+    finally:
+        monkeypatch.undo()
+        arm_screen.collision_boxes.cache_clear()
 
 
 def test_obb_apart_by_hand():

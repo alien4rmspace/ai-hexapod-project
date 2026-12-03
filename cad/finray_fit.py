@@ -533,3 +533,58 @@ def jaw_gaps_mm(deg: float, depth: float) -> tuple[float, float]:
                for group in (moving, fixed)]
         return math.inf if not all(cut) else min(mesh_distance(x, y) for x in cut[0] for y in cut[1])
     return tip_gap, gap_at(depth)
+
+
+# --- the collision boxes (spec F6) ---
+
+BOX_STEP_MM = 0.1         # a box's centre is rounded to this, its half sizes up to the multiple that still covers
+
+
+def _box(points: np.ndarray, axes: np.ndarray) -> tuple:
+    """The points' (n, 3) bounding box in the frame whose axes are the columns of `axes`: ("box", half sizes, centre,
+    quaternion) in the points' own frame, the centre rounded to BOX_STEP_MM and the half sizes up to the multiple of it
+    that still covers."""
+    local = points @ axes
+    lo, hi = local.min(0), local.max(0)
+    centre = np.round((lo + hi) / 2 / BOX_STEP_MM) * BOX_STEP_MM
+    half = np.ceil(np.maximum(hi - centre, centre - lo) / BOX_STEP_MM - 1e-9) * BOX_STEP_MM
+    quat = _quat(axes)
+    return ("box", tuple(round(float(h), 1) for h in half),
+            tuple(round(float(c), 1) + 0.0 for c in axes @ centre), tuple(round(c, 7) for c in quat))
+
+
+def _link_points(link: str, mesh: str) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Each collision mesh `mesh` of the so101 link as (its vertices (n, 3) in the link's frame, mm; its rotation
+    (3x3))."""
+    out = []
+    for m in so101_link(link).meshes:
+        if m.name == mesh and m.collision:
+            w, x, y, z = m.quat
+            r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                          [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+            v = np.array(sorted({p for t in finray.triangles(mesh) for p in t}), dtype=float)
+            out.append((v @ r.T + np.array(m.pos) * 1000, r))
+    return out
+
+
+def fit_collision() -> dict[str, tuple[tuple, ...]]:
+    """The two gripper links' P.ARM_COLLISION entries, fitted to the Fin-Ray parts (mm, in each link's frame):
+    - gripper: the STS3215's box as it is (the stock fit), then the fixed jaw's root, its mesh's bounding box square to
+      the link, then the fixed finger;
+    - moving_jaw_so101_v1: the moving jaw's root (square), then its finger.
+    A finger is one box over both its plates, turned to lie along the ridged faces: its axes are the ridged edge's
+    direction (the plate's local z), the thickness axis (local y) and their cross product, and its extent is the
+    plates' bounding box in that frame, so its inner face sits on the ridge crests."""
+    from cad import params as P
+    out = {}
+    for link, jaw, head in (("gripper", "finray_fixed_jaw", P.ARM_COLLISION["gripper"][:1]),
+                            (MOVING, "finray_moving_jaw", ())):
+        (root, _), = _link_points(link, jaw)
+        plates = _link_points(link, PLATE)
+        if len(plates) != 2 or not np.allclose(plates[0][1], plates[1][1]):
+            raise ValueError(f"{link}: want two plates of one orientation, found {len(plates)}")
+        r = plates[0][1]
+        axes = np.column_stack([r[:, 2], r[:, 1], np.cross(r[:, 2], r[:, 1])])
+        out[link] = (*head, _box(root, np.eye(3)), _box(np.vstack([v for v, _ in plates]), axes))
+    return out

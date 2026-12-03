@@ -1076,7 +1076,7 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
             continue
         lo, hi = corners[idx].min(2), corners[idx].max(2)
         good = np.ones(len(idx), dtype=bool)
-        for b, (link, _, half) in enumerate(boxes):
+        for b, (link, _, half, _) in enumerate(boxes):
             if link == SHOULDER:
                 continue
             d = np.maximum(0.0, np.maximum(lo[:, b, None, :] - ohi[None], olo[None] - hi[:, b, None, :]))

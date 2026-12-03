@@ -202,9 +202,10 @@ def _quat_matrix(quat) -> np.ndarray:
 
 
 def _mesh_files() -> dict[str, str]:
-    """The XML's meshes: name (MuJoCo's default, the file's stem) -> file, in ASSETS_DIR."""
-    return {m.get("name") or m.get("file").rsplit(".", 1)[0]: m.get("file")
-            for m in ET.parse(so101.XML_PATH).getroot().iter("mesh")}
+    """The XML's meshes and the Fin-Ray gripper's: name (MuJoCo's default, the file's stem) -> file, in ASSETS_DIR."""
+    files = {m.get("name") or m.get("file").rsplit(".", 1)[0]: m.get("file")
+             for m in ET.parse(so101.XML_PATH).getroot().iter("mesh")}
+    return {**files, **{n: f"{n}.stl" for n in so101.FINRAY_MESHES}}
 
 
 def _stl_vertices(name: str) -> np.ndarray:

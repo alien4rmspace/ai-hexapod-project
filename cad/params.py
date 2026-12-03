@@ -529,7 +529,11 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
                            # box in its link's frame (every official mesh pose is quarter turns there, so the boxes are
                            # square to it), its centre to the nearest 0.1 and its half-sizes up to the 0.1 that still
                            # covers. The two jaws' meshes are split across their length where the two boxes' volume is
-                           # least (finger, root), which leaves the gap between the jaws open for the grasp.
+                           # least (finger, root), which leaves the gap between the jaws open for the grasp. The
+                           # Fin-Ray gripper's two links (cad.finray_fit.fit_collision; test_collision_fit_is_params):
+                           # each jaw's root is its mesh's bounding box, square to the link, and its finger one box
+                           # over both blade plates, turned to lie along their ridged faces (axes: the ridged edge,
+                           # the thickness, their cross product), so its inner face sits on the ridge crests
                            # test_collision_primitives_cover_the_meshes re-measures: every vertex within 1 mm (all
                            # inside), the volume at most 2.5 x the meshes' hulls (1.26). The stock base has none: the
                            # hexapod's arm base replaces it
@@ -553,12 +557,12 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
     ),
     "gripper": (
         ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0)),      # the gripper STS3215
-        ("box", (13.7, 14.4, 33.6), (-21.5, -0.2, -70.9), (1.0, 0.0, 0.0, 0.0)),   # the fixed jaw: finger
-        ("box", (32.6, 26.1, 19.1), (-2.6, -2.0, -18.1), (1.0, 0.0, 0.0, 0.0)),    # root (wrist_roll_follower)
+        ("box", (32.6, 26.1, 24.8), (-2.6, -2.0, -23.7), (1.0, 0.0, 0.0, 0.0)),    # the Fin-Ray fixed jaw: root
+        ("box", (34.0, 13.6, 14.2), (-21.0, 0.3, -74.4), (0.7071068, 0.0, 0.7071068, 0.0)),  # its finger: both plates
     ),
     "moving_jaw_so101_v1": (
-        ("box", (9.5, 25.2, 9.6), (-2.9, -56.9, 19.0), (1.0, 0.0, 0.0, 0.0)),      # the moving jaw: finger
-        ("box", (10.0, 19.9, 24.1), (0.0, -9.9, 18.9), (1.0, 0.0, 0.0, 0.0)),      # root
+        ("box", (10.0, 20.0, 24.0), (0.0, -10.0, 18.9), (1.0, 0.0, 0.0, 0.0)),     # the Fin-Ray moving jaw: root
+        ("box", (34.0, 13.5, 14.2), (-4.2, -56.0, 18.9), (0.5, 0.5, -0.5, -0.5)),  # its finger: both plates
     ),
 }
 ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box

@@ -4,7 +4,7 @@ STEP solids.
 
 The kinematics and statics are hexapod.arm's (link_transforms, holding_torques) vectorised over a leading axis of
 poses: the same chain (hexapod.arm._chain), the same Rodrigues turn about each joint's axis, the same sums;
-test_arm_screen pins them to it. The boxes are ARM_COLLISION's (mm in each link's frame, every one square to it).
+test_arm_screen pins them to it. The boxes are ARM_COLLISION's (mm in each link's frame, any rotation: the Fin-Ray fingers' are turned).
 Oriented boxes are (centre, axes as columns, half sizes); `obb_apart` is the separating-axis test on 15 axes with a
 margin. Units: frames in m (as hexapod.arm), boxes and their placements in mm.
 
@@ -78,14 +78,15 @@ def com_z_many(frames: dict[str, np.ndarray]) -> np.ndarray:
 
 
 @functools.cache
-def collision_boxes() -> tuple[tuple[str, np.ndarray, np.ndarray], ...]:
-    """(link, centre, half sizes) of each ARM_COLLISION box, mm in its link's frame (every one square to it)."""
+def collision_boxes() -> tuple[tuple[str, np.ndarray, np.ndarray, np.ndarray], ...]:
+    """(link, centre, half sizes, rotation as columns) of each ARM_COLLISION box, mm in its link's frame (the box's
+    axes in the link's). Capsules are refused."""
     out = []
     for link, prims in P.ARM_COLLISION.items():
         for kind, half, centre, quat in prims:
-            if kind != "box" or tuple(quat) != (1.0, 0.0, 0.0, 0.0):
-                raise ValueError(f"{link}: the stow screen takes boxes square to their link, not {kind} {quat}")
-            out.append((link, np.asarray(centre, dtype=float), np.asarray(half, dtype=float)))
+            if kind != "box":
+                raise ValueError(f"{link}: the stow screen takes boxes, not a {kind}")
+            out.append((link, np.asarray(centre, dtype=float), np.asarray(half, dtype=float), shared._quat_matrix(quat)))
     return tuple(out)
 
 
@@ -93,11 +94,11 @@ def placed_boxes(frames: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray,
     """collision_boxes at each pose of frames (torso frame, mm): centres (n, b, 3), axes as columns (n, b, 3, 3),
     corners (n, b, 8, 3)."""
     cs, axes, corners = [], [], []
-    for link, centre, half in collision_boxes():
+    for link, centre, half, rot in collision_boxes():
         r, p = frames[link][:, :3, :3], frames[link][:, :3, 3] * MM
         cs.append(np.einsum("nij,j->ni", r, centre) + p)
-        axes.append(r)
-        corners.append(np.einsum("nij,kj->nki", r, CORNER_SIGNS * half + centre) + p[:, None, :])
+        axes.append(r @ rot)
+        corners.append(np.einsum("nij,kj->nki", r, CORNER_SIGNS * half @ rot.T + centre) + p[:, None, :])
     return np.stack(cs, 1), np.stack(axes, 1), np.stack(corners, 1)
 
 
@@ -142,5 +143,5 @@ def self_clear(centres: np.ndarray, axes: np.ndarray, margin: float) -> np.ndarr
     """Per pose (placed_boxes' centres and axes), whether every self_pairs pair of boxes lies more than margin apart:
     (n,) bool."""
     pi, pj = self_pairs()
-    halves = np.array([h for _, _, h in collision_boxes()])
+    halves = np.array([b[2] for b in collision_boxes()])
     return obb_apart(centres[:, pi], axes[:, pi], halves[pi], centres[:, pj], axes[:, pj], halves[pj], margin).all(1)

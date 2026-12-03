@@ -238,3 +238,18 @@ def test_ridged_faces_face_each_other():
             ridged, back = edges @ t[:3, :3].T + t[:3, 3]
             near = [float(np.linalg.norm(them - e, axis=1).min()) for e in (ridged, back)]
             assert near[0] < near[1], (name, t[:3, 3].round(2), near)
+
+
+@needs_finray
+def test_collision_fit_is_params():
+    """P.ARM_COLLISION's two gripper links' entries are the Fin-Ray fit (finray_fit.fit_collision), to 0.1."""
+    from cad import finray_fit
+    for link, fit in finray_fit.fit_collision().items():
+        have = P.ARM_COLLISION[link]
+        assert len(have) == len(fit), f"P.ARM_COLLISION[{link!r}] has {len(have)} entries, the fit {len(fit)}"
+        for h, f in zip(have, fit):
+            msg = f"P.ARM_COLLISION[{link!r}]: {h} is not the fit {f}: rerun finray_fit.fit_collision()"
+            assert h[0] == f[0] == "box", msg
+            for a, b in ((h[1], f[1]), (h[2], f[2])):
+                assert tuple(a) == approx(tuple(b), abs=0.1), msg
+            assert tuple(h[3]) == approx(tuple(f[3]), abs=1e-6), msg
