@@ -83,11 +83,13 @@ def _rear_web_x() -> tuple[float, float]:
 
 def _sheet() -> Face:
     """The deck's plan: a full-width front part from the web behind the Jetson, a narrower rear part over the
-    bay (DECK_REAR_Y), inside the plates' outline."""
+    bay (DECK_REAR_Y), inside the plates' outline less their hip lobes (a trimmed lobe's cap would be a neck
+    under 2 DECK_WEB wide)."""
     xw = _rear_web_x()[0]
     front = body._rect(xw, P.DECK_FRONT_X, -P.DECK_HALF_W, P.DECK_HALF_W)
     rear = body._rect(P.BODY_REAR_X, xw + P.DECK_WEB / 2, *P.DECK_REAR_Y)
-    return body._one(body._one(front.fuse(rear)).intersect(body.plate_outline()))
+    core = body.outline_with(body._disc(1.0))        # the plates less their hip lobes
+    return body._one(body._one(front.fuse(rear)).intersect(core))
 
 
 def _bridged(windows: list[Face]) -> list[Face]:

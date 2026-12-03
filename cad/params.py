@@ -417,6 +417,9 @@ KNEE_MIN_AT_FEMUR_MIN = 34.5  # R27, measured (Task 10, cad.leg): with the femur
 # flat sheets, each printed on its top face; printed spacer walls between them are bolted to both.
 BODY_LEG_CLEAR = PITCH_AXIAL_GAP  # plates and spacers keep this far (plan view) off every leg's swept bracket,
                                   # STS3250 and femur over COXA_RANGE_DEG: r 37.48 where the spine passes
+BODY_HIP_COLLAR_R = 22.0   # each plate's lobe round a hip keeps a collar this far from the yaw axis (past the coxa
+                           # axle's nut slot and the case screws' pads), plus a fan over the coxa lead's slack loop
+BODY_LOBE_FILLET_R = 5.0   # the lobe's concave corners (collar to fan) are rounded to this radius
 BODY_FRONT_X, BODY_REAR_X = 118.0, -131.0  # the plates' x extent (bed fit: 249 mm), front at the arm pad, rear at
                                            # the battery bay's floor; the legs' sweeps trim the corners
 BODY_HALF_W = 124.5        # the plates' y extent (bed fit: 249 mm): it trims the middle hips' noses

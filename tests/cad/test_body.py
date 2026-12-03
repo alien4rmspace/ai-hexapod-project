@@ -1,7 +1,7 @@
 import math
 
 import pytest
-from build123d import Align, Box, Location, Vector
+from build123d import Align, Box, Kind, Location, Vector, offset
 
 from cad import body, leg
 from cad import params as P
@@ -414,3 +414,40 @@ def test_print_poses():
         d = (pl * Location(down)).position - pl.position
         assert tuple(d) == pytest.approx((0, 0, -1)), part.name
         assert first_layer_area(part) > area, part.name
+
+
+# --- slimmer hip lobes (Task 4) ---
+
+R_NOSE = P.COXA_SPINE_X - P.BODY_LEG_CLEAR
+
+
+def test_outline_only_shrinks():
+    old = body.outline_with(body._disc(R_NOSE))
+    assert old.cut(body.plate_outline()).area > 4000                  # about 5 070 mm^2 trimmed
+    extra = body.plate_outline().cut(old)
+    assert extra is None or extra.area < 1e-3
+
+
+@pytest.mark.parametrize("leg_name", LEG_NAMES)
+def test_hip_lobes_cover_the_coxa_loops(leg_name):
+    lo, hi = P.COXA_LOOP_DEG
+    loop = body._sector(*P.COXA_LOOP_R, lo, hi).moved(body.hip_location(leg_name))
+    covered_today = body.faces(loop.intersect(body.outline_with(body._disc(R_NOSE))))
+    left = [piece for f in covered_today for piece in body.faces(f.cut(body.plate_outline()))]
+    assert sum(f.area for f in left) < 1.0
+
+
+def test_plates_stay_249_square():
+    bb = body.plate_outline().bounding_box()
+    assert (bb.size.X, bb.size.Y) == pytest.approx((249.0, 249.0))
+
+
+def test_lobe_corners_rounded():
+    n, r = body.hip_nose(), P.BODY_LOBE_FILLET_R
+    closed = offset(offset(n, r, kind=Kind.ARC), -r, kind=Kind.ARC)
+    assert closed.area == pytest.approx(n.area, rel=0.005)
+
+
+def test_plate_holes_keep_min_wall_to_the_edge():
+    for part in (body_bottom.build(), body_top.build()):
+        assert body.edge_wall_problems(part) == [], part.name

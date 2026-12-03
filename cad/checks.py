@@ -855,13 +855,13 @@ def part_checks() -> list[CheckResult]:
     """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
     cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap; the arm base's round its screws, bolts and the servo pocket)
-    and the bottom plate's tie slots MIN_WALL off its edge; the support-free scan for the parts printed without
-    supports or long bridges (the tibia and its cap, the arm base and its collar; the other parts carry short bridges
-    the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
+    and the bottom plate's tie slots and both plates' small through-cuts MIN_WALL off the edge; the support-free
+    scan for the parts printed without supports or long bridges (the tibia and its cap, the arm base and its
+    collar; the other parts carry short bridges the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
     (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/."""
     from cad.fasteners import nut_wall_violations
     from cad.part import first_layer_area, fits_bed, overhangs, print_bbox, probe_misses
-    from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap
+    from cad.parts import arm_base, arm_base_collar, body_bottom, body_top, build_all, coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
     from cad.parts import tibia as tibia_mod
     out = []
@@ -883,6 +883,9 @@ def part_checks() -> list[CheckResult]:
     n = min(walls, key=walls.get)
     out.append(CheckResult("walls: body_bottom tie slots", walls[n] >= P.MIN_WALL,
                            f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
+    near = [msg for plate in (body_bottom, body_top) for msg in body.edge_wall_problems(plate.build())]
+    out.append(CheckResult("walls: plate holes to the edge", not near,
+                           "none" if not near else "; ".join(near) + f" (MIN_WALL {P.MIN_WALL:g})", True))
     for name in ("tibia", "foot_cap", "arm_base", "arm_base_collar"):
         bad = overhangs(parts[name])
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))

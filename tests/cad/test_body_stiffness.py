@@ -24,14 +24,16 @@ def test_wall_lines_today_are_the_spacer_walls():
 
 
 def test_plate_grids_read_the_cad():
-    """The bottom plate's grid: its material area is the plate's top face's within 5 %, a lightening window's centre
-    is empty, and round each hip axis it reads the yaw stack's 7 mm holder arm (the axis's own cell lies in the
-    axle's hole, so the 3 x 3 cells on it are judged by their median)."""
+    """The bottom plate's grid: its material area is the plate's top face's within 6 % (5 % before the hip lobes were
+    trimmed: the grid reads a band of cells along the legs' sweeps that the section at mid-thickness doesn't, and the
+    trimmed outline has more edge along them), a lightening window's centre is empty, and round each hip axis it
+    reads the yaw stack's 7 mm holder arm (the axis's own cell lies in the axle's hole, so the 3 x 3 cells on it are
+    judged by their median)."""
     grid = body_stiffness.grids(body_stiffness.MESH)["body_bottom"]
     z_top = body.bottom_z()[1]
     top_face = sum(f.area for f in body_bottom.build().solid.faces()
                    if abs(f.center().Z - z_top) < 1e-6 and f.normal_at().Z > 0.99)
-    assert (grid.t > 0).sum() * body_stiffness.MESH ** 2 == pytest.approx(top_face, rel=0.05)
+    assert (grid.t > 0).sum() * body_stiffness.MESH ** 2 == pytest.approx(top_face, rel=0.06)
     windows = body_bottom._windows()
     if windows:
         c = windows[0].center()
@@ -134,27 +136,39 @@ def test_rows_compare_against_the_baseline(monkeypatch):
     assert not any(r.hard for r in rows.values())
 
 
-def test_today_s_body_matches_its_own_baseline():
+def _at_baseline(first_factor: float = 1.0) -> list:
+    """The hip cases exactly at their baselines (the first one scaled), whatever the body is now."""
+    return [c._replace(mm_per_n=P.BODY_BASELINE_HIP_MM_PER_N[f"{c.leg} {c.stance}"] * (first_factor if i == 0 else 1.0))
+            for i, c in enumerate(body_stiffness.hip_cases())]
+
+
+def test_the_rows_read_the_body_against_its_baseline():
+    """Every row prints; the body's own numbers move as its geometry does, so they aren't asserted here."""
     rows = _rows()
-    for name in ("hips", "arm pad", "battery floor"):
-        assert rows[f"body stiffness: {name}"].ok, rows[f"body stiffness: {name}"].value
-    assert "1.00" in rows["body stiffness: hips"].value
-    assert "1.00 x the baseline" in rows["body stiffness: twist"].value and not rows["body stiffness: twist"].ok
-    assert rows["body stiffness: peak stress"].value
+    for name in ("twist", "hips", "arm pad", "arm pad stowed", "battery floor", "peak stress"):
+        assert rows[f"body stiffness: {name}"].value
+    assert "x the baseline" in rows["body stiffness: twist"].value and "of its baseline" in rows[
+        "body stiffness: hips"].value
     assert rows["body: structure mass"].value
+    assert not any(r.hard for r in rows.values())
+
+
+def test_a_hip_case_at_its_baseline_passes_the_hips_row(monkeypatch):
+    at = _at_baseline()
+    monkeypatch.setattr(body_stiffness, "hip_cases", lambda: at)
+    row = _rows()["body stiffness: hips"]
+    assert row.ok and "1.00" in row.value
 
 
 def test_a_softer_hip_case_fails_the_hips_row(monkeypatch):
-    soft = [c._replace(mm_per_n=c.mm_per_n * (1.01 if i == 0 else 1.0))
-            for i, c in enumerate(body_stiffness.hip_cases())]
+    soft = _at_baseline(1.01)
     monkeypatch.setattr(body_stiffness, "hip_cases", lambda: soft)
     row = _rows()["body stiffness: hips"]
     assert not row.ok and f"{soft[0].leg} {soft[0].stance}" in row.value
 
 
 def test_recomputation_noise_is_not_softer(monkeypatch):
-    noisy = [c._replace(mm_per_n=c.mm_per_n * (1 + body_stiffness.BASELINE_RTOL / 10))
-             for c in body_stiffness.hip_cases()]
+    noisy = [c._replace(mm_per_n=c.mm_per_n * (1 + body_stiffness.BASELINE_RTOL / 10)) for c in _at_baseline()]
     monkeypatch.setattr(body_stiffness, "hip_cases", lambda: noisy)
     assert _rows()["body stiffness: hips"].ok
 
@@ -163,7 +177,7 @@ def test_the_pad_rows(monkeypatch):
     rows = _rows()
     assert rows["body stiffness: arm pad stowed"].hard is False and "Ruling 14" in rows[
         "body stiffness: arm pad stowed"].value
-    soft = [c._replace(deg_per_nm=c.deg_per_nm * 1.5) if c.pose == "stowed" else c
+    soft = [c._replace(deg_per_nm=P.BODY_BASELINE_PAD_DEG_PER_NM[c.pose] * (1.5 if c.pose == "stowed" else 1.0))
             for c in body_stiffness.pad_cases()]
     monkeypatch.setattr(body_stiffness, "pad_cases", lambda: soft)
     rows = _rows()

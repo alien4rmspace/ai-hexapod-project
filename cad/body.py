@@ -229,20 +229,73 @@ def _one(shapes) -> Face:
 
 
 @functools.cache
-def plate_outline() -> Face:
-    """Both plates' plan outline (z = 0)."""
+def hip_nose() -> Face:
+    """What each plate keeps round a hip (leg frame): a collar of BODY_HIP_COLLAR_R and a fan, out to the old
+    nose's radius, over the coxa lead's slack loop (COXA_LOOP_DEG widened by MIN_WALL at the loop's outer radius),
+    their concave corners rounded to BODY_LOBE_FILLET_R."""
+    r_nose = P.COXA_SPINE_X - P.BODY_LEG_CLEAR
+    lo, hi = P.COXA_LOOP_DEG
+    d = math.degrees(P.MIN_WALL / P.COXA_LOOP_R[1])
+    fan = _sector(0.001, 1.1 * r_nose, lo - d, hi + d)      # past r_nose: the disc below gives it a true arc
+    nose = _one(_one(_disc(P.BODY_HIP_COLLAR_R).fuse(fan)).intersect(_disc(r_nose)))
+    r = P.BODY_LOBE_FILLET_R
+    return _one(offset(_one(offset(nose, amount=r, kind=Kind.ARC)), amount=-r, kind=Kind.ARC))
+
+
+def outline_with(nose: Face) -> Face:
+    """Both plates' plan outline (z = 0) with each hip's lobe a copy of `nose` (leg frame)."""
     hips = [hip_location(n).position for n in LEG_NAMES]
     x0, x1 = min(p.X for p in hips), max(p.X for p in hips)
     y0, y1 = min(p.Y for p in hips), max(p.Y for p in hips)
-    r_nose = P.COXA_SPINE_X - P.BODY_LEG_CLEAR
     base = _rect(x0, x1, y0, y1)
-    for p in hips:
-        base = base.fuse(_disc(r_nose, p.X, p.Y))
+    for n in LEG_NAMES:
+        base = base.fuse(nose.moved(hip_location(n)))
     base = base.fuse(_rect(x1, P.BODY_FRONT_X, -P.BODY_FRONT_TAB_Y, P.BODY_FRONT_TAB_Y))
     half_bay = P.BATT_W / 2 + P.BATT_CLEAR
     base = base.fuse(_rect(P.BODY_REAR_X, x0, -half_bay, half_bay))
     trimmed = _one(base.cut(leg_sweep()))
     return _one(trimmed.intersect(_rect(P.BODY_REAR_X, P.BODY_FRONT_X, -P.BODY_HALF_W, P.BODY_HALF_W)))
+
+
+@functools.cache
+def plate_outline() -> Face:
+    """Both plates' plan outline (z = 0)."""
+    return outline_with(hip_nose())
+
+
+def edge_wall_problems(part) -> list[str]:
+    """Through-cuts of the part's flat (bed) face smaller than _MIN_WINDOW (holes and slots, not lightening windows)
+    that lie within MIN_WALL of the plates' outer edge: where each is (body frame), and how far."""
+    edge = plate_outline().outer_wire()
+    pose = part.print_location
+    printed = part.solid.moved(pose)
+    z_bed = printed.bounding_box().min.Z
+    flat = [f for f in printed.faces() if f.geom_type.name == "PLANE" and f.normal_at().Z < -0.999
+            and abs(f.center().Z - z_bed) < 1e-6]
+    out = []
+    for w in max(flat, key=lambda f: f.area).inner_wires():
+        hole = Face(w)
+        if hole.area >= _MIN_WINDOW or not _goes_through(printed, hole):
+            continue
+        w_body = w.moved(pose.inverse())
+        w_plan = w_body.moved(Location((0.0, 0.0, -w_body.center().Z)))
+        gap = w_plan.distance_to(edge)
+        if gap < P.MIN_WALL - 1e-6:
+            c = w_plan.center()
+            out.append(f"{part.name}: cut at ({c.X:.1f}, {c.Y:.1f}) is {gap:.2f} mm from the edge")
+    return out
+
+
+def _goes_through(solid: Shape, hole: Face) -> bool:
+    """Whether the cut whose mouth is `hole` (a face on the solid's lowest plane) leaves the solid's far side too: a
+    point of the hole, one layer in from either end, is outside the solid."""
+    bb = solid.bounding_box()
+    pts = [hole.center()] + [hole.position_at(u / 4, v / 4) for u in range(1, 4) for v in range(1, 4)]
+    for p in pts:
+        if hole.is_inside(p):
+            lo, hi = Vector(p.X, p.Y, bb.min.Z + 0.01), Vector(p.X, p.Y, bb.max.Z - 0.01)
+            return not solid.is_inside(lo) and not solid.is_inside(hi)
+    return False
 
 
 def plate_outline_contains(p) -> bool:
@@ -274,7 +327,8 @@ def hip_keep(margin: float, leads: bool) -> Face:
         far = min(far, P.BODY_LEAD_EXIT_X - P.BUS_LEAD[1])
         half = max(half, abs(P.COXA_LEAD_Y) + P.BUS_LEAD[0] / 2)
     r = P.COXA_SPINE_X - P.BODY_LEG_CLEAR + margin
-    nose = _disc(r).intersect(_rect(0.0, r, -r, r))                     # ahead of the hip axis
+    grown = _one(offset(hip_nose(), amount=margin, kind=Kind.ARC))
+    nose = grown.intersect(_rect(0.0, r, -r, r))                        # ahead of the hip axis
     return _one(_one(nose).fuse(_rect(far - margin, near + margin, -half - margin, half + margin)))
 
 
