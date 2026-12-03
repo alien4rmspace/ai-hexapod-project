@@ -147,16 +147,21 @@ def test_levers_follow_the_stance(stance):
 
 
 def test_deflection_is_the_sum_over_the_links():
-    """Each link's share is F d^2 ds / (E I) over its rows, I the station's samples in series (Task 3's ruling): no more
-    than R42's weakest-sample integration gives."""
+    """Each link's share is F d^2 ds / (E I) over its rows, I the station's samples in series (Task 3's ruling), plus F
+    e_u^2 ds / ga over the rows with a shear stiffness (the leg redesign's Task 4: the femur's truss web; e_u the row's
+    tangent along the leg plane's u, square to the vertical force); its bending part is no more than R42's
+    weakest-sample integration gives."""
     for stance in ("walk", "low"):
         c = stiffness.compliance(stance)
         f = stiffness.governing_force().newtons
         for link, rows in stiffness.link_tables().items():
             d = [stiffness.lever(stance, link, r.s) for r in rows]
-            assert c[link] * f == pytest.approx(sum(f * x * x * r.ds / (P.PETG_E * r.i_in) for x, r in zip(d, rows)))
+            e = [stiffness.link_point(stance, link, r.s)[1] for r in rows]
+            bending = sum(f * x * x * r.ds / (P.PETG_E * r.i_in) for x, r in zip(d, rows))
+            shear = sum(f * t[0] ** 2 * r.ds / r.ga for t, r in zip(e, rows) if r.ga is not None)
+            assert c[link] * f == pytest.approx(bending + shear)
             weakest = beam_deflection(stiffness.link_beams()[link], lambda s: stiffness.lever(stance, link, s), f)
-            assert c[link] * f <= weakest
+            assert bending <= weakest
         assert foot_deflection_mm(stance) == pytest.approx(f * sum(c.values()))
         assert stiffness.deflection_mm(stance, f) == pytest.approx(foot_deflection_mm(stance))
 
@@ -307,11 +312,26 @@ def test_unit_load_counts_shear_where_ga_is_set():
 
 
 @pytest.mark.parametrize("stance", ["walk", "low"])
-def test_lc1_equals_the_vertical_integration(stance):
-    """The 3-D method under a vertical force is today's F d^2 / (E I) sum, link by link (cut rows)."""
+def test_lc1_shear_is_the_ga_rows(stance):
+    """From the leg redesign's Task 4 the LC1 deflection goes through the unit-load method, shear included (the hard
+    row, deflection_mm, with it): LC1's along less the same with every row's ga None is sum F (e x u)^2 / ga ds over
+    the rows that have ga, u the force's unit vector and e the row's tangent. The bending part's equality with the old
+    F d^2 / (E I) integration was Task 3's test (in git history)."""
     case = next(c for c in stiffness.cases() if c.name == f"LC1 {stance}")
-    assert stiffness.evaluate(case).along_mm == pytest.approx(
-        stiffness.deflection_mm(stance, case.force[1]), rel=1e-6)
+    contact, force = loads.leg_plane(stance).contact, np.array(case.force)
+    size = float(np.hypot(*force))
+    u = force / size
+    bending = shear = 0.0
+    for link, rows in stiffness.link_tables().items():
+        pts = [stiffness.link_point(stance, link, r.s) for r in rows]
+        bending += stiffness.link_deflection([r._replace(ga=None) for r in rows], pts, contact, force,
+                                             case.lateral)[0]
+        shear += sum(size * (e[0] * u[1] - e[1] * u[0]) ** 2 / r.ga * r.ds
+                     for r, (_, e) in zip(rows, pts) if r.ga is not None)
+    along = stiffness.evaluate(case).along_mm
+    assert shear > 0                                                   # the femur's truss web
+    assert along - bending == pytest.approx(shear, rel=1e-6)
+    assert stiffness.deflection_mm(stance, size) == pytest.approx(along, rel=1e-6)
 
 
 def test_femur_couples_override_their_spans():
@@ -453,11 +473,12 @@ def test_link_points_follow_the_links(stance):
 
 def test_femur_couples_come_from_its_layout():
     """The hip clevis (s 0 to PITCH_CLEVIS_R, cantilever) and the beam (FEMUR_HIP_BOX_END to the knee box's far-end
-    wall), near the spec's working model: cheeks 6 x 34, 57 apart, 20 long, /4; flanges 49 x 3, 31 apart, 41 long."""
+    wall), near the spec's working model: cheeks 6 x 34 less their middle-third windows (the leg redesign's Task 4),
+    57 apart, 20 long, /4; flanges 49 x 3, 31 apart, 41 long."""
     clevis, beam = femur_mod.torsion_couples()
     assert (clevis.s0, clevis.s1) == (0.0, P.PITCH_CLEVIS_R)
     assert beam.s0 == P.FEMUR_HIP_BOX_END and beam.s1 == pytest.approx(80.5)
-    cheek, flange = 6 * 34**3 / 12, 3 * 49**3 / 12
+    cheek, flange = 6 * (34**3 - (34 / 3)**3) / 12, 3 * 49**3 / 12
     assert clevis.j == pytest.approx(torsion.couple_j(20.0, 57.0, cheek, cheek, cantilever=True), rel=0.05)
     assert beam.j == pytest.approx(torsion.couple_j(41.0, 31.0, flange, flange), rel=0.10)
 

@@ -3,11 +3,15 @@ import math
 import pytest
 from build123d import Location, Vector
 
+from cad import checks, mass_report, stiffness
 from cad import params as P
 from cad.fasteners import nut_wall_violations, screw_length
-from cad.part import first_layer_area, fits_bed, probe_misses
+from cad.part import first_layer_area, fits_bed, overhangs, probe_misses
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
+from cad.parts.femur import _beam_faces
+
+WEB_Y = min(_beam_faces()) + P.MIN_WALL / 2               # the -y web's mid-plane
 
 
 def _at(loc, x, y, z):
@@ -229,9 +233,9 @@ def test_knee_lead_groove():
 
 def test_bus_lead_tie_slots_through_the_top_flange(femur):
     """R28: the knee lead runs along the femur's top face, tied through FEMUR_TIE_SLOT pairs in the
-    top flange at FEMUR_TIE_SLOTS (into the channel's bays, clear of the ribs); the web is whole."""
+    top flange at FEMUR_TIE_SLOTS (into the channel's bays, clear of the ribs). The web has no cable hole: its truss
+    windows (the leg redesign's Task 4) are lightening, the lead passes none of them."""
     slot_w, slot_h, off = P.FEMUR_TIE_SLOT
-    y_lo, _ = femur_mod._beam_faces()
     ribs = [(x, x + P.MIN_WALL) for x in P.FEMUR_RIBS]
     for x in P.FEMUR_TIE_SLOTS:
         assert P.FEMUR_HIP_BOX_END <= x - slot_w / 2 and all(x + slot_w / 2 <= r0 or x - slot_w / 2 >= r1
@@ -240,11 +244,72 @@ def test_bus_lead_tie_slots_through_the_top_flange(femur):
             for z in (P.FEMUR_HALF_H - 0.2, P.FEMUR_HALF_H - P.MIN_WALL + 0.2):
                 assert not femur.solid.is_inside(Vector(x, s * off, z)), (x, s, z)
             assert femur.solid.is_inside(Vector(x + slot_w / 2 + 0.3, s * off, P.FEMUR_HALF_H - 1.0)), (x, s)
-            assert femur.solid.is_inside(Vector(x, y_lo + P.MIN_WALL / 2, s * off)), (x, s)   # web whole
 
 
 def test_knee_cavity_open_below(femur):
     """Nothing spans between the knee plates under the servo (it slides in from +x, the tibia folds there)."""
     assert probe_misses(femur, femur_mod.knee_cavity_probes()) == []
+
+
+# --- the leg redesign's Task 4: truss web, ring ribs and frames, rounded and chamfered edges ---
+
+def test_web_is_a_warren_truss(femur):
+    for (x0, z0), (x1, z1) in femur_mod.web_diagonals():
+        assert abs(math.degrees(math.atan2(abs(z1 - z0), abs(x1 - x0))) - 60.0) < 1.0
+        for t in (0.25, 0.5, 0.75):
+            assert femur.solid.is_inside(Vector(x0 + t * (x1 - x0), WEB_Y, z0 + t * (z1 - z0)))
+    nodes = {round(x) for d in femur_mod.web_diagonals() for x, _ in d}
+    assert {41, 57, 73} <= nodes
+
+
+def test_windows_are_open(femur):
+    pts = femur_mod.window_points()
+    assert len(pts["web"]) >= 3 and len(pts["ribs"]) == len(P.FEMUR_RIBS)
+    assert len(pts["hip_walls"]) == 2 and len(pts["hip_sides"]) == 2
+    assert not [p for group in pts.values() for p in group if femur.solid.is_inside(p)]
+    assert all(abs(p.Y - WEB_Y) < P.MIN_WALL / 2 for p in pts["web"])
+
+
+def test_tie_slots_clear_of_the_nodes():
+    reach = P.FEMUR_TIE_SLOT[0] / 2 + P.FEMUR_WEB_DIAG_W / (2 * math.sin(math.radians(60)))  # slot + diagonal's foot
+    for x in P.FEMUR_TIE_SLOTS:
+        assert min(abs(x - n) for n in P.FEMUR_WEB_NODES_TOP) >= reach
+
+
+def test_ribs_are_rings_that_reach_the_flange(femur):
+    y_mid = sum(_beam_faces()) / 2
+    for x in P.FEMUR_RIBS:                               # a frame round the window, fused to the bottom flange
+        assert femur.solid.is_inside(Vector(x + P.MIN_WALL / 2, y_mid, P.FEMUR_HALF_H - P.MIN_WALL - 1.0))
+        assert femur.solid.is_inside(Vector(x + 0.2, y_mid, femur_mod.underside_z(x + 0.2) + P.MIN_WALL + 0.05))
+
+
+def test_web_shear_stiffness_in_the_tables():
+    x0, x1, ga = femur_mod.web_ga()
+    k = math.sin(math.radians(60)) ** 2 * math.cos(math.radians(60))
+    assert ga == pytest.approx(P.PETG_E * P.FEMUR_WEB_DIAG_W * P.MIN_WALL * k)
+    rows = stiffness.link_tables()["femur"]
+    assert all((r.ga == ga) == (x0 <= r.s < x1) for r in rows)
+
+
+def test_edges_rounded_and_chamfered(femur):
+    x = 60.0
+    zb = femur_mod.underside_z(x)
+    for y, inward in ((min(_beam_faces()), 1.0), (max(_beam_faces()), -1.0)):
+        assert not femur.solid.is_inside(Vector(x, y + inward * 0.4, zb + 0.4))           # R FEMUR_EDGE_R
+        assert femur.solid.is_inside(Vector(x, y + inward * (P.FEMUR_EDGE_R + 0.5), zb + 0.4))
+        assert not femur.solid.is_inside(Vector(x, y + inward * 0.3, P.FEMUR_HALF_H - 0.3))  # bed-side chamfer
+
+
+def test_prints_without_supports_or_long_bridges(femur):
+    assert overhangs(femur, bridge=P.PRINT_BRIDGE_MAX) == []
+
+
+def test_femur_is_lighter():
+    assert mass_report.part_mass_g("femur") <= 100.0                   # spec 7.1: 110.6 g -> about 97 g
+
+
+def test_lc_rows_still_pass_with_the_windows():
+    rows = {r.name: r for r in checks.stiffness_checks()}
+    assert rows[checks.LC2_STRENGTH_ROW].ok and rows[checks.LC3_STRENGTH_ROW].ok
 
 

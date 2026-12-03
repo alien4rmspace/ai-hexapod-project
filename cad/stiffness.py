@@ -15,14 +15,15 @@ counts both kinds, and cad.checks.run_all's "stiffness: weakest sections" row re
 vertical at the foot's contact point (straight under the foot sphere's centre), and the unit-load method gives the
 foot's vertical deflection
 
-    delta = sum over the stations of F d(s)^2 ds / (PETG_E I(s))
+    delta = sum over the stations of F d(s)^2 ds / (PETG_E I(s))  +  F e_u(s)^2 ds / GA(s) where a web carries shear
 
 with d(s) the horizontal lever from the station (on the link's axis) to the foot in the leg plane and I(s) the
 station's sections in series, each section's second moment about its centroid, bending about the joint-parallel axis
-(y in both link frames).
+(y in both link frames); GA(s) the shear stiffness of the femur's truss web over its span (femur.web_ga, the leg
+redesign's Task 4) and e_u the axis's horizontal component there (`compliance`, through `link_deflection`).
 Ignored: the coxa bracket's and the servos' compliance (the bracket, the STS3250 and the knee STS3215 count as
-rigid, and the femur's knee box counts without the servo inside it), shear and axial strain, the TPU foot cap
-and the joints' play. Task 17's README says so.
+rigid, and the femur's knee box counts without the servo inside it), shear and axial strain elsewhere, the TPU foot
+cap and the joints' play. Task 17's README says so.
 
 The foot force (R41) is the larger of
 - the brief's F = FEMUR_LOAD_NM / LOW_REACH x SHOCK_FACTOR (`brief_force`, 33 N: the low stance's femur torque, from
@@ -363,7 +364,8 @@ def _link_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
                             along=not (link == "tibia" and w.s < P.TIBIA_KNEE_R),    # the cheeks bend across them
                             z_in=w.i / w.c, z_lat=w.i_lat / w.c_lat, s_stress=w.s))
         if link == "femur":
-            rows = [_in_couple(r, couples) for r in rows]
+            x0, x1, ga = femur_mod.web_ga()                      # the truss web carries the shear over its span
+            rows = [_in_couple(r, couples)._replace(ga=ga if x0 <= r.s < x1 else None) for r in rows]
         out.append((link, tuple(rows)))
     return tuple(out)
 
@@ -372,7 +374,8 @@ def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
     """Per link, a Row per station of link_beams (Task 3's ruling):
     - for the deflection, its samples in series: i_in and i_lat over every sample, j over Prandtl solves on their
       skins (cad.torsion) at most TORSION_STEP apart (`_torsion_samples`), except inside the femur's plate couples
-      (femur.torsion_couples), which set j;
+      (femur.torsion_couples), which set j; the femur's rows inside its truss web's span (femur.web_ga) take the
+      web's shear stiffness ga;
     - for the stress, its weakest sample (the smallest in-plane I), at its own s (s_stress): its farthest fibres,
       section moduli and the peak shear of its own Prandtl solve (none inside a couple).
     The tibia's rows whose stress sample is short of TIBIA_KNEE_R (in its cheeks) bend across the layers. housing:
@@ -401,8 +404,10 @@ def link_point(stance: str, link: str, s: float) -> tuple[np.ndarray, np.ndarray
 
 
 def compliance(stance: str) -> dict[str, float]:
-    """mm/N per link: the foot's vertical deflection under 1 N at the stance, from link_tables' in-plane bending."""
-    return {link: sum(lever(stance, link, r.s) ** 2 * r.ds / (P.PETG_E * r.i_in) for r in rows)
+    """mm/N per link: the foot's deflection along a vertical 1 N at the stance's contact, by the unit-load method over
+    link_tables (`link_deflection`: in-plane bending, and shear where a row has ga)."""
+    contact, unit = loads.leg_plane(stance).contact, np.array([0.0, 1.0])
+    return {link: link_deflection(rows, [link_point(stance, link, r.s) for r in rows], contact, unit, 0.0)[0]
             for link, rows in link_tables().items()}
 
 
@@ -491,7 +496,7 @@ def governing_force() -> FootForce:
 
 
 def deflection_mm(stance: str, force: float) -> float:
-    """mm, the foot's vertical deflection under `force` (N) at the stance's pose."""
+    """mm, the foot's vertical deflection under `force` (N) at the stance's pose (`compliance`: LC1's along_mm)."""
     return force * sum(compliance(stance).values())
 
 

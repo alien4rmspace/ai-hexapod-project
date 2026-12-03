@@ -264,7 +264,8 @@ FEMUR_END_WALL_T = 4.0     # far-end wall behind the knee servo
 FEMUR_BRIDGE_T = 4.0       # wall joining the hip cheeks, from x = PITCH_CLEVIS_R
 FEMUR_HIP_BOX_END = 40.0   # x where the closed box joining the hip cheeks ends (MIN_WALL end wall)
 FEMUR_RIBS = (57.0, 69.0)  # beam rib start x, MIN_WALL thick. In the print pose the bottom flange
-                           # bridges <= 17 mm between walls (bridge wall, hip box end wall, ribs)
+                           # bridges <= 17 mm (PRINT_BRIDGE_MAX) between walls (hip box end wall, ribs, far-end wall).
+                           # The leg redesign's Task 4: each a ring round a window (FEMUR_FRAME_W)
 FEMUR_TIE_SLOTS = (47.5, 64.5, 74.0)  # zip-tie slot pairs through the top flange into the channel's bays (clear of
                                      # the ribs), centre x: the clip points of the bus lead along the femur's top
                                      # face (R28). The first sits just past the hip box (the hip slack loop's femur
@@ -280,10 +281,33 @@ FEMUR_CABLE_GROOVE = 4.0   # bus-cable groove depth in a holder arm's servo-side
 FEMUR_GROOVE_CHAMFER = 2.0  # the femur knee groove's print-up side rises at PRINT_OVERHANG_DEG this far from its floor,
                             # so its flat ceiling overhangs at most 5 mm off that chamfer (<= PRINT_TEARDROP_MIN_D)
                             # and the lower case-screw counterbores keep MIN_WALL above it
+# The leg redesign's Task 4 (spec s7.1): a Warren-truss web, ring ribs and hip-box frames, rounded and chamfered edges
+FEMUR_WEB_NODES_TOP = (57.0,)        # Warren node on the top flange, 7.5 mm or more from every FEMUR_TIE_SLOTS slot
+                                     # (spec: the slots stay, clear of the nodes)
+FEMUR_WEB_NODES_BOTTOM = (41.0, 73.0)  # Warren nodes on the bottom flange, 16 mm either side: 60 deg across the
+                                       # flanges' inner faces
+FEMUR_WEB_DIAG_DEG = 60.0  # the diagonals' nominal angle from the flanges (the nodes give 60.2 and 59.2): the web's
+                           # shear stiffness is taken at it (femur.web_ga, spec s9)
+FEMUR_WEB_DIAG_W = 6.0     # diagonal width in the web plane
+FEMUR_WINDOW_FILLET = 3.0  # every window's inside fillets; where a fillet would overhang in the print pose its arc
+                           # stops at PRINT_OVERHANG_DEG and runs on straight to a point
+FEMUR_FRAME_W = 3.0        # ring ribs' and hip-box frames' frame round their windows
+FEMUR_EDGE_R = 3.0         # the bottom flange's long edges, print-top (the hip box's end to the far-end wall: past
+                           # it the knee box's walls hold the case-screw counterbores, MIN_WALL off its underside)
+FEMUR_BED_CHAMFER = 1.0    # 45 deg, the flat top's outer edges, so the first layer doesn't flare
+FEMUR_NECK_X = (104.0, 114.0)  # x the edge treatments leave whole until the leg redesign's Task 10's belly plate
+                               # closes the neck (spec s7.1, R42/R43: the knee plate's hub slot meets the arm's plug
+                               # window, x 107.5 to 110.45). Its LC3 row passes by 0.35 % (s 110.25); the bed chamfer
+                               # over it tipped it (31.38 MPa against 31.33)
+FEMUR_KNEE_CORNER_R = 12.0  # the knee box's lower front corner, side view (spec: >= 8): from the underside (z
+                            # -FEMUR_KNEE_UNDER) into the round end (FEMUR_HALF_H about the knee axis), meeting it 44 deg
+                            # below the axis. The round starts 3.6 mm past the axis, so the axle nut channel (M3_NUT_AF
+                            # wide, x 117.1 to 122.9) still opens through the flat underside
 
 # --- Print pose (Task 7, R14) ---
 PRINT_OVERHANG_DEG = 45.0  # steepest unsupported overhang, from vertical
 PRINT_TEARDROP_MIN_D = 6.0  # horizontal holes this size and up get a teardrop roof (bridged flat at r)
+PRINT_BRIDGE_MAX = 17.0    # longest flat bridge: the femur's rib-to-rib precedent (its bottom flange, FEMUR_RIBS)
 
 # --- Coxa bracket (Task 8) ---
 # Coxa frame = leg frame at zero yaw: origin on the yaw axis at the femur-axis height, x out to

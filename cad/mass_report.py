@@ -80,6 +80,11 @@ def _density(name: str) -> float:
     return vp.mass_g * KG_PER_G / (vp.solid.volume * M_PER_MM ** 3)
 
 
+def part_mass_g(name: str) -> float:
+    """g of a printed part (a cad.parts name): its solid at its effective density (`_density`)."""
+    return solid_inertial(build_all()[name].solid, _density(name)).mass / KG_PER_G
+
+
 def vendor_inertial(vp: VendorPart, loc: Location) -> Inertial:
     """A bought part at loc: its solid (the STEP, or the datasheet box) with its mass_g spread evenly through it."""
     return solid_inertial(vp.solid.moved(loc), _density(vp.name))

@@ -12,6 +12,7 @@ from cad import params
 
 _TESS = (0.02, 0.05)        # overhang scan tessellation: linear and angular tolerance (not a part dimension)
 _OFF_BED = 0.05             # mm: a face this close to the bed rests on it (not a part dimension)
+_BBOX_TOL = 0.01            # mm: OCCT's bounding boxes run this far past a face (not a part dimension)
 
 
 @dataclass
@@ -58,11 +59,14 @@ def first_layer_area(part: BuiltPart) -> float:
     return 0.0 if common is None else common.volume / params.PRINT_LAYER_H
 
 
-def overhangs(part: BuiltPart, slack_deg: float = params.PRINT_OVERHANG_SLACK_DEG) -> list[tuple]:
+def overhangs(part: BuiltPart, slack_deg: float = params.PRINT_OVERHANG_SLACK_DEG,
+              bridge: float = params.PRINT_TEARDROP_MIN_D) -> list[tuple]:
     """Faces of the print-posed part, off the bed, facing down more than PRINT_OVERHANG_DEG from vertical (slack
     for tessellation), other than the precedents (femur R14): round roofs of horizontal holes under
-    PRINT_TEARDROP_MIN_D, the horn hub resting on the bed along a line, and flat bridges no wider than
-    PRINT_TEARDROP_MIN_D (the teardrop roofs' tops). (geom type, a point on it) for each."""
+    PRINT_TEARDROP_MIN_D, the horn hub resting on the bed along a line, and flat bridges: downward faces whose
+    smaller plan size is no more than `bridge` (by default PRINT_TEARDROP_MIN_D, the teardrop roofs' tops; the
+    bounding box's 0.01 mm tolerance allowed). That size is the span only for a face carried along its long
+    edges, so each part's own tests pin its real spans. (geom type, a point on it) for each."""
     posed = part.solid.moved(part.print_location)
     lim = math.cos(math.radians(90.0 - params.PRINT_OVERHANG_DEG - slack_deg))
     bad = []
@@ -73,7 +77,7 @@ def overhangs(part: BuiltPart, slack_deg: float = params.PRINT_OVERHANG_SLACK_DE
                 continue
         if f.geom_type == GeomType.PLANE and f.normal_at().Z < -0.999:
             bb = f.bounding_box()
-            if bb.min.Z < _OFF_BED or min(bb.size.X, bb.size.Y) <= params.PRINT_TEARDROP_MIN_D:
+            if bb.min.Z < _OFF_BED or min(bb.size.X, bb.size.Y) <= bridge + _BBOX_TOL:
                 continue
         verts, tris = f.tessellate(*_TESS)
         for t in tris:

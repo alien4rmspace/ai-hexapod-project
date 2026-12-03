@@ -16,13 +16,18 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
   supplied case screws (the far-end pair on each face) sit in pads that grow from the top plate.
 - At both joints the holder is centred on the leg plane (y = 0), so the femur is symmetric at
   the knee and the hip clevis straddles the STS3250 and its bracket. A closed box joins the two
-  hip cheeks (bridge wall at PITCH_CLEVIS_R, flanges, end wall at FEMUR_HIP_BOX_END).
+  hip cheeks (bridge wall at PITCH_CLEVIS_R, flanges, end wall at FEMUR_HIP_BOX_END); its cross
+  walls are ring frames and each cheek has a window in its middle third (the leg redesign's Task 4).
 - Assembly (R19): a rider slides onto its holder at its seated axial position, its hub entering
   the holder plate through a slot (`hub_slot`) open toward where it comes from; the horn's
   centre screw goes in last through the rider's hub. The femur slides onto the bracket along
   HIP_INSERT_DIR; its hip hub has the centre_hole_d hole through it. The knee plate's slot opens
   downward (KNEE_INSERT_DIR: the tibia slides on from below).
-- From there a U channel (top and bottom flanges, web on the -y face, ribs) runs to the knee.
+- From there a U channel (top and bottom flanges, web on the -y face, ribs) runs to the knee. The
+  leg redesign's Task 4 (spec s7.1): the web is a Warren truss (`web_diagonals`, its shear in
+  cad.stiffness through `web_ga`), the ribs are rings, the bottom flange's long edges are rounded
+  and the top's chamfered, and the knee box's lower front corner is rounded (`_windows`, the edge
+  cutters). The lead rises across the web's first window, outside it, and passes through none.
   Bus cable (R25, R28; cad.leg models and sweeps it): stock leads have plugs crimped on both
   ends, so the lead passes no closed hole. Past the hip box it rises up the -y face and runs
   along the top face, tied through zip-tie slot pairs in the top flange (`tie_slot_cutters`, the
@@ -38,7 +43,9 @@ Print pose (R14): on the flat top face (z = +17), without supports. Horizontal h
 PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
 their radius; the round ends of the hip cheeks and the knee box meet the bed through
 PRINT_OVERHANG_DEG fills. The horn hub, standing 3.15 mm off its cheek, is the one short
-overhang left. The knee plate's hub slot opens upward in the print.
+overhang left. The knee plate's hub slot opens upward in the print. Every window in a standing
+wall closes toward print-up; the bottom flange's inner face bridges no more than PRINT_BRIDGE_MAX
+(rib to rib, the ribs running on through the web where a window would undercut them).
 """
 from __future__ import annotations
 
@@ -46,7 +53,8 @@ import functools
 import math
 from typing import NamedTuple
 
-from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Polygon, Vector, extrude
+from build123d import (Align, Axis, Box, Circle, Cylinder, Location, Part, Plane, Polygon, Rectangle, Sketch,
+                       Solid, Vector, Wire, extrude, fillet)
 
 from cad import params as P
 from cad import vendor_parts
@@ -59,6 +67,7 @@ _OVER = 1.0    # cutters run this far past the faces they open (not a part dimen
 _UP = -1.0     # femur z of "up" in the print pose: the femur prints on its +z face
 _PROBE_IN = 0.25  # wall probes sit this far inside the wall they check (not a part dimension)
 _PROBE_FACE = 0.2  # probes this far off the face they check (not a part dimension)
+_TINY = 1e-3   # mm: outline points closer than this are one, turns smaller than this straight (not a part dimension)
 
 
 class PitchStack(NamedTuple):
@@ -242,7 +251,15 @@ def _far_wall() -> tuple[float, float]:
     return x_in, x_in - P.FEMUR_END_WALL_T
 
 
-def _underside_z(x: float) -> float:
+def _hip_span() -> tuple[tuple[float, float], tuple[float, float]]:
+    """y of the hip clevis, each pair low to high: its outer faces (the cheeks' outsides) and its inner faces."""
+    s, zh = pitch_stack(P.STS3250_GEOM), _y_dir(P.FEMUR_SERVO_Z_DIR)
+    y0h = -s.mid * zh
+    return (tuple(sorted((y0h + s.idler_cheek_out * zh, y0h + s.horn_cheek_out * zh))),
+            tuple(sorted((y0h + s.idler_cheek_in * zh, y0h + s.horn_cheek_in * zh))))
+
+
+def underside_z(x: float) -> float:
     """z of the beam's underside at x: -FEMUR_HALF_H to the hip box's end, rising from there to -FEMUR_KNEE_UNDER at
     the far-end wall's servo-side face."""
     x_in, _ = _far_wall()
@@ -250,22 +267,316 @@ def _underside_z(x: float) -> float:
     return -P.FEMUR_HALF_H + max(0.0, x - P.FEMUR_HIP_BOX_END) * slope
 
 
+# --- the leg redesign's Task 4 (spec s7.1): the truss web, ring ribs and hip-box frames, the edges ---
+
+def _clip(poly: list[tuple[float, float]], n: tuple[float, float], k: float) -> list[tuple[float, float]]:
+    """The convex polygon's part where n . p <= k (a Sutherland-Hodgman pass), without repeated or collinear points."""
+    out = []
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        da, db = n[0] * a[0] + n[1] * a[1] - k, n[0] * b[0] + n[1] * b[1] - k
+        if da <= 0:
+            out.append(a)
+        if da * db < 0:
+            t = da / (da - db)
+            out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    out = [q for i, q in enumerate(out) if math.dist(q, out[i - 1]) > _TINY]
+    return [q for a, q, b in zip(out[-1:] + out[:-1], out, out[1:] + out[:1])
+            if abs((q[0] - a[0]) * (b[1] - q[1]) - (q[1] - a[1]) * (b[0] - q[0])) > _TINY]
+
+
+def _area(poly: list[tuple[float, float]]) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1])) / 2
+
+
+def _centroid(poly: list[tuple[float, float]]) -> tuple[float, float]:
+    k = 6 * _area(poly)
+    return tuple(sum((a[i] + b[i]) * (a[0] * b[1] - b[0] * a[1]) for a, b in zip(poly, poly[1:] + poly[:1])) / k
+                 for i in (0, 1))
+
+
+def _pointed(h0: float, h1: float, z0: float, z1: float) -> list[tuple[float, float]]:
+    """Outline, in a standing wall's own (h, z), of the rectangle h0 .. h1 by z0 .. z1 (z the femur's) closing toward
+    print-up (-z) at PRINT_OVERHANG_DEG from vertical to a point mid-way across at z0: a window that prints without
+    supports. Where the rectangle's sides would be left too short to take their fillets, the point rises until the
+    window is a triangle."""
+    oh = math.radians(P.PRINT_OVERHANG_DEG)
+    hc, k = (h0 + h1) / 2, math.tan(oh)
+    if (z1 - z0) - (h1 - h0) / 2 / k < P.FEMUR_WINDOW_FILLET * (1 + math.tan(oh / 2)):
+        z0 = max(z0, z1 - (h1 - h0) / 2 / k)
+    rect = [(h0, z0), (h1, z0), (h1, z1), (h0, z1)]
+    return _clip(_clip(rect, (1.0, -k), hc - k * z0), (-1.0, -k), -hc - k * z0)
+
+
+def _sharpen(pts: list[tuple[float, float]], short: float) -> list[tuple[float, float]]:
+    """The convex outline with each edge shorter than `short` taken back to the corner its neighbours meet at (where
+    two members' edges clip a window's corner by a sliver; the fillet takes that corner off anyway)."""
+    pts = list(pts)
+    while len(pts) > 3:
+        n = len(pts)
+        i = next((i for i in range(n) if math.dist(pts[i], pts[(i + 1) % n]) < short), None)
+        if i is None:
+            break
+        (a, b), (c, d) = (pts[i - 1], pts[i]), (pts[(i + 1) % n], pts[(i + 2) % n])
+        den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0])
+        t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den
+        corner = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        pts = [corner if k == i else q for k, q in enumerate(pts) if k != (i + 1) % n]
+    return pts
+
+
+def _window(pts: list[tuple[float, float]]) -> Sketch:
+    """A window's face in its wall's own (h, z), z the femur's: the convex outline with FEMUR_WINDOW_FILLET inside
+    fillets, or at a corner the largest its edges take (the web's last window, 4 mm along the flange). A fillet whose
+    arc would face print-up (-z) past PRINT_OVERHANG_DEG stops where it reaches it and runs on along its tangents to a
+    point (a teardrop's), or to the outline's own edge (a flat bridge, the bottom flange)."""
+    lim = math.radians(P.PRINT_OVERHANG_DEG)
+    pts = _sharpen(pts, P.FEMUR_WINDOW_FILLET / 10)
+    pts = pts if _area(pts) > 0 else pts[::-1]
+    n, halves = len(pts), []
+    for a, v, b in zip(pts[-1:] + pts[:-1], pts, pts[1:] + pts[:1]):
+        e1, e2 = (_unit(a[0] - v[0], a[1] - v[1]), _unit(b[0] - v[0], b[1] - v[1]))
+        halves.append(math.acos(max(-1.0, min(1.0, e1[0] * e2[0] + e1[1] * e2[1]))) / 2)
+    cot = [1 / math.tan(h) for h in halves]                  # a fillet's tangent length per mm of its radius
+    fits = [math.dist(pts[i], pts[(i + 1) % n]) / (cot[i] + cot[(i + 1) % n]) * (1 - _TINY) for i in range(n)]
+    radii = [min(P.FEMUR_WINDOW_FILLET, fits[i - 1], fits[i]) for i in range(n)]
+    sharp = Polygon(*pts, align=None)
+    out = sharp
+    for v, r in zip(pts, radii):
+        at = Vector(v[0], v[1], 0)
+        out = fillet(min(out.vertices(), key=lambda q: (Vector(q.X, q.Y, q.Z) - at).length), radius=r)
+    for a, v, b, half, r in zip(pts[-1:] + pts[:-1], pts, pts[1:] + pts[:1], halves, radii):
+        e1, e2 = (_unit(a[0] - v[0], a[1] - v[1]), _unit(b[0] - v[0], b[1] - v[1]))
+        bis = _unit(e1[0] + e2[0], e1[1] + e2[1])
+        c = (v[0] + bis[0] * r / math.sin(half), v[1] + bis[1] * r / math.sin(half))
+        # the arc runs from square to one edge to square to the other through -bis; its most print-up direction
+        ends = [(v[0] + e[0] * r / math.tan(half) - c[0], v[1] + e[1] * r / math.tan(half) - c[1]) for e in (e1, e2)]
+        up = 1.0 if -bis[1] * _UP >= math.sin(half) else max(d[1] * _UP / r for d in ends)
+        if up <= math.sin(lim) + _TINY:
+            continue
+        side = math.pi / 2 - lim                                   # arc points where the overhang reaches lim
+        q = [(c[0] + r * s * math.sin(side), c[1] + r * _UP * math.cos(side)) for s in (-1.0, 1.0)]
+        tip = (c[0], c[1] + _UP * r / math.sin(lim))
+        out = out + (Polygon(c, q[0], tip, q[1], align=None) & sharp)
+    return out.clean()
+
+
+def _unit(x: float, z: float) -> tuple[float, float]:
+    n = math.hypot(x, z)
+    return x / n, z / n
+
+
+def web_diagonals() -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """(x, z) end points of each truss diagonal's centreline, on the flanges' inner faces: between neighbouring nodes
+    (FEMUR_WEB_NODES_TOP, FEMUR_WEB_NODES_BOTTOM), which alternate flange to flange (a Warren truss)."""
+    top = [(x, P.FEMUR_HALF_H - P.MIN_WALL, True) for x in P.FEMUR_WEB_NODES_TOP]
+    bottom = [(x, underside_z(x) + P.MIN_WALL, False) for x in P.FEMUR_WEB_NODES_BOTTOM]
+    nodes = sorted(top + bottom)
+    if any(a[2] == b[2] for a, b in zip(nodes, nodes[1:])):
+        raise ValueError("the web's nodes must alternate between the flanges")
+    return [((a[0], a[1]), (b[0], b[1])) for a, b in zip(nodes, nodes[1:])]
+
+
+def _web_windows() -> list[list[tuple[float, float]]]:
+    """(x, z) outlines of the truss web's windows (sharp; `_window` rounds them): the web between the flanges' inner
+    faces, from the hip box's end wall to the far-end wall, less each diagonal (FEMUR_WEB_DIAG_W wide). A rib runs on
+    through the web where a window would run along the bottom flange under it, so the flange's inner face (a bridge in
+    the print pose) still spans rib to rib."""
+    T, w = P.MIN_WALL, P.FEMUR_WEB_DIAG_W / 2
+    x0, x1, top = P.FEMUR_HIP_BOX_END, _far_wall()[1], P.FEMUR_HALF_H - T
+    windows = [[(x0, top), (x0, underside_z(x0) + T), (x1, underside_z(x1) + T), (x1, top)]]
+    for (xa, za), (xb, zb) in web_diagonals():
+        n = _unit(abs(zb - za), -(zb - za) * (xb - xa) / abs(zb - za))       # square to the diagonal, toward +x
+        k = n[0] * xa + n[1] * za
+        windows = [part for win in windows
+                   for part in (_clip(win, n, k - w), _clip(win, (-n[0], -n[1]), -k - w)) if len(part) >= 3]
+    for x in P.FEMUR_RIBS:
+        under = Polygon((x, underside_z(x)), (x + T, underside_z(x + T)), (x + T, underside_z(x + T) + T + _EPS),
+                        (x, underside_z(x) + T + _EPS), align=None)       # the flange's inner face under the rib
+        out = []
+        for win in windows:
+            if (_window(win) & under).area > 0:
+                out += [q for q in (_clip(win, (1.0, 0.0), x), _clip(win, (-1.0, 0.0), -x - T)) if len(q) >= 3]
+            else:
+                out.append(win)
+        windows = out
+    return windows
+
+
+def _hip_side_window() -> list[tuple[float, float]]:
+    """(x, z) outline of each hip cheek's window: its middle third of height, from MIN_WALL off the hub (PITCH_HUB_D,
+    the largest boss round the hip axis) to the bridge wall's hollow face."""
+    H = P.FEMUR_HALF_H
+    return _pointed(P.PITCH_HUB_D / 2 + P.MIN_WALL, P.PITCH_CLEVIS_R + P.FEMUR_BRIDGE_T, -H / 3, H / 3)
+
+
+class _Window(NamedTuple):
+    """A window and where it is cut: its sharp outline in its wall's own (h, z) (`_window` rounds it), the axis its
+    wall is square to ("x": h is y; "y": h is x), the cut's extent along that axis and the wall's mid-plane."""
+    pts: list[tuple[float, float]]
+    axis: str
+    span: tuple[float, float]
+    mid: float
+
+
+def _windows() -> dict[str, list[_Window]]:
+    """The femur's windows (spec s7.1), keyed as window_points:
+    - "web": the truss web's (`_web_windows`), through the -y web;
+    - "ribs": each FEMUR_RIBS rib a ring, a FEMUR_FRAME_W frame round a window pointed toward print-up;
+    - "hip_walls": the hip box's bridge wall and end wall ring frames, FEMUR_FRAME_W round the same window (on the -y
+      side it stops at the web's inner face, which runs on from the end wall);
+    - "hip_sides": a window through each hip cheek (`_hip_side_window`); over the bridge wall it is a pocket in the
+      wall's frame.
+    Every window in a wall standing in the print pose closes toward print-up (`_pointed`)."""
+    T, F, H = P.MIN_WALL, P.FEMUR_FRAME_W, P.FEMUR_HALF_H
+    y_lo, y_hi = _beam_faces()
+    (hip_lo, hip_hi), (in_lo, in_hi) = _hip_span()
+    bridge, end = P.PITCH_CLEVIS_R, P.FEMUR_HIP_BOX_END
+    ribs = [_Window(_pointed(y_lo + T + F, y_hi - F, underside_z(x + T) + T + F, H - T - F), "x",
+                    (x - _EPS, x + T + _EPS), x + T / 2) for x in P.FEMUR_RIBS]
+    frame = _pointed(max(in_lo + F, y_lo + T), in_hi - F, -H + T + F, H - T - F)
+    side = _hip_side_window()
+    return {
+        "web": [_Window(w, "y", (y_lo - _OVER, y_lo + T + _EPS), y_lo + T / 2) for w in _web_windows()],
+        "ribs": ribs,
+        "hip_walls": [_Window(frame, "x", (bridge - _OVER, bridge + P.FEMUR_BRIDGE_T + _EPS),
+                              bridge + P.FEMUR_BRIDGE_T / 2),
+                      _Window(frame, "x", (end - T - _EPS, end + _OVER), end - T / 2)],
+        "hip_sides": [_Window(side, "y", (hip_lo - _OVER, in_lo), (hip_lo + in_lo) / 2),
+                      _Window(side, "y", (in_hi, hip_hi + _OVER), (in_hi + hip_hi) / 2)],
+    }
+
+
+def _window_cutter(w: _Window) -> Part:
+    lo, hi = sorted(w.span)
+    if w.axis == "y":                    # local (x, z): the plane's y_dir is femur +z
+        plane, d = Plane(origin=(0, hi, 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0)), (0, -1, 0)
+    else:                                # local (y, z)
+        plane, d = Plane(origin=(lo, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0)), (1, 0, 0)
+    return Part(extrude(_window(w.pts).moved(Location(plane)), amount=hi - lo, dir=d).wrapped)
+
+
+def window_points() -> dict[str, list[Vector]]:
+    """A point inside each window (`_windows`), on its wall's mid-plane: keyed "web", "ribs", "hip_walls" (the bridge
+    wall and the hip box's end wall) and "hip_sides"."""
+    out = {}
+    for key, group in _windows().items():
+        out[key] = []
+        for w in group:
+            h, z = _centroid(w.pts)
+            out[key].append(Vector(h, w.mid, z) if w.axis == "y" else Vector(w.mid, h, z))
+    return out
+
+
+def web_ga() -> tuple[float, float, float]:
+    """(x0, x1, GA): the truss web's span, from the hip box's end to the far-end wall's outer face, and its shear
+    stiffness, N: PETG_E x FEMUR_WEB_DIAG_W x MIN_WALL x sin^2 a cos a, a = FEMUR_WEB_DIAG_DEG (one face, spec s9).
+    cad.stiffness.link_tables puts it on the femur's rows inside the span."""
+    a = math.radians(P.FEMUR_WEB_DIAG_DEG)
+    ga = P.PETG_E * P.FEMUR_WEB_DIAG_W * P.MIN_WALL * math.sin(a) ** 2 * math.cos(a)
+    return P.FEMUR_HIP_BOX_END, _far_wall()[1], ga
+
+
+def _edge_rounds() -> Part:
+    """Cutters rounding the bottom flange's long edges by FEMUR_EDGE_R (print-top, so any curve prints), from the hip
+    box's end to the far-end wall's servo-side face, along the underside's slope. Past that the knee box's walls carry
+    the case-screw counterbores, MIN_WALL off its underside."""
+    r, x0, (x1, _) = P.FEMUR_EDGE_R, P.FEMUR_HIP_BOX_END, _far_wall()
+    z0, run = underside_z(x0), Vector(x1 - x0, 0, underside_z(x1) - underside_z(x0))
+    d = run.normalized()
+    # square to the edge, so the round is a true cylinder (its sections square to the femur are ellipses, which
+    # cad.stiffness's skin offset takes; a sheared one's are splines, which it doesn't); local (y, up from the underside)
+    plane = Plane(origin=tuple(Vector(x0, 0, z0) - d * _OVER), x_dir=(0, 1, 0), z_dir=tuple(d))
+    cut = None
+    for y, out in zip(_beam_faces(), (-1.0, 1.0)):
+        corner = Rectangle(r + _OVER, r + _OVER, align=(Align.MIN, Align.MIN))
+        corner = corner.moved(Location((min(y - out * r, y + out * _OVER), -_OVER, 0)))
+        face = (corner - Circle(r).moved(Location((y - out * r, r, 0)))).moved(Location(plane))
+        c = extrude(face, amount=run.length + 2 * _OVER, dir=tuple(d))
+        cut = c if cut is None else cut + c
+    y_lo, y_hi = _beam_faces()
+    span = _box(x0, x1, y_lo - 2 * _OVER, y_hi + 2 * _OVER, z0 - 2 * _OVER, z0 + 2 * r)
+    return Part((cut & span).wrapped)
+
+
+def _inset(poly: list[tuple[float, float]], d: float) -> list[tuple[float, float]]:
+    """The counter-clockwise polygon with every edge moved in by d, its corners mitred (where neighbouring edges'
+    moved lines meet)."""
+    out = []
+    for a, v, b in zip(poly[-1:] + poly[:-1], poly, poly[1:] + poly[:1]):
+        (n1x, n1z), (n2x, n2z) = ((-u[1], u[0]) for u in (_unit(v[0] - a[0], v[1] - a[1]),
+                                                           _unit(b[0] - v[0], b[1] - v[1])))   # inward normals
+        k1, k2 = n1x * v[0] + n1z * v[1] + d, n2x * v[0] + n2z * v[1] + d
+        den = n1x * n2z - n1z * n2x
+        out.append(((k1 * n2z - k2 * n1z) / den, (n1x * k2 - n2x * k1) / den))
+    return out
+
+
+def _bed_chamfer() -> Part:
+    """Cutter for a FEMUR_BED_CHAMFER 45 deg chamfer on the flat top's outer edges (the bed side: the first layer
+    doesn't flare): the top face's outline tapered in by it. The outline runs out past the round ends' bed fills,
+    which already meet the bed at PRINT_OVERHANG_DEG.
+    It leaves the neck whole (FEMUR_NECK_X, x 104 to 114) until the leg redesign's Task 10 closes it with the belly
+    plate: run on over it, the chamfer takes the top plate's outer corners, the neck's farthest fibres, and tips its
+    LC3 row (sigma_eq at s 110.25, the walk stance, 31.38 MPa against the 31.33 allowable; 31.22 without it)."""
+    c, H, L, R = P.FEMUR_BED_CHAMFER, P.FEMUR_HALF_H, P.FEMUR_LEN, P.PITCH_CLEVIS_R
+    end, (y_lo, y_hi) = P.FEMUR_HIP_BOX_END, _beam_faces()
+    (hip_lo, hip_hi), (in_lo, in_hi) = _hip_span()
+    (_, _), (fs, _) = _overhang(H)
+    xa, xb = -fs - 2 * c, L + fs + 2 * c                  # the bed fills' edges, run out clear of the taper
+    outline = [(xa, hip_lo), (end, hip_lo), (end, y_lo), (xb, y_lo), (xb, y_hi), (end, y_hi), (end, hip_hi),
+               (xa, hip_hi), (xa, in_hi), (R, in_hi), (R, in_lo), (xa, in_lo)]
+    outline = outline if _area(outline) > 0 else outline[::-1]
+    # ruled from the outline to its mitred inset, so the inside corners are planes too (a draft's are cones, whose
+    # hyperbolic sections cad.stiffness's skin offset can't take)
+    rings = [Wire.make_polygon([Vector(x, y, z) for x, y in pts], close=True)
+             for pts, z in ((outline, H - c), (_inset(outline, c), H))]
+    top = Solid.make_loft(rings, ruled=True)
+    slab = _box(xa - _OVER, xb + _OVER, hip_lo - _OVER, hip_hi + _OVER, H - c, H + _OVER)
+    n0, n1 = P.FEMUR_NECK_X
+    neck = _box(n0, n1, hip_lo - 2 * _OVER, hip_hi + 2 * _OVER, H - c - _OVER, H + 2 * _OVER)
+    return Part((slab - top - neck).wrapped)
+
+
+def _knee_corner() -> Part:
+    """Cutter for the knee box's lower front corner, side view: the underside (z -FEMUR_KNEE_UNDER) runs on into a
+    FEMUR_KNEE_CORNER_R round, tangent to the round end (FEMUR_HALF_H about the knee axis), which today dips under the
+    underside on the arm from x 113.0. Print-top, so any curve prints; nothing of the knee box's insides changes. It
+    starts past the neck (FEMUR_NECK_X), so the dip's first mm (at most 0.4 mm under the underside) stays until the leg
+    redesign's Task 10."""
+    r, H, L, zu = P.FEMUR_KNEE_CORNER_R, P.FEMUR_HALF_H, P.FEMUR_LEN, -P.FEMUR_KNEE_UNDER
+    zc = zu + r
+    if not 0.0 < r < P.FEMUR_KNEE_UNDER:
+        raise ValueError(f"FEMUR_KNEE_CORNER_R {r} must meet the round end below the knee axis")
+    xc = L + math.sqrt((H - r) ** 2 - zc ** 2)            # the round's centre: on the underside's normal, inside H
+    a, reach = math.atan2(zc, xc - L), 2 * H               # its tangent with the round end, seen from the knee axis
+    dip = max(L - math.sqrt(H ** 2 - zu ** 2) - _OVER, P.FEMUR_NECK_X[1])   # the round end dips under from 113.0
+    ray = lambda t: (xc + reach * math.cos(t), zc + reach * math.sin(t))          # noqa: E731
+    pts = [(dip, zu), (dip, -H - _OVER), ray(-math.pi / 2), ray((a - math.pi / 2) / 2), ray(a), (xc, zc), (xc, zu)]
+    y_lo, y_hi = _beam_faces()
+    return _xz_prism(pts, y_lo - _OVER, y_hi + _OVER) - _ycyl(r, y_lo - 2 * _OVER, y_hi + 2 * _OVER, x=xc, z=zc)
+
+
 def torsion_couples() -> list[torsion.Couple]:
     """Where the femur carries torsion as a plate couple (spec s5, s9): two plates fixed between stiff boxes, bending
     in their own planes. Each couple's J replaces the cut sections' between its s0 and s1 (cad.stiffness.link_tables).
     - The hip clevis, s 0 to PITCH_CLEVIS_R: the horn and idler cheeks, PITCH_CHEEK_T and PITCH_IDLER_CHEEK_T thick by
-      2 x FEMUR_HALF_H tall, h their centres apart in the hip's pitch stack; free at the axis end (a cantilever).
+      2 x FEMUR_HALF_H tall less their windows' height in the middle third (the leg redesign's Task 4: taken over the
+      whole span, on the safe side), h their centres apart in the hip's pitch stack; free at the axis end (a
+      cantilever).
     - The beam, FEMUR_HIP_BOX_END to the knee box's far-end wall (its outer face): the top and bottom flanges, MIN_WALL
-      thick by the beam's width, h their centres apart at mid-span, between the hip box and the knee box."""
+      thick by the beam's width, h their centres apart at mid-span, between the hip box and the knee box (the truss
+      web's windows leave the flanges whole)."""
     from cad import torsion          # not at the top: cad.torsion imports cad.stiffness, which imports this module
     sh, tall, t = pitch_stack(P.STS3250_GEOM), 2 * P.FEMUR_HALF_H, P.MIN_WALL
     h_cheeks = abs(sh.horn_cheek_in + sh.horn_cheek_out - sh.idler_cheek_in - sh.idler_cheek_out) / 2
-    clevis = torsion.couple_j(P.PITCH_CLEVIS_R, h_cheeks, P.PITCH_CHEEK_T * tall ** 3 / 12,
-                              P.PITCH_IDLER_CHEEK_T * tall ** 3 / 12, cantilever=True)
+    zs = [z for _, z in _hip_side_window()]
+    plate = tall ** 3 - (max(zs) - min(zs)) ** 3                          # the cheek less its window, x 12 / thickness
+    clevis = torsion.couple_j(P.PITCH_CLEVIS_R, h_cheeks, P.PITCH_CHEEK_T * plate / 12,
+                              P.PITCH_IDLER_CHEEK_T * plate / 12, cantilever=True)
     x0, (_, x1) = P.FEMUR_HIP_BOX_END, _far_wall()
     y_lo, y_hi = _beam_faces()
     flange = t * (y_hi - y_lo) ** 3 / 12
-    h_flanges = (P.FEMUR_HALF_H - t / 2) - (_underside_z((x0 + x1) / 2) + t / 2)
+    h_flanges = (P.FEMUR_HALF_H - t / 2) - (underside_z((x0 + x1) / 2) + t / 2)
     return [torsion.Couple(0.0, P.PITCH_CLEVIS_R, clevis),
             torsion.Couple(x0, x1, torsion.couple_j(x1 - x0, h_flanges, flange, flange))]
 
@@ -314,15 +625,14 @@ def build() -> BuiltPart:
     yk = lambda s: y0k + s * zk                                          # noqa: E731
     yh = lambda s: y0h + s * zh                                          # noqa: E731
     y_lo, y_hi = sorted((yk(sk.plate_out), yk(sk.arm_out)))              # knee holder = beam width
-    hip_lo, hip_hi = sorted((yh(sh.idler_cheek_out), yh(sh.horn_cheek_out)))   # hip rider span
-    hip_in_lo, hip_in_hi = sorted((yh(sh.idler_cheek_in), yh(sh.horn_cheek_in)))  # cheek inner faces
+    (hip_lo, hip_hi), (hip_in_lo, hip_in_hi) = _hip_span()               # hip rider span, cheek inner faces
     hip = _frame((0, y0h, 0), P.FEMUR_SERVO_Z_DIR, P.FEMUR_SERVO_X_DIR)  # STS3250 servo frame
     knee = _frame((L, y0k, 0), P.KNEE_SERVO_Z_DIR, P.KNEE_SERVO_X_DIR)   # tibia STS3215 servo frame
 
     # Knee box extents along x and z.
     x_far_in, x_far_out = _far_wall()                                    # far-end wall, servo side and outer face
     z_under, z_top_in = -P.FEMUR_KNEE_UNDER, gk.body[1] / 2 + P.SERVO_CLEAR
-    z_bot = _underside_z
+    z_bot = underside_z
 
     # --- hip: two cheeks (round ends filled to the bed), the hub, and a closed box joining the
     # cheeks: bridge wall at x = PITCH_CLEVIS_R, flanges, an end wall where the beam starts ---
@@ -417,12 +727,22 @@ def build() -> BuiltPart:
     body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_y0, seat_y1)
     body -= _hole(P.PITCH_LIP_D / 2, yh(sh.lip_in + _EPS), yh(sh.idler_cheek_out - _OVER))
 
-    # --- channel: ribs; zip-tie slot pairs, the clip points of the bus lead (R28: it passes no
-    # closed hole, so the ribs and the web are whole) ---
+    # --- channel: ribs, each from the low end of its footprint on the bottom flange (fused to it over its whole
+    # thickness); the windows (`_windows`: the truss web, the ribs' rings, the hip box's frames and side windows);
+    # zip-tie slot pairs, the clip points of the bus lead (R28: it passes no closed hole: tied along the top face,
+    # it passes none of the windows) ---
     for x_r in P.FEMUR_RIBS:
-        body += _box(x_r, x_r + T, y_lo + T - _EPS, y_hi, z_bot(x_r + T) + T - _EPS, H - T + _EPS)
+        body += _box(x_r, x_r + T, y_lo + T - _EPS, y_hi, z_bot(x_r) + T - _EPS, H - T + _EPS)
+    for w in (w for group in _windows().values() for w in group):
+        body -= _window_cutter(w)
     for cut in tie_slot_cutters():
         body -= cut
+
+    # --- the edges (spec s7.1): R FEMUR_EDGE_R on the bottom flange's long edges, a FEMUR_BED_CHAMFER on the flat
+    # top's, FEMUR_KNEE_CORNER_R on the knee box's lower front corner ---
+    body -= _edge_rounds()
+    body -= _bed_chamfer()
+    body -= _knee_corner()
 
     solid = Part(body.wrapped)
 
