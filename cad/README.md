@@ -416,24 +416,25 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
 
 - **Base (D2).** The pan output is 54.2 mm over the pad (`ARM_BASE_PAN_Z`; the stock base's is 64.8), the lowest at
   which the shoulder's sweep clears the base's flange by 2 mm (`ARM_SWEEP_CLEAR`) over the pan's ±104°. The pan
-  lead's route into the base clears the sweep by 2.4 mm. The arm and its base weigh 576 g: 485 g of SO-101 links
-  and 91 g of base with its pan servo.
+  lead's route into the base clears the sweep by 2.4 mm. The arm and its base weigh 596 g: 505 g of SO-101 links
+  (the shoulder lift's STS3250 included) and 91 g of base with its pan servo.
 - **Stowed (D5):** `ARM_STOW_DEG` (0, −70, 45, −95, 0, −10)° (`shoulder_pan` to `gripper`), the gripper closed. The
   robot walks with it so.
   - It clears the body, deck, Jetson, mast and the legs over the walk gait by 8.0 mm (3 required).
   - Its foremost point is at x 157.5 mm, behind the front feet at 232.9, and it stays within |y| ≤ 35.5 mm (60
     allowed).
   - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
-  - The robot's CoM with it is at (1.66, 0.33, 46.29) mm at the walk stance, and the tripod's stability margin is
-    120.4 mm (113.0 without the arm).
+  - The robot's CoM with it is at (2.12, 0.33, 46.62) mm at the walk stance, and the tripod's stability margin is
+    120.0 mm (113.0 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
     touches nothing.
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
   at the walk stance with all six feet down.
   - All 25 points of a 5 × 5 grid over it are reachable, the tool point 20 mm over the ground and the gripper
     leaning at most 20° from straight down (30 allowed).
-  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of the STS3215's sustained 0.970 (0.890 in the sim).
-    The heaviest item it can hold at the zone's far corners is 174 g.
+  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 2.45 (0.897 in the sim).
+    The heaviest item it can hold at the zone's far corners is 705 g, limited by `elbow_flex` at its STS3215's
+    sustained 0.970.
   - The CoM stays 208 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
     (2 required; only the jaws may touch the ground).
   - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 1.05 mm at most and tilts less than 0.1°
@@ -523,7 +524,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   with its official meshes, copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with
   those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (5094.8 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (5114.4 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 

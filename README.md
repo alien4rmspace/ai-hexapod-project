@@ -141,7 +141,7 @@ in either; the model, kinematics and gaits all follow.
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
 and bought parts (4.52 kg without the arm). The arm adds its printed base, from the
-same file, and the SO-101's links, from its official model (576 g in all). After
+same file, and the SO-101's links, from its official model (596 g in all). After
 changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
 date. The CAD, its build and its checks are described in [cad/README.md](cad/README.md).

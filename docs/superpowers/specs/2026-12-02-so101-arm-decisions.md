@@ -158,6 +158,10 @@ after the fact, from the build log; nothing here is merged or pushed.
   the arm can hold is now set by the elbow flex, about 0.705 kg, no longer by the shoulder lift. The 150 g pick's
   thinnest margin moved off the shoulder lift with it. The test `test_holding_150g_every_zone_point`'s guard against
   a vacuous run went from 0.5 to 0.3, because the shoulder lift now carries about 0.37 of its larger limit.
+- **Figures in §2 and §3 that this supersedes.** They stay as written, as the record of that build. With the STS3250:
+  the arm and its base weigh 596 g (505 g of links, 91 g of base), not 576 g; the stow's CoM is (2.12, 0.33, 46.62) mm
+  and the tripod margin 120.0 mm; the 150 g pick's worst torque is 0.918 N·m at `shoulder_lift` of its 2.45 N·m
+  sustained (0.897 in the sim); the heaviest item at the far corners is 705 g, limited by `elbow_flex`, not 174 g.
 - **The stow: unchanged.** The stow search was re-run with the new caps and returned the same pose. `ARM_STOW_DEG`:
   old `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`, new `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`.
 - **The BOM's servo counts.** The arm's servos are bought as 12 V parts, not as a kit. STS3215: 17 (12 in the legs;
