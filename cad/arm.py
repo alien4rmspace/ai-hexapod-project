@@ -12,6 +12,9 @@ The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod'
 `arm_base_collar` round the pan servo's output end (cad.parts), with the pan STS3215 where the official model puts it
 on the base body (`pan_servo_location`). cad.assembly.torso() carries the three. `link_solids` gives the links that
 turn (shoulder to the jaw); `stock_base` places the stock base's parts for the checks that measure against them.
+The base parts' crush ribs hold the pan servo (G1 of the 2026-12-02 grip and STS3250 design): `servo_fit_overlaps`
+and `rib_crush_problems` measure their fit on its STEP, and `grip_stresses` and `collar_slip` their load at the worst
+pick's tipping (`pan_tipping_moments`).
 
 The shoulder sweep (D2, hard: the row "arm shoulder sweep clears (D2)", `shoulder_sweep_report`): the shoulder link's
 solids (the STEPs of the bracket, the shoulder-lift STS3215 and its holder), turned about the pan axis every
@@ -64,6 +67,7 @@ from hexapod import arm as shared
 
 if TYPE_CHECKING:
     from cad.checks import Collision, Gap, SweepReport
+    from cad.parts.crush_rib import Rib
 
 MM = 1000.0                  # mm per metre: the official model is in metres (not a part dimension)
 PAN_STEP_DEG = 1.0           # the shoulder sweep's step over the pan range (spec D2)
@@ -73,6 +77,7 @@ BASE_LABELS = ("arm_base", "arm_base_collar", "arm_pan_servo")   # the arm base'
 FETCH = "run python -m cad.vendor_fetch so101"
 MM_TOL = 1e-6                # mm: a clearance this close under ARM_SWEEP_CLEAR meets it (the STEPs' float noise)
 LEAD_PORTS = (0, 1)          # the pan servo's connector ports (cad.leg._plug_boxes' order): the base's lead uses either
+RIB_CRUSH_TOL = 0.1          # G1: each crush rib's overlap with the pan servo within this fraction of its design
 
 
 # --- frames ---
@@ -285,18 +290,39 @@ def pan_housing_extent() -> tuple[float, float]:
     return bb.max.X, max(-bb.min.Y, bb.max.Y)
 
 
+def _pan_servo_solid(pan_z: float | None) -> Shape:
+    """The pan STS3215 (its STEP) at pan_servo_location(pan_z)."""
+    return vendor_parts.load("sts3215").solid.moved(pan_servo_location(pan_z))
+
+
 def servo_fit_overlaps(pan_z: float | None = None) -> list[tuple[str, float]]:
     """(part, mm^3) for each base part overlapping the pan STS3215 (its STEP, at pan_servo_location) by CLEAR_VOL or
-    more: the servo seats on the tower and clears the collar and the tower's walls by SERVO_CLEAR."""
-    from cad.parts import arm_base, arm_base_collar
+    more, less its crush ribs' overlap (G1: rib_crush_problems holds each of those to its design): the servo seats on
+    the tower and clears the collar and the tower's walls by SERVO_CLEAR but for the ribs."""
+    from cad.parts import arm_base, arm_base_collar, crush_rib
     from cad.paths import hits
-    servo = vendor_parts.load("sts3215").solid.moved(pan_servo_location(pan_z))
+    servo = _pan_servo_solid(pan_z)
     out = []
     for mod in (arm_base, arm_base_collar):
         part = mod.make(_pan_z(pan_z))
-        v = hits(part.solid, servo)
+        v = hits(part.solid, servo) - sum(hits(crush_rib.solid(r), servo) for r in mod.ribs(_pan_z(pan_z)))
         if v >= P.CLEAR_VOL:
             out.append((part.name, round(v, 3)))
+    return out
+
+
+def rib_crush_problems(pan_z: float | None = None) -> list[tuple[str, float, float]]:
+    """(rib, measured mm^3, designed mm^3) for each crush rib of the base and the collar (G1) whose overlap with the
+    pan STS3215 (its STEP, at pan_servo_location) is off its designed crush (cad.parts.crush_rib.designed_crush: what
+    stands past the housing's nominal face) by more than RIB_CRUSH_TOL of it: a rib on a round or a chamfer of the
+    housing, or off its end, crushes less."""
+    from cad.parts import arm_base, arm_base_collar, crush_rib
+    from cad.paths import hits
+    servo, out = _pan_servo_solid(pan_z), []
+    for r in arm_base.ribs(_pan_z(pan_z)) + arm_base_collar.ribs(_pan_z(pan_z)):
+        v, want = hits(crush_rib.solid(r), servo), crush_rib.designed_crush(r)
+        if abs(v - want) > RIB_CRUSH_TOL * want:
+            out.append((r.label, round(v, 3), round(want, 3)))
     return out
 
 
@@ -341,6 +367,75 @@ def _pan_housing() -> Shape:
     low = Cylinder(turn, h, align=(Align.CENTER, Align.CENTER, Align.MAX))
     return (solid - top.moved(Location((0, 0, -P.ARM_PAN_HORN_UNDER)))
             - low.moved(Location((0, 0, -P.ARM_PAN_IDLER_TOP))))
+
+
+# --- the pan servo's grip (G1 of the 2026-12-02 grip and STS3250 design) ---
+
+def pan_tipping_moments() -> tuple[float, float]:
+    """N*m: the largest |moment| over the pick poses (pick_poses) about the torso's x axis (roll) and about its y axis
+    (pitch), through the pan output, of the weight on the pan servo's output: the links it turns (so101.links(), the
+    shoulder lift's STS3250 included, posed by hexapod.arm.link_transforms) and ARM_ITEM_MASS_G at the held item's
+    centre (held_item_point). The base link stands on the tower with the servo, so it isn't in it."""
+    mx = my = 0.0
+    for _, r in pick_poses():
+        frames = shared.link_transforms(r.q)
+        o = frames[SHOULDER][:3, 3]                     # the shoulder frame's origin: the pan output
+        loads = [(l.inertial.mass, frames[l.name][:3, :3] @ np.asarray(l.inertial.com) + frames[l.name][:3, 3])
+                 for l in _links().values() if l.parent is not None]
+        loads.append((item_kg(), held_item_point(r.q)))
+        m = sum(np.cross(p - o, (0.0, 0.0, -kg * shared.GRAVITY)) for kg, p in loads)
+        mx, my = max(mx, abs(float(m[0]))), max(my, abs(float(m[1])))
+    return mx, my
+
+
+def _rib_groups() -> dict[str, list[Rib]]:
+    """The crush ribs by the housing face they bear on, from their labels: "collar near end", "collar +y" and
+    "collar -y" round the servo's output end, "tower rear", "tower +y" and "tower -y" round its far end."""
+    from cad.parts import arm_base, arm_base_collar
+    out: dict[str, list[Rib]] = {}
+    for part, mod in (("collar", arm_base_collar), ("tower", arm_base)):
+        for r in mod.ribs(P.ARM_BASE_PAN_Z):
+            face = r.label.split()[1]                   # its wall: +y, -y, near (the collar's) or rear (the tower's)
+            out.setdefault(f"{part} {'near end' if face == 'near' else face}", []).append(r)
+    return out
+
+
+def _mid_z(ribs: Sequence[Rib]) -> float:
+    """The ribs' mean mid-height (torso z, mm)."""
+    return sum(r.plane.origin.Z + r.plane.x_dir.Z * r.length / 2 for r in ribs) / len(ribs)
+
+
+def _bearing_area(r: Rib) -> float:
+    """mm^2: a crush rib's face on the housing once crushed: its width at the housing's nominal face (CRUSH_RIB_W
+    tapering to its apex FIT_CRUSH past it) times the length it stands past that face (all but the part of its
+    lead-in under SERVO_CLEAR)."""
+    return P.CRUSH_RIB_W * P.FIT_CRUSH / P.CRUSH_RIB_H * (r.length - P.CRUSH_RIB_LEAD * P.SERVO_CLEAR / P.CRUSH_RIB_H)
+
+
+def _grip_forces() -> tuple[float, float]:
+    """N: the side load on each end's crush ribs at SHOCK_FACTOR times the worst pick's pitch and roll
+    (pan_tipping_moments): each moment is a couple between the collar's ribs and the tower's, their mid-heights
+    apart."""
+    from cad.parts import arm_base, arm_base_collar
+    mx, my = pan_tipping_moments()
+    dz = _mid_z(arm_base_collar.ribs(P.ARM_BASE_PAN_Z)) - _mid_z(arm_base.ribs(P.ARM_BASE_PAN_Z))
+    return P.SHOCK_FACTOR * my * MM / dz, P.SHOCK_FACTOR * mx * MM / dz
+
+
+def grip_stresses() -> dict[str, float]:
+    """MPa per group of crush ribs (_rib_groups): the bearing stress on their crushed faces (_bearing_area) at
+    SHOCK_FACTOR times the worst pick's tipping. The end faces (the collar's near end, the tower's rear) take the
+    pitch's couple, each side the roll's (_grip_forces)."""
+    pitch, roll = _grip_forces()
+    return {g: (roll if g.split()[1] in ("+y", "-y") else pitch) / sum(map(_bearing_area, ribs))
+            for g, ribs in _rib_groups().items()}
+
+
+def collar_slip() -> tuple[float, float]:
+    """N: the larger side load on the collar's ribs (_grip_forces), which its bolts' clamp must hold by friction on
+    the tower, and that friction: M3_CLAMP_N per bolt (cad.parts.arm_base.collar_bolts) times PETG_FRICTION."""
+    from cad.parts import arm_base
+    return max(_grip_forces()), len(arm_base.collar_bolts()) * P.M3_CLAMP_N * P.PETG_FRICTION
 
 
 # --- the shoulder sweep ---

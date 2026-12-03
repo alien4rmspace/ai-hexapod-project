@@ -283,6 +283,21 @@ def test_item_torques_add_up():
         assert (np.abs(tau) <= SUSTAINED * (1 + 1e-9)).all()
 
 
+# --- the pan servo's grip (G1) ---
+
+def test_pan_tipping_moments():
+    mx, my = arm.pan_tipping_moments()
+    assert 0.9 < math.hypot(mx, my) < 1.4 and my > mx > 0     # the pick zone is ahead: mostly pitch
+
+
+def test_grip_stresses_within_the_in_layer_yield():
+    s = arm.grip_stresses()
+    assert set(s) == {"collar near end", "collar +y", "collar -y", "tower rear", "tower +y", "tower -y"}
+    assert max(s.values()) <= P.PETG_YIELD_MPA
+    f, cap = arm.collar_slip()
+    assert cap == pytest.approx(2 * P.M3_CLAMP_N * P.PETG_FRICTION)
+
+
 # --- the mass (D8) ---
 
 def test_arm_inertial_is_the_base_and_the_links():
@@ -363,3 +378,9 @@ def test_arm_rows():
     else:
         assert all(rows[n].ok for n in hard), [rows[n] for n in hard if not rows[n].ok]
         assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value
+
+
+def test_grip_rows():
+    rows = {r.name: r for r in checks.arm_fit_rows()}
+    assert rows[checks.ARM_GRIP_ROW].hard and rows[checks.ARM_GRIP_ROW].ok
+    assert not rows[checks.ARM_SLIP_ROW].hard

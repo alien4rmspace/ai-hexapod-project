@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from build123d import Align, Cylinder, Location, Plane, Vector
 
-from cad import arm, paths, so101, vendor_parts
+from cad import arm, checks, paths, so101, vendor_parts
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs
@@ -161,6 +161,19 @@ def test_ribs_where_the_design_puts_them():
             assert paths.hits(part.solid, crush_rib.solid(r)) == pytest.approx(crush_rib.solid(r).volume, rel=1e-3)
     assert all(abs(r.plane.origin.Y) - P.CRUSH_RIB_W / 2 > P.BUS_CABLE_W / 2
                for r in base if " rear " in r.label)
+
+
+@needs_servo_step
+def test_ribs_crush_the_servo_as_designed():
+    assert arm.rib_crush_problems() == []
+    assert all(crush_rib.designed_crush(r) > P.CLEAR_VOL
+               for r in arm_base.ribs(P.ARM_BASE_PAN_Z) + arm_base_collar.ribs(P.ARM_BASE_PAN_Z))
+
+
+def test_rib_row_without_steps(monkeypatch):
+    monkeypatch.setattr(arm, "steps_missing", lambda: f"the STEPs aren't here: {arm.FETCH}")
+    row = next(r for r in checks.arm_fit_rows() if r.name == checks.ARM_RIB_ROW)
+    assert row.hard and not row.ok and arm.FETCH in row.value
 
 
 # --- measured values ---

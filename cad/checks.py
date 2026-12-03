@@ -832,6 +832,9 @@ def _each(found: dict, text: Callable[[Sequence], str] = _listed) -> tuple[bool,
 _SHIFTS = (-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2)    # a rider anywhere in its axial play (R22)
 BATT_PAST_LEGS_ROW = "battery slides out past the rear legs"
 ARM_FIT_ROW = "servo fits: arm_base"
+ARM_RIB_ROW = "pan servo crush ribs (G1)"
+ARM_GRIP_ROW = "pan servo grip: rib stress at 2x the worst pick (G1)"
+ARM_SLIP_ROW = "pan servo grip: collar slip (G1)"
 ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
 ARM_RANGE_ROW = "arm pan range (D2)"
 ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
@@ -845,7 +848,7 @@ PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_SHADOW_ROW = "lidar shadow: arm picking (D4)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
-ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
+ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
 """The hard rows that fail without the arm's STEPs, naming them (arm.steps_missing)."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
@@ -905,12 +908,35 @@ def rear_boss_row() -> CheckResult:
 
 def arm_fit_rows() -> list[CheckResult]:
     """Spec D2, hard: the pan STS3215 in the arm base (cad.arm.servo_fit_overlaps: seated on the tower, SERVO_CLEAR
-    inside the walls and the collar; it needs the STS3215 STEP, so without the arm's STEPs the row fails naming them)
-    and the base on the pad, the collar on the base (cad.arm.base_fit_problems)."""
+    inside the walls and the collar but for the crush ribs), every crush rib crushing it as designed (G1,
+    cad.arm.rib_crush_problems), and the base on the pad, the collar on the base (cad.arm.base_fit_problems). The first
+    two need the STS3215 STEP, so without the arm's STEPs they fail naming them. The pan servo's grip (G1): hard, the
+    ribs' bearing stress at SHOCK_FACTOR times the worst pick's tipping within PETG_YIELD_MPA (cad.arm.grip_stresses:
+    the ribs stand upright and are pushed along their layers); reported, the collar's side load against its bolts'
+    clamp friction (cad.arm.collar_slip, estimates)."""
     missing = arm.steps_missing()
     fit = (False, missing) if missing else (not (h := arm.servo_fit_overlaps()), _listed(h))
-    return [CheckResult(ARM_FIT_ROW, *fit, True),
-            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True)]
+    if missing:
+        ribs = (False, missing)
+    elif bad := arm.rib_crush_problems():
+        ribs = (False, f"{len(bad)} off their designed crush by more than {arm.RIB_CRUSH_TOL:.0%}: " + ", ".join(
+            f"{label} {v:.3f} mm^3 (designed {want:.3f})" for label, v, want in bad[:4]))
+    else:
+        ribs = (True, f"each within {arm.RIB_CRUSH_TOL:.0%} of its designed crush (FIT_CRUSH {P.FIT_CRUSH:g} into the "
+                      "housing's flat faces)")
+    s, (mx, my) = arm.grip_stresses(), arm.pan_tipping_moments()
+    worst = max(s, key=s.get)
+    f, cap = arm.collar_slip()
+    return [CheckResult(ARM_FIT_ROW, *fit, True), CheckResult(ARM_RIB_ROW, *ribs, True),
+            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True),
+            CheckResult(ARM_GRIP_ROW, s[worst] <= P.PETG_YIELD_MPA,
+                        f"worst {s[worst]:.1f} MPa on the {worst} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at "
+                        f"{P.SHOCK_FACTOR:g}x the worst pick's tipping ({my:.2f} N*m pitch, {mx:.2f} roll): "
+                        + ", ".join(f"{g} {v:.1f}" for g, v in s.items()) + " MPa", True),
+            CheckResult(ARM_SLIP_ROW, f <= cap,
+                        f"{f:.0f} N on the collar at worst against its bolts' clamp friction {cap:.0f} N (M3_CLAMP_N "
+                        f"{P.M3_CLAMP_N:g} a bolt, PETG_FRICTION {P.PETG_FRICTION:g}: estimates); if it slips, a "
+                        "locating step between the collar and the tower is the fix", False)]
 
 
 def fit_checks() -> list[CheckResult]:

@@ -44,6 +44,12 @@ PETG_STRENGTH_MPA = 14.0   # printed PETG's layer-to-layer strength, MPa, conser
                            # MPa, taken at its low end (printed tensile yield 47 +- 2 horizontal, 50 +- 1 vertical xz).
                            # R42: the stiffness check reports the links' bending stress against it; the femur and
                            # tibia print with their bending stress along the layers, so this errs on the safe side
+PETG_YIELD_MPA = 47.0      # printed PETG's in-layer yield, MPa: the same datasheet's printed tensile yield, 47 +- 2
+                           # horizontal. The pan servo's crush ribs stand upright and are pushed sideways, along their
+                           # layers, so their bearing stress is held to this, not to PETG_STRENGTH_MPA (G1 of the
+                           # 2026-12-02 grip and STS3250 design)
+PETG_FRICTION = 0.25       # estimate: the friction coefficient of printed PETG on PETG (the arm base collar on its
+                           # tower, G1's slip report)
 
 # --- 623 bearing ---
 BRG_ID, BRG_OD, BRG_W = 3.0, 10.0, 4.0   # bore, outer diameter, width
@@ -59,6 +65,8 @@ M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fi
 M3_HEAD_H = 3.0            # screw head height
 M3_PROTRUDE = 0.5          # thread past the nut
 M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
+M3_CLAMP_N = 500.0         # estimate: an M3's clamp force, N, snugged into a captured nut in PETG (the arm base
+                           # collar's two bolts, G1's slip report)
 FIT_PRESS = 0.2            # press-fit diametral allowance
 FIT_SLIP = 0.3             # slip-fit diametral allowance
 FIT_CRUSH = 0.2            # crush ribs' interference, per side: each rib stands this far into the housing it holds and
