@@ -17,8 +17,8 @@ from hexapod.config import arm_servo, arm_servos
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
 
 SUSTAINED = np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
-FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)   # the forearm folded back over the upper arm, the wrist flexed down:
-                                                # the wrist meets the shoulder-lift servo (links that share no joint)
+FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, -16.5)   # the forearm folded back over the upper arm, the wrist flexed down:
+                                                # the wrist meets the shoulder-lift servo (links that share no joint); the gripper is at the Fin-Ray range's closed end
 
 
 def _solids(q_deg):
@@ -449,3 +449,36 @@ def test_grip_rows():
     twist = rows[checks.ARM_TWIST_ROW]
     assert not twist.hard and twist.ok
     assert f"{max(arm.twist_stresses().values()):.1f} MPa" in twist.value and "upper bound" in twist.value
+
+
+def _cube(x0: float) -> np.ndarray:
+    """A unit cube's 12 triangles (n, 3, 3) with its low x face at x0."""
+    v = np.array([(x0 + i, j, k) for i in (0, 1) for j in (0, 1) for k in (0, 1)], dtype=float)
+    quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return np.array([[v[q[0]], v[q[i]], v[q[i + 1]]] for q in quads for i in (1, 2)])
+
+
+def test_mesh_distance_on_known_shapes():
+    """finray_fit.mesh_distance against answers known without the 3MF."""
+    from cad import finray_fit
+    assert finray_fit.mesh_distance(_cube(0.0), _cube(2.5)) == pytest.approx(1.5)
+    assert finray_fit.mesh_distance(_cube(0.0), _cube(1.0)) == pytest.approx(0.0, abs=1e-9)     # faces touching
+    assert finray_fit.mesh_distance(_cube(0.0), _cube(0.5)) == 0.0                              # overlapping: edges cross
+    a = np.array([[(0, 0, 0), (2, 0, 0), (0, 2, 0)]], dtype=float)
+    b = np.array([[(0.5, 0.5, -1), (0.5, 0.5, 1), (1.5, 1.5, 1)]], dtype=float)     # stands through a
+    assert finray_fit.mesh_distance(a, b) == 0.0
+    # a mesh wholly inside another is not 0: the surfaces' distance (here 0.75 mm: the small cube centred in the big)
+    big = _cube(0.0) * 2.0
+    small = _cube(0.0) * 0.5 + 0.75
+    assert finray_fit.mesh_distance(big, small) == pytest.approx(0.75)
+
+
+@needs_steps
+def test_moving_jaw_stays_clear_down_to_the_closed_end():
+    """From 0 down to the closed end nothing of the moving jaw meets the gripper link's parts (the jaw on its horn
+    aside) but the plates at the very end: the jaw bodies stay clear of each other, so the plates are the stop."""
+    from cad import finray_fit
+    closed = P.FINRAY_GRIPPER_RANGE_DEG[0]
+    for deg in (0.0, -5.0, -10.0, closed + 0.5, closed):
+        assert not finray_fit.moving_jaw_clash(deg), deg
+    assert finray_fit.moving_jaw_clash(closed - 0.1)       # past it the plates meet

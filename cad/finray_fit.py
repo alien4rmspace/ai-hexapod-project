@@ -372,7 +372,9 @@ def _tri_distance(ta: np.ndarray, tb: np.ndarray) -> np.ndarray:
 def mesh_distance(a: np.ndarray, b: np.ndarray) -> float:
     """The shortest distance between two triangle meshes (n, 3, 3), exact between their facets (0 where they cross),
     among the facet pairs whose bounding boxes lie within `cap` of each other: the closest pair of corners and
-    centroids, which is no nearer than the meshes are."""
+    centroids, which is no nearer than the meshes are. It is a surface-to-surface distance: a mesh wholly inside
+    another, its surfaces not crossing, gives the positive distance between the surfaces, not 0 (the range
+    measurement only asks whether the plates' surfaces cross or touch, and the plates never nest)."""
     from scipy.spatial import cKDTree
     pa, pb = np.vstack([a.reshape(-1, 3), a.mean(1)]), np.vstack([b.reshape(-1, 3), b.mean(1)])
     cap = float(cKDTree(pb).query(pa)[0].min())
@@ -465,24 +467,55 @@ def _clip_z(tris: np.ndarray, lo: float, hi: float) -> np.ndarray:
     return np.array(out).reshape(-1, 3, 3)
 
 
+def _tip_point(link: str, at: Location) -> np.ndarray:
+    """The finger's tip point in the frame `at` puts the link in: the midpoint of its two plates' furthest points along
+    the plates' own tip direction (the plate's local +z, placed in the link)."""
+    from cad import arm
+    meshes = [m for label, m in arm._placements(so101_link(link)) if m.name == PLATE]
+    solids = [s for label, s in arm.link_solids()[link] if arm.label_mesh(link, label) == PLATE]
+    ends = []
+    for m, solid in zip(meshes, solids):
+        w, x, y, z = m.quat
+        up = np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])   # R @ (0, 0, 1)
+        tris = _mesh_of(solid).reshape(-1, 3)
+        ends.append(tris[np.argmax(tris @ up)])
+    pts = np.array(ends)
+    return (_mesh_of_points(pts.mean(axis=0), at))
+
+
+def _mesh_of_points(p: np.ndarray, at: Location) -> np.ndarray:
+    v = (at * Location(tuple(float(c) for c in p))).position
+    return np.array((v.X, v.Y, v.Z))
+
+
+def so101_link(name: str):
+    from cad import so101
+    return next(l for l in so101.links() if l.name == name)
+
+
 def jaw_gaps_mm(deg: float, depth: float) -> tuple[float, float]:
-    """(the gap between the two fingers' plates at their tips, the gap `depth` mm back from the fixed finger's tip), the
-    gripper at deg. The approach axis is the gripperframe site's x, the gripper body's -z: the fixed finger's tip is its
-    plates' lowest point along it, and "back" is toward +z. A gap is the shortest distance between the moving plates
+    """(the tip gap, the gap `depth` mm back from the fixed finger's tip), the gripper at deg.
+
+    The tip gap is the distance between the two fingers' tip points: a finger's is the midpoint of its two plates'
+    furthest points along the plates' own tip direction (their local +z, placed): _tip_point.
+
+    The slab gap: the approach axis is the gripperframe site's x, the gripper body's -z; the fixed finger's tip is its
+    plates' lowest point along it and "back" is toward +z. The gap is the shortest distance between the moving plates
     and the fixed plates (both of each finger), measured in the gripper body's frame on the parts of their surfaces
-    within SLAB_HALF_MM (+-1 mm) either side of that depth, a slab square to the approach axis (the tip's is centred on
-    the tip itself): the plates' facets are clipped to the slab, then mesh_distance. Where one finger has nothing in the
-    slab, nan."""
+    within SLAB_HALF_MM (+-1 mm) either side of that depth, a slab square to the approach axis: the plates' facets are
+    clipped to the slab, then mesh_distance. Where one finger has nothing in the slab (the opened moving finger has
+    swung out of it), math.inf."""
     _, plates = _parts()
     locs = _placed(deg)
     to_gripper = locs[FIXED].inverse()
     fixed = [_mesh_of(s) for s in plates[FIXED]]                           # the gripper body's frame
     moving = [_mesh_of(s, to_gripper * locs[MOVING]) for s in plates[MOVING]]
     tip = min(float(m[:, :, 2].min()) for m in fixed)
+    tip_gap = float(np.linalg.norm(_tip_point(FIXED, Location()) - _tip_point(MOVING, to_gripper * locs[MOVING])))
 
     def gap_at(back: float) -> float:
         z = tip + back
         cut = [[c for c in (_clip_z(m, z - SLAB_HALF_MM, z + SLAB_HALF_MM) for m in group) if len(c)]
                for group in (moving, fixed)]
-        return math.nan if not all(cut) else min(mesh_distance(x, y) for x in cut[0] for y in cut[1])
-    return gap_at(0.0), gap_at(depth)
+        return math.inf if not all(cut) else min(mesh_distance(x, y) for x in cut[0] for y in cut[1])
+    return tip_gap, gap_at(depth)
