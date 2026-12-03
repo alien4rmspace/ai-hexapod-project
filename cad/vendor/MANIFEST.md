@@ -53,3 +53,13 @@ Apache-2.0 licence, kept beside the XML.
 | `so101/step/Upper_arm_SO101.step` (551437 B) | SO-101 follower arm model file | https://raw.githubusercontent.com/TheRobotStudio/SO-ARM100/main/STEP/SO101/Upper_arm_SO101.step | 2026-12-02 | `efa19a6dd2ccb459248500c76629cfa840630e7e15d9e146394d31da1525dd61` | Apache-2.0 | present; gitignored, fetched by `python -m cad.vendor_fetch so101` |
 | `so101/step/Wrist_Roll_Follower_SO101.step` (870092 B) | SO-101 follower arm model file | https://raw.githubusercontent.com/TheRobotStudio/SO-ARM100/main/STEP/SO101/Follower_Specific/Wrist_Roll_Follower_SO101.step | 2026-12-02 | `b7f9d59f7991f425fff784eab07f0bf65471903dd6d6177e7cb109bebcd02b35` | Apache-2.0 | present; gitignored, fetched by `python -m cad.vendor_fetch so101` |
 | `so101/step/Wrist_Roll_Pitch_SO101.step` (1203030 B) | SO-101 follower arm model file | https://raw.githubusercontent.com/TheRobotStudio/SO-ARM100/main/STEP/SO101/Wrist_Roll_Pitch_SO101.step | 2026-12-02 | `39c5e78647d471ab4e4328ec6d00f06ad90dc48a0b1ffe4baf1a951c1304f74b` | Apache-2.0 | present; gitignored, fetched by `python -m cad.vendor_fetch so101` |
+
+## Fin-Ray gripper
+
+The user's own download, kept out of git (`.gitignore`): the MakerWorld Exclusive License allows personal use only,
+so neither the 3MF nor anything cut from it (STLs, STEPs, renders) is committed. `python -m cad.finray` writes the
+three meshes as STLs into `cad/vendor/so101/assets/` (also gitignored).
+
+| File | Part | Source | Downloaded | sha256 | License | Status |
+|---|---|---|---|---|---|---|
+| `finray/SO101_Fin-Ray_Gripper.3mf` (1548415 B) | SO101 Robot Arm Fin-Ray Gripper by GauravMM | MakerWorld design id `USb79c437c1394c3` | 2026-12-02 (by the user) | `8d124f8226e50da1bc47462f7dee930f6dbfc1aa9a8b8952ede28a113e959a3f` | MakerWorld Exclusive License (personal use; not re-shared: stays out of git) | user download; `python -m cad.finray` writes its STLs |

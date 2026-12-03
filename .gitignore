@@ -19,3 +19,6 @@ cad/out/*
 cad/urdf/
 cad/vendor/so101/assets/
 cad/vendor/so101/step/
+
+# Fin-Ray gripper (MakerWorld Exclusive License: never committed)
+cad/vendor/finray/
