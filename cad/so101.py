@@ -15,6 +15,7 @@ gitignored like the 3MF).
 from __future__ import annotations
 
 import functools
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -51,6 +52,7 @@ STEP_FOR_MESH: dict[str, str] = {
 # P.FINRAY_PLATE_POSES. They have no STEP: the CAD builds their solids from their STLs (cad.arm.mesh_solid).
 FINRAY_MESHES = ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade")
 _FINRAY_PLATE = "finray_blade"
+_GRIPPER_LINK = "moving_jaw_so101_v1"   # the link that carries the gripper joint
 _FINRAY_FOR_STOCK = {"wrist_roll_follower_so101_v1": "finray_fixed_jaw", "moving_jaw_so101_v1": "finray_moving_jaw"}
 
 
@@ -186,6 +188,7 @@ def links() -> tuple[Link, ...]:
       STS3250 design) added to the shoulder link as a point mass at the servo's box centre;
     - the Fin-Ray gripper (spec F2 of the 2026-12-02 Fin-Ray design): on `gripper` and `moving_jaw_so101_v1`, the
       Fin-Ray jaws' meshes where the stock jaws' were, each with its two blade plates (_finray_meshes).
+    - the gripper joint's range, the Fin-Ray jaws' measured one (P.FINRAY_GRIPPER_RANGE_DEG; spec F3).
     Everything else is the XML's."""
     extra = (P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G) / 1000
     at = tuple(v / 1000 for v in P.ARM_LIFT_SERVO_AT)
@@ -195,6 +198,8 @@ def links() -> tuple[Link, ...]:
             l = replace(l, inertial=_plus_point_mass(l.inertial, extra, at))
         if any(m.name in _FINRAY_FOR_STOCK for m in l.meshes):
             l = replace(l, meshes=_finray_meshes(l.meshes))
+        if l.name == _GRIPPER_LINK:
+            l = replace(l, range_rad=tuple(math.radians(d) for d in P.FINRAY_GRIPPER_RANGE_DEG))
         out.append(l)
     return tuple(out)
 

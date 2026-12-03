@@ -91,17 +91,20 @@ def test_stowed_gripper_is_closed():
 
 @needs_steps
 def test_closed_end_of_the_gripper_range():
-    """The moving jaw's finger closes on the fixed jaw toward the range's lower end: under 2.5 mm apart there, 15.8 at
-    0 (the finger: the jaw's STEP past 35 mm from its hinge)."""
-    jaw = dict(arm.link_solids()["moving_jaw_so101_v1"])["moving_jaw_so101_v1"]
-    finger = jaw & Box(200, 200, 200, align=(Align.CENTER, Align.MAX, Align.CENTER)).moved(Location((0, -35, 0)))
-    fixed = dict(arm.link_solids()["gripper"])["wrist_roll_follower_so101_v1"]
-
-    def gap(deg):
-        locs = arm.link_locations(np.radians([0, 0, 0, 0, 0, deg]))
-        return finger.moved(locs["moving_jaw_so101_v1"]).distance_to(fixed.moved(locs["gripper"]))
+    """The moving jaw's plates touch the fixed jaw's plates just below the range's closed end, and are a hair apart
+    at it (0.1 deg at 60-100 mm from the hinge is 0.1-0.17 mm)."""
+    from cad.finray_fit import plate_gap_mm as gap     # the plates' facet-to-facet distance (distance_to takes minutes)
     closed = math.degrees(harm.joint_limits()[-1, 0])
-    assert gap(closed) < 2.5 < gap(closed + 2) < gap(0.0)
+    assert closed == pytest.approx(P.FINRAY_GRIPPER_RANGE_DEG[0])
+    assert gap(closed - 0.1) == pytest.approx(0.0, abs=1e-6)
+    assert 0 < gap(closed) <= 0.2
+    assert gap(closed) < gap(closed + 1) < gap(closed + 10)
+
+
+@needs_steps
+def test_gripper_range_is_measured():
+    from cad import finray_fit
+    assert finray_fit.gripper_range_deg() == pytest.approx(P.FINRAY_GRIPPER_RANGE_DEG, abs=0.1)
 
 
 @needs_steps

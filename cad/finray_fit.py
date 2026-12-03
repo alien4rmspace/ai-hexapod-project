@@ -24,6 +24,7 @@ import math
 from typing import NamedTuple
 
 import numpy as np
+from build123d import Location
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -248,3 +249,240 @@ def plate_poses() -> dict[str, tuple[tuple[tuple[float, float, float], tuple[flo
             poses.append((tuple(float(v) + 0.0 for v in p), _quat(r)))
         out[jaw] = tuple(poses)
     return out
+
+
+# --- the gripper joint's measured range (spec F3) ---
+
+RANGE_STEP_DEG = 0.1      # the closed end is found, and rounded up into the clear side, to this
+OPEN_DEG = 100.0          # the open end, unless the moving jaw meets the gripper link's solids before it
+SLAB_HALF_MM = 1.0        # jaw_gaps_mm measures within this of the depth, either side, along the approach axis
+SEARCH_DEG = (-30.0, 30.0)    # the closed end is looked for between: touching at the first, clear at the second
+MOVING, FIXED = "moving_jaw_so101_v1", "gripper"
+
+
+def _parts():
+    """The solids that matter: the moving jaw's parts (its jaw and plates) and the gripper link's (the STS3215, fixed
+    jaw and plates), each (label, solid in its link's frame, mm), and the plates of each."""
+    from cad import arm
+    solids = arm.link_solids()
+    if solids is None:
+        raise RuntimeError(f"the SO-101 STEPs or the Fin-Ray STLs aren't here: {arm.FETCH}")
+    plates = {link: [s for label, s in solids[link] if arm.label_mesh(link, label) == PLATE] for link in (MOVING, FIXED)}
+    return solids, plates
+
+
+def _placed(deg: float):
+    from cad import arm
+    return arm.link_locations(np.radians([0, 0, 0, 0, 0, deg]))
+
+
+_MESHES: dict[int, tuple[object, np.ndarray]] = {}
+
+
+def _mesh_of(solid, at=None) -> np.ndarray:
+    """A solid's triangles (n, 3, 3), mm, in its frame (tessellated once per solid), moved by the Location `at`."""
+    if id(solid) not in _MESHES:
+        v, t = solid.tessellate(0.05)
+        v = np.array([(p.X, p.Y, p.Z) for p in v], dtype=float)
+        _MESHES[id(solid)] = (solid, v[np.array(t)])        # the solid kept, so its id isn't reused
+    tris = _MESHES[id(solid)][1]
+    if at is None:
+        return tris
+    o = at.position
+    cols = [(at * Location(d)).position - o for d in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+    r = np.array([(c.X, c.Y, c.Z) for c in cols]).T
+    return tris @ r.T + np.array((o.X, o.Y, o.Z))
+
+
+def _point_tri(p: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Closest points on triangles t (n, 3, 3) to points p (n, 3): Ericson's, vectorised."""
+    a, b, c = t[:, 0], t[:, 1], t[:, 2]
+    ab, ac, ap = b - a, c - a, p - a
+    dot = lambda x, y: (x * y).sum(axis=1)
+    d1, d2 = dot(ab, ap), dot(ac, ap)
+    bp = p - b
+    d3, d4 = dot(ab, bp), dot(ac, bp)
+    cp = p - c
+    d5, d6 = dot(ab, cp), dot(ac, cp)
+    va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+    with np.errstate(all="ignore"):
+        # the interior, then each edge, then each vertex, the later overriding
+        denom = va + vb + vc
+        v, w = vb / denom, vc / denom
+        q = a + ab * v[:, None] + ac * w[:, None]
+        e = np.clip(d1 / (d1 - d3), 0, 1)[:, None]
+        q = np.where(((vc <= 0) & (d1 >= 0) & (d3 <= 0))[:, None], a + ab * e, q)
+        e = np.clip(d2 / (d2 - d6), 0, 1)[:, None]
+        q = np.where(((vb <= 0) & (d2 >= 0) & (d6 <= 0))[:, None], a + ac * e, q)
+        e = np.clip((d4 - d3) / ((d4 - d3) + (d5 - d6)), 0, 1)[:, None]
+        q = np.where(((va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0))[:, None], b + (c - b) * e, q)
+    q = np.where(((d1 <= 0) & (d2 <= 0))[:, None], a, q)
+    q = np.where(((d3 >= 0) & (d4 <= d3))[:, None], b, q)
+    q = np.where(((d6 >= 0) & (d5 <= d6))[:, None], c, q)
+    return q
+
+
+def _seg_seg(p1, q1, p2, q2) -> np.ndarray:
+    """Shortest distance between segments p1q1 and p2q2 (n, 3 each): Ericson's, vectorised."""
+    d1, d2, r = q1 - p1, q2 - p2, p1 - p2
+    dot = lambda x, y: (x * y).sum(axis=1)
+    a, e, f = dot(d1, d1), dot(d2, d2), dot(d2, r)
+    c, b = dot(d1, r), dot(d1, d2)
+    with np.errstate(all="ignore"):
+        den = a * e - b * b
+        s = np.where(den > 1e-12, np.clip((b * f - c * e) / den, 0, 1), 0.0)
+        t = (b * s + f) / e
+        s = np.where(t < 0, np.clip(-c / a, 0, 1), np.where(t > 1, np.clip((b - c) / a, 0, 1), s))
+        t = np.clip(t, 0, 1)
+    return np.linalg.norm((p1 + d1 * s[:, None]) - (p2 + d2 * t[:, None]), axis=1)
+
+
+def _edges_cross(seg_a, seg_b, tri) -> np.ndarray:
+    """Whether segments seg_a->seg_b (n, 3) pass through triangles tri (n, 3, 3) (Moller-Trumbore)."""
+    d = seg_b - seg_a
+    e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    h = np.cross(d, e2)
+    det = (e1 * h).sum(axis=1)
+    with np.errstate(all="ignore"):
+        f = 1.0 / det
+        s = seg_a - tri[:, 0]
+        u = f * (s * h).sum(axis=1)
+        qv = np.cross(s, e1)
+        v = f * (d * qv).sum(axis=1)
+        t = f * (e2 * qv).sum(axis=1)
+    with np.errstate(invalid="ignore"):
+        return (np.abs(det) > 1e-12) & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)
+
+
+def _tri_distance(ta: np.ndarray, tb: np.ndarray) -> np.ndarray:
+    """The exact distance between paired triangles (n, 3, 3 each), 0 where they cross."""
+    best = np.full(len(ta), np.inf)
+    for i in range(3):
+        for x, y in ((ta, tb), (tb, ta)):
+            best = np.minimum(best, np.linalg.norm(x[:, i] - _point_tri(x[:, i], y), axis=1))
+    for i in range(3):
+        for j in range(3):
+            best = np.minimum(best, _seg_seg(ta[:, i], ta[:, (i + 1) % 3], tb[:, j], tb[:, (j + 1) % 3]))
+    crossing = np.zeros(len(ta), bool)
+    for i in range(3):
+        crossing |= _edges_cross(ta[:, i], ta[:, (i + 1) % 3], tb) | _edges_cross(tb[:, i], tb[:, (i + 1) % 3], ta)
+    return np.where(crossing, 0.0, best)
+
+
+def mesh_distance(a: np.ndarray, b: np.ndarray) -> float:
+    """The shortest distance between two triangle meshes (n, 3, 3), exact between their facets (0 where they cross),
+    among the facet pairs whose bounding boxes lie within `cap` of each other: the closest pair of corners and
+    centroids, which is no nearer than the meshes are."""
+    from scipy.spatial import cKDTree
+    pa, pb = np.vstack([a.reshape(-1, 3), a.mean(1)]), np.vstack([b.reshape(-1, 3), b.mean(1)])
+    cap = float(cKDTree(pb).query(pa)[0].min())
+    lo_a, hi_a, lo_b, hi_b = a.min(1), a.max(1), b.min(1), b.max(1)
+    ia = np.flatnonzero(((lo_a <= hi_b.max(0) + cap) & (hi_a >= lo_b.min(0) - cap)).all(1))
+    ib = np.flatnonzero(((lo_b <= hi_a.max(0) + cap) & (hi_b >= lo_a.min(0) - cap)).all(1))
+    best = cap
+    for k in range(0, len(ia), 200):
+        chunk = ia[k:k + 200]
+        near = ((lo_a[chunk, None] <= hi_b[None, ib] + best) & (hi_a[chunk, None] >= lo_b[None, ib] - best)).all(2)
+        r, c = np.nonzero(near)
+        if len(r):
+            best = min(best, float(_tri_distance(a[chunk[r]], b[ib[c]]).min()))
+    return best
+
+
+def _min_distance(a, b) -> float:
+    """The shortest distance between any of the solids a and any of b, each (solid in its link's frame, the link's
+    Location): 0 once they touch (mesh_distance on their tessellations: build123d's distance_to takes minutes on these)."""
+    ma, mb = [_mesh_of(s, at) for s, at in a], [_mesh_of(s, at) for s, at in b]
+    return min(mesh_distance(x, y) for x in ma for y in mb)
+
+
+def plate_gap_mm(deg: float) -> float:
+    """The distance between the moving jaw's two plates and the fixed jaw's two, placed at the gripper angle deg."""
+    _, plates = _parts()
+    locs = _placed(deg)
+    return _min_distance([(s, locs[MOVING]) for s in plates[MOVING]], [(s, locs[FIXED]) for s in plates[FIXED]])
+
+
+def moving_jaw_clash(deg: float) -> bool:
+    """The moving jaw or its plates touch a solid of the gripper link (the STS3215, fixed jaw, plates) at deg. The jaw
+    sits on the STS3215's horn, and touches it at every angle: that pair is left out."""
+    solids, _ = _parts()
+    locs = _placed(deg)
+    for ml, ms in solids[MOVING]:
+        near = [(s, locs[FIXED]) for gl, s in solids[FIXED] if not (ml == "finray_moving_jaw" and gl.startswith("sts3215"))]
+        if _min_distance([(ms, locs[MOVING])], near) == 0.0:
+            return True
+    return False
+
+
+def gripper_range_deg() -> tuple[float, float]:
+    """The gripper joint's (closed, open) range in degrees, measured on cad.arm.link_solids().
+
+    Closed: the angle where the moving jaw's plates first touch the fixed jaw's, bisected on the RANGE_STEP_DEG grid, the
+    first angle on the clear side. Open: OPEN_DEG, unless the moving jaw or its plates touch the gripper link's solids
+    by then: then the last clear whole degree below it."""
+    lo, hi = SEARCH_DEG
+    k_touch, k_clear = round(lo / RANGE_STEP_DEG), round(hi / RANGE_STEP_DEG)
+    if plate_gap_mm(k_touch * RANGE_STEP_DEG) > 0 or plate_gap_mm(k_clear * RANGE_STEP_DEG) == 0:
+        raise ValueError(f"the plates don't first touch between {lo} and {hi} deg")
+    while k_clear - k_touch > 1:
+        mid = (k_touch + k_clear) // 2
+        if plate_gap_mm(mid * RANGE_STEP_DEG) == 0:
+            k_touch = mid
+        else:
+            k_clear = mid
+    closed = round(k_clear * RANGE_STEP_DEG, 1)
+    open_ = OPEN_DEG
+    if moving_jaw_clash(open_):
+        a, b = math.ceil(closed), int(OPEN_DEG)      # a is clear (above the closed end), b clashes
+        while b - a > 1:
+            mid = (a + b) // 2
+            if moving_jaw_clash(mid):
+                b = mid
+            else:
+                a = mid
+        open_ = float(a)
+    return closed, open_
+
+
+def _clip_z(tris: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    """The triangles (n, 3, 3) cut to the slab lo <= z <= hi (each clipped polygon fanned into triangles)."""
+    out = []
+    for t in tris[(tris[:, :, 2].max(1) >= lo) & (tris[:, :, 2].min(1) <= hi)]:
+        poly = list(t)
+        for keep, plane in ((lambda p: p[2] >= lo, lo), (lambda p: p[2] <= hi, hi)):
+            nxt = []
+            for i, p in enumerate(poly):
+                q = poly[(i + 1) % len(poly)]
+                if keep(p):
+                    nxt.append(p)
+                if keep(p) != keep(q):
+                    nxt.append(p + (q - p) * ((plane - p[2]) / (q[2] - p[2])))
+            poly = nxt
+            if len(poly) < 3:
+                break
+        out += [(poly[0], poly[i], poly[i + 1]) for i in range(1, len(poly) - 1)] if len(poly) >= 3 else []
+    return np.array(out).reshape(-1, 3, 3)
+
+
+def jaw_gaps_mm(deg: float, depth: float) -> tuple[float, float]:
+    """(the gap between the two fingers' plates at their tips, the gap `depth` mm back from the fixed finger's tip), the
+    gripper at deg. The approach axis is the gripperframe site's x, the gripper body's -z: the fixed finger's tip is its
+    plates' lowest point along it, and "back" is toward +z. A gap is the shortest distance between the moving plates
+    and the fixed plates (both of each finger), measured in the gripper body's frame on the parts of their surfaces
+    within SLAB_HALF_MM (+-1 mm) either side of that depth, a slab square to the approach axis (the tip's is centred on
+    the tip itself): the plates' facets are clipped to the slab, then mesh_distance. Where one finger has nothing in the
+    slab, nan."""
+    _, plates = _parts()
+    locs = _placed(deg)
+    to_gripper = locs[FIXED].inverse()
+    fixed = [_mesh_of(s) for s in plates[FIXED]]                           # the gripper body's frame
+    moving = [_mesh_of(s, to_gripper * locs[MOVING]) for s in plates[MOVING]]
+    tip = min(float(m[:, :, 2].min()) for m in fixed)
+
+    def gap_at(back: float) -> float:
+        z = tip + back
+        cut = [[c for c in (_clip_z(m, z - SLAB_HALF_MM, z + SLAB_HALF_MM) for m in group) if len(c)]
+               for group in (moving, fixed)]
+        return math.nan if not all(cut) else min(mesh_distance(x, y) for x in cut[0] for y in cut[1])
+    return gap_at(0.0), gap_at(depth)

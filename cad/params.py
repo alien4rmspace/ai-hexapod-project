@@ -433,7 +433,7 @@ ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and besid
 ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, mast and legs by this (spec D5)
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
-ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -10.0)   # measured (cad.arm.stow_search): the stowed arm's
+ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -16.5)   # measured (cad.arm.stow_search): the stowed arm's
                            # joint angles, deg (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll,
                            # gripper; spec D5), the gripper closed. test_stow_is_the_search_result re-runs it
 ARM_PICK_X = (260.0, 340.0)  # mm: pick zone, ground points in the body frame x (27 to 107 mm ahead of the front feet; spec D6)
@@ -563,6 +563,11 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
 }
 ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
                            # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
+FINRAY_GRIPPER_RANGE_DEG = (-16.5, 100.0)  # measured (cad.finray_fit.gripper_range_deg; spec F3 of the Fin-Ray design):
+                           # the gripper joint's (closed, open), deg. Closed: the first 0.1 deg clear of the moving
+                           # jaw's plates touching the fixed jaw's (below the official -10: the Fin-Ray plates stand
+                           # proud of the stock jaws' faces). Open: the official 100, the moving jaw clear of the
+                           # gripper link's solids there. ARM_STOW_DEG's last angle is the closed end
 FINRAY_PLATE_POSES = {     # measured (cad.finray_fit.plate_poses, from the Fin-Ray gripper's 3MF; spec F2 of the
                            # 2026-12-02 Fin-Ray design): its four blade plates, two on each jaw, each ((x, y, z) mm,
                            # (w, x, y, z)) in its jaw's frame, which is the stock jaw mesh's (wrist_roll_follower_so101_v1

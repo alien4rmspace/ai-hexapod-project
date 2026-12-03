@@ -41,8 +41,11 @@ def test_shoulder_carries_the_sts3250():
     got = fit["shoulder"].inertial
     assert got.mass == pytest.approx(want.mass, abs=1e-12)
     assert got.com == pytest.approx(want.com, abs=1e-12) and got.inertia == pytest.approx(want.inertia, abs=1e-12)
-    # every other link is the XML's but for the gripper links' meshes (test_gripper_meshes_are_finray)
-    assert all(replace(fit[n], meshes=off[n].meshes) == off[n] for n in off if n != "shoulder")
+    # every other link is the XML's but for the gripper links' meshes (test_gripper_meshes_are_finray) and the
+    # gripper's range (P.FINRAY_GRIPPER_RANGE_DEG)
+    assert all(replace(fit[n], meshes=off[n].meshes, range_rad=off[n].range_rad) == off[n]
+               for n in off if n != "shoulder")
+    assert fit["moving_jaw_so101_v1"].range_rad == pytest.approx(tuple(math.radians(d) for d in P.FINRAY_GRIPPER_RANGE_DEG))
 
 
 def test_links_in_official_order_base_first():
