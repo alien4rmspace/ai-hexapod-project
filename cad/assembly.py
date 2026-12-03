@@ -9,7 +9,8 @@ convention (coxa, femur, tibia) from the stance (cad.stances), each leg at its o
 
 Placed parts: `label` is unique and usable as a STEP name (the body's labels as cad.body.body_solids gives them, the
 arm base's as arm_base_parts gives them, "{LEG}_{part}" on the legs: LF_coxa_bracket, LF_sts3250, LF_femur,
-LF_sts3215, LF_tibia, LF_foot_cap, and "arm_<link>_<mesh>" on the SO-101's turning links); `link` is "torso",
+LF_sts3215, LF_tibia, LF_foot_cap, and "arm_<link>_<label>" on the SO-101's turning links, the label
+cad.arm.link_solids' (the mesh's name, a finger's second plate "finray_blade_2")); `link` is "torso",
 "{LEG}_{coxa|femur|tibia}" (the sim's joint names) or the SO-101's official link name; `kind` is "printed:<part>",
 "vendor:<name>" or "so101:<mesh>".
 
@@ -91,14 +92,14 @@ def _arm_parts() -> tuple[Placed, ...]:
     if arm.steps_missing():
         return ()
     locs = arm.link_locations(np.radians(P.ARM_STOW_DEG))
-    return tuple(Placed(f"arm_{link}_{mesh}", s.moved(locs[link]), link, f"so101:{mesh}")
-                 for link, items in arm.link_solids().items() for mesh, s in items)
+    return tuple(Placed(f"arm_{link}_{label}", s.moved(locs[link]), link, f"so101:{arm.label_mesh(link, label)}")
+                 for link, items in arm.link_solids().items() for label, s in items)
 
 
 def arm_parts() -> list[Placed]:
-    """The SO-101's turning links at the stow (ARM_STOW_DEG, spec D5): each STEP solid where the shared FK puts its
-    link (cad.arm.link_locations), "arm_<link>_<mesh>", link the official one, kind "so101:<mesh>"; none without the
-    STEPs (arm_note)."""
+    """The SO-101's turning links at the stow (ARM_STOW_DEG, spec D5): each solid (cad.arm.link_solids) where the
+    shared FK puts its link (cad.arm.link_locations), "arm_<link>_<label>", link the official one, kind "so101:<mesh>"
+    (cad.arm.label_mesh: a finger's two plates are both "so101:finray_blade"); none without the STEPs (arm_note)."""
     return list(_arm_parts())
 
 

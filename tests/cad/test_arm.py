@@ -22,9 +22,14 @@ FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)   # the forearm folded back over t
 
 
 def _solids(q_deg):
-    """Every turning link's STEP solids at q (deg), torso frame, by "<link> <mesh>"."""
+    """Every turning link's solids at q (deg), torso frame, by "<link> <label>" (link_solids' labels: a finger's second
+    plate "finray_blade_2"), every one of them: no two share a key."""
     locs = arm.link_locations(np.radians(q_deg))
-    return {f"{link} {mesh}": s.moved(locs[link]) for link, items in arm.link_solids().items() for mesh, s in items}
+    items = [(f"{link} {label}", s.moved(locs[link])) for link, labelled in arm.link_solids().items()
+             for label, s in labelled]
+    out = dict(items)
+    assert len(out) == len(items), [name for name, _ in items]
+    return out
 
 
 # --- the stowed pose (D5) ---
@@ -104,20 +109,24 @@ def test_link_solids_carry_the_finray_parts():
     """The gripper link's solids are its STS3215 (the STEP), the Fin-Ray Fixed Jaw and both its plates; the moving
     jaw's, the Moving Jaw and both its plates: each Fin-Ray part from its mesh, where links() places it."""
     solids = arm.link_solids()
-    assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "finray_fixed_jaw", "finray_blade", "finray_blade"]
-    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["finray_moving_jaw", "finray_blade", "finray_blade"]
+    assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "finray_fixed_jaw", "finray_blade", "finray_blade_2"]
+    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["finray_moving_jaw", "finray_blade", "finray_blade_2"]
     assert arm.JAW_MESHES == ("finray_fixed_jaw", "finray_blade", "finray_moving_jaw")
     links = {l.name: l for l in so101.links()}
     for link in ("gripper", "moving_jaw_so101_v1"):
+        assert [arm.label_mesh(link, label) for label, _ in solids[link]][-2:] == ["finray_blade"] * 2
+        # both plates stay exempt from the ground in the pick sweep (its items are "<link> <label>")
+        assert all(arm._mesh(f"{link} {label}") in arm.JAW_MESHES for label, _ in solids[link] if "finray" in label)
         entries = [m for m in links[link].meshes if not m.collision and m.name.startswith("finray_")]
-        placed = [s for m, s in solids[link] if m.startswith("finray_")]
+        placed = [(label, s) for label, s in solids[link] if label.startswith("finray_")]
         assert len(entries) == len(placed) == 3, link
-        for m, s in zip(entries, placed):
+        for m, (label, s) in zip(entries, placed):
+            assert arm.label_mesh(link, label) == m.name
             want = arm.mesh_solid(m.name).moved(arm.frame(m.pos, m.quat)).bounding_box()
             got = s.bounding_box()
-            assert (got.min - want.min).length < 1e-6 and (got.max - want.max).length < 1e-6, (link, m.name)
-        blades = [s.bounding_box().center() for m, s in solids[link] if m == "finray_blade"]
-        assert (blades[0] - blades[1]).length > 10.0, link                    # two plates, side by side
+            assert (got.min - want.min).length < 1e-6 and (got.max - want.max).length < 1e-6, (link, label)
+        blades = [s.bounding_box().center() for label, s in placed if arm.label_mesh(link, label) == "finray_blade"]
+        assert len(blades) == 2 and (blades[0] - blades[1]).length > 10.0, link     # two plates, side by side
     assert arm.mesh_solid("finray_blade").volume == pytest.approx(6539.0, rel=0.005)
     assert arm.mesh_solid("sts3215_03a_v1") is arm.step_solid("sts3215_03a_v1")
 

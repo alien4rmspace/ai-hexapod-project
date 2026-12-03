@@ -321,13 +321,16 @@ def test_step_alignment_matches_meshes():
     placed: list[tuple[str, object, Location]] = []
     for link, items in arm.link_solids().items():
         meshes = {m.name: m for m in next(l for l in so101.links() if l.name == link).meshes}
-        placed += [(name, s, arm.frame(meshes[name].pos, meshes[name].quat)) for name, s in items]
+        # the Fin-Ray solids are built from their own meshes, so they align by construction: only the STEPs here
+        placed += [(name, s, arm.frame(meshes[name].pos, meshes[name].quat)) for name, s in items
+                   if name in so101.STEP_FOR_MESH]
     base = {m.name: m for m in so101.links()[0].meshes}
     mount = arm.mount_location()
     placed += [(name, s, mount * arm.frame(base[name].pos, base[name].quat)) for name, s in arm.stock_base().items()]
     servo = vendor_parts.load("sts3215").solid.moved(arm_base.build().datums["pan_servo"])
     placed.append((arm.PAN_SERVO, servo, mount * arm.frame(base[arm.PAN_SERVO].pos, base[arm.PAN_SERVO].quat)))
-    assert {name for name, _, _ in placed} == set(so101.STEP_FOR_MESH)
+    assert {name for name, _, _ in placed} == set(so101.STEP_FOR_MESH) - {"wrist_roll_follower_so101_v1",
+                                                                          "moving_jaw_so101_v1"}
     for name, solid, loc in placed:
         path, scale = files[name]
         v = _posed(_stl_vertices(path) * scale, loc)

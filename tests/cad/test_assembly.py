@@ -79,16 +79,19 @@ def test_robot_parts_and_labels():
 
 
 def test_arm_parts_at_the_stow():
-    """The SO-101's turning links' STEP solids where the shared FK puts them at ARM_STOW_DEG, labelled
-    "arm_<link>_<mesh>" (kind "so101:<mesh>", link the official one); none without the STEPs."""
+    """The SO-101's turning links' solids where the shared FK puts them at ARM_STOW_DEG, labelled "arm_<link>_<label>"
+    by cad.arm.link_solids' labels, each its own (a finger's second plate "..._finray_blade_2"), kind "so101:<mesh>"
+    (both plates "so101:finray_blade"), link the official one; none without the STEPs."""
     parts = assembly.arm_parts()
     if arm.steps_missing():
         assert parts == []
         return
     locs = arm.link_locations(np.radians(P.ARM_STOW_DEG))
-    want = [(f"arm_{link}_{mesh}", link, f"so101:{mesh}", s.moved(locs[link]).bounding_box())
-            for link, items in arm.link_solids().items() for mesh, s in items]
+    want = [(f"arm_{link}_{label}", link, f"so101:{arm.label_mesh(link, label)}", s.moved(locs[link]).bounding_box())
+            for link, items in arm.link_solids().items() for label, s in items]
     assert [(p.label, p.link, p.kind) for p in parts] == [w[:3] for w in want]
+    assert len({p.label for p in parts}) == len(parts)
+    assert [p.kind for p in parts if p.link == "gripper"][-2:] == ["so101:finray_blade"] * 2
     for p, w in zip(parts, want):
         bb = p.solid.bounding_box()
         assert tuple(bb.min) == pytest.approx(tuple(w[3].min)) and tuple(bb.max) == pytest.approx(tuple(w[3].max))

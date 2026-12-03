@@ -1,5 +1,4 @@
 """The Fin-Ray gripper's 3MF reader (stdlib only) and the STLs it writes; where its plates sit on its jaws."""
-import shutil
 import struct
 import subprocess
 import sys

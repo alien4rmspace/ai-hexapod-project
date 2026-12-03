@@ -277,16 +277,34 @@ def mesh_solid(mesh: str) -> Shape:
     return solid
 
 
-def _placed(link: so101.Link) -> list[tuple[str, Shape]]:
-    """The link's meshes that have a solid (a STEP, or a Fin-Ray part's mesh: mesh_solid), each at its mesh pose in the
-    link's frame; one per placement: the XML lists most meshes twice at one pose, as visual and as collision geom,
-    and a Fin-Ray finger has its plate mesh at two."""
-    out, seen = [], set()
+def _placements(link: so101.Link) -> list[tuple[str, so101.Mesh]]:
+    """The link's meshes that have a solid (a STEP, or a Fin-Ray part's mesh: mesh_solid), one per placement (the XML
+    lists most meshes twice at one pose, as visual and as collision geom; a Fin-Ray finger has its plate mesh at two),
+    each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for the mesh's further placements on the link
+    (a finger's second plate is "finray_blade_2"), so no two of a link's solids share a label."""
+    out, seen, count = [], set(), {}
     for m in link.meshes:
         if (m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES) and (m.name, m.pos, m.quat) not in seen:
             seen.add((m.name, m.pos, m.quat))
-            out.append((m.name, mesh_solid(m.name).moved(frame(m.pos, m.quat))))
+            count[m.name] = count.get(m.name, 0) + 1
+            out.append((m.name if count[m.name] == 1 else f"{m.name}_{count[m.name]}", m))
     return out
+
+
+def _placed(link: so101.Link) -> list[tuple[str, Shape]]:
+    """The link's solids (_placements), each its mesh's solid at the mesh pose in the link's frame, by label."""
+    return [(label, mesh_solid(m.name).moved(frame(m.pos, m.quat))) for label, m in _placements(link)]
+
+
+@functools.cache
+def _label_meshes() -> dict[tuple[str, str], str]:
+    return {(link.name, label): m.name for link in so101.links() for label, m in _placements(link)}
+
+
+def label_mesh(link: str, label: str) -> str:
+    """The mesh (its so101 name, its STL's and STEP's key) that a solid's label on the link stands for: the label
+    itself, or "finray_blade" for "finray_blade_2"."""
+    return _label_meshes()[(link, label)]
 
 
 @functools.cache
@@ -298,10 +316,11 @@ def _link_solids() -> tuple[tuple[str, tuple[tuple[str, Shape], ...]], ...] | No
 
 def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
     """Per SO-101 link that turns (the official names, shoulder to the moving jaw): its solids in the link's frame
-    (mm), labelled by mesh name (a finger's two plates both "finray_blade"): the STEPs, and the Fin-Ray parts on the
-    gripper links built from their meshes (mesh_solid). None when the STEPs aren't in cad/vendor (FETCH) or the
-    Fin-Ray STLs aren't in its assets (finray.FETCH). The base link's stock parts are left out: the hexapod's arm base
-    replaces them (`stock_base` places them)."""
+    (mm), each labelled by its mesh's name, a repeated mesh's later placements "<mesh>_2" ... (a finger's second plate
+    "finray_blade_2"; `label_mesh` gives the mesh back): the STEPs, and the Fin-Ray parts on the gripper links built
+    from their meshes (mesh_solid). None when the STEPs aren't in cad/vendor (FETCH) or the Fin-Ray STLs aren't in its
+    assets (finray.FETCH). The base link's stock parts are left out: the hexapod's arm base replaces them
+    (`stock_base` places them)."""
     solids = _link_solids()
     return None if solids is None else {name: list(items) for name, items in solids}
 
@@ -802,8 +821,8 @@ G_PER_KG = 1000.0
 
 
 def _mesh(item_name: str) -> str:
-    """An arm item's mesh name ("<link> <mesh>")."""
-    return item_name.split(" ", 1)[1]
+    """An arm item's mesh name (the item is "<link> <label>": label_mesh)."""
+    return label_mesh(*item_name.split(" ", 1))
 
 
 @functools.cache
