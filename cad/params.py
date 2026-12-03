@@ -444,11 +444,13 @@ ARM_PICK_TOOL_Z = 20.0     # mm: the height above the ground of the held item's 
 ARM_TIP_CLEAR = 5.0        # mm: the lower fingertip above the ground at a pick, at the walk stance (spec F4 of the
                            # Fin-Ray design: the fingertips clear the ground), over both fingers' plates and their
                            # ARM_COLLISION boxes: the tool point sits FINRAY_GRIP_DEPTH back from the fixed finger's
-                           # tip so that it does. About 3 mm of it is the sim's settle and sag under the held item, as
-                           # measured at test_holding_150g_every_zone_point's hold (the torso about 1.4 mm below
-                           # WALK_HEIGHT, the arm about 1.6 mm at the zone's near edge, x 260; the arm's sag grows
-                           # with reach, to about 4.9 mm at x 340); the rest is clear air. Spec F4 set 3 mm, the
-                           # controller's own call; raising it tightens that rule and relaxes nothing protected
+                           # tip so that it does. It covers the sim's settle and sag under the held item at the zone's
+                           # near edge, x 260 (measured at test_holding_150g_every_zone_point's hold: the torso about
+                           # 1.4 mm below WALK_HEIGHT, the arm about 1.6 mm), with about 2 mm of clear air. The arm's
+                           # sag grows with reach, to about 4.9 mm at x 340, so at the far rows (x 320, 340) the loaded
+                           # arm still grazes the floor (its moving finger box, up to about 0.14 mm); the holding test
+                           # leaves the gripper links' contacts out. Spec F4 set 3 mm, the controller's own call;
+                           # raising it tightens that rule and relaxes nothing protected
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
 ARM_LIFT_SERVO = "sts3250"  # the arm's shoulder-lift servo (a VENDOR key; spec S1 of the 2026-12-02 grip and STS3250
