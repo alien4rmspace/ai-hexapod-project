@@ -4,8 +4,8 @@ Keys (click the viewer window first):
     Up/Down     forward / back          Home/End    strafe left / right
     Left/Right  turn                    PgUp/PgDn   body up / down
     Insert      next gait               Delete      stop
-The top-right panel shows each servo's load as % of stall: 1 s average / recent peak;
-'!' marks a servo whose average is over its sustained limit. Every run is logged to logs/.
+The top-right panel shows each servo's load as % of stall: 1 s RMS / recent peak;
+'!' marks a servo whose RMS is over its sustained limit. Every run is logged to logs/.
 
 Examples:
     python view.py --gait tripod --terrain bumpy --payload 0.8

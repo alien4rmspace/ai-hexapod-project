@@ -11,7 +11,23 @@ def test_monitor_flags_sustained_overload():
     for _ in range(500):
         mon.update(np.array([0.6 * 4.9, 0.2 * 2.94]), 0.01)
     assert mon.over_limit() == ["a"]
-    assert mon.pct_avg == pytest.approx([60, 20], abs=0.5)
+    assert mon.pct_rms == pytest.approx([60, 20], abs=0.5)
+
+
+def test_load_average_is_rms():
+    # Alternating 0 and 60 % of stall: the mean is 30 %, the RMS sqrt((0² + 60²) / 2) = 42.4 %.
+    mon = TorqueMonitor(["a"], np.array([4.9]), np.array([0.5]))
+    for i in range(1000):
+        mon.update(np.array([0.6 * 4.9 * (i % 2)]), 0.01)
+    assert mon.pct_rms[0] == pytest.approx(42.4, abs=0.5)
+
+
+def test_sustained_limit_judged_on_rms():
+    # Alternating 0 and 80 %: the mean, 40 %, is under the 50 % limit, but the RMS, 56.6 %, heats the motor past it.
+    mon = TorqueMonitor(["a"], np.array([4.9]), np.array([0.5]))
+    for i in range(1000):
+        mon.update(np.array([0.8 * 4.9 * (i % 2)]), 0.01)
+    assert mon.over_limit() == ["a"]
 
 
 def test_negative_torque_counts_as_load():

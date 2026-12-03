@@ -34,8 +34,12 @@ def servo_torques(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
 
 
 class TorqueMonitor:
-    """Tracks |torque| as % of stall: now, a moving average (time_constant), the all-time peak,
-    and a recent peak that decays over peak_hold seconds (what the viewer shows)."""
+    """Tracks |torque| as % of stall: now, a moving RMS (time_constant), the all-time peak,
+    and a recent peak that decays over peak_hold seconds (what the viewer shows).
+
+    The sustained limit is judged on the RMS: motor heating goes with current squared, and the
+    torque follows the current, so a load that swings between high and low heats the motor more
+    than its plain average suggests."""
 
     def __init__(self, names: Sequence[str], stall: np.ndarray, sustained: np.ndarray,
                  time_constant: float = 1.0, peak_hold: float = 2.0):
@@ -46,7 +50,7 @@ class TorqueMonitor:
         self.peak_hold = peak_hold
         n = len(self.names)
         self.pct_now = np.zeros(n)
-        self.pct_avg = np.zeros(n)
+        self._pct_mean_square = np.zeros(n)
         self.pct_peak = np.zeros(n)
         self.pct_recent_peak = np.zeros(n)
 
@@ -62,24 +66,29 @@ class TorqueMonitor:
         pct = np.abs(torques) / self.stall * 100.0
         alpha = 1.0 - math.exp(-dt / self.time_constant)
         self.pct_now = pct
-        self.pct_avg += alpha * (pct - self.pct_avg)
+        self._pct_mean_square += alpha * (pct * pct - self._pct_mean_square)
         self.pct_peak = np.maximum(self.pct_peak, pct)
         self.pct_recent_peak = np.maximum(pct, self.pct_recent_peak * math.exp(-dt / self.peak_hold))
 
+    @property
+    def pct_rms(self) -> np.ndarray:
+        """Each servo's RMS load, % of stall, over the last time_constant seconds (exponentially weighted)."""
+        return np.sqrt(self._pct_mean_square)
+
     def _over_mask(self) -> np.ndarray:
-        return self.pct_avg > self.sustained * 100.0
+        return self.pct_rms > self.sustained * 100.0
 
     def over_limit(self) -> list[str]:
         return [name for name, over in zip(self.names, self._over_mask()) if over]
 
     def columns(self) -> tuple[str, str]:
-        """Two text columns for the viewer: leg names (the arm's rows name their joints), and 'avg/peak' % per servo.
+        """Two text columns for the viewer: leg names (the arm's rows name their joints), and 'rms/peak' % per servo.
 
-        avg is the 1 s average, peak the recent peak (decays over peak_hold seconds);
-        '!' marks a servo whose average is over its sustained limit.
+        rms is the 1 s RMS, peak the recent peak (decays over peak_hold seconds);
+        '!' marks a servo whose RMS is over its sustained limit.
         """
-        over = self._over_mask()
-        labels = ["Load % avg/peak"]
+        over, rms = self._over_mask(), self.pct_rms
+        labels = ["Load % rms/peak"]
         values = ["coxa      femur      tibia"]
         for start in range(0, len(self.names), 3):
             group = self.names[start:start + 3]
@@ -90,7 +99,7 @@ class TorqueMonitor:
             cells = []
             for i in range(start, min(start + 3, len(self.names))):
                 mark = "!" if over[i] else " "
-                cells.append(f"{self.pct_avg[i]:3.0f}/{self.pct_recent_peak[i]:3.0f}{mark}")
+                cells.append(f"{rms[i]:3.0f}/{self.pct_recent_peak[i]:3.0f}{mark}")
             values.append("  ".join(cells))
         return "\n".join(labels), "\n".join(values)
 

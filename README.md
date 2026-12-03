@@ -35,8 +35,8 @@ uses letters, digits and F-keys for its own display toggles. Speed stops rising 
 the gait's stride limit is reached (0.16 m/s forward in tripod at the defaults).
 
 The top-left panel shows the gait and command. The top-right panel shows each servo's
-load as a percentage of stall: the **1 s average / recent peak** (the peak fades over
-a few seconds). `!` marks a servo whose average is over its sustained limit: 50% for
+load as a percentage of stall: the **1 s RMS / recent peak** (the peak fades over
+a few seconds). `!` marks a servo whose RMS is over its sustained limit: 50% for
 the STS3250 femurs, 33% for the STS3215s. The terminal also prints a line when a servo
 crosses its limit. Every run is logged to `logs/run_<date>_<time>.csv`.
 
@@ -128,7 +128,7 @@ python plot_log.py videos/ripple.csv
 ```
 
 Saves a PNG of every servo's load over time, with the sustained limits. The curves
-are a 1 s moving average.
+are a 1 s moving RMS, like the live readout.
 
 ## Change the robot
 
@@ -163,8 +163,10 @@ to inspect it or open it in MuJoCo's own viewer.
   load, reaching zero torque at its datasheet top speed. The arm's six use the legs'
   12 V STS3215 model.
 - **Load readout.** This is the servo's total motor torque, which tracks current and
-  therefore heating. The average uses a 1 s time constant, so brief swing spikes
-  aren't flagged; the recent peak shows them.
+  therefore heating. The readout is the RMS (root-mean-square) over a 1 s time
+  constant, because heating goes with torque squared: a leg that swings between
+  heavy stance and light swing reads about 20% higher than its plain average. Brief
+  swing spikes aren't flagged; the recent peak shows them.
 - **Sensors.** IMU (`imu_quat`, `imu_gyro`, `imu_acc`) plus, for every joint:
   - `{joint}_pos` and `{joint}_vel`;
   - `{joint}_load`, the drive output, which corresponds to the STS "present load"

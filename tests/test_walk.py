@@ -137,8 +137,8 @@ def test_unreachable_targets_are_counted():
     assert sim.controller.unreachable_steps > 0
 
 
-def _femur_avg(sim):
-    return sim.monitor.pct_avg[:18].reshape(6, 3)[:, 1]  # the legs' servos; the arm's follow
+def _femur_rms(sim):
+    return sim.monitor.pct_rms[:18].reshape(6, 3)[:, 1]  # the legs' servos; the arm's follow
 
 
 def test_payload_raises_femur_load():
@@ -146,7 +146,7 @@ def test_payload_raises_femur_load():
     loaded = Simulation(cfg=RobotConfig(payload_mass=1.0))
     run(base, 2.0)
     run(loaded, 2.0)
-    assert _femur_avg(loaded).mean() > 1.15 * _femur_avg(base).mean()
+    assert _femur_rms(loaded).mean() > 1.15 * _femur_rms(base).mean()
 
 
 def test_walks_with_payload():
@@ -164,5 +164,5 @@ def test_forward_payload_loads_front_legs_more():
     # arm's sits forward.
     sim = Simulation(cfg=RobotConfig(mass_props=None, payload_mass=1.0, payload_pos=(0.08, 0.0, 0.05), arm=False))
     run(sim, 2.0)
-    femur = dict(zip(("LF", "LM", "LR", "RF", "RM", "RR"), _femur_avg(sim)))
+    femur = dict(zip(("LF", "LM", "LR", "RF", "RM", "RR"), _femur_rms(sim)))
     assert femur["LF"] + femur["RF"] > 1.2 * (femur["LR"] + femur["RR"])

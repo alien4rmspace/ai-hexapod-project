@@ -43,6 +43,17 @@ def test_plot_moving_average_of_constant_is_constant():
     assert np.allclose(moving_average(np.full(len(t), 17.0), t, 1.0), 17.0)
 
 
+def test_plot_moving_rms_of_square_wave():
+    import numpy as np
+
+    from plot_log import moving_rms
+
+    # Alternating 0 and 20 at 50 Hz: a 1 s window holds 25 of each, so the RMS is sqrt(20² / 2) = 14.14 (the mean is 10).
+    t = np.arange(0, 5, 0.02)
+    values = 20.0 * (np.arange(len(t)) % 2)
+    assert np.allclose(moving_rms(values, t, 1.0)[50:], 14.142, atol=0.01)
+
+
 def test_bad_flag_gives_message_not_traceback(tmp_path):
     res = run_script("record.py", "--cycle", "0", "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
     assert res.returncode == 2

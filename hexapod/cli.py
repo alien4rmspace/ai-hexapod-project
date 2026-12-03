@@ -73,7 +73,7 @@ def summary(sim: Simulation) -> str:
     x, y, _ = sim.base_position()
     dist = (x * x + y * y) ** 0.5
     legs = 3 * len(LEG_NAMES)  # the legs' servos first, then the arm's
-    avg = sim.monitor.pct_avg[:legs].reshape(-1, 3)
+    rms = sim.monitor.pct_rms[:legs].reshape(-1, 3)
     peak = sim.monitor.pct_peak[:legs].reshape(-1, 3)
     lines = [
         f"Robot mass {sim.cfg.mass_with_payload():.2f} kg (payload {sim.cfg.payload_mass:.2f} kg, "
@@ -81,13 +81,13 @@ def summary(sim: Simulation) -> str:
         f"Simulated {sim.time:.1f} s, walked {dist:.3f} m "
         f"(average {dist / max(sim.time, 1e-9):.3f} m/s), heading {sim.base_rpy()[2] * 57.2958:+.0f} deg",
         "Servo load, worst leg (% of stall): "
-        + ", ".join(f"{j} avg {avg[:, k].max():.0f} / peak {peak[:, k].max():.0f}"
+        + ", ".join(f"{j} rms {rms[:, k].max():.0f} / peak {peak[:, k].max():.0f}"
                     for k, j in enumerate(("coxa", "femur", "tibia"))),
     ]
     if sim.cfg.arm:
-        arm_avg, arm_peak = sim.monitor.pct_avg[legs:], sim.monitor.pct_peak[legs:]
-        worst = sim.monitor.names[legs + int(arm_avg.argmax())]
-        lines.append(f"Arm servo load (% of stall): worst avg {arm_avg.max():.0f} ({worst}) / "
+        arm_rms, arm_peak = sim.monitor.pct_rms[legs:], sim.monitor.pct_peak[legs:]
+        worst = sim.monitor.names[legs + int(arm_rms.argmax())]
+        lines.append(f"Arm servo load (% of stall): worst rms {arm_rms.max():.0f} ({worst}) / "
                      f"peak {arm_peak.max():.0f}")
     over = sim.monitor.over_limit()
     lines.append("Over sustained limit at end: " + (", ".join(over) if over else "none"))

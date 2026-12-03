@@ -1,4 +1,4 @@
-"""Plot servo load from a run log: % of stall per servo over time, with sustained limits.
+"""Plot servo load from a run log: % of stall per servo over time (1 s RMS), with sustained limits.
 
 One panel per leg joint (coxa, femur, tibia; the six legs in each), and one for the arm's six joints when the log has
 them.
@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 
 from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig  # noqa: E402
 
-AVERAGE_WINDOW_S = 1.0  # same smoothing as the live readout
+RMS_WINDOW_S = 1.0  # same span as the live readout's time constant
 
 
 def moving_average(values: np.ndarray, times: np.ndarray, window: float) -> np.ndarray:
@@ -29,6 +29,11 @@ def moving_average(values: np.ndarray, times: np.ndarray, window: float) -> np.n
     kernel = np.ones(n) / n
     # Trailing average; the first n-1 samples average over what exists so far.
     return np.convolve(values, kernel, mode="full")[: len(values)] * np.maximum(1, n / np.arange(1, len(values) + 1))
+
+
+def moving_rms(values: np.ndarray, times: np.ndarray, window: float) -> np.ndarray:
+    """Trailing RMS over `window` seconds: what heats the motor, so what the sustained limit is judged on."""
+    return np.sqrt(moving_average(np.square(values), times, window))
 
 
 def main() -> None:
@@ -55,11 +60,11 @@ def main() -> None:
         for column, label in actuators:
             torque = np.array([float(r[f"{column}_torque"]) for r in rows])
             pct = np.abs(torque) / servo.stall_torque * 100
-            ax.plot(t, moving_average(pct, t, AVERAGE_WINDOW_S), label=label, linewidth=1.4)
+            ax.plot(t, moving_rms(pct, t, RMS_WINDOW_S), label=label, linewidth=1.4)
         limit = servo.sustained_fraction * 100
         ax.axhline(limit, color="crimson", linestyle="--", linewidth=1)
         ax.text(t[0], limit, f" sustained limit {limit:.0f}%", color="crimson", va="bottom", fontsize=8)
-        ax.set_ylabel(f"{title} ({servo.name})\n% of stall, 1 s avg")
+        ax.set_ylabel(f"{title} ({servo.name})\n% of stall, 1 s RMS")
         ax.set_ylim(0, max(limit * 1.4, ax.get_ylim()[1]))
         ax.grid(alpha=0.3)
     axes[0].legend(ncol=6, fontsize=8, loc="upper right")
