@@ -744,6 +744,18 @@ KNEE_INSERT_DEG = 90.0              # knee angle (brief convention) while it sli
 COXA_INSERT_DIR = (-1.0, 0.0, 0.0)  # coxa bracket onto the body (leg frame, zero yaw): in along -x, toward the
                                     # yaw axis; the body top plate's hub slot opens outward along the leg
 
+# --- Leg redesign: load cases and allowables (cad.loads) ---
+PETG_G = PETG_E / (2 * 1.35)  # MPa: PETG shear modulus, from E with Poisson's ratio 0.35
+PETG_STRENGTH_ALONG_MPA = 47.0  # printed PETG's tensile yield along the layers, MPa: the Prusament datasheet's 47 +- 2
+                                # horizontal (spec 4.3), for a section stressed along the print lines
+FATIGUE_FACTOR = 3.0        # the repeated load case (LC2) must stay under strength / this
+ULTIMATE_FACTOR = 1.5       # the stall load case (LC3), seen rarely, must stay under strength / this
+BUCKLING_FACTOR = 1.5       # the buckling load factor a link must reach under the stall load case
+FOOT_LATERAL_SIM_N = 8.13   # N: the sim survey's peak sideways foot force
+LATERAL_FACTOR = 2.0        # the sideways load case takes the sim's peak times this, for bumpy ground (spec 4.1)
+LATERAL_DEFLECTION_TARGET = 2.0  # mm: the foot's sideways deflection under the lateral load; reported
+DEFLECTION_TARGET = 0.5     # mm: the foot's vertical deflection target of the redesign; reported
+
 # --- Whole robot (Task 13, cad.assembly and cad.checks) ---
 FK_MATCH_TOL = 0.5            # mm: the CAD foot at a stance matches the sim's forward kinematics within this (spec)
 FOOT_GROUND_TOL = 0.5         # mm: every foot's contact point at the stance lies this close to the ground (brief)
