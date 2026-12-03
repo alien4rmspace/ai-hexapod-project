@@ -470,13 +470,24 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
     | `ga` | float \| None = None | N; the shank's lattice rows (Task 6) and the femur's truss web (Task 4) |
     | `along` | bool = True | |
     | `source` | str = "cut" | "cut" \| "couple" \| "lattice" |
+    | `z_in`, `z_lat` | float \| None = None | mm³: the section moduli for stress; None means i / c |
+
+    A row's `i_in`, `i_lat` and `j` are stiffnesses, for deflection. Its `z_in`, `z_lat` (or i / c) and `tau` are for
+    stress. On a cut row they differ: the first are the station's series mean and the second its weakest sample
+    (Task 3's ruling, below).
   - **`beam_stations(...)`** gains `plane_at: Callable[[float], Plane] | None = None`. When it is given, sample s is
     cut by `plane_at(s)` instead of `plane.offset(s)` (for the curved tibia, Task 6). `Sample` gains `i_lat`, `c_lat`
     (defaults 0.0), from `section_properties` about the in-plane axis square to the joint axis.
   - **`link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]`** (cached):
     - one Row per station;
-    - `i_in`, `c_in`, `i_lat`, `c_lat` from the station's weakest sample;
-    - `j` and `tau` from `torsion.prandtl(torsion.skin(...))` on that same sample's plane: one solve per station;
+    - **for deflection** (ruling in Task 3), `i_in`, `i_lat` and `j` are the station's series means, springs in
+      series: 1/i = Σ (ds_k / i_k) / ds over the station's samples. `j` is solved with
+      `torsion.prandtl(torsion.skin(...))` at samples no more than `TORSION_STEP` (2.0 mm, a numerical setting in
+      stiffness.py) apart; every sample would cost about a minute. The spec's §5 figures come from this per-sample
+      model. Taking the weakest sample's J over a whole 5 mm station put today's knee box at 0.51 mm/N against the
+      spec's 0.36;
+    - **for stress**, `c_in`, `c_lat`, `z_in` (= its i / c), `z_lat` and `tau` come from the station's weakest
+      sample (the smallest in-plane I), `tau` from a Prandtl solve on that sample's own plane;
     - then `femur.torsion_couples()` override `j` (with `tau` 0) inside their spans;
     - `along` is False for the tibia rows at s < `TIBIA_KNEE_R` (the cheeks, spec §9), True elsewhere;
     - `housing` is a no-op until Task 7.
@@ -592,8 +603,8 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
 - [ ] **Step 4: Implement**, as the Interfaces block says.
   - `link_point` for the femur is `hip + s · e_femur`; for the tibia it is `knee + s · e_tibia` until Task 6 bows it.
   - Peak σ_eq per row:
-    - σ_in = |m_in| c_in / i_in;
-    - σ_lat = |m_lat| c_lat / i_lat;
+    - σ_in = |m_in| / z_in (i_in / c_in when `z_in` is None);
+    - σ_lat = |m_lat| / z_lat (likewise);
     - τ = |T| · tau.
 
 - [ ] **Step 5: Run them to see them pass, then check today's numbers against the spec's §5**
