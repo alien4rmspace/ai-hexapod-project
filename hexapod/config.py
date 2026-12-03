@@ -15,6 +15,7 @@ from cad import params as P
 from cad import so101
 
 from .cad_props import CadMassProperties, load_mass_properties
+from .cad_visuals import CadVisuals, load_visuals
 
 LEG_NAMES = ("LF", "LM", "LR", "RF", "RM", "RR")
 JOINT_NAMES = ("coxa", "femur", "tibia")
@@ -81,6 +82,9 @@ class RobotConfig:
     # and the estimated masses above are used.
     mass_props: CadMassProperties | None = field(default_factory=load_mass_properties,
                                                  compare=False, repr=False)
+    # The CAD's parts for the sim to draw (looks only), from cad/out/sim_visuals when it's there; None, or out of date
+    # with params.py, draws the sim's own shapes.
+    cad_visuals: CadVisuals | None = field(default_factory=load_visuals, compare=False, repr=False)
 
     # Extra payload carried on top of total_mass, shown as a block on the body.
     payload_mass: float = 0.0  # kg

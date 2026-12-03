@@ -28,7 +28,8 @@ In order:
 8. The URDF and the MJCF, the SO-101 in them: run_all's URDF row wrote them into cad/urdf (cad.urdf.check), so the
    build lists them and doesn't write them twice.
 9. Renders into cad/out/renders: the robot with the SO-101 stowed (cad.assembly.render; without its STEPs the arm is
-   left out, as in step 5) and each printed part in its print pose.
+   left out, as in step 5) and each printed part in its print pose. Then the sim's CAD visuals into
+   cad/out/sim_visuals (cad.sim_visuals: what the MuJoCo sim draws), mujoco or not.
 10. The BOM, rewritten into cad/README.md between BOM_START and BOM_END (`bom_markdown`).
 Then the PASS/FAIL table (cad.checks.table), each failing hard check on a line of its own (its name or value names
 the part), and the run time. The exit code is 1 if a hard check fails, else 0.
@@ -45,7 +46,7 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import arm, assembly, checks, mass_report, so101, stiffness, urdf, vendor_parts
+from cad import arm, assembly, checks, mass_report, sim_visuals, so101, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.checks import CheckResult
 from cad.part import BuiltPart, effective_density, print_bbox
@@ -404,6 +405,7 @@ def _write_all(parts: Mapping[str, BuiltPart], results: list[CheckResult], clock
         clock.log("URDF and MJCF, written by run_all's URDF row: " + ", ".join(str(p) for p in files))
         renders = write_renders(parts, OUT_DIR / "renders")
         clock.log(f"renders: {len(renders)} PNGs in {OUT_DIR / 'renders'}")
+    clock.log(f"sim visuals: {sim_visuals.write(OUT_DIR / 'sim_visuals')}")
     write_bom(README, bom_markdown(parts))
     clock.log(f"BOM: written into {README}")
     return results

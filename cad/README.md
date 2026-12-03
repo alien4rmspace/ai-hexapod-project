@@ -47,7 +47,9 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 15 minutes, most
 4. writes the mass report, `cad/out/mass_report.md`, and refreshes `cad/out/mass_properties.json` if the CAD changed
    (see [The mass file](#the-mass-file));
 5. lists the URDF and MuJoCo model, with the arm, that the checks wrote into `cad/urdf/` (see [MuJoCo](#mujoco));
-6. renders the robot, its arm stowed, and each part as printed into `cad/out/renders/`;
+6. renders the robot, its arm stowed, and each part as printed into `cad/out/renders/`, and writes the parts the
+   MuJoCo sim draws, coloured as the renders, into `cad/out/sim_visuals/` (`cad/sim_visuals.py`: one mesh per sim
+   link and colour, for looks only);
 7. rewrites the [bill of materials](#bill-of-materials) below.
 
 It ends with a PASS/FAIL table. **Hard** rows must pass; the others report a number. If a hard check fails, the
@@ -62,8 +64,8 @@ size (see [The arm](#the-arm)), and the body's structure mass against its 15 % c
 `python -m cad.build --checks-only` runs the checks and stops: it writes only what the checks write, the URDF and MJCF
 in `cad/urdf/`. `python -m cad.checks` prints the same table on its own (and writes the same). Each module also has
 its own command: `python -m cad.render cad.parts.femur` (one part, five views), `python -m cad.leg`,
-`python -m cad.body`, `python -m cad.assembly` and `python -m cad.urdf`. The CAD tests are `python -m pytest
-tests/cad`; they skip when build123d isn't installed.
+`python -m cad.body`, `python -m cad.assembly`, `python -m cad.urdf` and `python -m cad.sim_visuals`. The CAD tests
+are `python -m pytest tests/cad`; they skip when build123d isn't installed.
 
 Everything in `cad/out/` and `cad/urdf/` is generated and kept out of git, except `cad/out/mass_properties.json`.
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import arm, assembly, build, checks, mass_report, so101, vendor_parts
+from cad import arm, assembly, build, checks, mass_report, sim_visuals, so101, vendor_parts
 from cad import params as P
 from cad.build import fastener_bom
 from cad.checks import CheckResult
@@ -235,6 +235,23 @@ def test_so101_status_follows_the_files(monkeypatch, meshes, steps):
     assert ("official meshes" in text) == meshes and ("collision boxes" in text) == (not meshes)
     assert ("official STEPs" in text) == (not steps) and steps in text
     assert ("python -m cad.vendor_fetch so101" in text) == (not meshes or bool(steps))
+
+
+def test_the_build_writes_the_sim_visuals(monkeypatch, tmp_path):
+    """Step 9: the sim's CAD visuals (cad.sim_visuals) go into OUT_DIR/sim_visuals with the renders, mujoco or not."""
+    written = []
+    monkeypatch.setattr(build, "OUT_DIR", tmp_path / "out")
+    for name, value in {"write_part_steps": [], "write_renders": [], "write_mass_report": "m", "_mass_text": "m",
+                        "_stiffness_text": "s", "bom_markdown": ""}.items():
+        monkeypatch.setattr(build, name, lambda *a, _v=value, **k: _v)
+    monkeypatch.setattr(build, "write_assembly_step", lambda path: path)
+    monkeypatch.setattr(build, "_size", lambda path: "x")
+    monkeypatch.setattr(build, "write_bom", lambda readme, text: None)
+    monkeypatch.setattr(assembly, "arm_note", lambda: "")
+    monkeypatch.setattr(checks, "mass_checks", lambda: [])
+    monkeypatch.setattr(sim_visuals, "write", lambda out_dir: written.append(out_dir) or out_dir / "visuals.json")
+    build._write_all({}, [], build._Clock())
+    assert written == [tmp_path / "out" / "sim_visuals"]
 
 
 def test_build_says_what_models_the_arm(monkeypatch, capsys):

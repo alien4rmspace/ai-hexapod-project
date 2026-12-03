@@ -148,6 +148,14 @@ same file, and the SO-101's links, from its official model with the STS3250's ex
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
 date. The CAD, its build and its checks are described in [cad/README.md](cad/README.md).
 
+The sim draws the CAD's own parts too, coloured as the CAD renders: `cad/out/sim_visuals/`,
+written by the CAD build (or on its own, in about 20 s, by `python -m cad.sim_visuals`).
+They're for looks only. Contact still uses the sim's simple shapes (a box for the body,
+capsules for the legs, spheres for the feet), which are then hidden (geom group 3), so
+walking and picking behave the same with or without them. Without the folder (it's
+generated and stays out of git), or after `cad/params.py` changes until you rebuild, the
+sim draws the simple shapes instead, and warns when the folder is out of date.
+
 `total_mass` (4.2 kg), the link masses and `com_forward` / `com_sideways` in
 `config.py` are the original estimate. They apply only with
 `RobotConfig(mass_props=None)` (or without the mass file): then the body's mass
@@ -243,6 +251,7 @@ One test opens the viewer window for 2 seconds to check that it starts.
 |---|---|
 | `hexapod/config.py` | the sim's robot config (geometry from `cad/params.py`), servo specs, gait defaults |
 | `hexapod/cad_props.py` | reads the CAD's mass file, `cad/out/mass_properties.json` |
+| `hexapod/cad_visuals.py` | reads the CAD parts the sim draws, `cad/out/sim_visuals/` (looks only) |
 | `hexapod/kinematics.py` | leg inverse/forward kinematics |
 | `hexapod/arm.py` | the SO-101's kinematics, IK and statics, and the scripted pick |
 | `hexapod/model_builder.py` | generates the MuJoCo model |
