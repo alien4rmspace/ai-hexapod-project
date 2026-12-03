@@ -62,6 +62,21 @@ def test_chords_and_open_faces():
         assert not part.solid.is_inside(p)                            # hollow middle
 
 
+def test_top_block_edges_round_and_chamfer():
+    # spec 7.5: the top block's print-top long edges R SHANK_EDGE_R, its bed-side ones a SHANK_BED_CHAMFER 45 deg
+    # chamfer (fix round 1); the chords past it (s 95) stay square
+    part, bp = sh.build(), sh.bed_plane()
+    bed_y = lambda z: bp.origin.Y - bp.z_dir.Z / bp.z_dir.Y * (z - bp.origin.Z)  # noqa: E731
+    for s, square in ((90.0, False), (100.0, True)):
+        p, t, d = tibia.axis_point(s), tibia.axis_tangent(s), sh.half_depth(s)
+        n = Vector(-t.Z, 0.0, t.X)
+        for su in (-1, 1):
+            for c in (0.3, 1.5):                                       # this far in from both faces
+                q = p + n * (su * (d - c))
+                for y in (-bed_y(q.Z) - c, bed_y(q.Z) + c):            # the print-top corner, the bed-side one
+                    assert part.solid.is_inside(Vector(q.X, y, q.Z)) == (square or c > 1.0), (s, su, c, y)
+
+
 def test_idler_face_bridges_within_the_precedent():
     d0 = P.SHANK_D[0]
     assert (d0 - 2 * P.SHANK_CHORD) / math.sin(math.radians(P.SHANK_SIDE_DEG)) <= P.PRINT_BRIDGE_MAX

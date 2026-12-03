@@ -4,6 +4,18 @@ s is measured along the knee-foot chord from the knee; the shank's axis is `tibi
 to `tibia.axis_tangent(s)`. It prints on its horn-side face (bed_plane()), the idler face up.
 
 Today's tibia (cad.parts.tibia.build) is untouched: the shank stands on its own until the leg's assembly takes it up.
+
+The seam face, the finished outline the yoke's end must match (Task 6), in the section's own (u, y) at s
+TIBIA_JOINT_S (u along the section's +x from the axis, y the tibia's):
+- the side faces at u = +-SHANK_D[0] / 2 = +-12;
+- the idler face at y = 13 + 0.0082 u and the bed face at y = -(13 + 0.0082 u) (the bed plane and its mirror, seen
+  in the section, which the bow's slope tilts 6.7 deg);
+- the idler-side (+y) corners rounded R SHANK_EDGE_R 2, tangent at (12, 11.08) and (9.98, 13.08), and at (-12, 10.92)
+  and (-10.02, 12.92);
+- the bed-side corners chamfered SHANK_BED_CHAMFER 1 at 45 deg, from (12, -12.10) to (11.00, -13.09), and from
+  (-12, -11.89) to (-11.00, -12.91).
+The seam face's own edges stay sharp, so the two meet flush. The rounds and chamfers run from the seam to the top
+block's end (s 95), where the square chords go on (a step, as at the foot block's top).
 """
 from __future__ import annotations
 
@@ -386,6 +398,8 @@ def _lattice() -> Part:
                               -_FAR, _FAR)
             chords += band & wedge
     body = body - core + chords
+    body -= _bed_chamfer(s0, s95)                                        # the top block's long edges (spec s7.5)
+    body -= _top_round(s0, s95)
     body += _idler_wedges()
     # front and back windows: (z, y) outlines turned into the print's (h, v) (v up), cut along x through the plate
     root = math.hypot(1.0, k)
@@ -452,20 +466,50 @@ def _foot_block() -> Part:
 def _bed_chamfer(s0: float, s1: float) -> Part:
     """Cutter for a SHANK_BED_CHAMFER 45 deg chamfer on the shank's bed-side long edges from section s0 to s1 (OCCT's
     chamfer fails on the band's polyline of edges): as the femur's, ruled from the bed face's outline (run on past both
-    ends, so the ends stay square) inset by it on the bed to the outline itself a chamfer in."""
-    c, hd, bp = P.SHANK_BED_CHAMFER, half_depth, bed_plane()
+    ends, so the ends stay square) inset by it on the bed, out at 45 deg to past the side faces (they stand a hair off
+    the bed's normal, so a chamfer stopped at them could leave a sliver)."""
+    c, hd, bp, past = P.SHANK_BED_CHAMFER, half_depth, bed_plane(), 0.5
     r = math.hypot(1.0, _bed_slope())
-    ss = _samples(s0 - 2 * c - 1, s1 + 2 * c + 1)
+    ss = _samples(s0 - 2 * c - 1, s1 + 2 * c + 1)                       # the band's own polyline, so the chamfer
+    ss = sorted(ss + [q for q in (s0, s1) if min(abs(q - g) for g in ss) > outline.TINY])   # runs true to its ends
     xz = [_xz(s, -hd(s)) for s in ss] + [_xz(s, hd(s)) for s in ss[::-1]]
     face = [(x, (z + P.TIBIA_JOINT_S) * r) for x, z in xz]                    # bed_plane()'s own (x, y)
     face = face if outline.area(face) > 0 else face[::-1]
     rings = [Wire.make_polygon([Vector(a, b, h) for a, b in pts], close=True)
-             for pts, h in ((outline.inset(face, c), 0.0), (face, -c))]       # -c: a chamfer in from the bed
+             for pts, h in ((outline.inset(face, c), 0.0), (outline.inset(face, -past), -c - past))]   # -: inwards
     ring = Part(Solid.make_loft(rings, ruled=True).wrapped)
     xs, ys = [q[0] for q in face], [q[1] for q in face]
-    slab = Box(max(xs) - min(xs) + 2, max(ys) - min(ys) + 2, c + _OVER, align=(Align.CENTER, Align.CENTER, Align.MAX))
+    slab = Box(max(xs) - min(xs) + 2 + 2 * past, max(ys) - min(ys) + 2 + 2 * past, c + past + _OVER,
+               align=(Align.CENTER, Align.CENTER, Align.MAX))
     slab = Part(slab.moved(Location(((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, _OVER))).wrapped)
     return Part((slab - ring).moved(Location(bp)).wrapped) & _band(lambda s: -hd(s) - 1, lambda s: hd(s) + 1, s0, s1)
+
+
+def _top_round(s0: float, s1: float) -> Part:
+    """Cutter for SHANK_EDGE_R rounds on the shank's print-top (+y, the idler face) long edges from section s0 to s1
+    (OCCT's fillet fails on the band's polyline of edges there): lofted, ruled, through each of the band's sections,
+    where it is the corner's outside closed by the round's arc, tangent to the side face and to the idler face."""
+    r, hd, out = P.SHANK_EDGE_R, half_depth, []
+    for side in (1, -1):
+        wires = []
+        for s in _samples(s0, s1):
+            p, t = tibia.axis_point(s), tibia.axis_tangent(s)
+            n, d = Vector(-t.Z, 0.0, t.X), hd(s)
+            top = lambda u: _top(p.Z + t.X * u)                                   # noqa: E731
+            at = lambda u, y: p + n * u + Vector(0.0, y, 0.0)                     # noqa: E731
+            b = _bed_slope() * t.X                                               # the idler face's dy/du
+            root = math.hypot(1.0, b)
+            uc = side * (d - r)
+            yc = top(uc) - r * root                                              # the round's centre
+            tan_side, tan_top = (side * d, yc), (uc - r * b / root, yc + r / root)
+            mid = outline.unit(side + -b / root, 1 / root)
+            pts = [at(*tan_side), at(uc + r * mid[0], yc + r * mid[1]), at(*tan_top),
+                   at(tan_top[0], top(tan_top[0]) + 1.0), at(side * (d + 1.0), top(side * (d + 1.0)) + 1.0),
+                   at(side * (d + 1.0), yc)]
+            wires.append(Wire([Edge.make_three_point_arc(*pts[:3])] +
+                              [Edge.make_line(a, b) for a, b in zip(pts[2:], pts[3:] + pts[:1])]))
+        out.append(Solid.make_loft(wires, ruled=True))
+    return Part(Compound(out).wrapped)
 
 
 @functools.cache
