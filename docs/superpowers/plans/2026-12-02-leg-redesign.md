@@ -471,6 +471,7 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
     | `along` | bool = True | |
     | `source` | str = "cut" | "cut" \| "couple" \| "lattice" |
     | `z_in`, `z_lat` | float \| None = None | mm³: the section moduli for stress; None means i / c |
+    | `s_stress` | float \| None = None | mm: s of the sample the stress fields come from; None means `s` |
 
     A row's `i_in`, `i_lat` and `j` are stiffnesses, for deflection. Its `z_in`, `z_lat` (or i / c) and `tau` are for
     stress. On a cut row they differ: the first are the station's series mean and the second its weakest sample
@@ -489,7 +490,9 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
     - **for stress**, `c_in`, `c_lat`, `z_in` (= its i / c), `z_lat` and `tau` come from the station's weakest
       sample (the smallest in-plane I), `tau` from a Prandtl solve on that sample's own plane;
     - then `femur.torsion_couples()` override `j` (with `tau` 0) inside their spans;
-    - `along` is False for the tibia rows at s < `TIBIA_KNEE_R` (the cheeks, spec §9), True elsewhere;
+    - `s_stress` is that weakest sample's s;
+    - `along` is False for the tibia rows whose stress sample sits at s < `TIBIA_KNEE_R` (the cheeks, spec §9), True
+      elsewhere;
     - `housing` is a no-op until Task 7.
   - **`section_loads(p, e, contact, force, lateral) -> tuple[float, float, float]`:** (m_in, m_lat, torque) in N·mm
     at a section at point p with unit axis e (leg-plane 2-vectors), as the spec's working model. With u, w as x, y:
@@ -509,7 +512,9 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
     peak is the row with the largest σ_eq / allowable; LC1 is judged against the LC2 allowable for reporting only.
   - **`evaluate(case: loads.LoadCase, housing: bool = False) -> CaseResult`** and
     **`case_results(housing: bool = False) -> tuple[CaseResult, ...]`** (cached).
-  - **`compliance(stance)`** and **`stresses()`** now read `link_tables()`. The numbers are the same for cut rows.
+  - **`compliance(stance)`** now reads `link_tables()`. Under the series-mean ruling its numbers move: today's hard LC1
+    row goes from 0.19 / 0.38 mm to 0.16 / 0.27 mm. **`stresses()`** keeps reading `link_beams()`'s samples (ruling:
+    `test_bending_stress` needs them).
 - Produces in `cad/checks.py`: row-name constants. Each value text gives both stances and, per link, its peak MPa, s
   and allowable.
 
@@ -602,7 +607,8 @@ Mapping the code turned up five things the spec leaves open or gets wrong. The u
 
 - [ ] **Step 4: Implement**, as the Interfaces block says.
   - `link_point` for the femur is `hip + s · e_femur`; for the tibia it is `knee + s · e_tibia` until Task 6 bows it.
-  - Peak σ_eq per row:
+  - Peak σ_eq per row, with `section_loads` taken at `link_point(stance, link, s_stress or s)`, the stress sample's own
+    section (deflection keeps the row's centre s):
     - σ_in = |m_in| / z_in (i_in / c_in when `z_in` is None);
     - σ_lat = |m_lat| / z_lat (likewise);
     - τ = |T| · tau.
