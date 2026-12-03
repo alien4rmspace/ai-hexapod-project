@@ -16,7 +16,8 @@ rear (cad.arm.pan_servo_location: the official sts3215_03a_v1 pose on the base b
   (ARM_COLLAR_Z[0]), SERVO_CLEAR off the housing (ARM_PAN_HOUSING).
 - Crush ribs on those walls (G1, `ribs`, cad.parts.crush_rib): two on each side wall (ARM_TOWER_RIB_X) and four on the
   rear wall beside the bus lead's slot (ARM_TOWER_RIB_Y), from the tower's top (their lead-in, CRUSH_RIB_LEAD) down to
-  the seat, standing FIT_CRUSH into the housing. The servo flattens them going in, so its far end is held with no play
+  ARM_PAN_BOTTOM_CHAMFER above the seat (below it the housing's chamfer stands clear of them), standing FIT_CRUSH into
+  the housing's flat faces. The servo flattens them going in, so its far end is held with no play
   and the arm's tipping goes into the walls, not into the two self-tappers. A named MIN_WALL exception (G1):
   CRUSH_RIB_W across, crushed by design.
 - The collar's two through-bolts (M3, heads on the collar's top, ARM_COLLAR_BOLT_Y either side) come down the side
@@ -27,8 +28,8 @@ rear (cad.arm.pan_servo_location: the official sts3215_03a_v1 pose on the base b
   goes on and closes the slot's top, and the collar over it. Off its plug the lead turns toward the tower
   (BUS_LEAD_BEND_R) and runs over the flange to the slot's mouth, then along the slot's floor (cad.arm.pan_lead_route:
   the shoulder sweep holds it ARM_SWEEP_CLEAR off the shoulder link).
-Print pose: on the flange; the counterbores' and nut slots' roofs are short bridges, and so are the lower ends of the
-side ribs that stand over the step (ARM_TOWER_RIB_X[0]): CRUSH_RIB_H ledges. The ribs' lead-ins face up.
+Print pose: on the flange; the counterbores' and nut slots' roofs are short bridges, and so are the ribs' lower ends:
+CRUSH_RIB_H ledges. The ribs' lead-ins face up.
 """
 from __future__ import annotations
 
@@ -80,15 +81,16 @@ def _seat_z(pan_z: float) -> float:
 def ribs(pan_z: float) -> list[crush_rib.Rib]:
     """The tower's crush ribs (G1, cad.parts.crush_rib), on the pocket's walls round the servo's far end: two on each
     side wall at ARM_TOWER_RIB_X (servo x) and four on the rear wall at ARM_TOWER_RIB_Y, beside the bus lead's slot.
-    Each runs from the tower's top, where the servo enters (the lead-in), down to the seat."""
-    top, seat = _arm_z(pan_z, P.ARM_COLLAR_Z[0]), _seat_z(pan_z)
+    Each runs from the tower's top, where the servo enters (the lead-in), down to ARM_PAN_BOTTOM_CHAMFER above the
+    seat: the housing's faces are flat only from there up."""
+    top, end = _arm_z(pan_z, P.ARM_COLLAR_Z[0]), _seat_z(pan_z) + P.ARM_PAN_BOTTOM_CHAMFER
     down, side = (0, 0, -1), P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR   # side: the side walls' faces (y +-)
     rear = P.ARM_PAD_X - P.ARM_PAN_HOUSING[0] - P.SERVO_CLEAR       # the rear wall's face (body x); the servo is ahead
     out = [crush_rib.Rib(f"arm_base {face} x {x:g}",
-                         Plane(origin=(P.ARM_PAD_X - x, s * side, top), x_dir=down, z_dir=(0, -s, 0)), top - seat)
+                         Plane(origin=(P.ARM_PAD_X - x, s * side, top), x_dir=down, z_dir=(0, -s, 0)), top - end)
            for s, face in ((1, "+y"), (-1, "-y")) for x in P.ARM_TOWER_RIB_X]
     out += [crush_rib.Rib(f"arm_base rear y {y:+g}", Plane(origin=(rear, y, top), x_dir=down, z_dir=(1, 0, 0)),
-                          top - seat) for y in P.ARM_TOWER_RIB_Y]
+                          top - end) for y in P.ARM_TOWER_RIB_Y]
     return out
 
 

@@ -469,6 +469,9 @@ ARM_PAN_SEAT_X = 29.9      # measured (STS3215 STEP): the servo x where the bott
                            # tower seats it
 ARM_PAN_COVER_DEPTH = 34.7  # measured (STS3215 STEP): the bottom cover's underside below the housing top; the tower
                            # steps down under it, SERVO_CLEAR clear, ahead of ARM_PAN_SEAT_X + SERVO_CLEAR
+ARM_PAN_BOTTOM_CHAMFER = 1.5  # measured (STS3215 STEP), mm: the housing's bottom-edge chamfer, on its sides and far end;
+                              # it is full width only from 1.49 above its underside (the seat), so the tower's crush
+                              # ribs end this far above the seat (G1)
 ARM_TOWER_FRONT = STS3215_GEOM.case_holes[6][0] - SERVO_SCREW_CBORE_D / 2 - MIN_WALL
                            # = 27.55: the tower behind the pan servo rises from the flange this far behind the pan axis
                            # (servo x) and back: MIN_WALL ahead of the far-end case screws' counterbores (their heads
@@ -487,8 +490,9 @@ ARM_COLLAR_ENVELOPE = ((-66.0, 14.2), (-22.45, 25.2), (-26.7, 4.7))
                            # collar stays inside it (spec D2)
 # The pan servo's crush ribs (G1 of the 2026-12-02 grip and STS3250 design; cad.parts.crush_rib): thin vertical ribs on
 # the tower's and the collar's pocket walls, across the SERVO_CLEAR gap and FIT_CRUSH into the housing, so the servo is
-# held with no play. They run along the insertion direction, so they print without overhang; each station lands on a
-# flat face of the housing (STS3215 STEP), the far end held by the tower's, the output end by the collar's
+# held with no play. They run along the insertion direction, so they print upright (the tower's end short of its seat in
+# CRUSH_RIB_H ledges, short bridges); each lies on a flat face of the housing (STS3215 STEP), the far end held by the
+# tower's, the output end by the collar's
 CRUSH_RIB_W = 1.0          # a rib's root width on its wall (G1): 2 PRINT_LINE_W (0.84), rounded up. Deliberate MIN_WALL
                            # exception (G1): the ribs are crushed by design
 CRUSH_RIB_H = SERVO_CLEAR + FIT_CRUSH   # = 0.7: a rib's apex off its wall (G1), its section a triangle
@@ -500,8 +504,9 @@ ARM_COLLAR_RIB_X = (0.0, 15.0)   # measured (STS3215 STEP; G1's crush check): th
                                  # side's flat housing face
 ARM_COLLAR_RIB_Y = (-6.0, 6.0)   # measured (STS3215 STEP; G1's crush check): the collar's near-end ribs, arm y, on the
                                  # housing's near (output) end face, shaft_from_end ahead of the axis
-ARM_TOWER_RIB_X = (29.5, 33.5)   # measured (STS3215 STEP; G1's crush check): the tower's side-wall ribs, servo x, on each
-                                 # side's flat housing face
+ARM_TOWER_RIB_X = (29.5, 32.5)   # measured (STS3215 STEP; G1's crush check): the tower's side-wall ribs, servo x, on each
+                                 # side's flat housing face. Not 33.5: that rib's root (33.0 to 34.0) straddled the far
+                                 # end's corner round, which starts at about 33.2
 ARM_TOWER_RIB_Y = (-9.0, -5.0, 5.0, 9.0)  # measured (STS3215 STEP; G1's crush check): the tower's rear-wall ribs, arm
                                           # y, on the housing's far end face, two either side of the bus lead's slot
                                           # (BUS_CABLE_W)
