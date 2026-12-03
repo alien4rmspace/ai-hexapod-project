@@ -18,6 +18,8 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
   the knee and the hip clevis straddles the STS3250 and its bracket. A closed box joins the two
   hip cheeks (bridge wall at PITCH_CLEVIS_R, flanges, end wall at FEMUR_HIP_BOX_END); its cross
   walls are ring frames and each cheek has a window in its middle third (the leg redesign's Task 4).
+  These windows take their y extents from the hip's pitch_stack, so they are provisional too:
+  STS3250_GEOM is a placeholder seeded from the STS3215, every value unverified.
 - Assembly (R19): a rider slides onto its holder at its seated axial position, its hub entering
   the holder plate through a slot (`hub_slot`) open toward where it comes from; the horn's
   centre screw goes in last through the rider's hub. The femur slides onto the bracket along
@@ -404,7 +406,9 @@ def _web_windows() -> list[list[tuple[float, float]]]:
 
 def _hip_side_window() -> list[tuple[float, float]]:
     """(x, z) outline of each hip cheek's window: its middle third of height, from MIN_WALL off the hub (PITCH_HUB_D,
-    the largest boss round the hip axis) to the bridge wall's hollow face."""
+    the largest boss round the hip axis) to the bridge wall's hollow face. The cheeks it is cut through sit where
+    `_hip_span` (pitch_stack(STS3250_GEOM)) puts them: STS3250_GEOM is a placeholder seeded from the STS3215, every
+    value unverified."""
     H = P.FEMUR_HALF_H
     return _pointed(P.PITCH_HUB_D / 2 + P.MIN_WALL, P.PITCH_CLEVIS_R + P.FEMUR_BRIDGE_T, -H / 3, H / 3)
 
@@ -426,6 +430,8 @@ def _windows() -> dict[str, list[_Window]]:
       side it stops at the web's inner face, which runs on from the end wall);
     - "hip_sides": a window through each hip cheek (`_hip_side_window`); over the bridge wall it is a pocket in the
       wall's frame.
+    The hip entries take their y extents from `_hip_span` (pitch_stack(STS3250_GEOM)): STS3250_GEOM is a placeholder
+    seeded from the STS3215, every value unverified.
     Every window in a wall standing in the print pose closes toward print-up (`_pointed`)."""
     T, F, H = P.MIN_WALL, P.FEMUR_FRAME_W, P.FEMUR_HALF_H
     y_lo, y_hi = _beam_faces()
