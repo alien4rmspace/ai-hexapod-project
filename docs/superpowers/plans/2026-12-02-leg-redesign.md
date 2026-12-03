@@ -826,7 +826,7 @@ the bending-only sum no longer equals the foot's LC1 deflection:
   | `SHANK_D` | (24.0, 18.0) | in the leg plane, same two places |
   | `SHANK_DIAG` | (5.0, 3.0) | diagonal width × thickness, 15 mm² |
   | `SHANK_SIDE_DEG` | 60.0 | side-face diagonals to the axis |
-  | `SHANK_FB_DEG` | 50.0 | front and back faces |
+  | `SHANK_FB_DEG` | 62.0 | front and back faces; 62 not the spec's 50, so the idler chords' bridges between these faces' nodes stay ≤ `PRINT_BRIDGE_MAX` in the print pose (Task 5 ruling; −3 % face shear stiffness) |
   | `SHANK_NODE_R` | 2.0 | node fillets |
   | `SHANK_TOP_BLOCK` | 10.0 | the solid top block, s 85–95 |
   | `TIBIA_JOINT_BOLT` | (5.0, 5.0) | the two axial bolts at (+x, −y) and (−x, +y) off the axis: 14.1 apart; the washers stay inside the yoke's walls and front web |
@@ -850,7 +850,8 @@ the bending-only sum no longer equals the foot's LC1 deflection:
     - the print pose is the horn-side face down (outward normal ≈ −y);
     - `screws = [cap bolt length]`;
     - `nuts = 3`, `nut_pockets = [the cap bolt's NutSlot, the two joint bolts' NutSlots]`, the joint slots' channels
-      open to the top block's back (−x);
+      open print-up, to the top block's idler face (+y), like today's tibia's cap nut: no roof to bridge (Task 5
+      ruling);
     - datum `foot_centre`.
   - **`half_width(s) -> float`** and **`half_depth(s) -> float`:** the symmetric linear taper from `SHANK_W` / 2 and
     `SHANK_D` / 2 at the seam to their second values at the foot block's top (`foot_block_top_s()`).
@@ -955,7 +956,8 @@ the bending-only sum no longer equals the foot's LC1 deflection:
 
   def test_spigot_hull_and_the_cap_wall():
       assert sh.cap_wall_min() >= P.FOOT_CAP_WALL_MIN
-      assert sh.cap_wall_min() == pytest.approx(2.26, abs=0.15)          # spec 7.2: 2.9 -> 2.26
+      assert sh.cap_wall_min() == pytest.approx(2.49, abs=0.15)          # spec 7.2 said 2.26 for a bed plane at
+                                                                          # y -9; the taper puts it at -8.30 (ruling)
       sp, zc, r = sh.spigot_solid(), -(P.TIBIA_LEN - P.FOOT_R), P.TIBIA_SPIGOT_R
       for ang in range(0, 181, 30):                                     # the +y half of the round is whole
           a = math.radians(ang)
@@ -989,9 +991,13 @@ the bending-only sum no longer equals the foot's LC1 deflection:
     - The side faces (constant y) at `SHANK_SIDE_DEG`, the front and back faces at `SHANK_FB_DEG`.
     - Warren pattern; the bays are the builder's.
     - `SHANK_NODE_R` fillets in the face planes.
+    - **The idler face (+y) in the print pose (Task 5 ruling):** the symmetric y taper tilts it 8° off the bed. So
+      each idler-face member (its chords and diagonals) gets a wedge on its inner side that makes its underside
+      level, at most about 3 mm thick (about +1 g). Every idler-face underside is then a flat bridge between the
+      front and back faces' nodes, ≤ `PRINT_BRIDGE_MAX`. `lattice_section` ignores the wedges (conservative).
   - **The top block:** s 85 to 95, the full section.
     - Two axial clearance holes at `TIBIA_JOINT_BOLT`, from the seam face to a nut slot each (`nut_slot`, channel
-      out the block's back, −x), `M3_NUT_WALL` round each.
+      out print-up through the idler face, +y: ruling), `M3_NUT_WALL` round each.
     - The key standing up from the seam face.
   - **The foot block:** from the lattice's end to the shoulder, at the shank's 18 mm, flaring at the shoulder to a
     D: round at `FOOT_R` on +y and both x sides, flat on the bed plane (spec §7.2).
