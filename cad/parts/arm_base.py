@@ -14,6 +14,11 @@ rear (cad.arm.pan_servo_location: the official sts3215_03a_v1 pose on the base b
   flange's underside, their heads SERVO_SCREW_GRIP under the seat in counterbores: they go in before the base goes on
   the pad. Its side walls rise beside the servo, and its rear wall behind it, to the collar's underside
   (ARM_COLLAR_Z[0]), SERVO_CLEAR off the housing (ARM_PAN_HOUSING).
+- Crush ribs on those walls (G1, `ribs`, cad.parts.crush_rib): two on each side wall (ARM_TOWER_RIB_X) and four on the
+  rear wall beside the bus lead's slot (ARM_TOWER_RIB_Y), from the tower's top (their lead-in, CRUSH_RIB_LEAD) down to
+  the seat, standing FIT_CRUSH into the housing. The servo flattens them going in, so its far end is held with no play
+  and the arm's tipping goes into the walls, not into the two self-tappers. A named MIN_WALL exception (G1):
+  CRUSH_RIB_W across, crushed by design.
 - The collar's two through-bolts (M3, heads on the collar's top, ARM_COLLAR_BOLT_Y either side) come down the side
   walls into side-loaded nut slots below the step, so the nuts' walls clear the servo; the slots' channels open out
   of the rear face.
@@ -22,7 +27,8 @@ rear (cad.arm.pan_servo_location: the official sts3215_03a_v1 pose on the base b
   goes on and closes the slot's top, and the collar over it. Off its plug the lead turns toward the tower
   (BUS_LEAD_BEND_R) and runs over the flange to the slot's mouth, then along the slot's floor (cad.arm.pan_lead_route:
   the shoulder sweep holds it ARM_SWEEP_CLEAR off the shoulder link).
-Print pose: on the flange; the counterbores' and nut slots' roofs are short bridges.
+Print pose: on the flange; the counterbores' and nut slots' roofs are short bridges, and so are the lower ends of the
+side ribs that stand over the step (ARM_TOWER_RIB_X[0]): CRUSH_RIB_H ledges. The ribs' lead-ins face up.
 """
 from __future__ import annotations
 
@@ -34,7 +40,7 @@ from cad import arm
 from cad import params as P
 from cad.fasteners import NutSlot, clearance_hole, counterbore, nut_slot, screw_length
 from cad.part import BuiltPart, Probe, ring
-from cad.parts import body_top
+from cad.parts import body_top, crush_rib
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER, _at, _box
 
@@ -66,6 +72,26 @@ def _step_z(pan_z: float) -> float:
     return _at(arm.pan_servo_location(pan_z), 0, 0, -P.ARM_PAN_COVER_DEPTH - P.SERVO_CLEAR).Z
 
 
+def _seat_z(pan_z: float) -> float:
+    """The seat (body z): the servo's far-end underside, at its bottom case holes' mouths."""
+    return _at(arm.pan_servo_location(pan_z), 0, 0, case_screws()[0][2]).Z
+
+
+def ribs(pan_z: float) -> list[crush_rib.Rib]:
+    """The tower's crush ribs (G1, cad.parts.crush_rib), on the pocket's walls round the servo's far end: two on each
+    side wall at ARM_TOWER_RIB_X (servo x) and four on the rear wall at ARM_TOWER_RIB_Y, beside the bus lead's slot.
+    Each runs from the tower's top, where the servo enters (the lead-in), down to the seat."""
+    top, seat = _arm_z(pan_z, P.ARM_COLLAR_Z[0]), _seat_z(pan_z)
+    down, side = (0, 0, -1), P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR   # side: the side walls' faces (y +-)
+    rear = P.ARM_PAD_X - P.ARM_PAN_HOUSING[0] - P.SERVO_CLEAR       # the rear wall's face (body x); the servo is ahead
+    out = [crush_rib.Rib(f"arm_base {face} x {x:g}",
+                         Plane(origin=(P.ARM_PAD_X - x, s * side, top), x_dir=down, z_dir=(0, -s, 0)), top - seat)
+           for s, face in ((1, "+y"), (-1, "-y")) for x in P.ARM_TOWER_RIB_X]
+    out += [crush_rib.Rib(f"arm_base rear y {y:+g}", Plane(origin=(rear, y, top), x_dir=down, z_dir=(1, 0, 0)),
+                          top - seat) for y in P.ARM_TOWER_RIB_Y]
+    return out
+
+
 def collar_bolts(pan_z: float | None = None) -> list[NutSlot]:
     """The collar bolts' nut slots (cad.fasteners.NutSlot, body frame), one each side: in the side walls midway along
     the tower, their walls' tops (M3_NUT_WALL over the nut) on the step's level, so the walls reach in under the
@@ -92,7 +118,7 @@ def make(pan_z: float) -> BuiltPart:
     pocket = half + P.SERVO_CLEAR
     z0, z1 = P.BODY_TOP_Z, P.BODY_TOP_Z + P.ARM_BASE_FLANGE_T
     top = _arm_z(pan_z, P.ARM_COLLAR_Z[0])
-    mouth = _at(servo, 0, 0, case_screws()[0][2]).Z                 # the seat: the far end's underside
+    mouth = _seat_z(pan_z)                                          # the seat: the far end's underside
     sx0, sx1 = tower_x()
     tx0, tx1 = P.ARM_PAD_X - sx1, P.ARM_PAD_X - sx0                 # body x of the tower's rear and front faces
     wall = P.ARM_COLLAR_BOLT_Y + P.M3_NUT_AF / 2 + P.M3_NUT_WALL    # the side walls' outer faces (y +-)
@@ -108,6 +134,9 @@ def make(pan_z: float) -> BuiltPart:
     solid -= _box(px, tx1 + _OVER, -pocket, pocket, mouth, top + _OVER)
     solid -= _box(P.ARM_PAD_X - P.ARM_PAN_SEAT_X - P.SERVO_CLEAR, tx1 + _OVER, -pocket, pocket, _step_z(pan_z),
                   top + _OVER)
+    # the crush ribs on its walls (G1), before the cuts below: one of those cutting into a rib would show in its volume
+    for r in ribs(pan_z):
+        solid += crush_rib.solid(r)
     # the bus lead's lay-in slot, along the middle and out of the rear face
     c = P.BUS_CABLE_W / 2
     solid -= _box(tx0 - _OVER, tx1 + _OVER, -c, c, z1, top + _OVER)

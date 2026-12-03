@@ -61,6 +61,9 @@ M3_PROTRUDE = 0.5          # thread past the nut
 M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
 FIT_PRESS = 0.2            # press-fit diametral allowance
 FIT_SLIP = 0.3             # slip-fit diametral allowance
+FIT_CRUSH = 0.2            # crush ribs' interference, per side: each rib stands this far into the housing it holds and
+                           # is flattened on assembly (G1 of the 2026-12-02 grip and STS3250 design). Printer-dependent:
+                           # too loose (the servo still rocks) means a reprint at + 0.1
 MIN_WALL = 3.0             # minimum printed wall thickness
 
 # --- Printer, materials, print settings ---
@@ -482,6 +485,26 @@ ARM_COLLAR_ENVELOPE = ((-66.0, 14.2), (-22.45, 25.2), (-26.7, 4.7))
                            # measured (test_collar_envelope_is_the_stock_holders): the stock Base_motor_holder_SO101's
                            # bounding box in the arm frame, (x0, x1), (y0, y1), (z0, z1), rounded outward to 0.01; the
                            # collar stays inside it (spec D2)
+# The pan servo's crush ribs (G1 of the 2026-12-02 grip and STS3250 design; cad.parts.crush_rib): thin vertical ribs on
+# the tower's and the collar's pocket walls, across the SERVO_CLEAR gap and FIT_CRUSH into the housing, so the servo is
+# held with no play. They run along the insertion direction, so they print without overhang; each station lands on a
+# flat face of the housing (STS3215 STEP), the far end held by the tower's, the output end by the collar's
+CRUSH_RIB_W = 1.0          # a rib's root width on its wall (G1): 2 PRINT_LINE_W (0.84), rounded up. Deliberate MIN_WALL
+                           # exception (G1): the ribs are crushed by design
+CRUSH_RIB_H = SERVO_CLEAR + FIT_CRUSH   # = 0.7: a rib's apex off its wall (G1), its section a triangle
+CRUSH_RIB_LEAD = 2.0       # a rib's lead-in at the end the mating part enters (G1): its apex rises from the wall to
+                           # CRUSH_RIB_H over this length, so the servo (or the collar over it) starts square. The
+                           # collar prints with its lead-ins on the bed: atan(0.7 / 2) = 19 deg off vertical, inside
+                           # PRINT_OVERHANG_DEG
+ARM_COLLAR_RIB_X = (0.0, 15.0)   # measured (STS3215 STEP; G1's crush check): the collar's side ribs, servo x, on each
+                                 # side's flat housing face
+ARM_COLLAR_RIB_Y = (-6.0, 6.0)   # measured (STS3215 STEP; G1's crush check): the collar's near-end ribs, arm y, on the
+                                 # housing's near (output) end face, shaft_from_end ahead of the axis
+ARM_TOWER_RIB_X = (29.5, 33.5)   # measured (STS3215 STEP; G1's crush check): the tower's side-wall ribs, servo x, on each
+                                 # side's flat housing face
+ARM_TOWER_RIB_Y = (-9.0, -5.0, 5.0, 9.0)  # measured (STS3215 STEP; G1's crush check): the tower's rear-wall ribs, arm
+                                          # y, on the housing's far end face, two either side of the bus lead's slot
+                                          # (BUS_CABLE_W)
 ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan servo's horns turn with the shoulder:
                            # the sweep leaves its STEP out within this of the axis above ARM_PAN_HORN_UNDER and below
                            # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact
