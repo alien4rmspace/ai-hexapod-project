@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import functools
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+import cad.params as P
 from hexapod.cad_props import Inertial
 
 VENDOR_DIR = Path(__file__).parent / "vendor"
@@ -103,9 +104,37 @@ def _load(path: Path) -> tuple[tuple[Link, ...], dict[str, tuple[str, tuple, tup
     return tuple(links), sites
 
 
-def links() -> tuple[Link, ...]:
-    """The bodies in the official order, `base` first."""
+def official_links() -> tuple[Link, ...]:
+    """The bodies in the official order, `base` first, as the XML gives them (the STS3215 at every joint)."""
     return _load(XML_PATH)[0]
+
+
+def _plus_point_mass(i: Inertial, kg: float, at: tuple[float, float, float]) -> Inertial:
+    """i with a point mass kg at `at` (same frame, m) added: the total mass, the mass-weighted CoM and the inertia about
+    it (parallel axes). fullinertia is Ixx Iyy Izz Ixy Ixz Iyz, the off-diagonals as matrix entries, as in
+    cad.mass_report.combine (which this file may not import: it needs numpy)."""
+    m = i.mass + kg
+    c = tuple((i.mass * a + kg * b) / m for a, b in zip(i.com, at))
+    xx, yy, zz, xy, xz, yz = i.inertia
+    t = [[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]]
+    for mass, p in ((i.mass, i.com), (kg, at)):
+        d = tuple(a - b for a, b in zip(p, c))
+        d2 = sum(v * v for v in d)
+        for r in range(3):
+            for s in range(3):
+                t[r][s] += mass * ((d2 if r == s else 0.0) - d[r] * d[s])
+    return Inertial(m, c, (t[0][0], t[1][1], t[2][2], t[0][1], t[0][2], t[1][2]))
+
+
+@functools.lru_cache(maxsize=None)
+def links() -> tuple[Link, ...]:
+    """The arm as fitted on the hexapod (spec S1 of the 2026-12-02 grip and STS3250 design): official_links() with the
+    shoulder-lift servo's extra mass (STS3250 over the official STS3215) added to the shoulder link as a point mass at
+    the servo's box centre. Every other link is the XML's."""
+    extra = (P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G) / 1000
+    at = tuple(v / 1000 for v in P.ARM_LIFT_SERVO_AT)
+    return tuple(replace(l, inertial=_plus_point_mass(l.inertial, extra, at)) if l.name == "shoulder" else l
+                 for l in official_links())
 
 
 def joint_names() -> tuple[str, ...]:

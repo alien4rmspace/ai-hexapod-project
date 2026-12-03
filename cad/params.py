@@ -525,6 +525,8 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
         ("box", (10.0, 19.9, 24.1), (0.0, -9.9, 18.9), (1.0, 0.0, 0.0, 0.0)),      # root
     ),
 }
+ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
+                           # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
 # each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running
