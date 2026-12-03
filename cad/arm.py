@@ -6,7 +6,9 @@ it in the torso frame by a translation only: the `shoulder` frame (the pan outpu
 z axis down along the pan axis) lands at (ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z), `pan_output`. The placement and
 the links' frames (`link_locations`) are the sim's: hexapod.arm's forward kinematics, in metres; every Location here
 is in mm. A link's STEP solids sit in its frame by the official mesh poses (each STEP shares its mesh's frame:
-test_step_alignment_matches_meshes measures it), so nothing is placed by hand.
+test_step_alignment_matches_meshes measures it), so nothing is placed by hand. The two gripper links carry the Fin-Ray
+gripper in place of the stock jaws (spec F7 of the 2026-12-02 Fin-Ray design): its jaws and blade plates as solids
+built from their meshes (`mesh_solid`), where so101.links() puts them.
 
 The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod's own: `arm_base` on the pad and
 `arm_base_collar` round the pan servo's output end (cad.parts), with the pan STS3215 where the official model puts it
@@ -60,10 +62,17 @@ import math
 from typing import TYPE_CHECKING, NamedTuple, Sequence
 
 import numpy as np
-from build123d import Align, Box, Compound, Cylinder, GeomType, Location, Part, Plane, Shape, Vector
+from build123d import Align, Box, Compound, Cylinder, GeomType, Location, Part, Plane, Shape, Solid, Vector
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeSolid,
+                                BRepBuilderAPI_Sewing)
+from OCP.gp import gp_Pnt
+from OCP.ShapeFix import ShapeFix_Solid
+from OCP.TopAbs import TopAbs_SHELL
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 
 from cad import params as P
-from cad import arm_screen, so101, vendor_parts
+from cad import arm_screen, finray, so101, vendor_parts
 from hexapod import arm as shared
 
 if TYPE_CHECKING:
@@ -79,6 +88,11 @@ FETCH = "run python -m cad.vendor_fetch so101"
 MM_TOL = 1e-6                # mm: a clearance this close under ARM_SWEEP_CLEAR meets it (the STEPs' float noise)
 LEAD_PORTS = (0, 1)          # the pan servo's connector ports (cad.leg._plug_boxes' order): the base's lead uses either
 RIB_CRUSH_TOL = 0.1          # G1: each crush rib's overlap with the pan servo within this fraction of its design
+SLIVER_AREA = 1e-9           # mm^2: a mesh triangle under this (a zero-area sliver: the Fixed Jaw has one) makes no
+                             # face
+SEW_TOL = 1e-4               # mm: mesh_solid's sewing tolerance (the STLs' shared corners coincide; not a part
+                             # dimension)
+MESH_VOLUME_TOL = 0.005      # mesh_solid: a Fin-Ray solid's volume within this fraction of its mesh's signed volume
 
 
 # --- frames ---
@@ -198,7 +212,7 @@ def pan_lead_bend(port: int, pan_z: float | None = None) -> Part:
     return _pan_lead_bend(port, _pan_z(pan_z))
 
 
-# --- the STEP solids ---
+# --- the links' solids: the STEPs, and the Fin-Ray parts from their meshes ---
 
 def _step_path(mesh: str):
     return so101.STEP_DIR / so101.STEP_FOR_MESH[mesh]
@@ -213,14 +227,65 @@ def step_solid(mesh: str) -> Shape:
     return solid
 
 
+def _stl_triangles(path) -> np.ndarray:
+    """A binary STL's triangles, (n, 3, 3) in its own units."""
+    data = path.read_bytes()
+    n = int.from_bytes(data[80:84], "little")
+    rec = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+    return np.frombuffer(data, dtype=rec, count=n, offset=84)["v"].astype(float)
+
+
+def _signed_volume(tris) -> float:
+    """A closed triangle mesh's volume (its units cubed), by the divergence theorem."""
+    t = np.asarray(tris, dtype=float)
+    return float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
+
+
+def _polyhedron(tris) -> Solid:
+    """A closed triangle mesh (mm) as a solid: one planar Face per triangle (but the slivers under SLIVER_AREA), sewn
+    (SEW_TOL) into its shells, the outer one and any enclosed void's (the Moving Jaw has one), and made one Solid, its
+    shells oriented (ShapeFix_Solid)."""
+    t = np.asarray(tris, dtype=float)
+    area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
+    sew = BRepBuilderAPI_Sewing(SEW_TOL)
+    for tri in t[area >= SLIVER_AREA]:
+        wire = BRepBuilderAPI_MakePolygon(*(gp_Pnt(*map(float, p)) for p in tri), True).Wire()
+        sew.Add(BRepBuilderAPI_MakeFace(wire, True).Face())
+    sew.Perform()
+    make = BRepBuilderAPI_MakeSolid()
+    shells = TopExp_Explorer(sew.SewedShape(), TopAbs_SHELL)
+    while shells.More():
+        make.Add(TopoDS.Shell(shells.Current()))
+        shells.Next()
+    fix = ShapeFix_Solid(make.Solid())
+    fix.Perform()
+    return Solid(fix.Solid())
+
+
+@functools.cache
+def mesh_solid(mesh: str) -> Shape:
+    """A mesh's solid in its own frame (mm): a stock mesh's is its STEP (step_solid); a Fin-Ray part's
+    (so101.FINRAY_MESHES) is built from its STL in so101.ASSETS_DIR (m, so x 1000; _polyhedron), checked valid and
+    within MESH_VOLUME_TOL of the mesh's signed volume."""
+    if mesh not in so101.FINRAY_MESHES:
+        return step_solid(mesh)
+    tris = _stl_triangles(so101.ASSETS_DIR / f"{mesh}.stl") * MM
+    solid, want = _polyhedron(tris), _signed_volume(tris)
+    if not solid.is_valid or abs(solid.volume - want) > MESH_VOLUME_TOL * abs(want):
+        raise ValueError(f"{mesh}: its solid from the STL is {'' if solid.is_valid else 'not '}valid, "
+                         f"{solid.volume:.1f} mm^3 against the mesh's {want:.1f}")
+    return solid
+
+
 def _placed(link: so101.Link) -> list[tuple[str, Shape]]:
-    """The link's meshes that have a STEP, each its STEP solid at the official mesh pose in the link's frame (one per
-    mesh: the XML lists most twice, as visual and as collision geom)."""
+    """The link's meshes that have a solid (a STEP, or a Fin-Ray part's mesh: mesh_solid), each at its mesh pose in the
+    link's frame; one per placement: the XML lists most meshes twice at one pose, as visual and as collision geom,
+    and a Fin-Ray finger has its plate mesh at two."""
     out, seen = [], set()
     for m in link.meshes:
-        if m.name in so101.STEP_FOR_MESH and m.name not in seen:
-            seen.add(m.name)
-            out.append((m.name, step_solid(m.name).moved(frame(m.pos, m.quat))))
+        if (m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES) and (m.name, m.pos, m.quat) not in seen:
+            seen.add((m.name, m.pos, m.quat))
+            out.append((m.name, mesh_solid(m.name).moved(frame(m.pos, m.quat))))
     return out
 
 
@@ -232,9 +297,11 @@ def _link_solids() -> tuple[tuple[str, tuple[tuple[str, Shape], ...]], ...] | No
 
 
 def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
-    """Per SO-101 link that turns (the official names, shoulder to the moving jaw): its STEP solids in the link's frame
-    (mm), labelled by mesh name. None when the STEPs aren't in cad/vendor (FETCH). The base link's stock parts are
-    left out: the hexapod's arm base replaces them (`stock_base` places them)."""
+    """Per SO-101 link that turns (the official names, shoulder to the moving jaw): its solids in the link's frame
+    (mm), labelled by mesh name (a finger's two plates both "finray_blade"): the STEPs, and the Fin-Ray parts on the
+    gripper links built from their meshes (mesh_solid). None when the STEPs aren't in cad/vendor (FETCH) or the
+    Fin-Ray STLs aren't in its assets (finray.FETCH). The base link's stock parts are left out: the hexapod's arm base
+    replaces them (`stock_base` places them)."""
     solids = _link_solids()
     return None if solids is None else {name: list(items) for name, items in solids}
 
@@ -545,14 +612,17 @@ def _lead_items(pan_z: float, from_corner: bool):
 
 
 def steps_missing() -> str:
-    """'' with every STEP the arm's checks need (so101.STEP_FOR_MESH) in cad/vendor, else what's missing and how to
-    get it: the SO-101's from `FETCH`, the STS3215's (cad/vendor/STS3215_03a.step) per cad/vendor/MANIFEST.md."""
+    """'' with every file the arm's solids need in cad/vendor (so101.steps_present: the STEPs of so101.STEP_FOR_MESH
+    and the Fin-Ray STLs), else what's missing and how to get it: the SO-101's STEPs from `FETCH`, the STS3215's
+    (cad/vendor/STS3215_03a.step) per cad/vendor/MANIFEST.md, the Fin-Ray STLs from the user's 3MF (finray.FETCH)."""
     missing = [rel for rel in so101.STEP_FOR_MESH.values() if not (so101.STEP_DIR / rel).is_file()]
     out = []
     if any(not rel.startswith("..") for rel in missing):
         out.append(f"the SO-101 STEPs aren't in cad/vendor/so101/step: {FETCH}")
     if any(rel.startswith("..") for rel in missing):
         out.append("cad/vendor/STS3215_03a.step is missing (cad/vendor/MANIFEST.md)")
+    if not so101.finray_present():
+        out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
     return "; ".join(out)
 
 
@@ -726,7 +796,8 @@ STOW_SHADOW_TOL_DEG = 0.5            # lidar shadows within this of the smallest
                                      # the shoulder servo is in the scan plane in all of them
 SHADOW_TESS = (0.1, 0.1)             # the shadow's tessellation: mm off the surface, rad between facets
 GROUND_SLAB = (2000.0, 10.0)         # mm: the pick sweep's ground, a slab this wide and thick (not a part dimension)
-JAW_MESHES = ("wrist_roll_follower_so101_v1", "moving_jaw_so101_v1")   # the gripper's two jaws (fixed, moving)
+JAW_MESHES = ("finray_fixed_jaw", "finray_blade", "finray_moving_jaw")   # the gripper's Fin-Ray parts (the fixed
+                                     # jaw, the plates, the moving jaw): exempt from the ground in the pick sweep (F7)
 G_PER_KG = 1000.0
 
 

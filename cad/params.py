@@ -563,6 +563,19 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
 }
 ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
                            # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
+FINRAY_PLATE_POSES = {     # measured (cad.finray_fit.plate_poses, from the Fin-Ray gripper's 3MF; spec F2 of the
+                           # 2026-12-02 Fin-Ray design): its four blade plates, two on each jaw, each ((x, y, z) mm,
+                           # (w, x, y, z)) in its jaw's frame, which is the stock jaw mesh's (wrist_roll_follower_so101_v1
+                           # for the Fixed Jaw, moving_jaw_so101_v1 for the Moving Jaw; cad.so101.links places them), in
+                           # order along the bolt holes' axis. Each plate's two bolt holes on two of its jaw's, the
+                           # plate centred in its 11 mm slot (0.5 mm clear each side), its tip out of the jaw and its
+                           # ridged edge toward the other finger (the designer's photo). To 0.01 mm;
+                           # test_plate_poses_match_the_holes re-measures
+    "finray_fixed_jaw": (((-21.05, -9.02, 75.34), (0.0, 0.0, 0.0, 1.0)),
+                         ((-21.05, 7.98, 75.34), (0.0, 0.0, 0.0, 1.0))),
+    "finray_moving_jaw": (((-4.15, -55.99, -8.5), (0.70710678, 0.70710678, 0.0, 0.0)),
+                          ((-4.15, -55.99, 8.5), (0.70710678, 0.70710678, 0.0, 0.0))),
+}
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
 # each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running

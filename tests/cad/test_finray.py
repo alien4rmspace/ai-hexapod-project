@@ -1,14 +1,17 @@
-"""The Fin-Ray gripper's 3MF reader (stdlib only) and the STLs it writes."""
+"""The Fin-Ray gripper's 3MF reader (stdlib only) and the STLs it writes; where its plates sit on its jaws."""
 import shutil
 import struct
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
+from build123d import Location, Plane
 from pytest import approx
 
 from cad import finray, so101
+from cad import params as P
 
 REPO = Path(__file__).resolve().parents[2]
 needs_finray = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF: {finray.FETCH}")
@@ -117,3 +120,122 @@ def test_write_assets_refuses_another_file(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="sha256"):
         finray.write_assets()
     assert not (tmp_path / "assets").exists()
+
+
+# --- where the plates sit on the jaws (spec F2) ---
+
+JAWS = ("finray_fixed_jaw", "finray_moving_jaw")
+
+
+def _rot(quat):
+    """A quaternion (w, x, y, z) as a 3x3 rotation matrix (normalised first, as MuJoCo does)."""
+    w, x, y, z = np.asarray(quat, dtype=float) / np.linalg.norm(quat)
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def _transform(pos, quat):
+    t = np.eye(4)
+    t[:3, :3], t[:3, 3] = _rot(quat), pos
+    return t
+
+
+def _tris(mesh):
+    return np.array(finray.triangles(mesh))
+
+
+@needs_finray
+def test_plate_poses_match_the_holes():
+    """FINRAY_PLATE_POSES is what cad.finray_fit measures from the meshes."""
+    from cad import finray_fit
+    got = finray_fit.plate_poses()
+    assert set(got) == set(P.FINRAY_PLATE_POSES) == set(JAWS)
+    for jaw in JAWS:
+        assert len(got[jaw]) == len(P.FINRAY_PLATE_POSES[jaw]) == 2, jaw
+        for (pos, quat), (want_pos, want_quat) in zip(got[jaw], P.FINRAY_PLATE_POSES[jaw]):
+            assert pos == approx(want_pos, abs=0.02) and quat == approx(want_quat, abs=1e-6), (
+                f"FINRAY_PLATE_POSES[{jaw!r}] is stale: cad.finray_fit.plate_poses() measures {got[jaw]}")
+
+
+@needs_finray
+def test_plate_holes_line_up():
+    """At FINRAY_PLATE_POSES each plate's two bolt holes run along two of its jaw's: parallel, the axes within
+    0.05 mm."""
+    from cad import finray_fit
+    plate = finray_fit.plate_holes()
+    assert len(plate) == 2
+    for jaw in JAWS:
+        holes = finray_fit.jaw_holes(jaw)
+        assert len(holes) == 2, jaw
+        for pos, quat in P.FINRAY_PLATE_POSES[jaw]:
+            r, p, matched = _rot(quat), np.array(pos), set()
+            for h in plate:
+                c, a = r @ h.centre + p, r @ h.axis
+                off = [float(np.linalg.norm(np.cross(c - j.centre, j.axis))) for j in holes]   # c off each jaw axis
+                k = int(np.argmin(off))
+                assert np.linalg.norm(np.cross(a, holes[k].axis)) < 1e-6, (jaw, pos)
+                assert off[k] <= 0.05, (jaw, pos, off[k])
+                matched.add(k)
+            assert matched == {0, 1}, (jaw, pos)
+
+
+def _slot_gaps(jaw, pos, quat):
+    """The plate at (pos, quat) on its jaw: how far its broad faces stand off the nearest jaw faces they look at (mm),
+    below it then above it along the jaw's axis that its thickness (local y) runs along, the bolt holes' axis; the jaw
+    faces over the plate's footprint across that axis."""
+    r, p = _rot(quat), np.array(pos)
+    plate = _tris("finray_blade").reshape(-1, 3) @ r.T + p
+    k = int(np.argmax(np.abs(r[:, 1])))                      # the jaw's axis along the plate's thickness (local y)
+    assert abs(r[k, 1]) == approx(1.0)
+    across = [i for i in range(3) if i != k]
+    lo, hi = plate[:, k].min(), plate[:, k].max()
+    f0, f1 = plate[:, across].min(0), plate[:, across].max(0)
+    t = _tris(jaw)
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    size = np.linalg.norm(n, axis=1)
+    t, n = t[size > 0], n[size > 0] / size[size > 0, None]
+    flat = (np.abs(n[:, k]) > 1 - 1e-9) & np.all((t[:, :, across].min(1) < f1) & (t[:, :, across].max(1) > f0), 1)
+    at = t[:, 0, k]
+    below = at[flat & (n[:, k] > 0) & (at <= lo + 1e-6)]
+    above = at[flat & (n[:, k] < 0) & (at >= hi - 1e-6)]
+    return float(lo - below.max()), float(above.min() - hi)
+
+
+@needs_finray
+def test_plates_sit_in_the_slots():
+    """Each plate shares under 1 mm^3 with its jaw and stands 0.5 mm off the slot's faces on both sides."""
+    from cad import arm
+    blade = arm._polyhedron(finray.triangles("finray_blade"))
+    for jaw in JAWS:
+        body = arm._polyhedron(finray.triangles(jaw))
+        for pos, quat in P.FINRAY_PLATE_POSES[jaw]:
+            r = _rot(quat)
+            placed = blade.moved(Location(Plane(origin=pos, x_dir=tuple(r[:, 0]), z_dir=tuple(r[:, 2]))))
+            common = placed & body
+            overlap = 0.0 if common is None else common.volume
+            assert overlap < 1.0, (jaw, pos, overlap)
+            gaps = _slot_gaps(jaw, pos, quat)
+            assert gaps == approx((0.5, 0.5), abs=0.05), (jaw, pos, gaps)
+
+
+@needs_finray
+def test_ridged_faces_face_each_other():
+    """In the gripper body's frame at gripper 0, each plate's ridged edge (its local -x edge) is nearer the other
+    finger's plates than its back edge (local +x) is: halfway up the plate, its farthest points either way."""
+    v = np.unique(_tris("finray_blade").reshape(-1, 3), axis=0)
+    mid = v[np.abs(v[:, 2]) < 3.0]
+    edges = np.array([mid[mid[:, 0].argmin()], mid[mid[:, 0].argmax()]])     # ridged, back
+    links = {l.name: l for l in so101.links()}
+    hinge = _transform(np.array(links["moving_jaw_so101_v1"].pos) * 1000, links["moving_jaw_so101_v1"].quat)
+    fingers = {}
+    for name, at in (("gripper", np.eye(4)), ("moving_jaw_so101_v1", hinge)):
+        fingers[name] = [at @ _transform(np.array(m.pos) * 1000, m.quat)
+                         for m in links[name].meshes if m.name == "finray_blade" and not m.collision]
+        assert len(fingers[name]) == 2, name
+    for name, other in (("gripper", "moving_jaw_so101_v1"), ("moving_jaw_so101_v1", "gripper")):
+        them = np.concatenate([v @ t[:3, :3].T + t[:3, 3] for t in fingers[other]])
+        for t in fingers[name]:
+            ridged, back = edges @ t[:3, :3].T + t[:3, 3]
+            near = [float(np.linalg.norm(them - e, axis=1).min()) for e in (ridged, back)]
+            assert near[0] < near[1], (name, t[:3, 3].round(2), near)

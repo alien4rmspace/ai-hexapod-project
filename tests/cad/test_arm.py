@@ -100,6 +100,29 @@ def test_closed_end_of_the_gripper_range():
 
 
 @needs_steps
+def test_link_solids_carry_the_finray_parts():
+    """The gripper link's solids are its STS3215 (the STEP), the Fin-Ray Fixed Jaw and both its plates; the moving
+    jaw's, the Moving Jaw and both its plates: each Fin-Ray part from its mesh, where links() places it."""
+    solids = arm.link_solids()
+    assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "finray_fixed_jaw", "finray_blade", "finray_blade"]
+    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["finray_moving_jaw", "finray_blade", "finray_blade"]
+    assert arm.JAW_MESHES == ("finray_fixed_jaw", "finray_blade", "finray_moving_jaw")
+    links = {l.name: l for l in so101.links()}
+    for link in ("gripper", "moving_jaw_so101_v1"):
+        entries = [m for m in links[link].meshes if not m.collision and m.name.startswith("finray_")]
+        placed = [s for m, s in solids[link] if m.startswith("finray_")]
+        assert len(entries) == len(placed) == 3, link
+        for m, s in zip(entries, placed):
+            want = arm.mesh_solid(m.name).moved(arm.frame(m.pos, m.quat)).bounding_box()
+            got = s.bounding_box()
+            assert (got.min - want.min).length < 1e-6 and (got.max - want.max).length < 1e-6, (link, m.name)
+        blades = [s.bounding_box().center() for m, s in solids[link] if m == "finray_blade"]
+        assert (blades[0] - blades[1]).length > 10.0, link                    # two plates, side by side
+    assert arm.mesh_solid("finray_blade").volume == pytest.approx(6539.0, rel=0.005)
+    assert arm.mesh_solid("sts3215_03a_v1") is arm.step_solid("sts3215_03a_v1")
+
+
+@needs_steps
 def test_stow_report_is_not_blind():
     """The upper arm laid back over the Jetson meets it."""
     back = arm.stow_report((0.0, -100.0, 0.0, 0.0, 0.0, -10.0))
@@ -221,7 +244,7 @@ def test_pick_report_sees_the_ground():
     ik = harm.solve_ik(np.array([0.28, 0.0, (-P.WALK_HEIGHT - 65.0) / 1000]))
     assert ik.error < 0.002
     r = arm.pick_sweep([ik.q])
-    assert any(c.b == "ground" and "wrist_roll_follower" not in c.a and "moving_jaw" not in c.a
+    assert any(c.b == "ground" and not any(m in c.a for m in ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade"))
                for c in r.collisions), r
 
 

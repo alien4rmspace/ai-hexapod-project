@@ -6,8 +6,10 @@ import subprocess
 import sys
 import urllib.error
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from cad import params as P, so101, vendor_fetch
@@ -15,6 +17,7 @@ from hexapod.cad_props import Inertial
 
 REPO = Path(__file__).resolve().parents[2]
 WAVESHARE = "waveshare_mounting_plate_so101_v2"
+STOCK_JAWS = {"wrist_roll_follower_so101_v1": "finray_fixed_jaw", "moving_jaw_so101_v1": "finray_moving_jaw"}
 
 
 def test_joints_match_the_official_model():
@@ -38,7 +41,8 @@ def test_shoulder_carries_the_sts3250():
     got = fit["shoulder"].inertial
     assert got.mass == pytest.approx(want.mass, abs=1e-12)
     assert got.com == pytest.approx(want.com, abs=1e-12) and got.inertia == pytest.approx(want.inertia, abs=1e-12)
-    assert all(fit[n] == off[n] for n in off if n != "shoulder")
+    # every other link is the XML's but for the gripper links' meshes (test_gripper_meshes_are_finray)
+    assert all(replace(fit[n], meshes=off[n].meshes) == off[n] for n in off if n != "shoulder")
 
 
 def test_links_in_official_order_base_first():
@@ -139,6 +143,64 @@ def test_parses_without_assets(tmp_path, monkeypatch):
     assert not so101.assets_present() and not so101.steps_present()
 
 
+def test_assets_present_needs_the_finray_meshes(tmp_path, monkeypatch):
+    """assets_present() wants every mesh links() names, the Fin-Ray STLs too (the official ones alone don't do), and
+    steps_present() the Fin-Ray STLs besides the STEPs (the CAD builds those parts from them)."""
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    for m in ET.parse(so101.XML_PATH).getroot().iter("mesh"):
+        (tmp_path / m.get("file")).write_bytes(b"")
+    assert not so101.assets_present() and not so101.finray_present() and not so101.steps_present()
+    for name in so101.FINRAY_MESHES:
+        (tmp_path / f"{name}.stl").write_bytes(b"")
+    assert so101.finray_present() and so101.assets_present()
+    assert so101.steps_present() == all((so101.STEP_DIR / v).is_file() for v in so101.STEP_FOR_MESH.values())
+    (tmp_path / "wrist_roll_follower_so101_v1.stl").unlink()                  # no link carries the stock jaws now
+    assert so101.assets_present()
+
+
+def _t(pos, quat):
+    """A pose (m, MuJoCo quaternion) as a 4x4 transform."""
+    w, x, y, z = np.asarray(quat, dtype=float) / np.linalg.norm(quat)
+    t = np.eye(4)
+    t[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                 [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                 [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+    t[:3, 3] = pos
+    return t
+
+
+def test_gripper_meshes_are_finray():
+    """The gripper's fixed jaw and the moving jaw are the Fin-Ray jaws, each with two blade plates (visual and
+    collision, as the XML gives the jaws); no stock jaw is left in any link."""
+    assert so101.FINRAY_MESHES == ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade")
+    ls = {l.name: l for l in so101.links()}
+    for link, want in (("gripper", {"sts3215_03a_v1", "finray_fixed_jaw", "finray_blade"}),
+                       ("moving_jaw_so101_v1", {"finray_moving_jaw", "finray_blade"})):
+        meshes = ls[link].meshes
+        assert {m.name for m in meshes} == want, link
+        assert sorted(m.collision for m in meshes if m.name == "finray_blade") == [False, False, True, True], link
+    assert not any(m.name in STOCK_JAWS for l in so101.links() for m in l.meshes)
+    off = {l.name: l for l in so101.official_links()}
+    assert all(ls[n].meshes == off[n].meshes for n in off if n not in ("gripper", "moving_jaw_so101_v1"))
+
+
+def test_plate_mesh_poses_compose():
+    """Each blade entry sits at its jaw's XML pose composed with FINRAY_PLATE_POSES (mm there): the jaw's visual entry's
+    plates, then its collision entry's."""
+    off = {l.name: l for l in so101.official_links()}
+    for link, (stock, jaw) in zip(("gripper", "moving_jaw_so101_v1"), STOCK_JAWS.items()):
+        want = [(_t(m.pos, m.quat) @ _t(np.array(pos) / 1000, quat), m.collision)
+                for m in off[link].meshes if m.name == stock for pos, quat in P.FINRAY_PLATE_POSES[jaw]]
+        got = [(_t(m.pos, m.quat), m.collision)
+               for m in next(l for l in so101.links() if l.name == link).meshes if m.name == "finray_blade"]
+        assert len(got) == len(want) == 4, link
+        for (g, gc), (w, wc) in zip(got, want):
+            assert gc == wc and g == pytest.approx(w, abs=1e-12), link
+        jaws = [m for m in next(l for l in so101.links() if l.name == link).meshes if m.name == jaw]
+        assert [(m.pos, m.quat, m.collision) for m in jaws] == [(m.pos, m.quat, m.collision)
+                                                              for m in off[link].meshes if m.name == stock]
+
+
 def test_so101_is_stdlib_only():
     code = ("import cad.so101, sys; "
             "bad = [m for m in ('numpy', 'build123d', 'OCP') if m in sys.modules]; assert not bad, bad")
@@ -147,8 +209,12 @@ def test_so101_is_stdlib_only():
 
 
 def test_every_mesh_has_a_step():
+    """Every mesh of links() has a STEP but the waveshare plate and the Fin-Ray parts (solids from their meshes); the
+    stock jaws' STEPs stay listed (still fetched and checked), though no link carries them now."""
     meshes = {m.name for l in so101.links() for m in l.meshes}
-    assert set(so101.STEP_FOR_MESH) == meshes - {WAVESHARE}
+    assert set(so101.FINRAY_MESHES) <= meshes
+    assert meshes - {WAVESHARE} - set(so101.FINRAY_MESHES) <= set(so101.STEP_FOR_MESH)
+    assert set(so101.STEP_FOR_MESH) - meshes == set(STOCK_JAWS)
     steps = {v for k, v in so101.STEP_FOR_MESH.items() if not k.startswith("sts3215")}
     assert len(steps) == 10 == len({v for v in steps})
     # every value resolves from STEP_DIR when the files are here (the STS3215 ones to cad/vendor/STS3215_03a.step)

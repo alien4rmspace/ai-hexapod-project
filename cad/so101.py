@@ -7,6 +7,10 @@ Everything else reads `links()`.
 Units are the XML's: metres, radians, kilograms; quaternions are MuJoCo's (w, x, y, z); every position and
 orientation is in the parent body's frame. The XML is committed (cad/vendor/so101/); its meshes and the STEP files
 are gitignored and come from `python -m cad.vendor_fetch so101`. Parsing needs none of them.
+
+`links()` is the arm as fitted on the hexapod: the STS3250's mass on the shoulder, and the Fin-Ray gripper's jaws and
+blade plates (FINRAY_MESHES) in place of the stock jaws. Their STLs come from the user's 3MF (`python -m cad.finray`,
+gitignored like the 3MF).
 """
 from __future__ import annotations
 
@@ -27,6 +31,7 @@ STEP_DIR = VENDOR_DIR / "so101" / "step"
 # controller board's plate has no STEP). The two STS3215 meshes use the repo's own cad/vendor/STS3215_03a.step, which
 # is outside STEP_DIR, so their value climbs out of it: STEP_DIR / value resolves to cad/vendor/STS3215_03a.step.
 # The stock base meshes are listed too: the base-motor holder's STEP is the envelope of the hexapod mount's collar.
+# So are the stock jaws' (fetched and checked by steps_present), though links() carries the Fin-Ray jaws in their place.
 STEP_FOR_MESH: dict[str, str] = {
     "base_so101_v2": "Base_SO101.step",
     "base_motor_holder_so101_v1": "Base_motor_holder_SO101.step",
@@ -41,6 +46,12 @@ STEP_FOR_MESH: dict[str, str] = {
     "wrist_roll_follower_so101_v1": "Wrist_Roll_Follower_SO101.step",
     "moving_jaw_so101_v1": "Moving_Jaw_SO101.step",
 }
+# The Fin-Ray gripper's parts (cad.finray; spec F2 of the 2026-12-02 Fin-Ray design): its two jaws and its blade plate.
+# Each jaw stands in for a stock jaw's mesh, in that mesh's frame (_FINRAY_FOR_STOCK), and carries two plates at
+# P.FINRAY_PLATE_POSES. They have no STEP: the CAD builds their solids from their STLs (cad.arm.mesh_solid).
+FINRAY_MESHES = ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade")
+_FINRAY_PLATE = "finray_blade"
+_FINRAY_FOR_STOCK = {"wrist_roll_follower_so101_v1": "finray_fixed_jaw", "moving_jaw_so101_v1": "finray_moving_jaw"}
 
 
 @dataclass(frozen=True)
@@ -129,15 +140,63 @@ def _plus_point_mass(i: Inertial, kg: float, at: tuple[float, float, float]) -> 
     return Inertial(m, c, (t[0][0], t[1][1], t[2][2], t[0][1], t[0][2], t[1][2]))
 
 
+def _qmul(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, float, float, float]:
+    """The quaternion product a b (w, x, y, z): b's rotation, then a's."""
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return (w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2)
+
+
+def _unit(q: tuple[float, ...]) -> tuple[float, ...]:
+    n = sum(c * c for c in q) ** 0.5
+    return tuple(c / n for c in q)
+
+
+def _qrot(q: tuple[float, ...], v: tuple[float, float, float]) -> tuple[float, float, float]:
+    """v turned by the quaternion q (w, x, y, z; normalised first, as MuJoCo does)."""
+    w, x, y, z = _unit(q)
+    t = (2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0]))     # 2 u x v
+    return (v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2],
+            v[2] + w * t[2] + x * t[1] - y * t[0])
+
+
+def _finray_meshes(meshes: tuple[Mesh, ...]) -> tuple[Mesh, ...]:
+    """The meshes with each stock jaw's entry made its Fin-Ray jaw's (same pose and class), followed by its two plates
+    at the jaw's pose composed with P.FINRAY_PLATE_POSES (mm there): pos = jaw pos + R(jaw quat) plate pos, quat =
+    jaw quat plate quat."""
+    out = []
+    for m in meshes:
+        jaw = _FINRAY_FOR_STOCK.get(m.name)
+        if jaw is None:
+            out.append(m)
+            continue
+        out.append(replace(m, name=jaw))
+        for pos_mm, quat in P.FINRAY_PLATE_POSES[jaw]:
+            turned = _qrot(m.quat, tuple(v / 1000 for v in pos_mm))
+            out.append(Mesh(_FINRAY_PLATE, tuple(a + b for a, b in zip(m.pos, turned)), _unit(_qmul(m.quat, quat)),
+                            m.collision))
+    return tuple(out)
+
+
 @functools.lru_cache(maxsize=None)
 def links() -> tuple[Link, ...]:
-    """The arm as fitted on the hexapod (spec S1 of the 2026-12-02 grip and STS3250 design): official_links() with the
-    shoulder-lift servo's extra mass (STS3250 over the official STS3215) added to the shoulder link as a point mass at
-    the servo's box centre. Every other link is the XML's."""
+    """The arm as fitted on the hexapod: official_links() with
+    - the shoulder-lift servo's extra mass (STS3250 over the official STS3215; spec S1 of the 2026-12-02 grip and
+      STS3250 design) added to the shoulder link as a point mass at the servo's box centre;
+    - the Fin-Ray gripper (spec F2 of the 2026-12-02 Fin-Ray design): on `gripper` and `moving_jaw_so101_v1`, the
+      Fin-Ray jaws' meshes where the stock jaws' were, each with its two blade plates (_finray_meshes).
+    Everything else is the XML's."""
     extra = (P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G) / 1000
     at = tuple(v / 1000 for v in P.ARM_LIFT_SERVO_AT)
-    return tuple(replace(l, inertial=_plus_point_mass(l.inertial, extra, at)) if l.name == "shoulder" else l
-                 for l in official_links())
+    out = []
+    for l in official_links():
+        if l.name == "shoulder":
+            l = replace(l, inertial=_plus_point_mass(l.inertial, extra, at))
+        if any(m.name in _FINRAY_FOR_STOCK for m in l.meshes):
+            l = replace(l, meshes=_finray_meshes(l.meshes))
+        out.append(l)
+    return tuple(out)
 
 
 def joint_names() -> tuple[str, ...]:
@@ -150,11 +209,18 @@ def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float
 
 
 def assets_present() -> bool:
-    """Every mesh the XML names is in ASSETS_DIR."""
-    root = ET.parse(XML_PATH).getroot()
-    return all((ASSETS_DIR / m.get("file")).is_file() for m in root.iter("mesh"))
+    """Every mesh links() names has its STL in ASSETS_DIR: the official ones (cad.vendor_fetch) and the Fin-Ray parts'
+    (python -m cad.finray). The stock jaws' aren't needed: no link carries them."""
+    return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
+
+
+def finray_present() -> bool:
+    """The Fin-Ray gripper's three STLs (FINRAY_MESHES) are in ASSETS_DIR: python -m cad.finray writes them from the
+    user's 3MF."""
+    return all((ASSETS_DIR / f"{name}.stl").is_file() for name in FINRAY_MESHES)
 
 
 def steps_present() -> bool:
-    """Every STEP in STEP_FOR_MESH exists (the STS3215 ones at cad/vendor/STS3215_03a.step)."""
-    return all((STEP_DIR / rel).is_file() for rel in STEP_FOR_MESH.values())
+    """What the CAD's arm solids need: every STEP in STEP_FOR_MESH (the STS3215 ones at cad/vendor/STS3215_03a.step)
+    and the Fin-Ray STLs (finray_present), whose parts' solids are built from them."""
+    return all((STEP_DIR / rel).is_file() for rel in STEP_FOR_MESH.values()) and finray_present()
