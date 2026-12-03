@@ -241,6 +241,39 @@ def test_ridged_faces_face_each_other():
 
 
 @needs_finray
+def test_tool_point_is_measured():
+    """P.FINRAY_TOOL_POS is what cad.finray_fit measures at P.FINRAY_GRIP_DEPTH (spec F4)."""
+    from cad import finray_fit
+    got = finray_fit.tool_pos_mm(P.FINRAY_GRIP_DEPTH)
+    assert got == approx(P.FINRAY_TOOL_POS, abs=0.01), (
+        f"P.FINRAY_TOOL_POS is stale: cad.finray_fit.tool_pos_mm({P.FINRAY_GRIP_DEPTH}) measures {got}")
+
+
+def test_tool_point_on_the_fixed_finger_box():
+    """The stored tool point against the fixed finger's box (P.ARM_COLLISION["gripper"][2]: fitted over the same two
+    plates, its centre rounded to 0.1 mm and its half sizes out to 0.1, so to 0.15 here), in the official site's frame
+    (x the approach axis, z the closing axis toward the moving finger): FINRAY_GRIP_DEPTH back from the box's tip end,
+    midway across it and on its inner face (spec F4)."""
+    from hexapod.arm import _quat_matrix
+    _, half, centre, quat = P.ARM_COLLISION["gripper"][2]
+    site = _quat_matrix(so101.official_site("gripperframe")[2])
+    turn = np.abs(site.T @ _quat_matrix(quat))             # the box's axes along the site's: quarter turns
+    assert np.allclose(turn.round(6), turn.round()) and np.allclose(turn.sum(0), 1.0)
+    extent = turn @ np.array(half)                         # the box's half sizes along the site's x, y, z
+    tool = site.T @ (np.array(P.FINRAY_TOOL_POS) - centre)
+    assert extent[0] - tool[0] == approx(P.FINRAY_GRIP_DEPTH, abs=0.15)
+    assert tool[1] == approx(0.0, abs=0.15)
+    assert tool[2] == approx(extent[2], abs=0.15)
+
+
+@needs_finray
+def test_fixed_tip_clears_the_ground():
+    """At every pick pose the fixed finger's plates clear the ground by ARM_TIP_CLEAR, to 0.1 mm (spec F4)."""
+    from cad import finray_fit
+    assert finray_fit.fixed_tip_clearance_mm() == approx(P.ARM_TIP_CLEAR, abs=0.1)
+
+
+@needs_finray
 def test_collision_fit_is_params():
     """P.ARM_COLLISION's two gripper links' entries are the Fin-Ray fit (finray_fit.fit_collision), to 0.1."""
     from cad import finray_fit

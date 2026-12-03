@@ -441,6 +441,8 @@ ARM_PICK_Y = (-60.0, 60.0)   # mm: pick zone, y
 ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_GRID over the zone
 ARM_PICK_TOOL_Z = 20.0     # mm: the height above the ground of the held item's centre (the grasp point) at the pick,
                            # where the reach check (grasp_ik) and the pick hold it
+ARM_TIP_CLEAR = 3.0        # mm: the fixed finger's tip above the ground at a pick (spec F4 of the Fin-Ray design): the
+                           # tool point sits FINRAY_GRIP_DEPTH back from the tip so that it does
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
 ARM_LIFT_SERVO = "sts3250"  # the arm's shoulder-lift servo (a VENDOR key; spec S1 of the 2026-12-02 grip and STS3250
@@ -585,6 +587,19 @@ FINRAY_PLATE_POSES = {     # measured (cad.finray_fit.plate_poses, from the Fin-
     "finray_moving_jaw": (((-4.15, -55.99, -8.5), (0.70710678, 0.70710678, 0.0, 0.0)),
                           ((-4.15, -55.99, 8.5), (0.70710678, 0.70710678, 0.0, 0.0))),
 }
+FINRAY_GRIP_DEPTH = 13.2   # measured (cad.finray_fit.fixed_tip_clearance_mm; spec F4 of the Fin-Ray design): mm, the
+                           # tool point back from the fixed finger's tip along the approach axis, to 0.1, so that the
+                           # finger's plates clear the ground by ARM_TIP_CLEAR at every pick pose (2.98 mm at this
+                           # rounding). Newton steps from 18.0: depth += (clearance - ARM_TIP_CLEAR) /
+                           # cos(hexapod.arm.IK_LEAN_DEG) until within 0.1 (18.0: -1.53 mm; 13.18: 3.00).
+                           # test_fixed_tip_clears_the_ground re-measures
+FINRAY_TOOL_POS = (-6.9, 0.3, -95.18)  # measured (cad.finray_fit.tool_pos_mm(FINRAY_GRIP_DEPTH); spec F4): the tool
+                           # point, mm in the gripper body's frame, to 0.01: cad.so101.site's `gripperframe` (the
+                           # official site's orientation; the official one was at (-7.9, -0.22, -98.13), the stock fixed
+                           # jaw's tip). On the fixed finger box's inner face (ARM_COLLISION; the plates' furthest
+                           # extent toward the moving finger, which the ridge crests reach at the finger's base),
+                           # midway across its two plates, FINRAY_GRIP_DEPTH back from its tip.
+                           # test_tool_point_is_measured re-measures
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
 # each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running

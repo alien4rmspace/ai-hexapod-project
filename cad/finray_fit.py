@@ -568,23 +568,83 @@ def _link_points(link: str, mesh: str) -> list[tuple[np.ndarray, np.ndarray]]:
     return out
 
 
+def _finger(link: str) -> tuple[np.ndarray, np.ndarray]:
+    """The link's finger: its two plates' vertices (n, 3; the link's frame, mm) and its box's axes (fit_collision's;
+    3x3, as columns): the plate's local z (its length, base to tip), its local y (the thickness) and their cross
+    product."""
+    plates = _link_points(link, PLATE)
+    if len(plates) != 2 or not np.allclose(plates[0][1], plates[1][1]):
+        raise ValueError(f"{link}: want two plates of one orientation, found {len(plates)}")
+    r = plates[0][1]
+    return np.vstack([v for v, _ in plates]), np.column_stack([r[:, 2], r[:, 1], np.cross(r[:, 2], r[:, 1])])
+
+
 def fit_collision() -> dict[str, tuple[tuple, ...]]:
     """The two gripper links' P.ARM_COLLISION entries, fitted to the Fin-Ray parts (mm, in each link's frame):
     - gripper: the STS3215's box as it is (the stock fit), then the fixed jaw's root, its mesh's bounding box square to
       the link, then the fixed finger;
     - moving_jaw_so101_v1: the moving jaw's root (square), then its finger.
-    A finger is one box over both its plates, turned to lie along the ridged faces: its axes are the ridged edge's
-    direction (the plate's local z), the thickness axis (local y) and their cross product, and its extent is the
-    plates' bounding box in that frame, so its inner face sits on the ridge crests."""
+    A finger is one box over both its plates (_finger): its axes are the plate's local z (its length), the thickness
+    axis (local y) and their cross product, and its extent is the plates' bounding box in that frame. Its inner face
+    is the plates' furthest extent toward the other finger. The ridged edge leans about 7.5 deg off local z, away from
+    the other finger toward the tip, so that face meets the ridge crests only at the finger's base and stands off them
+    further out (about 6 mm at FINRAY_GRIP_DEPTH from the tip, the tool point's depth)."""
     from cad import params as P
     out = {}
     for link, jaw, head in (("gripper", "finray_fixed_jaw", P.ARM_COLLISION["gripper"][:1]),
                             (MOVING, "finray_moving_jaw", ())):
         (root, _), = _link_points(link, jaw)
-        plates = _link_points(link, PLATE)
-        if len(plates) != 2 or not np.allclose(plates[0][1], plates[1][1]):
-            raise ValueError(f"{link}: want two plates of one orientation, found {len(plates)}")
-        r = plates[0][1]
-        axes = np.column_stack([r[:, 2], r[:, 1], np.cross(r[:, 2], r[:, 1])])
-        out[link] = (*head, _box(root, np.eye(3)), _box(np.vstack([v for v, _ in plates]), axes))
+        out[link] = (*head, _box(root, np.eye(3)), _box(*_finger(link)))
     return out
+
+
+# --- the tool point (spec F4) ---
+
+def _site_axes() -> np.ndarray:
+    """The official `gripperframe` site's axes in the gripper body's frame (3x3, as columns): x the approach axis (the
+    body's -z, out of the fingers), z the closing axis (the body's +x, from the fixed finger toward the moving one)."""
+    from cad import so101
+    from hexapod.arm import _quat_matrix
+    return _quat_matrix(so101.official_site("gripperframe")[2])
+
+
+def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
+    """The tool point (spec F4) in the gripper body's frame, mm, from the fixed finger's two plates (their mesh
+    vertices where so101.links() puts them) and its box's axes (_finger: fit_collision's, unrounded), at the point
+    - on the box's inner face: the plates' furthest extent along the box axis nearest the closing axis (the official
+      site's z), toward the moving finger: where fit_collision puts that face before rounding it out to BOX_STEP_MM;
+    - midway across the two plates along the box axis nearest the site's y, their thickness;
+    - grip_depth back from the plates' furthest point along the approach axis (the site's x, the body's -z).
+    ValueError if the two box axes are one."""
+    pts, axes = _finger(FIXED)
+    site = _site_axes()
+    near = np.abs(axes.T @ site)                     # [box axis, site axis]
+    i, j = int(np.argmax(near[:, 1])), int(np.argmax(near[:, 2]))
+    if i == j:
+        raise ValueError(f"the fixed finger box's axes {axes.round(6).tolist()} don't sort onto the tool site's")
+    face = axes[:, j] * np.sign(axes[:, j] @ site[:, 2])       # the inner face's normal, toward the moving finger
+    rows = np.array([site[:, 0], axes[:, i], face])
+    along = pts @ rows.T
+    want = (along[:, 0].max() - grip_depth, (along[:, 1].min() + along[:, 1].max()) / 2, along[:, 2].max())
+    return tuple(float(c) + 0.0 for c in np.linalg.solve(rows, want))
+
+
+def fixed_tip_clearance_mm() -> float:
+    """How far the fixed finger clears the ground at the pick, mm (spec F4: P.ARM_TIP_CLEAR): its two plates' lowest
+    vertex over every cad.arm.pick_poses() pose, above the ground at the walk stance (z = -WALK_HEIGHT, torso frame).
+    With the current params: the pick poses' cache and hexapod.arm's (its tool site's among them) are cleared first, so
+    a changed P.FINRAY_TOOL_POS moves the poses. ValueError if a pose's IK isn't ok."""
+    from cad import arm
+    from cad import params as P
+    from hexapod import arm as shared
+    for cached in (arm._pick_poses, shared._site, shared._chain, shared._subtrees):
+        cached.cache_clear()
+    pts = _finger(FIXED)[0] / 1000                  # m, the gripper body's frame
+    low = math.inf
+    for target, ik in arm.pick_poses():
+        if not ik.ok:
+            raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm: error {ik.error * 1000:.2f} mm, "
+                             f"tilt {ik.tilt_deg:.1f} deg")
+        t = shared.link_transforms(ik.q)[FIXED]
+        low = min(low, float((pts @ t[2, :3]).min() + t[2, 3]))
+    return low * 1000 + P.WALK_HEIGHT

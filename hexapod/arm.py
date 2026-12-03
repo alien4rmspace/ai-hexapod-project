@@ -8,11 +8,12 @@ placement is params': the official `base` frame is level, a translation only (`m
 `shoulder` frame (the pan output, its z axis down the pan axis) at (ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z). At pan
 0 the arm faces +x.
 
-The tool point is the `gripperframe` site on the gripper body, at the fixed jaw's tip (its inner face). The site's x
-axis is the approach axis: it points out of the jaws, along the gripper body's -z (the wrist-roll axis, toward the
-fingertips; test_approach_axis_runs_out_of_the_jaws). The gripper points straight down when it is (0, 0, -1). Its z
-axis is the jaws' closing axis: a held item's centre sits GRASP_OFFSET along it from the tool point (the sim's
-arm_grasp site).
+The tool point is the `gripperframe` site on the gripper body, on the fixed finger's ridged face, `FINRAY_GRIP_DEPTH`
+back from its tip (cad.so101.site moves the official site there for the Fin-Ray gripper: P.FINRAY_TOOL_POS, spec F4
+of the Fin-Ray design). The site's x axis is the approach axis: it points out of the jaws, along the gripper body's -z
+(the wrist-roll axis, toward the fingertips; test_approach_axis_runs_out_of_the_jaws). The gripper points straight
+down when it is (0, 0, -1). Its z axis is the jaws' closing axis: a held item's centre sits GRASP_OFFSET along it from
+the tool point (the sim's arm_grasp site).
 
 PickScript plays the pick in the sim (spec D6, D10); it only drives a Simulation, so this module stays free of MuJoCo.
 """
@@ -43,7 +44,8 @@ _ROLL = ARM_JOINTS.index("wrist_roll")
 _GRIPPER = ARM_JOINTS.index("gripper")
 _MM = 1000.0               # mm per m: params.py is in mm
 GRASP_OFFSET = P.ARM_ITEM_SIZE[1] / 2 / _MM   # m: a held item's centre from the tool point along the closing axis,
-                                              # half its 40 mm side (the item against the fixed jaw's inner face)
+                                              # half its 40 mm side (the item against the fixed finger's ridged face,
+                                              # FINRAY_GRIP_DEPTH back from its tip)
 
 # solve_ik: damped least squares on central-difference Jacobians over the five arm joints (not the gripper)
 IK_JOINTS = 5
@@ -54,7 +56,7 @@ IK_LEAN_DEG = 20.0         # solve_ik(down=True) aims the approach axis this far
                            # under that servo's sustained 0.97. With the STS3250 (2.45 sustained) straight down would
                            # pass; the lean stays so the pick's poses and its script don't change (spec S1)
 IK_DOWN_WEIGHT = 0.05      # m per unit of the approach axis' error from that aim: about 50 mm per radian
-IK_ROLL_WEIGHT = 0.01      # m per rad of the wrist roll from its start: the roll only swings the tool point's 7.9 mm
+IK_ROLL_WEIGHT = 0.01      # m per rad of the wrist roll from its start: the roll only swings the tool point's 6.9 mm
                            # offset from its axis (the pan can do the same), so it would drift; this holds it
 IK_DAMPING = 1e-3          # m: the damping's lambda, in the residual's units
 IK_MAX_STEP = 0.1          # rad: the most any joint moves in one step

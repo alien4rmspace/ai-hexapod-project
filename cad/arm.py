@@ -1242,8 +1242,9 @@ def pick_shadow() -> tuple[float, np.ndarray]:
 
 
 def held_item_point(q_rad: Sequence[float]) -> np.ndarray:
-    """The held item's centre (torso frame, m): ARM_ITEM_SIZE[1] / 2 from the tool point along the tool frame's z, the
-    jaws' closing axis (from the fixed jaw's inner face toward the moving jaw; the gripper body's +x)."""
+    """The held item's centre (torso frame, m): ARM_ITEM_SIZE[1] / 2 from the tool point (on the fixed finger's ridged
+    face, FINRAY_GRIP_DEPTH back from its tip) along the tool frame's z, the jaws' closing axis (from the fixed finger
+    toward the moving one; the gripper body's +x)."""
     tool = shared.tool_transform(q_rad)
     return tool[:3, 3] + P.ARM_ITEM_SIZE[1] / 2 / MM * tool[:3, 2]
 

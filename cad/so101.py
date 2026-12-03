@@ -10,7 +10,8 @@ are gitignored and come from `python -m cad.vendor_fetch so101`. Parsing needs n
 
 `links()` is the arm as fitted on the hexapod: the STS3250's mass on the shoulder, and the Fin-Ray gripper's jaws and
 blade plates (FINRAY_MESHES) in place of the stock jaws. Their STLs come from the user's 3MF (`python -m cad.finray`,
-gitignored like the 3MF).
+gitignored like the 3MF). Likewise `site()` gives the tool point (`gripperframe`) on the Fin-Ray fixed finger's ridged
+face (P.FINRAY_TOOL_POS); `official_site()` gives the XML's.
 """
 from __future__ import annotations
 
@@ -54,6 +55,7 @@ FINRAY_MESHES = ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade")
 _FINRAY_PLATE = "finray_blade"
 _GRIPPER_LINK = "moving_jaw_so101_v1"   # the link that carries the gripper joint
 _FINRAY_FOR_STOCK = {"wrist_roll_follower_so101_v1": "finray_fixed_jaw", "moving_jaw_so101_v1": "finray_moving_jaw"}
+_TOOL_SITE = "gripperframe"  # the tool point's site, on the gripper body: site() moves it for the Fin-Ray gripper (F4)
 
 
 @dataclass(frozen=True)
@@ -208,9 +210,21 @@ def joint_names() -> tuple[str, ...]:
     return tuple(l.joint for l in links() if l.joint is not None)
 
 
-def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float, float, float]]:
-    """(body, pos, quat) of a named site, in its body's frame."""
+def official_site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float, float, float]]:
+    """(body, pos, quat) of a named site as the XML gives it, in its body's frame."""
     return _load(XML_PATH)[1][name]
+
+
+def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float, float, float]]:
+    """(body, pos, quat) of a named site, in its body's frame: the XML's (official_site), but for the tool point,
+    `gripperframe`. The Fin-Ray gripper moves that onto its fixed finger's ridged face, P.FINRAY_GRIP_DEPTH back from
+    its tip (spec F4 of the 2026-12-02 Fin-Ray design): at P.FINRAY_TOOL_POS (mm there), on the official site's body
+    and with its orientation (x the approach axis, z the closing axis). Read when called, so a changed params moves
+    it."""
+    body, pos, quat = official_site(name)
+    if name == _TOOL_SITE:
+        pos = tuple(v / 1000 for v in P.FINRAY_TOOL_POS)
+    return body, pos, quat
 
 
 def assets_present() -> bool:

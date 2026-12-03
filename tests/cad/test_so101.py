@@ -58,8 +58,15 @@ def test_links_in_official_order_base_first():
 
 
 def test_tool_site():
-    body, pos, _ = so101.site("gripperframe")
-    assert body == "gripper" and pos == pytest.approx((-0.0079, -0.000218121, -0.0981274))
+    """The tool point, `gripperframe`, moved onto the Fin-Ray fixed finger's ridged face (spec F4 of the Fin-Ray
+    design): on `gripper` at P.FINRAY_TOOL_POS, with the official site's orientation. official_site keeps the XML's,
+    and every other site is the XML's."""
+    body, pos, quat = so101.site("gripperframe")
+    assert body == "gripper" and pos == pytest.approx(tuple(v / 1000 for v in P.FINRAY_TOOL_POS))
+    off_body, off_pos, off_quat = so101.official_site("gripperframe")
+    assert off_body == "gripper" and quat == off_quat
+    assert off_pos == pytest.approx((-0.0079, -0.000218121, -0.0981274))
+    assert so101.site("baseframe") == so101.official_site("baseframe")
 
 
 def test_collision_meshes_flagged():

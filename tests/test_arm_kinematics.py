@@ -1,5 +1,6 @@
-"""The SO-101's shared kinematics (hexapod.arm): the FK and the holding torques against MuJoCo on the official model,
-the pick zone's IK, and the collision primitives (params.ARM_COLLISION) against the official collision meshes."""
+"""The SO-101's shared kinematics (hexapod.arm): the FK and the holding torques against MuJoCo on the reference model
+(the official one, its tool site at the Fin-Ray tool point), the pick zone's IK, and the collision primitives
+(params.ARM_COLLISION) against the collision meshes."""
 import math
 import re
 import struct
@@ -19,12 +20,19 @@ needs_meshes = pytest.mark.skipif(not so101.assets_present(),
                                   reason="the SO-101 meshes aren't here: run python -m cad.vendor_fetch so101")
 
 
-def _official_model() -> mujoco.MjModel:
+def _reference_model() -> mujoco.MjModel:
     """The official MJCF with its mesh geoms and assets stripped (the chain, joints, inertials and sites stay; it
-    compiles without the meshes) and its base body at mount_transform()."""
+    compiles without the meshes), its `gripperframe` site moved to so101.site()'s pose (the Fin-Ray tool point, spec F4
+    of the Fin-Ray design) and its base body at mount_transform()."""
     xml = so101.XML_PATH.read_text(encoding="utf-8")
     xml = re.sub(r"<asset>.*?</asset>", "", xml, flags=re.S)
     xml = re.sub(r"<geom[^>]*mesh=[^>]*/>", "", xml)
+    body, site_pos, site_quat = so101.site(arm.TOOL_SITE)
+    assert body == so101.official_site(arm.TOOL_SITE)[0] == "gripper"     # the site element stays in its body
+    xml, n = re.subn(rf'<site([^>]*) name="{arm.TOOL_SITE}"[^>]*/>',
+                     lambda s: f'<site{s[1]} name="{arm.TOOL_SITE}" pos="{" ".join(map(repr, site_pos))}" '
+                               f'quat="{" ".join(map(repr, site_quat))}"/>', xml)
+    assert n == 1
     m = mujoco.MjModel.from_xml_string(xml)
     assert m.ngeom == 0 and tuple(m.joint(i).name for i in range(m.njnt)) == arm.ARM_JOINTS
     mount, quat = arm.mount_transform(), np.zeros(4)
@@ -77,9 +85,9 @@ def test_link_transforms_need_every_joint():
 
 # --- forward kinematics and statics against MuJoCo ---
 
-def test_fk_matches_the_official_model():
+def test_fk_matches_the_reference_model():
     """Every link's frame and the gripperframe site, at 5 random poses, to 1e-9 (m, and the rotation matrices)."""
-    m = _official_model()
+    m = _reference_model()
     d = mujoco.MjData(m)
     site = m.site("gripperframe").id
     rng = np.random.default_rng(0)
@@ -100,10 +108,10 @@ def test_fk_matches_the_official_model():
 
 
 @pytest.mark.parametrize("item_kg", [0.0, P.ARM_ITEM_MASS_G / 1000, 0.5])
-def test_holding_torques_match_mujoco(item_kg):
+def test_holding_torques_match_the_reference_model(item_kg):
     """qfrc_bias at rest (gravity on the links), plus the item's weight at the tool point through the site's
     Jacobian, to 1e-6 N*m at each of the 6 joints."""
-    m = _official_model()
+    m = _reference_model()
     d = mujoco.MjData(m)
     site = m.site("gripperframe").id
     assert np.array_equal(m.opt.gravity, [0, 0, -arm.GRAVITY])
@@ -265,18 +273,19 @@ def _corners(prim: tuple, frame: np.ndarray) -> np.ndarray:
 
 
 def test_approach_axis_runs_out_of_the_jaws():
-    """The site's x axis (the approach axis) points out of the jaws: their primitives end 0 to 10 mm past the tool
-    point along it. With the gripper at 0 (the jaws' tips 15.8 mm apart, the meshes), the gap between them, on the
-    wrist-roll axis at the tool point's depth, is at least 6 mm clear of every gripper and jaw primitive."""
+    """The site's x axis (the approach axis) points out of the jaws: their primitives end FINRAY_GRIP_DEPTH - 1 to
+    FINRAY_GRIP_DEPTH + 10 mm past the tool point along it (the tool point sits FINRAY_GRIP_DEPTH back from the fixed
+    finger's tip, spec F4). With the gripper at 0, the gap between the fingers, on the wrist-roll axis level with the
+    tool point, is at least 6 mm clear of every gripper and jaw primitive."""
     q = np.zeros(6)
     frames, tool = arm.link_transforms(q), arm.tool_transform(q)
-    approach, tip = tool[:3, 0], tool[:3, 3]
+    approach, point = tool[:3, 0], tool[:3, 3]
     hand = ("gripper", "moving_jaw_so101_v1")
     assert all(p[0] == "box" for n in hand for p in P.ARM_COLLISION[n])
-    reach = max(float(((_corners(p, frames[n]) - tip) @ approach).max()) for n in hand for p in P.ARM_COLLISION[n])
-    assert 0.0 <= reach <= 0.010, reach
+    reach = max(float(((_corners(p, frames[n]) - point) @ approach).max()) for n in hand for p in P.ARM_COLLISION[n])
+    assert P.FINRAY_GRIP_DEPTH - 1 <= reach * 1000 <= P.FINRAY_GRIP_DEPTH + 10, reach * 1000
     origin, roll_axis = frames["gripper"][:3, 3], frames["gripper"][:3, 2]
-    gap = origin + ((tip - origin) @ roll_axis) * roll_axis    # on the roll axis, level with the tool point
+    gap = origin + ((point - origin) @ roll_axis) * roll_axis    # on the roll axis, level with the tool point
     for n in hand:
         local = (gap - frames[n][:3, 3]) @ frames[n][:3, :3] * 1000
         clear = min(float(_primitive_distance(p, local[None])[0]) for p in P.ARM_COLLISION[n])
