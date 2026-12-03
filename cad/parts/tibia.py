@@ -74,6 +74,42 @@ def bolt_z() -> float:
     return shoulder_z() - P.TIBIA_SPIGOT_L / 2
 
 
+def _bow(s: float) -> tuple[float, float]:
+    """(bow, d bow / ds) at s: see `bow`."""
+    s0, s1, lean = P.TIBIA_JOINT_S, P.TIBIA_BOW_END, P.TIBIA_LEAN
+    if not 0.0 < s0 < s1 <= -shoulder_z():
+        raise ValueError(f"the bow needs 0 < TIBIA_JOINT_S ({s0}) < TIBIA_BOW_END ({s1}) <= the shoulder's s "
+                         f"({-shoulder_z()}), so the spigot stays on the knee-foot chord")
+    if s <= s0:
+        return lean * s / s0, lean / s0
+    if s >= s1:
+        return 0.0, 0.0
+    L = s1 - s0                                                 # cubic Hermite in t: (lean, lean / s0) -> (0, 0)
+    t, m = (s - s0) / L, lean / s0 * L
+    value = lean * (2 * t**3 - 3 * t**2 + 1) + m * (t**3 - 2 * t**2 + t)
+    slope = lean * (6 * t**2 - 6 * t) + m * (3 * t**2 - 4 * t + 1)
+    return value, slope / L
+
+
+def bow(s: float) -> float:
+    """mm out (+x) of the tibia's axis from the knee-foot chord, s along the chord from the knee (spec s7.2, the
+    user's pick 2026-12-03: one sweep). The yoke leans straight, TIBIA_LEAN * s / TIBIA_JOINT_S, to the seam; one cubic
+    Hermite carries on from there (TIBIA_LEAN, the lean's slope) back to the chord at TIBIA_BOW_END (0, slope 0),
+    peaking at about 10.4 mm at s 91; 0 beyond. C1 everywhere. Reads params on every call. Raises ValueError unless
+    0 < TIBIA_JOINT_S < TIBIA_BOW_END <= the shoulder's s, so the spigot stays on the chord."""
+    return _bow(s)[0]
+
+
+def axis_point(s: float) -> Vector:
+    """The tibia's bowed axis at s, tibia frame."""
+    return Vector(bow(s), 0.0, -s)
+
+
+def axis_tangent(s: float) -> Vector:
+    """The axis's unit tangent at s, toward the foot."""
+    return Vector(_bow(s)[1], 0.0, -1.0).normalized()
+
+
 def flat_edge_x() -> float:
     """x of the spigot's front flat at the shoulder: its edges rise at PRINT_OVERHANG_DEG."""
     return P.TIBIA_SPIGOT_R * math.cos(math.radians(P.PRINT_OVERHANG_DEG))

@@ -58,6 +58,7 @@ M3_HEAD_D = 5.5            # screw head diameter
 M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fit checks model the screw this thick
 M3_HEAD_H = 3.0            # screw head height
 M3_PROTRUDE = 0.5          # thread past the nut
+M3_WASHER_OD, M3_WASHER_T = 7.0, 0.5  # ISO 7089 M3 washer: under each tibia joint bolt's head (the leg redesign)
 M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
 FIT_PRESS = 0.2            # press-fit diametral allowance
 FIT_SLIP = 0.3             # slip-fit diametral allowance
@@ -779,6 +780,32 @@ FOOT_LATERAL_SIM_N = 8.13   # N: the sim survey's peak sideways foot force
 LATERAL_FACTOR = 2.0        # the sideways load case takes the sim's peak times this, for bumpy ground (spec 4.1)
 LATERAL_DEFLECTION_TARGET = 2.0  # mm: the foot's sideways deflection under the lateral load; reported
 DEFLECTION_TARGET = 0.5     # mm: the foot's vertical deflection target of the redesign; reported
+
+# --- Leg redesign: the tibia's bow and its lattice shank (spec s7.2; s along the knee-foot chord from the knee) ---
+TIBIA_JOINT_S = 85.0       # the yoke-shank seam: the yoke's straight lean ends here
+TIBIA_LEAN = 10.0          # mm out (+x) at the seam; the knob when the adjacent-leg check is tight (spec s13)
+TIBIA_BOW_END = TIBIA_LEN - FOOT_R - TIBIA_SPIGOT_L  # = 152: the sweep meets the chord at the shoulder, so the
+                           # spigot stays on it (the user's pick, 2026-12-03: one sweep from the knee, no bump)
+SHANK_CHORD = 5.0          # chord section, square
+SHANK_W = (26.0, 18.0)     # shank width across y, at the seam and at the foot block's top: tapers symmetrically
+SHANK_D = (24.0, 18.0)     # shank depth in the leg plane, the same two places
+SHANK_DIAG = (5.0, 3.0)    # diagonal width (in its face) x thickness, 15 mm^2
+SHANK_SIDE_DEG = 60.0      # side-face (constant y) diagonals to the axis: the idler face's bridges stay <= 16.2 mm
+SHANK_FB_DEG = 62.0        # front and back face (constant x) diagonals to the axis. 62, not the spec's 50 (Task 5
+                           # ruling): the idler chords rest on these faces' nodes in the print pose, and at 62 their
+                           # bridges stay <= PRINT_BRIDGE_MAX; the faces' shear stiffness (sin^2 cos) drops 3 %
+SHANK_NODE_R = 2.0         # node fillets, in the face planes: the lattice's stress raisers
+SHANK_TOP_BLOCK = 10.0     # the solid top block, s 85-95: the joint bolts' holes, nuts and the key
+SHANK_EDGE_R = 2.0         # the foot block's print-top long edges (spec s7.5: R 2-3): so its 18 mm square stays inside
+                           # the foot cap's r FOOT_R rim at the shoulder (a square's corner would reach 12.7)
+SHANK_BED_CHAMFER = 1.0    # 45 deg, the foot block's bed-side long edges (spec s7.5), so the first layer doesn't flare;
+                           # it also keeps those corners inside the cap's rim (12.3 square, 11.6 chamfered)
+TIBIA_JOINT_BOLT = (5.0, 5.0)  # the two axial joint bolts at (+x, -y) and (-x, +y) off the axis: 14.1 apart; the
+                               # washers stay inside the yoke's walls and front web
+TIBIA_JOINT_KEY = (12.0, 4.0, 3.0)  # the locating key on the shank's seam face (FIT_SLIP in the yoke's pocket): length
+                           # along the free diagonal (+x +y), width across it, height along s. Square to the bolts'
+                           # line, so its pocket keeps MIN_WALL off both bolt holes (7.07 - 1.7 - 2.15 = 3.2), and its
+                           # sides stand 45 deg off the bed in print
 
 # --- Whole robot (Task 13, cad.assembly and cad.checks) ---
 FK_MATCH_TOL = 0.5            # mm: the CAD foot at a stance matches the sim's forward kinematics within this (spec)
