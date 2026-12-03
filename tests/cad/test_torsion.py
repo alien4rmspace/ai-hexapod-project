@@ -28,6 +28,12 @@ def test_solid_rectangle_matches_roark():
     assert _j(_bar())[0] == pytest.approx(k, rel=0.03)
 
 
+def test_thin_strip_matches_roark():
+    a, b = 20.0, 1.5
+    k = a * b**3 * (16 / 3 - 3.36 * b / a * (1 - b**4 / (12 * a**4)))
+    assert _j(Part(Box(10, 40, 3).wrapped))[0] == pytest.approx(k, rel=0.02)
+
+
 def test_closed_tube_matches_bredt():
     j, tau = _j(_bar(Box(12, 34, 24)))
     am = 37 * 27
@@ -36,6 +42,7 @@ def test_closed_tube_matches_bredt():
 
 
 def test_open_channel_is_soft():
+    # loose: the thin-wall formula ignores the corner junctions; test_thin_strip_matches_roark is the thin-section check
     j, _ = _j(_bar(Box(12, 38, 24).moved(Location((0, 2, 0)))))       # web 3 at -y, flanges 3, open at +y
     assert j == pytest.approx((2 * 40 + 24) * 3**3 / 3, rel=0.30)
     assert j < 0.02 * _j(_bar(Box(12, 34, 24)))[0]
@@ -65,3 +72,8 @@ def test_empty_sections_are_errors():                                   # Review
         torsion.raster(_bar(), PLANE.offset(50))
     with pytest.raises(ValueError):
         torsion.prandtl(np.zeros((10, 10), bool), 0.2)
+
+
+def test_sliver_section_is_an_error():
+    with pytest.raises(ValueError):
+        torsion.raster(Part(Box(10, 1, 1).wrapped), PLANE, res=0.25)

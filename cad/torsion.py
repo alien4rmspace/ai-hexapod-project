@@ -20,6 +20,7 @@ RES = 0.2          # mm, raster cell
 G_VOID = 1e-4      # the near-void material's shear modulus, a fraction of the skin's
 _TESS_TOL = 0.01   # mm, tessellation tolerance of the section faces
 _TESS_ANG = 0.1    # rad
+MIN_AREA = 4.0     # mm^2, a section smaller than this is a grazing cut, not a link section (about the 2.1 mm skin squared)
 _PEAK_PCT = 99     # percentile of |grad psi| taken as the peak, leaving out re-entrant corner singularities
 
 
@@ -54,8 +55,8 @@ def raster(solid: Shape, plane: Plane, res: float = RES) -> Raster:
         l1 = ((b[1] - c[1]) * (uu - c[0]) + (c[0] - b[0]) * (vv - c[1])) / d
         l2 = ((c[1] - a[1]) * (uu - c[0]) + (a[0] - c[0]) * (vv - c[1])) / d
         mask[i0:i1, j0:j1] |= (l1 >= 0) & (l2 >= 0) & (1 - l1 - l2 >= 0)
-    if not mask.any():
-        raise ValueError(f"the section at {tuple(plane.origin)} is thinner than the raster cell {res} mm")
+    if mask.sum() * res * res < MIN_AREA:
+        raise ValueError(f"the section at {tuple(plane.origin)} has under {MIN_AREA} mm^2 of material: a sliver")
     return Raster(mask, u, v, res)
 
 
