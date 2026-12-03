@@ -185,8 +185,9 @@ to inspect it or open it in MuJoCo's own viewer.
   hardware:
   - servo speeds and masses;
   - link masses;
-  - rotor inertia (`servo_armature`: the SO-101 model's STS3215 value, 0.028 kg·m²,
-    taken for the STS3250 too);
+  - rotor inertia (`servo_armature`: 0.0261 kg·m², Rhoban BAM's pendulum-bench fit
+    of the 7.4 V STS3215, its model m1; the SO-101 model's 0.028 is 7% higher; taken
+    for our 12 V STS3215 and the STS3250 too);
   - servo stiffness (`servo_stall_error_deg`, the position error at which a servo
     reaches stall);
   - the D term (`servo_damping_ratio`);
@@ -206,8 +207,9 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Fast swings.** At a 1 s cycle, wave and ripple swing each leg in 0.17 s and
   0.33 s. At full speed, servo peaks briefly reach about 100% of stall in ripple and
   140% in wave. A servo being pushed backwards can momentarily exceed its stall
-  torque. The knee servos' 1 s RMS also runs at or just over their sustained limit
-  at full speed (98% in tripod, 105% in ripple and wave). A longer `--cycle` eases this.
+  torque. The knee servos' 1 s RMS also runs close to or just over their sustained
+  limit at full speed (97% in tripod, 101% in ripple, 104% in wave). A longer `--cycle`
+  eases this.
 - **Not included yet:** carrying an item while walking (the pick puts it back), driving
   the arm from the keyboard, RL training and real-robot code.
 

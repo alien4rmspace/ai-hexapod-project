@@ -104,9 +104,13 @@ class RobotConfig:
     femur_servo: ServoSpec = STS3250
     tibia_servo: ServoSpec = STS3215
     servo_stall_error_deg: float = 5.0  # position error at which a servo reaches stall
-    # Reflected rotor inertia (MuJoCo armature), kg*m^2: the SO-101 MJCF's STS3215 value (cad/vendor/so101,
-    # its sts3215 default class). The STS3250 is taken to match until it's measured.
-    servo_armature: float = 0.028
+    # Reflected rotor inertia (MuJoCo armature), kg*m^2: the STS3215's as Rhoban's BAM fitted it on a pendulum bench
+    # (the 7.4 V version, its Coulomb-viscous model m1: 0.02608; github.com/Rhoban/bam,
+    # bam/params/feetech_sts3215_7_4V/m1.json). BAM's fits that add load-dependent friction give 0.022-0.023, but this
+    # sim models no such friction, so m1's is the matching value. The SO-101 MJCF's 0.028 (cad/vendor/so101, its
+    # sts3215 default class) is 7 % over it. Our 12 V C018 (1:345 gearing) and the STS3250 are taken to match until
+    # they're measured.
+    servo_armature: float = 0.0261
     # Servo derivative (D) term as a damping ratio, on top of the motor's own back-EMF damping.
     # 0.6 makes the total roughly critically damped. Unknown for the real STS servos until
     # measured: tune it so a commanded step in sim matches a step recorded on the hardware.

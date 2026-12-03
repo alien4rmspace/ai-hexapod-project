@@ -447,7 +447,7 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
   - The robot's CoM with it is at (2.12, 0.33, 46.62) mm at the walk stance, and the tripod's stability margin is
     120.0 mm (113.0 without the arm).
-  - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
+  - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.45° of the stow, and it
     touches nothing.
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
   at the walk stance with all six feet down.
@@ -458,7 +458,7 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
     sustained 0.970.
   - The CoM stays 208 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
     (2 required; only the jaws may touch the ground).
-  - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 1.05 mm at most and tilts less than 0.1°
+  - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 0.88 mm at most and tilts less than 0.1°
     (5 mm and 2° allowed).
 - **Lidar shadow (D4): reported, not solved.** The shoulder is in the lidar's scan plane in every arm pose, so the
   arm blocks 18.7° of the lidar's view straight ahead when stowed, and 19.3° at worst while picking. Keeping the scan

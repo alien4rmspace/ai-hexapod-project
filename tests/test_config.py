@@ -18,10 +18,13 @@ def test_servo_assignment():
     assert femur.sustained_fraction == 0.50 and tibia.sustained_fraction == 0.33
 
 
-def test_servo_rotor_inertia_is_the_so101_models():
-    """The reflected rotor inertia (armature) is the SO-101 MJCF's STS3215 value: its sts3215 default class."""
+def test_servo_rotor_inertia_is_bams_sts3215_fit():
+    """The reflected rotor inertia (armature) is Rhoban BAM's STS3215 fit (model m1, 0.02608 kg*m^2), within 10 % of
+    the SO-101 MJCF's own value (its sts3215 default class, 0.028)."""
+    armature = RobotConfig().servo_armature
+    assert armature == pytest.approx(0.0261)
     sts3215 = next(d for d in ET.parse(so101.XML_PATH).iter("default") if d.get("class") == "sts3215")
-    assert RobotConfig().servo_armature == pytest.approx(float(sts3215.find("joint").get("armature")))
+    assert armature == pytest.approx(float(sts3215.find("joint").get("armature")), rel=0.10)
 
 
 def test_mass_budget_adds_up():
