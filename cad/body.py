@@ -78,7 +78,7 @@ _FRAME_TOL = 1e-6  # mm (and unit-vector length): frames that should coincide (n
 _REACH = 100.0      # mm: a check box's reach past the parts it checks (not a part dimension)
 _PLUG_RISE, _PLUG_STEP = 30, 2   # mm: a lead's plug is fed up through the top plate this far, this much at a time
 _LOOP_STEP_DEG = 5.0  # the coxa lead's loop is checked at every this many deg of yaw (not a part dimension)
-_WALL_SAMPLE_PAST = 1.0  # mm: a wall's thickness is sampled this far past its faces (not a part dimension)
+WALL_SAMPLE_PAST = 1.0  # mm: a wall's thickness is sampled this far past its faces (not a part dimension)
 
 
 # --- frames and heights ---
@@ -128,11 +128,11 @@ class WallLine(NamedTuple):
 
 def wall_lines() -> list[WallLine]:
     """The walls between the plates: each spacer wall (BODY_SPACERS) end to end along its columns at its y, sampled
-    _WALL_SAMPLE_PAST past its columns' faces."""
+    WALL_SAMPLE_PAST past its columns' faces (a WallLine's half is the wall's half-width + WALL_SAMPLE_PAST)."""
     from cad.parts import body_spacer                                  # it imports this module
     bx, by = P.BODY_SPACER_BOSS
     c0, c1 = body_spacer.columns()
-    return [WallLine(f"body_spacer_{i}", (x + c0 - bx / 2, y), (x + c1 + bx / 2, y), by / 2 + _WALL_SAMPLE_PAST,
+    return [WallLine(f"body_spacer_{i}", (x + c0 - bx / 2, y), (x + c1 + bx / 2, y), by / 2 + WALL_SAMPLE_PAST,
                      f"body_spacer_{i}") for i, (x, y) in enumerate(P.BODY_SPACERS)]
 
 

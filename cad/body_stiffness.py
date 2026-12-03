@@ -8,10 +8,12 @@ numbers as the baseline (`baseline_params`).
 The model (`model`; fixed before the baseline: changing it means re-measuring the old body from its commit):
 - Plates: a grid each on the plate's nominal mid-plane (bottom z -8.35, top 35.15), square cells MESH on a side on a
   lattice fixed in the body frame (its nodes on multiples of MESH) that covers the outline's bounding box. A cell's
-  thickness is the plate solid's material along z through the cell's centre, sampled every SAMPLE_DZ over the plate's
-  band: bottom_z() for the bottom plate; ARM_PAD_T down from the top plate's top face, so the arm pad's thickening and
-  what hangs under the plate count. On a wall's footprint (cad.body.wall_lines: its line, +- its half) a cell takes at
-  most the plate's nominal thickness, so the wall's material isn't counted twice (and a hole there stays a hole).
+  thickness is the plate solid's material along z through the cell's centre (a centre on an edge along x reads the
+  side toward y = 0, so mirror-image edges read alike), sampled every SAMPLE_DZ over the plate's band: bottom_z() for
+  the bottom plate; ARM_PAD_T down from the top plate's top face, so the arm pad's thickening and what hangs under the
+  plate count. On a wall's own footprint (cad.body.wall_lines: its line, +- its half less WALL_SAMPLE_PAST) a cell
+  takes at most the plate's nominal thickness, so the wall's material isn't counted twice (and a hole there stays a
+  hole); a cell whose centre lies past the wall's face holds none of it, so it keeps its own.
 - Walls: a vertical grid per wall line from the bottom plate's mid-plane to the top's, u along the line, its square
   cells a whole number in that height (so both its edges lie in the plates' planes). A cell's thickness is the
   labelled solid's material across the line (+- half) through the cell's centre, sampled every SAMPLE_DZ; a cell inside
@@ -43,13 +45,16 @@ Supports hold a hip master's translations only. "Held at a tripod": z at its thr
 One factorized solver lives at a time (about 310 MB at MESH): each support set's cases are solved together.
 
 Accuracy. The grids read the CAD at their cells' centres and a rigid body catches whole nodes, so where the lattice
-falls against the holes, windows and spots moves the absolute numbers more than the mesh does. Measured on today's
-body, shifting the plates' lattice by half a cell in x, y or both: the twist 6.99 to 8.39 N*m/deg at MESH (+-9 %) and
-8.01 to 8.62 at 0.75 MESH (+-4 %); the LF walk hip +-8 % and +-3 %; the floor +-7 % at MESH; the pick pad +-12 %; the
-stowed pad's deg/(N*m) 0.32 to 0.87 (its tilt is small and mostly the force's). A change's ratio scatters far less:
-the bottom plate's windows filled made the twist x1.255 to x1.311 and the LF walk hip's mm/N x0.799 to x0.825 over
-those shifts at both meshes (+-2 %). So the lattice is fixed in the body frame (`_lattice`): a body and its baseline
-share its alignment wherever their CAD agrees, and test_twist_converges_with_the_mesh checks such a ratio.
+falls against the holes, windows and spots moves the absolute numbers more than the mesh does. Measured 2026-12-03 on
+today's body (branch feat/body-closed-box), shifting the plates' lattice by half a cell in x, y or both: the twist
+7.14 to 8.46 N*m/deg at MESH (+-9 %) and 8.00 to 8.72 at 0.75 MESH (+-4 %); the LF walk hip +-8 % and +-4 %; the
+floor +-9 % and +-4 %; the pick pad +-12 % and +-11 %. A change's ratio scatters far less: the bottom plate's windows
+filled made the twist x1.253 to x1.320 and the LF walk hip's mm/N x0.796 to x0.824 over those shifts at both meshes
+(+-3 % and +-2 %). So the lattice is fixed in the body frame (`_lattice`): a body and its baseline share its
+alignment wherever their CAD agrees. test_twist_converges_with_the_mesh checks such ratios within 5 %, and the
+absolute twist and pick pad within 15 %. The stowed pad's deg/(N*m) hangs on the alignment: 0.77 at MESH against
+0.47 at 0.75 MESH, and 0.32 to 0.90 over the shifts at MESH (its tilt is small and mostly the force's), so Task 3
+reports it only; the pick pad governs the pad.
 
 Units: mm, N, MPa and rad, but N*m and degrees where a name says so.
 """
@@ -80,7 +85,8 @@ TWIST_STATIONS = (-90.0, -20.0, 20.0, 90.0)  # body x of the sections the twist'
 SAMPLE_DZ = 0.5                             # mm between thickness samples (not a part dimension)
 _ARC_DEFLECTION = (0.05, 0.01)              # rad and mm: a section's curved edges as chords this close (not a part
                                             # dimension)
-_RAY_NUDGE = 1e-6                           # mm: a sample's ray passes this far off its row (not a part dimension)
+_RAY_NUDGE = 1e-6                           # mm: a sample's ray passes this far off its row, toward y = 0 (not a part
+                                            # dimension)
 _RIGID_MIN_NODES = 3                       # a rigid body joins at least this many nodes (not a part dimension)
 _SHARES = ("behind", "at", "ahead")         # the twist's shares, between successive TWIST_STATIONS
 
@@ -109,10 +115,11 @@ def _segments(shape, plane: Plane) -> np.ndarray:
 def _inside(segments: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     """(len(xs), len(ys)): whether each point (xs[i], ys[j]) lies inside the closed loops the segments make (even-odd:
     a ray from it along +x crosses them an odd number of times). The ray runs _RAY_NUDGE off the row: a ray through a
-    vertex, where two edges' chords meet to within OCCT's round-off, could count it twice or not at all."""
+    vertex, where two edges' chords meet to within OCCT's round-off, could count it twice or not at all. It is nudged
+    toward y = 0 (the body's centre line; a wall's line), so a point on an edge and its mirror image read alike."""
     a, b = segments[:, 0], segments[:, 1]
     out = np.zeros((len(xs), len(ys)), dtype=bool)
-    for j, y in enumerate(ys + _RAY_NUDGE):
+    for j, y in enumerate(ys - np.where(ys > 0, _RAY_NUDGE, -_RAY_NUDGE)):
         crossing = (a[:, 1] > y) != (b[:, 1] > y)
         p, q = a[crossing], b[crossing]
         x = np.sort(p[:, 0] + (y - p[:, 1]) * (q[:, 0] - p[:, 0]) / (q[:, 1] - p[:, 1]))
@@ -142,13 +149,14 @@ def _skin() -> float:
 
 
 def _on_footprint(line: body.WallLine, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
-    """(len(xs), len(ys)): whether each plan point lies on the wall's footprint, its line +- its half."""
+    """(len(xs), len(ys)): whether each plan point lies on the wall's own footprint: its line +- its half less
+    body.WALL_SAMPLE_PAST, the wall's own half-width (a point past it holds no wall material to count twice)."""
     a, b = np.array(line.a), np.array(line.b)
     length = float(np.linalg.norm(b - a))
     u = (b - a) / length
     dx, dy = xs[:, None] - a[0], ys[None, :] - a[1]
     along, across = dx * u[0] + dy * u[1], dy * u[0] - dx * u[1]
-    return (along >= 0) & (along <= length) & (np.abs(across) <= line.half)
+    return (along >= 0) & (along <= length) & (np.abs(across) <= line.half - body.WALL_SAMPLE_PAST)
 
 
 def _lattice(mesh: float) -> tuple[tuple[float, float], tuple[int, int]]:

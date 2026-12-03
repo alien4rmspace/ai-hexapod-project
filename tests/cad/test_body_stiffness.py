@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from build123d import Plane
 
-from cad import body, body_stiffness
+from cad import arm, body, body_stiffness
 from cad import params as P
 from cad.parts import body_bottom
 from hexapod.config import LEG_NAMES
@@ -42,11 +42,27 @@ def test_plate_grids_read_the_cad():
         assert np.median(grid.t[i - 1:i + 2, j - 1:j + 2]) == pytest.approx(7, abs=0.5), n
 
 
+def test_mirror_edges_read_alike():
+    """The top plate's grid along the arm pad's thickened square's edges, y = +-ARM_PAD_HALF (cell centres on them
+    at MESH): the two rows read alike (the rays are nudged toward the centre line), and they read the thickening,
+    ARM_PAD_T, though the rib walls stand beside them (only the wall's own width is capped)."""
+    grid = body_stiffness.grids(body_stiffness.MESH)["body_top"]
+    nx, ny = grid.t.shape
+    xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
+    cols = np.flatnonzero(np.abs(xs - P.ARM_PAD_X) <= P.ARM_PAD_HALF)
+    left, right = (grid.t[cols, int(np.argmin(np.abs(ys - y)))] for y in (P.ARM_PAD_HALF, -P.ARM_PAD_HALF))
+    assert list(left) == list(right)
+    assert np.median(left) == pytest.approx(P.ARM_PAD_T)
+
+
 def test_cases_are_finite_and_positive():
     tw = body_stiffness.twist()
     assert tw.nm_per_deg > 0 and sum(tw.shares.values()) == pytest.approx(1.0, abs=0.02)
     assert len(body_stiffness.hip_cases()) == 12 and all(c.mm_per_n > 0 for c in body_stiffness.hip_cases())
     assert len(body_stiffness.floor_cases()) == 2
+    pads = body_stiffness.pad_cases()
+    assert [c.pose for c in pads] == ([] if arm.steps_missing() else ["stowed", "pick"])
+    assert all(c.deg_per_nm > 0 for c in pads)
 
 
 def _windows_filled(grid):
@@ -60,27 +76,34 @@ def _windows_filled(grid):
     return dataclasses.replace(grid, t=np.where(body_stiffness._inside(segments, xs, ys), z1 - z0, grid.t))
 
 
-def _ratios(mesh: float) -> tuple[float, float, float]:
-    """At the mesh: the twist's N*m/deg, and the windows-filled body's over today's for the twist and LF walk hip."""
+def _measure(mesh: float) -> dict[str, float]:
+    """At the mesh, today's body: the twist's N*m/deg and the arm pad's deg/(N*m) ("pad stowed", "pad pick"; none
+    without the arm's STEPs), and the windows-filled body's over today's for the twist and the LF walk hip."""
     today = body_stiffness.grids(mesh)
     out = []
-    for gs in (today, {**today, "body_bottom": _windows_filled(today["body_bottom"])}):
+    for filled, gs in enumerate((today, {**today, "body_bottom": _windows_filled(today["body_bottom"])})):
         bm = body_stiffness._build(gs)
         hip = next(c.mm_per_n for c, _ in body_stiffness._hip_runs(bm) if (c.leg, c.stance) == ("LF", "walk"))
         out.append((body_stiffness._twist(bm)[0].nm_per_deg, hip))
+        if not filled:
+            pads = {f"pad {c.pose}": c.deg_per_nm for c, _ in body_stiffness._pad_runs(bm)}
         del bm
     (twist, hip), (twist_filled, hip_filled) = out
-    return twist, twist_filled / twist, hip_filled / hip
+    return {"twist": twist, "twist ratio": twist_filled / twist, "hip ratio": hip_filled / hip, **pads}
 
 
 def test_twist_converges_with_the_mesh():                # Review Focus 4
     """The model ranks bodies the same at MESH and 0.75 MESH: a change's ratio (here the bottom plate's windows
-    filled) agrees within 5 % for the twist and the LF walk hip. The absolute twist agrees within 15 %: the grids'
-    alignment with the CAD moves it more than the mesh does (the module's docstring)."""
-    coarse, fine = _ratios(body_stiffness.MESH), _ratios(0.75 * body_stiffness.MESH)
-    assert coarse[1] == pytest.approx(fine[1], rel=0.05)
-    assert coarse[2] == pytest.approx(fine[2], rel=0.05)
-    assert coarse[0] == pytest.approx(fine[0], rel=0.15)
+    filled) agrees within 5 % for the twist and the LF walk hip. The absolute twist and the pick pad's deg/(N*m)
+    agree within 15 %: the grids' alignment with the CAD moves them more than the mesh does (the module's
+    docstring). The stowed pad's isn't asserted: it hangs on the alignment (the docstring), and pick governs the pad."""
+    coarse, fine = _measure(body_stiffness.MESH), _measure(0.75 * body_stiffness.MESH)
+    assert coarse["twist ratio"] == pytest.approx(fine["twist ratio"], rel=0.05)
+    assert coarse["hip ratio"] == pytest.approx(fine["hip ratio"], rel=0.05)
+    assert coarse["twist"] == pytest.approx(fine["twist"], rel=0.15)
+    assert ("pad pick" in coarse) == (not arm.steps_missing())
+    if "pad pick" in coarse:
+        assert coarse["pad pick"] == pytest.approx(fine["pad pick"], rel=0.15)
 
 
 def test_check_runs_in_time():
