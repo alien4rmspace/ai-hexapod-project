@@ -28,7 +28,7 @@ Print only from a build that has the STEP.
 **For the arm, also run `python -m cad.vendor_fetch so101`.** It fetches the SO-101's official STEP files and meshes
 into `cad/vendor/so101/` (TheRobotStudio's SO-ARM100, Apache-2.0), checks each against the sha256 in the manifest, and
 fetches nothing that is already there. Git carries only the arm's official MuJoCo model,
-`cad/vendor/so101/so101_new_calib.xml`, which gives its links, joints and masses. Without the STEPs, five of the arm's
+`cad/vendor/so101/so101_new_calib.xml`, which gives its links, joints and masses. Without the STEPs, six of the arm's
 hard rows fail, each saying what is missing and the command, so the build stops after the checks. Without the meshes,
 the URDF draws the arm as its collision boxes. The build's first lines say which it found (`so101:`).
 
@@ -74,7 +74,7 @@ datasheet box of the same size and mass and says so: in its first lines, in the 
 below, and in the mass report. After adding a STEP, set its alignment in `VENDOR` (`params.py`) as the manifest
 says, run the build, and commit the mass file it rewrites. The SO-101's files are fetched by a command instead,
 `python -m cad.vendor_fetch so101` (see [Build](#build)); they don't change the mass file, which takes the arm's
-masses from its official model.
+masses from its official model, with the STS3250's extra 19.5 g on the shoulder.
 
 A missing STEP changes more than the masses and the model when printed parts are trimmed to it
 (`STEP_SHAPED_PRINTS` in `cad/vendor_parts.py`). Today that is the STS3215's: see [Build](#build). A STEP that
@@ -167,7 +167,7 @@ Not listed: the servos' own horn and case screws (they come with the servos), th
 
 ### Bought parts
 
-Counted as the CAD places them. *Model* is what this build used: a vendor STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).
+Counted as the CAD places them, plus the arm's five servos that it doesn't place (all but the pan servo in `arm_base`). *Model* is what this build used: a vendor STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).
 
 | Part | Count | Mass each (g) | Model | Numbers from |
 |---|---|---|---|---|
@@ -184,15 +184,17 @@ Counted as the CAD places them. *Model* is what this build used: a vendor STEP, 
 | kill_switch | 1 | 20 | datasheet box: no STEP | estimate |
 | fuse | 1 | 10 | datasheet box: no STEP | estimate |
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
-| so101 | 1 | 505 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links; the mass is its links' (official inertials, the shoulder lift's STS3250 added), its servos counted above; its stock base unused (`arm_base` replaces it) |
+| so101 | 1 | 505 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it). 505 g is the links with their six servos (official inertials, the STS3250 added): the servo rows above count them for buying; don't add their mass again |
 <!-- BOM:END -->
 
-The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links, built
-as its own guide says, less its stock base: `arm_base` and `arm_base_collar` replace it. Its servos are counted in the
-rows above, bought as 12 V parts: the STS3215 count has the 12 in the legs and 5 in the arm (the pan servo in
+The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links,
+built as its own guide says, less its stock base: `arm_base` and `arm_base_collar` replace it. Its servos are counted
+in the rows above, bought as 12 V parts: the STS3215 count has the 12 in the legs and 5 in the arm (the pan servo in
 `arm_base`, then the elbow, wrist flex, wrist roll and gripper), and the STS3250 count has the 6 in the legs and the
-arm's shoulder lift. The arm's own screws and leads come with its servos. The arm's servo adapter, a second Waveshare board in the room the deck keeps for it over the first,
-isn't counted yet (see [Electronics](#electronics)).
+arm's shoulder lift. The row's 505 g is the links with those six servos (the official model's inertials, with the
+STS3250's extra 19.5 g on the shoulder), so when you add up the weights, don't add the arm's servos again. The arm's
+own screws and leads come with its servos. The arm's servo adapter, a second Waveshare board in the room the deck
+keeps for it over the first, isn't counted yet (see [Electronics](#electronics)).
 
 ## Assembly
 
@@ -340,8 +342,12 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
    Press `arm_base_collar` down over the servo's output end (its ribs drag too) and fit its two M3 × 35
    through-bolts down the side walls into the nuts. Then rock the pan servo in the base and collar by hand: it
    should not move. Without the ribs the collar's pocket would leave 0.5 mm a side of play (`SERVO_CLEAR`), about
-   5 mm at the gripper (spec D2). If a rib is too tight to press in, scrape it with a blade. If the servo still
-   rocks, reprint with `FIT_CRUSH` + 0.1 mm.
+   5 mm at the gripper (spec D2). If a rib is too tight to press in, scrape it with a blade. If something still
+   moves, see what:
+   - **the servo rocks inside the collar or the tower:** its ribs are too loose. Reprint that part with
+     `FIT_CRUSH` + 0.1 mm;
+   - **the collar shifts on the tower:** its bolts' clamp isn't holding it, and more crush won't help. The fix is a
+     locating step between the collar and the tower (see [The arm](#the-arm)).
 3. **Base onto the pad.** Set the base on the arm pad and fit four M3 × 12 down through the flange's counterbores
    into the pad's nuts under the top plate. Run the lead from the base's rear face back to the second servo adapter
    on the deck. Keep it rearward, in the slot: the shoulder's sweep was checked against the lead on that route
@@ -401,7 +407,9 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
 - **The arm's power:** the same 12 V servo rail as the legs (spec D3). The sim and the checks model all six arm
   servos as 12 V parts (the legs' STS3215 and, on the shoulder lift, an STS3250), and every arm torque figure
   here assumes it. Buy them as 12 V parts: 5 × STS3215-C018 and 1 × STS3250. A 7.4 V STS3215 gives about 2/3 of
-  that torque and needs a 7.4 V rail of its own: don't put one on the 12 V rail. With them, the stow's holding margin and the 150 g pick under [The arm](#the-arm) no longer hold.
+  that torque, about 0.65 N·m sustained, and needs a 7.4 V rail of its own: don't put one on the 12 V rail. With
+  them, the 150 g pick under [The arm](#the-arm) would still hold (the elbow needs 0.353 N·m of the 0.65), but the
+  stow would not: it needs 0.239 N·m at the elbow, over its 25 % cap of 0.16.
 - **Power:** the XT60 unplugs from below the robot; the fuse sits beside it on the floor; the kill switch is at the
   rear, on the deck's back edge.
 - The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre; the lidar's lead runs
@@ -409,15 +417,27 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
 
 ## The arm
 
-The SO-101's links, joints and masses are its official MuJoCo model's (`cad/so101.py` reads
-`cad/vendor/so101/so101_new_calib.xml`); the checks use its official STEPs for its shape. Its stock base is
-replaced by `arm_base` and `arm_base_collar`. The numbers below are the build's: hard rows must hold, the others
-report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [root README](../README.md#the-arm)).
+The SO-101's links, joints and masses are its official MuJoCo model's, with the STS3250's extra 19.5 g on the
+shoulder (`cad/so101.py` reads `cad/vendor/so101/so101_new_calib.xml`); the checks use its official STEPs for its
+shape. Its stock base is replaced by `arm_base` and `arm_base_collar`. The numbers below are the build's: hard rows
+must hold, the others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the
+[root README](../README.md#the-arm)).
 
 - **Base (D2).** The pan output is 54.2 mm over the pad (`ARM_BASE_PAN_Z`; the stock base's is 64.8), the lowest at
   which the shoulder's sweep clears the base's flange by 2 mm (`ARM_SWEEP_CLEAR`) over the pan's ±104°. The pan
   lead's route into the base clears the sweep by 2.4 mm. The arm and its base weigh 596 g: 505 g of SO-101 links
   (the shoulder lift's STS3250 included) and 91 g of base with its pan servo.
+- **The pan servo's grip (G1).** Crush ribs in the tower and the collar hold the pan servo with no play, so the
+  arm's tipping goes into the printed walls, not into its two far-end screws.
+  - At 2× the worst pick's tipping (1.09 N·m pitch, 0.24 roll), the ribs' bearing stress is at most 28.1 MPa, on
+    the tower's rear ribs, within PETG's in-layer yield of 47 (`PETG_YIELD_MPA`; hard). The collar's near end takes
+    18.7 MPa, the tower's sides 12.5 and the collar's sides 4.1.
+  - The pan servo's own twist at its stall (2.94 N·m) puts at most 40.4 MPa on the tower's side ribs, 125 N a side
+    over the 23.5 mm between the collar's side ribs and the tower's. Reported: it is an upper bound, since the end
+    ribs and the servo's case screws share that twist.
+  - The collar takes 174 N sideways at worst. Its two bolts' clamp must hold that by friction, about 250 N from two
+    estimates (`M3_CLAMP_N`, `PETG_FRICTION`), so this row is reported. If the collar shifts on the tower, the fix
+    is a locating step between them, not more crush.
 - **Stowed (D5):** `ARM_STOW_DEG` (0, −70, 45, −95, 0, −10)° (`shoulder_pan` to `gripper`), the gripper closed. The
   robot walks with it so.
   - It clears the body, deck, Jetson, mast and the legs over the walk gait by 8.0 mm (3 required).
@@ -479,7 +499,8 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 
 - **Masses:** a printed part is a solid skin of its print class's walls (0.42 mm lines) round infill at the class's
   fraction, at PETG 1.27 or TPU 1.21 g/cm³. Bought parts weigh their `VENDOR` mass, spread through their STEP or box.
-  The SO-101's links weigh what its official model says (their inertials, servos included); its base is ours.
+  The SO-101's links weigh what its official model says (their inertials, servos included), with the STS3250's
+  extra 19.5 g on the shoulder; its base is ours.
 - **Fasteners, bearings and wiring** aren't modelled as parts; `MASS_WIRING_ALLOWANCE_G` (150 g) covers them,
   spread over the body.
 - **The foot** is a sphere of `FOOT_R` (12 mm) centred on the tibia's axis `TIBIA_LEN − FOOT_R` from the knee; it
@@ -519,10 +540,10 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   contacts, and the base and arm shoulder's, are excluded only in the MJCF (R44). The build writes both.
 - **The arm in them** (spec D9), named as the sim names it: `base_link` carries the arm base (its two parts and the
   pan servo); then the SO-101's links `arm_<link>` on their joints `arm_<joint>`, in the official frames, with the
-  official inertials and the pan's ±104°; and `arm_tool`, a frame without mass at the official gripperframe site,
-  the tool point. The arm collides as the boxes fitted to its meshes (`ARM_COLLISION`), as in the sim. It is drawn
-  with its official meshes, copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with
-  those boxes when they aren't.
+  official model's inertials (with the STS3250's extra 19.5 g on the shoulder) and the pan's ±104°; and `arm_tool`, a
+  frame without mass at the official gripperframe site, the tool point. The arm collides as the boxes fitted to its
+  meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
+  they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
   (5114.4 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 

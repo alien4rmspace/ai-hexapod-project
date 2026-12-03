@@ -16,8 +16,8 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 
 **Status:**
 - All 7 planned steps are built. Each passed an independent review, and a final review of the whole branch passed after one round of fixes.
-- `python -m cad.build`: all 130 required checks pass. Three information-only rows fail, all known: the battery's travel, ground clearance at the low stance, and the pan plug estimate.
-- `python -m pytest tests`: 750 passed, 3 skipped.
+- `python -m cad.build`: all 132 required checks pass (130 when `arm` was built; `arm-grip-sts3250` added the hard crush-rib and rib-stress rows, §5). Three information-only rows fail, all known: the battery's travel, ground clearance at the low stance, and the pan plug estimate.
+- `python -m pytest tests`: 766 passed, 3 skipped (750 when `arm` was built).
 - On a copy of the repo without the downloaded vendor files, the tests that need them skip and the rest pass.
 - The videos `videos/arm_pick.mp4` and `videos/arm_walk.mp4` are recorded. They're gitignored.
 - Nothing is merged or pushed.
@@ -31,7 +31,7 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 3. **Before you print and power the arm:**
    - check that the pan turns to ±104° by hand with its lead plugged in;
    - dress the pan lead rearward into the base's slot;
-   - rock the pan servo in the printed base and collar; its crush ribs should hold it (§5), and if it still moves, reprint with `FIT_CRUSH` + 0.1 mm (this replaces shimming it).
+   - rock the pan servo in the printed base and collar; its crush ribs should hold it (§5). If the servo still rocks, reprint with `FIT_CRUSH` + 0.1 mm (this replaces shimming it). If instead the collar shifts on the tower, more crush won't help: the fix is a locating step between them.
    The second Waveshare servo adapter for the arm's bus is not in the BOM yet.
 
 ---
@@ -145,7 +145,18 @@ after the fact, from the build log; nothing here is merged or pushed.
   Against 14 MPa the tower's rear ribs and the collar's near-end ribs would fail; against 47 they pass. *Alternative:*
   hold to 14 MPa and redesign the ribs larger. *Cost:* new geometry and a reprint.
   - The worst pick tips the pan with (Mx, My) = (0.24, 1.09) N·m. At ×2 shock and dz 12.55 mm the stresses are: tower
-    rear 26.8 MPa, collar near end 18.4, tower sides 11.9 each, collar sides 4.1 each.
+    rear 28.1 MPa, collar near end 18.7, tower sides 12.5 each, collar sides 4.1 each.
+  - Each rib's bearing area is its exact section on the housing's face. Over the lead-in the rib's apex rises from the
+    wall, so the crushed face narrows to nothing there. The plan's formula counted that stretch at full width, about
+    0.07 mm² too much per rib, and gave the tower's rear 26.8 MPa (from the final review).
+  - This row is hard, though the design called the new rows "reported (hard if a printed part could fail)": a rib
+    stressed past yield is a printed part failing, so it is the design's own exception (the controller's ruling).
+  - **The pan servo's own twist:** a reported row, "pan servo grip: rib stress at the pan's stall twist (G1)". G1 says
+    the ribs stop the servo twisting about the pan axis. At its stall, 2.94 N·m, its reaction is a couple between the
+    collar's side ribs (mean servo x 7.5 mm) and the tower's (31 mm), 23.5 mm apart: 125 N a side. That is 40.4 MPa
+    on the tower's smaller side ribs against 47, and 13.4 on the collar's. No shock factor: stall is the ceiling. It is
+    an upper bound, since the end ribs and the case screws share the twist, so the row is reported (from the final
+    review).
   - Collar slip: 173.9 N against 250 N needed, from 2 M3 bolts × `M3_CLAMP_N` 500 N (an estimate) × `PETG_FRICTION`
     0.25 (an estimate). This row is reported, not a hard check. If the collar slips on the real arm, the fix is a
     locating step.
@@ -156,19 +167,33 @@ after the fact, from the build log; nothing here is merged or pushed.
 - **Per-joint caps.** The arm's torque checks compare each joint with its own servo's sustained torque (2.45 N·m on
   the shoulder lift, 0.9702 elsewhere). The stow cap is 25 % of each joint's own sustained torque. The heaviest item
   the arm can hold is now set by the elbow flex, about 0.705 kg, no longer by the shoulder lift. The 150 g pick's
-  thinnest margin moved off the shoulder lift with it. The test `test_holding_150g_every_zone_point`'s guard against
-  a vacuous run went from 0.5 to 0.3, because the shoulder lift now carries about 0.37 of its larger limit.
+  worst joint is still the shoulder lift, at 0.918 of its 2.45 N·m (0.375 of its limit), with the elbow flex close
+  behind at 0.353 of 0.970 (0.364). The test `test_holding_150g_every_zone_point`'s guard against a vacuous run went
+  from 0.5 to 0.3, because the shoulder lift now carries about 0.37 of its larger limit.
 - **Figures in §2 and §3 that this supersedes.** They stay as written, as the record of that build. With the STS3250:
   the arm and its base weigh 596 g (505 g of links, 91 g of base), not 576 g; the stow's CoM is (2.12, 0.33, 46.62) mm
   and the tripod margin 120.0 mm; the 150 g pick's worst torque is 0.918 N·m at `shoulder_lift` of its 2.45 N·m
-  sustained (0.897 in the sim); the heaviest item at the far corners is 705 g, limited by `elbow_flex`, not 174 g.
+  sustained (0.897 in the sim); the heaviest item at the far corners is 705 g, limited by `elbow_flex`, not 174 g; the
+  CAD export's robot with the arm weighs 5.11 kg (5114.4 g), not 5.09.
 - **The stow: unchanged.** The stow search was re-run with the new caps and returned the same pose. `ARM_STOW_DEG`:
   old `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`, new `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`.
 - **The BOM's servo counts.** The arm's servos are bought as 12 V parts, not as a kit. STS3215: 17 (12 in the legs;
   5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper). STS3250: 7 (6 in the legs;
-  1 in the arm: shoulder_lift). The *so101* row is now the arm's printed links only, its mass the links' official
-  inertials with the STS3250's extra added. The CAD places only the pan servo; `cad.build.arm_servo_parts()` counts
-  the other five.
-- **Not verified:** the STS3250's housing, horn and rear shaft are taken equal to the STS3215's, so caliper them
-  before printing the motor holder and upper arm. `FIT_CRUSH` depends on the printer. The slip row's friction and
-  clamp force are estimates.
+  1 in the arm: shoulder_lift). The *so101* row is the arm's printed links. Its 505 g is the links with their six
+  servos (the official inertials, with the STS3250's extra 19.5 g), so it says not to add the servo rows' mass to it
+  (from the final review: a reader adding up the BOM would count about 350 g twice). The CAD places only the pan
+  servo; `cad.build.arm_servo_parts()` counts the other five.
+- **Not verified:**
+  - the STS3250's housing, horn and rear shaft are taken equal to the STS3215's, so caliper them before printing the
+    motor holder and upper arm;
+  - `FIT_CRUSH` depends on the printer;
+  - the slip row's friction and clamp force are estimates;
+  - **the ribs hold the pitch one way only.** The collar's ribs bear on the servo's near end at the top, and the
+    tower's on its rear at the bottom, so they hold a top-forward pitch. A top-backward pitch unloads both, and that
+    moment goes to the two far-end self-tappers again. The ribs' own preload is a top-backward couple those screws
+    carry too. Every static moment tips it forward today (+0.51 to +0.72 N·m at the picks without the item, +0.04 at
+    the stow), so it holds, but a reversal while walking stowed could still clunk. *Option:* ribs on the collar's
+    far-end wall too, for an opposed pair at the top. No geometry change on this branch (the controller's ruling).
+- **This branch's results,** after the final review's fixes: `python -m cad.build` passes all 132 hard checks and 30
+  of 33 reported rows. The three that read FAIL are the known ones: the battery's travel, ground clearance at the low
+  stance, and the pan plug estimate. `python -m pytest tests`: 766 passed, 3 skipped.

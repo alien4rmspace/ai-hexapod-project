@@ -2,8 +2,9 @@
 
 A MuJoCo model of the hexapod (18 leg servos: STS3215 on coxa and tibia, STS3250 on
 femur) with tripod, ripple and wave gaits, keyboard driving, and a live readout of
-each servo's load against its sustained limit. It carries a LeRobot SO-101 arm (six
-more STS3215s) stowed on its top plate, and the arm can pick an item off the ground.
+each servo's load against its sustained limit. It carries a LeRobot SO-101 arm (five
+more STS3215s and an STS3250 on its shoulder lift) stowed on its top plate, and the arm
+can pick an item off the ground.
 
 ## Install
 
@@ -99,8 +100,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (5.09 kg
-from the CAD with the arm, 4.52 kg without, so `--payload 1.0` makes a 6.09 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (5.11 kg
+from the CAD with the arm, 4.52 kg without, so `--payload 1.0` makes a 6.11 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the lidar's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
@@ -141,8 +142,8 @@ in either; the model, kinematics and gaits all follow.
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
 and bought parts (4.52 kg without the arm). The arm adds its printed base, from the
-same file, and the SO-101's links, from its official model (596 g in all). After
-changing `cad/params.py`, rebuild it with
+same file, and the SO-101's links, from its official model with the STS3250's extra
+19.5 g on the shoulder (596 g in all). After changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
 date. The CAD, its build and its checks are described in [cad/README.md](cad/README.md).
 
@@ -160,8 +161,8 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Servos.** Each servo's drive (P term plus a D term, `servo_damping_ratio`) is
   capped at stall: 4.90 N·m for the STS3250, 2.94 N·m for the STS3215. On top of that
   is the motor's back-EMF damping (stall ÷ no-load speed). The servo slows under
-  load, reaching zero torque at its datasheet top speed. The arm's six use the legs'
-  12 V STS3215 model.
+  load, reaching zero torque at its datasheet top speed. The arm's shoulder lift is
+  an STS3250; its other five use the legs' 12 V STS3215 model.
 - **Load readout.** This is the servo's total motor torque, which tracks current and
   therefore heating. The readout is the RMS (root-mean-square) over a 1 s time
   constant, because heating goes with torque squared: a leg that swings between
