@@ -77,7 +77,7 @@ from cad import params as P
 from cad.stances import STANCES
 from hexapod import arm as harm
 from hexapod.cad_props import Inertial
-from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, leg_mounts
+from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, arm_servo, leg_mounts
 
 URDF_DIR = Path(__file__).parent / "urdf"
 URDF_NAME, MJCF_NAME = "hexapod.urdf", "hexapod_cad.xml"
@@ -370,13 +370,13 @@ def _arm(robot: ET.Element, cfg: RobotConfig, meshes: bool) -> None:
     visuals are its official meshes (meshes/<name>.stl, in m) with meshes, else its collision boxes."""
     mount = harm.mount_transform()[:3, 3]
     limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))
-    servo = cfg.arm_servo
     for link in arm_links():
         on_base = arm_body(link.parent) == "base_link"
         el = _joint(robot, f"arm_{link.joint}", "revolute", arm_body(link.parent), arm_body(link.name),
                     np.add(link.pos, mount) if on_base else link.pos, quat_rpy(link.quat))
         ET.SubElement(el, "axis", xyz=_v(*link.axis))
         lo, hi = limits[link.joint]
+        servo = arm_servo(link.joint)
         ET.SubElement(el, "limit", lower=_v(lo), upper=_v(hi), effort=_v(servo.stall_torque),
                       velocity=_v(servo.no_load_speed))
         el = ET.SubElement(robot, "link", name=arm_body(link.name))

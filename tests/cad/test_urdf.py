@@ -18,7 +18,7 @@ from cad.stances import STANCES  # noqa: E402
 from cad.urdf import COLLISION_TOL, VISUAL_TOL, write_mjcf, write_urdf  # noqa: E402
 from hexapod import arm as harm  # noqa: E402
 from hexapod.cad_props import Inertial  # noqa: E402
-from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, leg_mounts  # noqa: E402
+from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, arm_servo, leg_mounts  # noqa: E402
 from hexapod.kinematics import leg_fk, leg_to_body  # noqa: E402
 from hexapod.model_builder import load_model  # noqa: E402
 
@@ -151,8 +151,8 @@ def test_effort_and_velocity(urdf_path, model):
             assert float(lim.get("velocity")) == pytest.approx(servo.no_load_speed)
             assert model.jnt_actfrcrange[model.joint(f"{n}_{j}").id] == pytest.approx(
                 [-servo.stall_torque, servo.stall_torque])
-    servo = CFG.arm_servo                                            # spec D3: the legs' STS3215 model
-    for j in harm.ARM_JOINTS:
+    for j in harm.ARM_JOINTS:                                        # spec S1: a servo per joint
+        servo = arm_servo(j)
         lim = joints[f"arm_{j}"].find("limit")
         assert joints[f"arm_{j}"].get("type") == "revolute"
         assert float(lim.get("effort")) == pytest.approx(servo.stall_torque)

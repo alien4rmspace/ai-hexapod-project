@@ -34,6 +34,21 @@ class ServoSpec:
 STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, P.STS3215_MASS_G / 1000)
 # STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g.
 STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.50, P.STS3250_MASS_G / 1000)
+SERVO_SPECS = {"sts3215": STS3215, "sts3250": STS3250}  # by cad.params.VENDOR key
+
+
+def arm_servos() -> tuple[ServoSpec, ...]:
+    """The arm's servo per joint, in so101.joint_names() order (spec S1): the shoulder lift is P.ARM_LIFT_SERVO, the
+    other five the official model's STS3215."""
+    return tuple(SERVO_SPECS[P.ARM_LIFT_SERVO] if joint == "shoulder_lift" else STS3215 for joint in so101.joint_names())
+
+
+def arm_servo(joint: str) -> ServoSpec:
+    """The servo of one arm joint, by its official name (shoulder_lift, not arm_shoulder_lift)."""
+    names = so101.joint_names()
+    if joint not in names:
+        raise ValueError(f"no arm joint {joint!r}; the arm's joints are {names}")
+    return arm_servos()[names.index(joint)]
 
 
 @dataclass(frozen=True)
@@ -78,7 +93,6 @@ class RobotConfig:
     # The SO-101 arm (spec D7, D8): on its base on the arm pad, stowed; False gives the bare robot. Its mass is the
     # CAD's arm base (ARM_BASE_EST_G in estimate mode) plus the official model's links.
     arm: bool = True
-    arm_servo: ServoSpec = STS3215  # all six arm joints
     # An item for the arm to pick: a free box (ARM_ITEM_SIZE) resting on the ground with its centre at this (x, y) in
     # metres, world frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
     arm_item: tuple[float, float] | None = None

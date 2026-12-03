@@ -7,7 +7,7 @@ they give the DC-motor torque-speed line: full stall torque at rest, zero
 torque at the datasheet no-load speed.
 
 The arm (cfg.arm, spec D9): the SO-101's base fixed on the torso at the mount, then the official chain from cad.so101
-(links, joints, inertials, the gripperframe site), its joints on the same servo model (cfg.arm_servo). Its actuators
+(links, joints, inertials, the gripperframe site), its joints on the same servo model (arm_servo, one per joint). Its actuators
 and sensors follow the legs' (actuators 18-23). Its collision shapes are the ARM_COLLISION primitives, and the official
 meshes are its visuals when they're present. cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the
 start, that Simulation.set_grasp turns on.
@@ -27,7 +27,7 @@ from cad import params as P
 from cad import so101
 
 from . import arm as harm
-from .config import JOINT_NAMES, GaitParams, RobotConfig, ServoSpec, leg_mounts
+from .config import JOINT_NAMES, GaitParams, RobotConfig, ServoSpec, arm_servo, leg_mounts
 from .kinematics import leg_ik
 
 TERRAINS = ("flat", "bumpy")
@@ -232,13 +232,13 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
 
     meshes = so101.assets_present()
     limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))  # the pan clipped to ARM_PAN_RANGE_DEG
-    servo = cfg.arm_servo
     bodies = {"arm_base": base}
     for link in _arm_links():
         body = bodies[f"arm_{link.name}"] = ET.SubElement(bodies[f"arm_{link.parent}"], "body",
                                                           name=f"arm_{link.name}", pos=_fmt(*link.pos),
                                                           quat=_fmt(*link.quat))
         lo, hi = limits[link.joint]
+        servo = arm_servo(link.joint)
         ET.SubElement(body, "joint", name=f"arm_{link.joint}", axis=_fmt(*link.axis), range=_fmt(lo, hi),
                       damping=_fmt(servo.stall_torque / servo.no_load_speed), armature=_fmt(cfg.servo_armature))
         _inertial(body, link.inertial)
@@ -364,7 +364,7 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
             _add_servo(actuator, sensor, f"{mount.name}_{jname}", servo, math.radians(lo), math.radians(hi), cfg)
     if cfg.arm:
         for name, (lo, hi) in zip(harm.ACTUATORS, harm.joint_limits()):
-            _add_servo(actuator, sensor, name, cfg.arm_servo, lo, hi, cfg)
+            _add_servo(actuator, sensor, name, arm_servo(name.removeprefix("arm_")), lo, hi, cfg)
 
     # Standing on the neutral stance, the arm stowed, the item resting where it was put, unturned.
     pose = stand_pose(cfg, gait_params)

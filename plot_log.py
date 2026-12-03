@@ -1,7 +1,7 @@
 """Plot servo load from a run log: % of stall per servo over time (1 s RMS), with sustained limits.
 
-One panel per leg joint (coxa, femur, tibia; the six legs in each), and one for the arm's six joints when the log has
-them.
+One panel per leg joint (coxa, femur, tibia; the six legs in each), and one for each servo type among the arm's six joints
+(the STS3215s, the STS3250) when the log has them.
 
 Example:
     python plot_log.py logs/run_20261124_153000.csv
@@ -18,7 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig  # noqa: E402
+from hexapod.config import JOINT_NAMES, LEG_NAMES, RobotConfig, arm_servo  # noqa: E402
 
 RMS_WINDOW_S = 1.0  # same span as the live readout's time constant
 
@@ -52,8 +52,10 @@ def main() -> None:
     panels = [(servo, jname, [(f"{leg}_{jname}", leg) for leg in LEG_NAMES])
               for jname, servo in zip(JOINT_NAMES, cfg.servos())]
     arm = [c.removesuffix("_torque") for c in rows[0] if c.startswith("arm_") and c.endswith("_torque")]
-    if arm:
-        panels.append((cfg.arm_servo, "arm", [(name, name.removeprefix("arm_")) for name in arm]))
+    by_servo = {}  # the arm's actuators per distinct servo spec, in first-seen order (spec S1)
+    for name in arm:
+        by_servo.setdefault(arm_servo(name.removeprefix("arm_")), []).append((name, name.removeprefix("arm_")))
+    panels += [(servo, "arm", actuators) for servo, actuators in by_servo.items()]
 
     fig, axes = plt.subplots(len(panels), 1, figsize=(11, 3 * len(panels)), sharex=True)
     for ax, (servo, title, actuators) in zip(axes, panels):
@@ -68,8 +70,8 @@ def main() -> None:
         ax.set_ylim(0, max(limit * 1.4, ax.get_ylim()[1]))
         ax.grid(alpha=0.3)
     axes[0].legend(ncol=6, fontsize=8, loc="upper right")
-    if arm:
-        axes[-1].legend(ncol=6, fontsize=8, loc="upper right")
+    for ax in axes[len(JOINT_NAMES):]:
+        ax.legend(ncol=6, fontsize=8, loc="upper right")
     axes[-1].set_xlabel("time (s)")
     fig.suptitle(f"Servo load — {args.csv.name} — gait: {', '.join(gaits)}")
     fig.tight_layout()

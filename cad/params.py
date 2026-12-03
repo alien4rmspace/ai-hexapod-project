@@ -432,6 +432,8 @@ ARM_PICK_TOOL_Z = 20.0     # mm: the height above the ground of the held item's 
                            # where the reach check (grasp_ik) and the pick hold it
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
+ARM_LIFT_SERVO = "sts3250"  # the arm's shoulder-lift servo (a VENDOR key; spec S1 of the 2026-12-02 grip and STS3250
+                           # design, from the user's parts sheet); the other five are the official model's STS3215
 ARM_ITEM_MASS_G = 150.0    # g: the item held at the tool point (a drink bottle, a few cans)
 ARM_ITEM_SIZE = (60.0, 40.0, 40.0)  # mm: the item, a free box on the ground
 ARM_PICK_MARGIN = 50.0     # mm: while picking, the CoM projects at least this far inside the six-foot support polygon

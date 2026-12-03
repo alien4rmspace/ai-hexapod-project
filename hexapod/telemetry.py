@@ -10,13 +10,13 @@ from typing import Sequence
 import mujoco
 import numpy as np
 
-from .config import JOINT_NAMES, RobotConfig, ServoSpec
+from .config import JOINT_NAMES, RobotConfig, ServoSpec, arm_servo
 
 
 def servo_for(actuator: str, cfg: RobotConfig) -> ServoSpec:
     """The servo behind an actuator, by name: <leg>_coxa, _femur and _tibia the legs' three, arm_<joint> the arm's."""
     if actuator.startswith("arm_"):
-        return cfg.arm_servo
+        return arm_servo(actuator.removeprefix("arm_"))
     joint = actuator.rsplit("_", 1)[-1]
     if joint not in JOINT_NAMES:
         raise ValueError(f"no servo for the actuator {actuator!r}")
