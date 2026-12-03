@@ -1,5 +1,6 @@
 import dataclasses
 import math
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -15,6 +16,12 @@ def test_servo_assignment():
     assert (coxa.name, femur.name, tibia.name) == ("STS3215", "STS3250", "STS3215")
     assert femur.stall_torque == 4.90 and tibia.stall_torque == 2.94
     assert femur.sustained_fraction == 0.50 and tibia.sustained_fraction == 0.33
+
+
+def test_servo_rotor_inertia_is_the_so101_models():
+    """The reflected rotor inertia (armature) is the SO-101 MJCF's STS3215 value: its sts3215 default class."""
+    sts3215 = next(d for d in ET.parse(so101.XML_PATH).iter("default") if d.get("class") == "sts3215")
+    assert RobotConfig().servo_armature == pytest.approx(float(sts3215.find("joint").get("armature")))
 
 
 def test_mass_budget_adds_up():
