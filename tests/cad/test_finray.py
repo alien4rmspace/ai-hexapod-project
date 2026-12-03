@@ -260,10 +260,17 @@ def test_tool_point_on_the_fixed_finger_box():
     box = _quat_matrix(quat)
     near = np.abs(box.T @ site)                            # [box axis, site axis]
     i, j = int(np.argmax(near[:, 1])), int(np.argmax(near[:, 2]))
-    assert i != j
+    assert i != j, ('P.ARM_COLLISION["gripper"][2] is off: no box axis lies along the site\'s y (the thickness) and '
+                    "another along its z (the face): rerun finray_fit.fit_collision()")
     tool = box.T @ (np.array(P.FINRAY_TOOL_POS) - centre)  # in the box's frame
-    assert tool[j] * np.sign(box[:, j] @ site[:, 2]) == approx(half[j], abs=0.15)
-    assert tool[i] == approx(0.0, abs=0.15)
+    which = (f'P.FINRAY_TOOL_POS {P.FINRAY_TOOL_POS} or P.ARM_COLLISION["gripper"][2] is off. If '
+             "test_collision_fit_is_params fails, the box is: rerun finray_fit.fit_collision(), then tool_pos_mm. "
+             "Otherwise the tool point is: test_tool_point_is_measured re-measures it")
+    face = tool[j] * np.sign(box[:, j] @ site[:, 2])
+    assert face == approx(half[j], abs=0.15), (
+        f"the tool point stands {face - half[j]:+.2f} mm off the box's inner face. {which}")
+    assert tool[i] == approx(0.0, abs=0.15), (
+        f"the tool point stands {tool[i]:+.2f} mm off the box's mid-thickness. {which}")
 
 
 @needs_finray
@@ -272,7 +279,11 @@ def test_tips_clear_the_ground():
     both fingers' plates and their two finger boxes in P.ARM_COLLISION (the sim's contact shapes, whose lowest corner
     sits about 0.3 mm below the plates'), the gripper at the poses' 0."""
     from cad import finray_fit
-    assert finray_fit.tip_clearance_mm() == approx(P.ARM_TIP_CLEAR, abs=0.1)
+    c = finray_fit.tip_clearance_mm()
+    assert c == approx(P.ARM_TIP_CLEAR, abs=0.1), (
+        f"P.FINRAY_GRIP_DEPTH ({P.FINRAY_GRIP_DEPTH}) / P.FINRAY_TOOL_POS are stale: clearance {c:.3f} mm, want "
+        f"P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) to 0.1; rerun the Newton steps in FINRAY_GRIP_DEPTH's comment, then "
+        f"tool_pos_mm")
 
 
 CREST_FACE_MM = 1.0        # spec F6: each finger box's inner face lies within this of its blades' ridge crests

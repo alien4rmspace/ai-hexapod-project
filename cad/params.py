@@ -449,8 +449,8 @@ ARM_TIP_CLEAR = 5.0        # mm: the lower fingertip above the ground at a pick,
                            # 1.4 mm below WALK_HEIGHT, the arm about 1.6 mm), with about 2 mm of clear air. The arm's
                            # sag grows with reach, to about 4.9 mm at x 340, so at the far rows (x 320, 340) the loaded
                            # arm still grazes the floor (its moving finger box, up to about 0.14 mm); the holding test
-                           # leaves the gripper links' contacts out. Spec F4 set 3 mm, the controller's own call;
-                           # raising it tightens that rule and relaxes nothing protected
+                           # leaves the gripper links' contacts out. Spec F4 set 3 mm; the 5 mm is the controller's
+                           # own call (ruling R19), and raising it tightens that rule and relaxes nothing protected
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
 ARM_LIFT_SERVO = "sts3250"  # the arm's shoulder-lift servo (a VENDOR key; spec S1 of the 2026-12-02 grip and STS3250
