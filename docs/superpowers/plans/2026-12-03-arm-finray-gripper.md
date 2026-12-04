@@ -594,6 +594,13 @@ git commit -m "feat(arm): read the Fin-Ray gripper's 3MF and write its STLs"
 
 ### Task 8: Re-run the stow and the pick (spec F9)
 
+> **Amended 2026-12-04.** The stow-fold plan (`docs/superpowers/plans/2026-12-04-arm-stow-fold.md`) runs before this
+> task.
+> - It replaces Step 2: the stow is already set. If a stow row fails here, stop and report; don't re-run
+>   `stow_search`.
+> - The lidar-shadow rows are retired (D4).
+> - The pick starts and ends at the fold, elbow-first.
+
 **Files:**
 - Modify: `cad/params.py` (`ARM_STOW_DEG`, if `stow_search` gives a new pose)
 - Modify: `cad/checks.py` and `cad/arm.py`: the rows' and docstrings' jaw wording (the Fin-Ray parts

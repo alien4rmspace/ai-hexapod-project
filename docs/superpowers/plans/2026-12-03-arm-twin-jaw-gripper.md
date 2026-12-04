@@ -42,7 +42,9 @@ pick rules this plan re-applies). Read both.
 1. This plan (G1–G13), after Fin-Ray Task 7.
 2. The camera plan (`docs/superpowers/plans/2026-12-03-arm-wrist-camera.md`, C0–C10). It adds the camera's two M3
    bosses to `cad/parts/gripper_palm.py`, which this plan builds without them.
-3. Fin-Ray Tasks 8, 9 and 10 (`docs/superpowers/plans/2026-12-03-arm-finray-gripper.md`).
+3. The stow-fold plan (`docs/superpowers/plans/2026-12-04-arm-stow-fold.md`, S0–S8, added 2026-12-04). It sets
+   the stow and retires the lidar shadows. Below, Task 8's stow search and "both lidar shadows" are now that plan's.
+4. Fin-Ray Tasks 8, 9 and 10 (`docs/superpowers/plans/2026-12-03-arm-finray-gripper.md`).
 
 **What Fin-Ray Tasks 8–10 must also do for this gripper.** These are additions; don't rewrite those tasks.
 - **Task 8:**

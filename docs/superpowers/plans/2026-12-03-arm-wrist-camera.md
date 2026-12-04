@@ -26,8 +26,14 @@ and make the look-ahead view (C4) a stow rule, so that Fin-Ray Task 8's stow sea
 `docs/superpowers/specs/2026-12-03-arm-twin-jaw-gripper-design.md`, section "The wrist camera". Where they differ, the
 twin-jaw section wins. Read both, plus `docs/superpowers/specs/2026-12-02-arm-finray-gripper-design.md` F5, F6 and F8.
 
-**Order of work on `arm-finray`:** the twin-jaw plan's tasks (G1…), then these tasks (C0–C10), then Fin-Ray Tasks 8, 9
-and 10 (`docs/superpowers/plans/2026-12-03-arm-finray-gripper.md`).
+**Order of work on `arm-finray`:**
+1. The twin-jaw plan's tasks (G1…).
+2. These tasks (C0–C10).
+3. The stow-fold plan (`docs/superpowers/plans/2026-12-04-arm-stow-fold.md`, S0–S8, added 2026-12-04).
+4. Fin-Ray Tasks 8, 9 and 10 (`docs/superpowers/plans/2026-12-03-arm-finray-gripper.md`).
+
+The stow-fold plan takes over Task 8's stow work below: the stow search, D5's |y| band and the stow failures this plan
+leaves. The lidar shadows are retired.
 
 **What Fin-Ray Tasks 8–10 must also do.** These are additions; don't rewrite those tasks.
 

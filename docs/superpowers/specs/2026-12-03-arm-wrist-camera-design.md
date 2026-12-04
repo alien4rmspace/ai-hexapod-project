@@ -3,6 +3,9 @@
 Status: approved by the user (2026-12-03); builder check done, its questions answered below.
 Changed by: `2026-12-03-arm-twin-jaw-gripper-design.md`, its section "The wrist camera": both jaws now move,
 the gripper body is our part (the palm), and the bracket bolts to the palm. Where the two differ, that section wins.
+Amended by `2026-12-04-arm-stow-fold-design.md`:
+- C4's ranking: the camera's pitch nearest 15° down, then the CoM. There is no lidar shadow.
+- C6's remedies: the arm folds onto a rest pad, and the gripper gets lighter later.
 Builds on: `2026-12-02-arm-finray-gripper-design.md` (the Fin-Ray gripper, branch `arm-finray`). That spec also
 lists "the arm camera" as a non-goal; this spec takes it on.
 
