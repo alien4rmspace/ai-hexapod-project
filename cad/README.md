@@ -415,7 +415,7 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
   switch on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
-  the 60 mm first asked for. It is enough for the SO-101: with the arm stowed, the battery at x −63.8 mm, inside the
+  the 60 mm first asked for. It is enough for the SO-101: with the arm stowed, the battery at x −69.3 mm, inside the
   rail's −86 to −52, would centre the CoM (the "CoM: arm_battery_rearmost" row).
 
 ## Joint ranges
@@ -484,8 +484,8 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   - Its foremost point is at x 157.5 mm, behind the front feet at 232.9, and it stays within |y| ≤ 35.5 mm (60
     allowed).
   - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
-  - The robot's CoM with it is at (2.12, 0.33, 46.62) mm at the walk stance, and the tripod's stability margin is
-    120.0 mm (113.0 without the arm).
+  - The robot's CoM with it is at (2.43, 0.33, 46.41) mm at the walk stance, and the tripod's stability margin is
+    119.7 mm (113.3 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
     touches nothing.
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
@@ -540,9 +540,10 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   `ASA_STRENGTH_MPA` 30. The structure is 412.7 g in ASA against the goal of at most 346.5 g (15 % under the PETG
   baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 412.7 g and the 29.09 N*m/deg need the
   STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads are trimmed to it
-  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 410.3 g and 29.06. Without the arm's STEPs the arm pad isn't measured, and its row reads "skipped"
-  and is reported. Twist and mass could not both be met, and the user chose twist over mass on 2026-12-04: keep twist
-  at 3 x or more, trim walls for weight, and print the body in Polymaker ASA.
+  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 410.3 g and 29.06. Without the arm's STEPs the arm pad
+  isn't measured, and its row reads "skipped" and is reported. Twist and mass could not both be met, and the user
+  chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
+  Polymaker ASA.
 - **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
   housings' give. The servo housings are rigid.
 - **Model limits** (BR17, BR28 and the other BR numbers, here and in the code, are the closed-box body's rulings:
@@ -628,7 +629,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
   they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (5114.4 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (5105.5 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 
