@@ -54,7 +54,7 @@ def test_feet_on_ground_at_each_stance():
 # --- the assembly ---
 
 def test_robot_parts_and_labels():
-    """The body's solids as body_solids gives them and the arm's base (arm_base_parts), then each leg's six as
+    """The body's solids as body_solids gives them and the arm's base (arm_base_parts), then each leg's seven as
     "{LEG}_{part}" on the sim's links, then the SO-101's turning links at the stow (with its STEPs: arm_parts);
     labels unique and usable as STEP names; kinds as body_solids'."""
     parts = assembly.robot()
@@ -75,7 +75,7 @@ def test_robot_parts_and_labels():
             assert [p.label for p in got] == [f"{n}_{label}" for label, _ in items]
             for p, (label, _) in zip(got, items):
                 assert p.kind == (f"printed:{label}" if label in PART_COUNTS else f"vendor:{label}")
-    assert len(parts) == len(torso) + len(LEG_NAMES) * 6
+    assert len(parts) == len(torso) + len(LEG_NAMES) * 7                  # the tibia link: yoke, shank and foot cap
 
 
 def test_arm_parts_at_the_stow():

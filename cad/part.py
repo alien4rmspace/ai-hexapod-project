@@ -26,6 +26,7 @@ class BuiltPart:
     screws: list[int]               # M3 lengths, one per screw this part's joints use
     nuts: int
     nut_pockets: list[Location]     # origin at the opening, +z into the pocket
+    washers: int = 0                # M3 washers (ISO 7089) under its screws' heads
 
 
 def effective_density(part: BuiltPart) -> float:

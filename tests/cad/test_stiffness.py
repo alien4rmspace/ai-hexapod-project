@@ -9,6 +9,8 @@ from build123d import Align, Box, Cylinder, Location, Plane, Vector
 from cad import checks, loads, mass_report, stiffness, torsion
 from cad import params as P
 from cad.parts import femur as femur_mod
+from cad.parts import tibia as tibia_mod
+from cad.parts import tibia_shank
 from cad.stances import STANCES
 from cad.stiffness import (beam_deflection, beam_stations, foot_deflection_mm, section_properties,
                            section_second_moment, tripod_forces)
@@ -106,17 +108,30 @@ def test_stations_take_their_weakest_sample():
 
 # --- the leg as two beams ---
 
+def _cut_spans():
+    """The spans each link is cut over: the femur from its axis to the knee; the tibia from the knee to the shank's top
+    block's end and from its foot block's top to the foot centre (its lattice between is rows of formulas)."""
+    lattice = (P.TIBIA_JOINT_S + P.SHANK_TOP_BLOCK, tibia_shank.foot_block_top_s())
+    return {"femur": [(0.0, P.FEMUR_LEN)], "tibia": [(0.0, lattice[0]), (lattice[1], P.TIBIA_LEN - P.FOOT_R)]}
+
+
 def test_link_stations_cover_the_links():
-    """The femur from its axis to the knee, the tibia from the knee to the foot centre, at most STATION_STEP apart."""
-    for link, length in (("femur", P.FEMUR_LEN), ("tibia", P.TIBIA_LEN - P.FOOT_R)):
+    """Each cut span in stations at most STATION_STEP apart, sampled at most SAMPLE_STEP apart; the tables cover each
+    link whole, from its start to its end, the tibia's lattice rows filling the gap between its spans."""
+    for link, spans in _cut_spans().items():
         beam = stiffness.link_beams()[link]
-        assert sum(st.ds for st in beam) == pytest.approx(length)
         assert all(st.ds <= stiffness.STATION_STEP + 1e-9 and st.i > 0 for st in beam)
-        assert beam[0].s == pytest.approx(beam[0].ds / 2) and beam[-1].s == pytest.approx(length - beam[-1].ds / 2)
-        s = [x.s for st in beam for x in st.samples]                 # R42: the sections, in order along the link
-        assert s[0] <= stiffness.SAMPLE_STEP / 2 + 0.01 and s[-1] >= length - stiffness.SAMPLE_STEP / 2 - 0.01
-        assert max(b - a for a, b in zip(s, s[1:])) <= stiffness.SAMPLE_STEP + 0.02   # nudged off faces by 0.01
+        for a, b in spans:
+            span = [st for st in beam if a <= st.s <= b]
+            assert sum(st.ds for st in span) == pytest.approx(b - a)
+            assert span[0].s == pytest.approx(a + span[0].ds / 2) and span[-1].s == pytest.approx(b - span[-1].ds / 2)
+            s = [x.s for st in span for x in st.samples]             # R42: the sections, in order along the link
+            assert s[0] <= a + stiffness.SAMPLE_STEP / 2 + 0.01 and s[-1] >= b - stiffness.SAMPLE_STEP / 2 - 0.01
+            assert max(q - p for p, q in zip(s, s[1:])) <= stiffness.SAMPLE_STEP + 0.02   # nudged off faces by 0.01
         assert all(abs(x.s - st.s) <= st.ds / 2 + 0.01 for st in beam for x in st.samples)
+        rows = stiffness.link_tables()[link]
+        assert sum(r.ds for r in rows) == pytest.approx(spans[-1][1])
+        assert all(q.s - q.ds / 2 == pytest.approx(p.s + p.ds / 2) for p, q in zip(rows, rows[1:]))
 
 
 def test_femur_neck_is_found():
@@ -161,7 +176,8 @@ def test_deflection_is_the_sum_over_the_links():
             shear = sum(f * t[0] ** 2 * r.ds / r.ga for t, r in zip(e, rows) if r.ga is not None)
             assert c[link] * f == pytest.approx(bending + shear)
             weakest = beam_deflection(stiffness.link_beams()[link], lambda s: stiffness.lever(stance, link, s), f)
-            assert bending <= weakest
+            cut = sum(f * x * x * r.ds / (P.PETG_E * r.i_in) for x, r in zip(d, rows) if r.source != "lattice")
+            assert cut <= weakest                                   # the cut rows: the tibia's lattice has no samples
         assert foot_deflection_mm(stance) == pytest.approx(f * sum(c.values()))
         assert stiffness.deflection_mm(stance, f) == pytest.approx(foot_deflection_mm(stance))
 
@@ -235,10 +251,12 @@ def test_stiffness_rows_in_run_all():
     assert f"{stiffness.governing_force().newtons:.1f} N" in hard.value and "not FEA" in hard.value
     reported = ["stiffness: under the brief's force", "stiffness: static foot forces", "stiffness: weakest sections",
                 "stiffness: peak bending stress", "stiffness: LC2 sideways foot deflection"]
-    strength = ["strength: LC2 fatigue", "strength: LC3 stall envelope"]
+    strength = ["strength: LC2 fatigue", "strength: LC3 stall envelope", "strength: lattice buckling (LC3 x 1.5)",
+                "strength: shank joint (LC3)"]
     assert sorted(by) == sorted(reported + strength + [hard.name])
     assert not any(by[n].hard for n in reported) and all(by[n].hard for n in strength)
-    assert (checks.LC2_SIDEWAYS_ROW, checks.LC2_STRENGTH_ROW, checks.LC3_STRENGTH_ROW) == (reported[-1], *strength)
+    assert (checks.LC2_SIDEWAYS_ROW, checks.LC2_STRENGTH_ROW, checks.LC3_STRENGTH_ROW, checks.BUCKLING_ROW,
+            checks.JOINT_ROW) == (reported[-1], *strength)
     brief = by["stiffness: under the brief's force"]
     assert "33.0 N" in brief.value and brief.ok
     for stance in ("walk", "low"):
@@ -342,10 +360,13 @@ def test_femur_couples_override_their_spans():
 
 
 def test_rows_carry_the_layer_direction():
-    """The tibia's rows whose stress sample sits in its cheeks (s < TIBIA_KNEE_R) bend across the layers (review I2)."""
+    """The tibia's rows whose stress sample sits in its cheeks (s < TIBIA_KNEE_R) bend across the layers (review I2);
+    the shank's lattice rows, which have no sample, along them."""
     t = stiffness.link_tables()
     assert all(r.along for r in t["femur"])
-    assert all(r.along == (r.s_stress >= P.TIBIA_KNEE_R) for r in t["tibia"])
+    assert all(r.along == (stiffness._stress_s(r) >= P.TIBIA_KNEE_R) for r in t["tibia"])
+    lattice = [r for r in t["tibia"] if r.source == "lattice"]
+    assert lattice and all(r.along and r.s_stress is None and r.z_in is None for r in lattice)
 
 
 def test_a_station_straddling_the_cheeks_end_goes_by_its_stress_sample():
@@ -381,7 +402,8 @@ def test_rows_bend_as_their_samples_in_series_and_stress_at_the_weakest():
     """Task 3's ruling: a cut row's i_in and i_lat are its station's samples in series, 1/i = sum(ds_k / i_k) / ds; its
     c's and section moduli z = i / c are its weakest sample's (the smallest in-plane I)."""
     for link, beam in stiffness.link_beams().items():
-        for r, st in zip(stiffness.link_tables()[link], beam, strict=True):
+        cut = [r for r in stiffness.link_tables()[link] if r.source != "lattice"]
+        for r, st in zip(cut, beam, strict=True):
             n, w = len(st.samples), st.weakest
             assert r.i_in == pytest.approx(n / sum(1 / x.i for x in st.samples)) and r.i_in >= w.i
             assert r.i_lat == pytest.approx(n / sum(1 / x.i_lat for x in st.samples))
@@ -459,16 +481,34 @@ def test_section_loads_are_the_moment_about_the_section():
 
 @pytest.mark.parametrize("stance", ["walk", "low"])
 def test_link_points_follow_the_links(stance):
-    """The femur's sections lie on the hip-knee line and the tibia's on the knee-contact line (straight today), each
-    at today's lever from the foot; the tangents are unit and point along the link."""
+    """The femur's sections lie on the hip-knee line, at today's lever from the foot; the tibia's on its bowed axis
+    (tibia.axis_point), from the knee to the foot centre; the tangents are unit and point along the link."""
     lp = loads.leg_plane(stance)
-    for link, start, end, length in (("femur", lp.hip, lp.knee, P.FEMUR_LEN),
-                                     ("tibia", lp.knee, lp.contact + [0.0, P.FOOT_R], P.TIBIA_LEN - P.FOOT_R)):
-        e = (end - start) / np.linalg.norm(end - start)
-        for s in (0.0, 0.4 * length, length):
-            p, t = stiffness.link_point(stance, link, s)
-            assert p == pytest.approx(start + s * e, abs=1e-6) and t == pytest.approx(e, abs=1e-9)
-            assert abs(lp.contact[0] - p[0]) == pytest.approx(stiffness.lever(stance, link, s), abs=1e-6)
+    start, end = lp.hip, lp.knee
+    e = (end - start) / np.linalg.norm(end - start)
+    for s in (0.0, 0.4 * P.FEMUR_LEN, P.FEMUR_LEN):
+        p, t = stiffness.link_point(stance, "femur", s)
+        assert p == pytest.approx(start + s * e, abs=1e-6) and t == pytest.approx(e, abs=1e-9)
+        assert abs(lp.contact[0] - p[0]) == pytest.approx(stiffness.lever(stance, "femur", s), abs=1e-6)
+    turn = math.atan2(*(lp.contact + [0.0, P.FOOT_R] - lp.knee)[::-1]) + math.pi / 2   # the tibia frame's -z
+    rot = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
+    for s in (0.0, 40.0, 91.0, 120.0, P.TIBIA_LEN - P.FOOT_R):
+        a, b = tibia_mod.axis_point(s), tibia_mod.axis_tangent(s)
+        p, t = stiffness.link_point(stance, "tibia", s)
+        assert p == pytest.approx(lp.knee + rot @ [a.X, a.Z], abs=1e-6) and t == pytest.approx(rot @ [b.X, b.Z])
+        assert abs(lp.contact[0] - p[0]) == pytest.approx(stiffness.lever(stance, "tibia", s), abs=1e-6)
+    assert stiffness.link_point(stance, "tibia", P.TIBIA_LEN - P.FOOT_R)[0] == pytest.approx(
+        lp.contact + [0.0, P.FOOT_R], abs=1e-6)
+
+
+def test_tibia_sections_are_square_to_its_bowed_axis():
+    """The carried defect (Task 6): the tibia's section planes, which the cuts, the Prandtl solves and link_point
+    take, sit on the bowed axis and square to it; at s 91, the bow's peak, 10.36 off the knee-foot chord."""
+    for s in (40.0, 91.0, 120.0):
+        plane = stiffness._section_plane("tibia", s)
+        assert tuple(plane.origin) == pytest.approx(tuple(tibia_mod.axis_point(s)))
+        assert tuple(plane.z_dir) == pytest.approx(tuple(tibia_mod.axis_tangent(s)))
+    assert stiffness._section_plane("tibia", 91.0).origin.X == pytest.approx(10.36, abs=0.01)
 
 
 def test_femur_couples_come_from_its_layout():

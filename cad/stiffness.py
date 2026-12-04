@@ -38,7 +38,10 @@ under that force, M = F x the sample's lever and c its section's farthest fibre,
 at its peak, against PETG_STRENGTH_MPA.
 
 The leg redesign's load cases (cad.loads: LC1 the governing force, LC2 with a sideways force, LC3 the stall envelope)
-take the leg in three directions (`evaluate`). Each link is a table of rows, one per station (`link_tables`). For the
+take the leg in three directions (`evaluate`). Each link is a table of rows, one per station (`link_tables`); the
+tibia's are cut from its yoke and shank fused (cad.parts.tibia.link_solid) square to its bowed axis, but for its
+shank's lattice, whose rows are formulas (cad.parts.tibia_shank.lattice_section; `lattice_member_forces` for its
+chords and diagonals). For the
 deflection, its samples in series: their second moments about the joint axis (in-plane bending) and about the
 in-plane axis square to it (sideways bending), and the torsion constants of Prandtl solves on their skins (cad.torsion)
 at most TORSION_STEP apart, except where the femur's plate couples carry its torsion
@@ -76,6 +79,7 @@ from cad import assembly, leg, loads, mass_report
 from cad import params as P
 from cad.parts import femur as femur_mod
 from cad.parts import tibia as tibia_mod
+from cad.parts import tibia_shank
 from cad.stances import STANCES
 
 STATION_STEP = 5.0     # mm, the brief's station spacing along a link (not a part dimension)
@@ -251,14 +255,14 @@ def _sample(solid: Shape, cut: Callable[[float], Plane], axis: Vector, s: float,
 
 def beam_stations(solid: Shape, plane: Plane, length: float, axis: Vector, skin_only: bool = True,
                   step: float = STATION_STEP, sample_step: float = SAMPLE_STEP,
-                  plane_at: Callable[[float], Plane] | None = None) -> tuple[Station, ...]:
-    """The solid as a beam along `plane`'s normal from its origin, `length` long: per station, its step's sections
-    (by the plane moved along its normal, or by plane_at(s) when given: a curved axis's planes; bending about `axis`)
-    at samples at most sample_step apart, one at the middle of each sub-step. The part faces a sample is nudged off
-    are those square to `plane`'s normal."""
+                  plane_at: Callable[[float], Plane] | None = None, start: float = 0.0) -> tuple[Station, ...]:
+    """The solid as a beam along `plane`'s normal from its origin, from `start` along it, `length` long: per station,
+    its step's sections (by the plane moved along its normal, or by plane_at(s) when given: a curved axis's planes;
+    bending about `axis`) at samples at most sample_step apart, one at the middle of each sub-step. The part faces a
+    sample is nudged off are those square to `plane`'s normal, where they lie along it."""
     faces, cut = _square_faces(solid, plane), plane_at or plane.offset
-    return tuple(Station(s, ds, tuple(_sample(solid, cut, axis, s - ds / 2 + u, skin_only, faces)
-                                      for u, _ in stations(ds, sample_step)))
+    return tuple(Station(start + s, ds, tuple(_sample(solid, cut, axis, start + s - ds / 2 + u, skin_only, faces)
+                                              for u, _ in stations(ds, sample_step)))
                  for s, ds in stations(length, step))
 
 
@@ -273,30 +277,50 @@ def beam_deflection(beam: Sequence[Station], lever: Callable[[float], float], fo
 def _beam_planes() -> dict[str, tuple[Plane, float]]:
     """Each link's beam in its link frame: the section plane at its start (normal along the beam), its length."""
     return {"femur": (Plane(origin=(0, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0)), P.FEMUR_LEN),
-            "tibia": (Plane(origin=(0, 0, 0), x_dir=(1, 0, 0), z_dir=(0, 0, -1)), P.TIBIA_LEN - P.FOOT_R)}
+            "tibia": (_section_plane("tibia", 0.0), P.TIBIA_LEN - P.FOOT_R)}
 
 
 def _section_plane(link: str, s: float) -> Plane:
-    """The link's section plane s along its beam, in its link frame."""
+    """The link's section plane s along its beam, in its link frame: the femur's moved along its straight axis, the
+    tibia's on its bowed axis (tibia.axis_point), square to it."""
+    if link == "tibia":
+        t = tibia_mod.axis_tangent(s)
+        return Plane(origin=tuple(tibia_mod.axis_point(s)), x_dir=(-t.Z, 0.0, t.X), z_dir=tuple(t))
     plane, _ = _beam_planes()[link]
     return plane.offset(s)
 
 
 def _link_solid(link: str) -> Shape:
-    """The link's printed part, in its link frame."""
-    return {"femur": femur_mod.build, "tibia": tibia_mod.build}[link]().solid
+    """The link's printed parts, in its link frame: the femur; the tibia's yoke and shank fused (tibia.link_solid)."""
+    return femur_mod.build().solid if link == "femur" else tibia_mod.link_solid()
+
+
+def _lattice_span() -> tuple[float, float]:
+    """s of the tibia shank's lattice, between its two solid blocks: its rows are tibia_shank.lattice_section's."""
+    return P.TIBIA_JOINT_S + P.SHANK_TOP_BLOCK, tibia_shank.foot_block_top_s()
+
+
+def _cut_spans(link: str) -> list[tuple[float, float]]:
+    """The spans of the link cut into sections: the femur whole; the tibia either side of its shank's lattice."""
+    _, length = _beam_planes()[link]
+    if link == "femur":
+        return [(0.0, length)]
+    a, b = _lattice_span()
+    return [(0.0, a), (b, length)]
 
 
 @functools.cache
 def _link_beams() -> tuple[tuple[str, tuple[Station, ...]], ...]:
     joint = Vector(0, 1, 0)                     # both pitch joints turn about the link frames' y
-    return tuple((link, beam_stations(_link_solid(link), plane, length, joint))
-                 for link, (plane, length) in _beam_planes().items())
+    return tuple((link, sum((beam_stations(_link_solid(link), plane, b - a, joint, start=a,
+                                           plane_at=functools.partial(_section_plane, link))
+                             for a, b in _cut_spans(link)), ()))
+                 for link, (plane, _) in _beam_planes().items())
 
 
 def link_beams() -> dict[str, tuple[Station, ...]]:
-    """The femur (from its axis to the knee) and the tibia (from the knee to the foot centre) as beams: their
-    printed parts' skins, bending about the joint axis."""
+    """The femur (from its axis to the knee) and the tibia (from the knee to the foot centre, less its shank's
+    lattice, which has no sections to cut) as beams: their printed parts' skins, bending about the joint axis."""
     return dict(_link_beams())
 
 
@@ -351,6 +375,18 @@ def _prandtl(link: str, s: float) -> tuple[float, float]:
     return torsion.prandtl(torsion.skin(r, _skin()), r.res)
 
 
+def _lattice_rows() -> list[Row]:
+    """The tibia shank's lattice as rows, a station at most STATION_STEP long each (tibia_shank.lattice_section: the
+    chords for bending, Bredt J with the faces' lattice-equivalent thickness, the side faces' GA for shear), along the
+    layers (it prints on its horn-side face, its axis on the bed)."""
+    a, b = _lattice_span()
+    out = []
+    for s, ds in stations(b - a):
+        x = tibia_shank.lattice_section(a + s)
+        out.append(Row(a + s, ds, x.i_in, x.i_lat, x.c_in, x.c_lat, x.j, x.tau, ga=x.ga, source="lattice"))
+    return out
+
+
 @functools.cache
 def _link_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
     out, couples = [], femur_mod.torsion_couples()
@@ -366,6 +402,8 @@ def _link_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
         if link == "femur":
             x0, x1, ga = femur_mod.web_ga()                      # the truss web carries the shear over its span
             rows = [_in_couple(r, couples)._replace(ga=ga if x0 <= r.s < x1 else None) for r in rows]
+        else:
+            rows = sorted(rows + _lattice_rows(), key=lambda r: r.s)
         out.append((link, tuple(rows)))
     return tuple(out)
 
@@ -378,8 +416,10 @@ def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
       web's shear stiffness ga;
     - for the stress, its weakest sample (the smallest in-plane I), at its own s (s_stress): its farthest fibres,
       section moduli and the peak shear of its own Prandtl solve (none inside a couple).
-    The tibia's rows whose stress sample is short of TIBIA_KNEE_R (in its cheeks) bend across the layers. housing:
-    count the knee servo's housing in the femur's torsion (not yet: the tables are the same either way)."""
+    The tibia's rows whose stress sample is short of TIBIA_KNEE_R (in its cheeks) bend across the layers. Between its
+    shank's two solid blocks the tibia's rows are its lattice's (`_lattice_rows`, source "lattice": no sections, so no
+    stress sample; the stress is the chords' M c / I and the diagonals' shear per N.mm). housing: count the knee
+    servo's housing in the femur's torsion (not yet: the tables are the same either way)."""
     return dict(_link_tables())
 
 
@@ -387,8 +427,7 @@ def lever(stance: str, link: str, s: float) -> float:
     """mm, the horizontal lever in the leg plane from the point s along the link's axis to the foot, the leg at the
     stance."""
     angles = STANCES[stance].sim_angles_deg()
-    plane, _ = _beam_planes()[link]
-    p = (leg.link_locations(angles)[link] * Location(tuple(plane.origin + plane.z_dir * s))).position
+    p = (leg.link_locations(angles)[link] * Location(tuple(_section_plane(link, s).origin))).position
     foot = leg.foot_centre(angles)
     return math.hypot(p.X - foot.X, p.Y - foot.Y)
 
@@ -624,3 +663,25 @@ def _case_results(housing: bool) -> tuple[CaseResult, ...]:
 def case_results(housing: bool = False) -> tuple[CaseResult, ...]:
     """Every load case (`cases`) evaluated, with or without the knee servo's housing in the femur's torsion."""
     return _case_results(bool(housing))
+
+
+class MemberForce(NamedTuple):
+    newtons: float
+    s: float             # mm along the tibia: the lattice row where it peaks
+
+
+def lattice_member_forces(case: loads.LoadCase) -> tuple[MemberForce, MemberForce]:
+    """(chord, diagonal): the largest member forces in the tibia shank's lattice under the case, over its rows
+    (tibia_shank.member_forces with the loads at the row's point on the bowed axis: m_in, m_lat, the torque, the foot
+    force's component square to the axis in the leg plane as the side faces' shear and along it as the axial)."""
+    contact, force = loads.leg_plane(case.stance).contact, np.array(case.force)
+    chord = diag = MemberForce(0.0, 0.0)
+    for r in link_tables()["tibia"]:
+        if r.source != "lattice":
+            continue
+        p, e = link_point(case.stance, "tibia", r.s)
+        m_in, m_lat, torque = section_loads(p, e, contact, force, case.lateral)
+        c, d = tibia_shank.member_forces(m_in, m_lat, torque, float(force @ np.array([-e[1], e[0]])),
+                                         float(force @ e), r.s)
+        chord, diag = max(chord, MemberForce(c, r.s)), max(diag, MemberForce(d, r.s))
+    return chord, diag

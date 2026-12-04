@@ -54,6 +54,7 @@ M3_NUT_AF = 5.8            # nut pocket across flats
 M3_NUT_DEPTH = 2.8         # nut pocket depth; a side-loaded nut slot's thickness (>= M3_NUT_H + FIT_SLIP)
 M3_NUT_WALL = 2.0          # wall left behind a nut pocket; on both faces of a nut slot
 M3_NUT_H = 2.4             # nut height
+M3_NUT_S = 5.5             # the nut's own across-flats (ISO 4032): its bearing face, for the tibia joint's bearing row
 M3_HEAD_D = 5.5            # screw head diameter
 M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fit checks model the screw this thick
 M3_HEAD_H = 3.0            # screw head height
@@ -354,15 +355,17 @@ COXA_TIE_Y = -12.0         # cable line of the clip points on the spine's inner 
 COXA_TIE_Z = (20.0, 28.0)  # zip-tie slot pairs through the spine above the roof (the clip points), centre z;
                            # slot size and spread from FEMUR_TIE_SLOT (slot width along the cable)
 
-# --- Tibia (Task 9) ---
+# --- Tibia (Task 9; the leg redesign's two pieces, spec s7.2) ---
 # Tibia frame = the sim's tibia link at zero angle: origin on the knee axis, y along it, the
 # tibia hanging along -z (perpendicular to the femur), x the way the foot swings at positive sim
 # angles. The knee is the pitch stack (pitch_stack(STS3215_GEOM)) with the femur as holder and the
 # tibia as rider: hub and horn cheek on the knee STS3215's horn, idler cheek on a 623 on the
-# femur's axle. Below the knee the cheeks run on as side walls joined by a web on the front face
-# and ribs (a channel open at the back) down to a solid block, the shoulder, and the spigot the TPU
-# foot cap presses onto. The tibia prints on its front face: a plane tangent to the hub that runs
-# to the spigot's flat at the shoulder (about 2 deg off the tibia axis).
+# femur's axle. Two printed pieces: the yoke (part "tibia") from the knee, its cheeks running on as
+# side walls joined by a web on the front face (a channel open at the back) leaning TIBIA_LEAN out to
+# a solid end block, bolted at TIBIA_JOINT_S to the lattice shank (part "tibia_shank", below) that
+# carries the spigot the TPU foot cap presses onto. The yoke prints on its front face: a plane
+# tangent to the hub that runs to the shank's front at the seam (about 6.7 deg off the knee-foot
+# chord, parallel to the yoke's lean).
 TIBIA_FOLD_DEG = 30.0      # smallest knee angle (brief convention) the tibia is shaped for: between its cheeks
                            # it keeps PITCH_CLEVIS_CLEAR off the femur's flanks (FEMUR_HALF_H) from here to
                            # KNEE_RANGE_DEG[1]. The gait needs 33; measured, the tibia clears the femur and
@@ -371,18 +374,31 @@ TIBIA_HALF_D = PITCH_HUB_D / 2  # = 12: the front face's distance from the knee 
                            # rests on the bed in print); the back face is at x = -TIBIA_HALF_D
 TIBIA_KNEE_R = 17.0        # cheek round ends about the knee axis: >= TIBIA_HALF_D * sqrt(2) = 16.97, so they meet
                            # the bed at PRINT_OVERHANG_DEG; MIN_WALL round the horn-screw counterbores (r 9.9)
-TIBIA_WALL_T = 4.0         # side walls (the channel's flanges), inner faces on the cheeks' inner faces
+TIBIA_WALL_T = 4.0         # the yoke's side walls (the channel's flanges): on the cheek planes, outer faces
+                           # TIBIA_WALL_T outside the cheeks' inner faces, both sides at the idler's (the larger)
 TIBIA_WEB_T = MIN_WALL     # web on the front face, between the side walls
-TIBIA_RIB_T = MIN_WALL     # ribs across the channel, web to back face
-TIBIA_RIBS = (-45.0, -75.0, -100.0, -122.0)  # rib centre z
-TIBIA_FOOT_HALF_W = FOOT_R  # side walls' outer faces at the foot block: flush with the cap's sleeve
-TIBIA_FOOT_BLOCK = 10.0    # solid block closing the channel above the shoulder; carries the spigot
+TIBIA_END_BLOCK = 8.0      # the yoke's solid end block, s TIBIA_JOINT_S - 8 .. the seam: the joint bolts' clearance
+                           # holes and the key's pocket (3.15 deep) under the washers' seats on its upper face
+TIBIA_SIDE_WINDOW = (20.0, 55.0)  # s span of the rounded triangle in each side wall (spec s7.2), past the cheeks'
+                           # round ends (TIBIA_KNEE_R) and above where the walls leave the cheek planes; its base on the
+                           # front frame, its apex on the back one, so its two roofs stand under PRINT_OVERHANG_DEG
+TIBIA_WEB_WINDOWS = ((20.0, 40.0), (47.0, 70.0))  # s spans of the front web's two inverted rounded triangles (spec
+                           # s7.2), base toward the knee; the first starts MIN_WALL past the femur's sweep if that is
+                           # further down, the second ends 7 short of the end block
+TIBIA_WINDOW_R = 3.0       # the windows' inside fillets (as FEMUR_WINDOW_FILLET)
+TIBIA_EDGE_R = 2.0         # the yoke's print-top long edges (the walls' back edges), spec s7.5: R 2-3
+TIBIA_BED_CHAMFER = 1.0    # 45 deg, the yoke's bed-side long edges (the front face's), spec s7.5, so the first layer
+                           # doesn't flare
+HEX_KEY_D = 3.2            # the joint bolts' 2.5 mm hex key, swept round: its 2.9 mm corners plus slack
+HEX_KEY_ARMS = (40.0, 20.0)  # a short-series 2.5 mm L key's long and short arms: the long one down the yoke's channel
+                             # along a joint bolt, the short one out the open back
+TIBIA_FOOT_BLOCK = 10.0    # the shank's solid foot block above the shoulder; carries the spigot
 TIBIA_SPIGOT_R = 9.0       # foot-cap spigot radius: FOOT_R - TIBIA_SPIGOT_R - FIT_PRESS / 2 = 2.9 of TPU round it.
-                           # Flat on its front (the bed plane), whose edges rise at PRINT_OVERHANG_DEG
+                           # Flat on its bed side (the shank's bed plane), with a 45 deg hull (tibia_shank.spigot_solid)
 TIBIA_SPIGOT_L = 16.0      # spigot's round length: shoulder to the foot centre, where its 45 deg end cone starts
-TIBIA_CAP_BOLT_SEAT = 8.5  # the cap cross-bolt's head seat, |y| off the foot axis: a counterbore floor inside the
-                           # spigot's round (8.52 across the head), so the head bears on PETG and sits in the cap's
-                           # hole 0.5 under its surface, retaining it
+TIBIA_CAP_BOLT_SEAT = 8.5  # the cap cross-bolt's head seat off the foot axis, along the shank's bed normal (print-up):
+                           # a counterbore floor inside the spigot's round (8.52 across the head), so the head bears
+                           # on PETG and sits in the cap's hole 0.5 under its surface, retaining it
 TIBIA_CLIP_Z = -30.0       # cable clip: a zip-tie tunnel (FEMUR_TIE_SLOT width x height) through a boss on the
                            # idler wall's outer face, MIN_WALL bar outside it; centre z
 FOOT_CAP_WALL_MIN = 2.0    # TPU foot cap walls round its socket (Task 9 brief: >= 2 mm). Deliberate exception to

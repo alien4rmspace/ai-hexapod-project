@@ -123,7 +123,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, assembly, body, leg, mass_report, stiffness, urdf, vendor_parts
+from cad import arm, assembly, body, leg, loads, mass_report, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
@@ -855,9 +855,10 @@ def part_checks() -> list[CheckResult]:
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
     cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap; the arm base's round its screws, bolts and the servo pocket)
     and the bottom plate's tie slots MIN_WALL off its edge; the support-free scan for the parts printed without
-    supports or long bridges (the tibia and its cap, the arm base and its collar; the other parts carry short bridges
-    the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
-    (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/."""
+    supports or long bridges (the tibia's yoke and its cap, the arm base and its collar; the tibia's shank, its idler
+    face's bridges up to PRINT_BRIDGE_MAX; the other parts carry short bridges the part tests accept); reported (R47),
+    whether the parts trimmed to a vendor STEP's solid (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its
+    datasheet box because the STEP isn't in cad/vendor/."""
     from cad.fasteners import nut_wall_violations
     from cad.part import first_layer_area, fits_bed, overhangs, print_bbox, probe_misses
     from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap
@@ -882,8 +883,10 @@ def part_checks() -> list[CheckResult]:
     n = min(walls, key=walls.get)
     out.append(CheckResult("walls: body_bottom tie slots", walls[n] >= P.MIN_WALL,
                            f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
-    for name in ("tibia", "foot_cap", "arm_base", "arm_base_collar"):
-        bad = overhangs(parts[name])
+    for name, bridge in (("tibia", P.PRINT_TEARDROP_MIN_D), ("tibia_shank", P.PRINT_BRIDGE_MAX),
+                         ("foot_cap", P.PRINT_TEARDROP_MIN_D), ("arm_base", P.PRINT_TEARDROP_MIN_D),
+                         ("arm_base_collar", P.PRINT_TEARDROP_MIN_D)):
+        bad = overhangs(parts[name], bridge=bridge)
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
     out.append(CheckResult(STEP_SHAPED_ROW, not vendor_parts.step_shaped_prints_missing(),
                            vendor_parts.step_shaped_text(), False))
@@ -1387,6 +1390,8 @@ def _stress_text(link: str, weak: stiffness.Stress, peak: stiffness.Stress) -> s
 LC2_SIDEWAYS_ROW = "stiffness: LC2 sideways foot deflection"
 LC2_STRENGTH_ROW = "strength: LC2 fatigue"
 LC3_STRENGTH_ROW = "strength: LC3 stall envelope"
+BUCKLING_ROW = "strength: lattice buckling (LC3 x 1.5)"
+JOINT_ROW = "strength: shank joint (LC3)"
 
 
 def _lateral_text(results: Sequence[stiffness.CaseResult]) -> str:
@@ -1408,6 +1413,33 @@ def _within(results: Sequence[stiffness.CaseResult], kind: str) -> bool:
     return all(p.mpa <= p.allowable for r in results if r.case.kind == kind for p in r.peaks.values())
 
 
+def buckling_row() -> CheckResult:
+    """Hard: the tibia shank's lattice members under every LC3 case (cad.stiffness.lattice_member_forces) x
+    BUCKLING_FACTOR within their pinned Euler loads (tibia_shank.euler_capacity: the longest chord bay and diagonal)."""
+    from cad.parts import tibia_shank
+    cap = tibia_shank.euler_capacity()
+    lc3 = [c for c in stiffness.cases() if c.kind == "LC3"]
+    worst = [max(((stiffness.lattice_member_forces(c)[k], c.name) for c in lc3), key=lambda m: m[0].newtons)
+             for k in (0, 1)]
+    ok = all(m.newtons * P.BUCKLING_FACTOR <= c for (m, _), c in zip(worst, cap))
+    text = "; ".join(f"{what} {m.newtons:.1f} N at s {m.s:.1f} mm ({name}) x {P.BUCKLING_FACTOR:g} vs {c:.0f} N "
+                     f"(x{c / (m.newtons * P.BUCKLING_FACTOR):.1f})"
+                     for what, (m, name), c in zip(("chord", "diagonal"), worst, cap))
+    return CheckResult(BUCKLING_ROW, ok, text + " (pinned Euler loads, each member about its weaker axis)", True)
+
+
+def joint_row() -> CheckResult:
+    """Hard: the tibia's yoke-shank joint under every LC3 case (cad.parts.tibia.joint_load): each bolt's nut and washer
+    bearing on PETG within allowable_mpa("LC3", along=True), both bearings along the layers in both print poses."""
+    from cad.parts import tibia as tibia_mod
+    lc3 = [c for c in stiffness.cases() if c.kind == "LC3"]
+    j, name = max(((tibia_mod.joint_load(c), c.name) for c in lc3), key=lambda x: x[0].bolt_n)
+    allowable = loads.allowable_mpa("LC3", along=True)
+    return CheckResult(JOINT_ROW, max(j.nut_bearing_mpa, j.head_bearing_mpa) <= allowable,
+                       f"{j.bolt_n:.0f} N a bolt ({name}): nut bearing {j.nut_bearing_mpa:.1f} MPa, washer "
+                       f"{j.head_bearing_mpa:.1f} MPa (allowable {allowable:.1f}, along the layers)", True)
+
+
 def stiffness_checks() -> list[CheckResult]:
     """Task 15 (cad.stiffness: beam theory on the printed links' skins, not FEA). Hard: the foot's deflection under
     the governing force (R41: the larger of the brief's force and the worst static foot force with the arm on, x
@@ -1419,7 +1451,8 @@ def stiffness_checks() -> list[CheckResult]:
     stresses, every link's peak sigma_eq within its allowable along or across the layers, judged without the knee
     servo's housing in torsion (its grip depends on how its crush ribs print); reported, the LC2 sideways deflection
     with the housing and without, judged with it against LATERAL_DEFLECTION_TARGET (spec s8: without it is the
-    fallback)."""
+    fallback). Hard too, the tibia shank's lattice buckling and its joint's bearing under LC3 (`buckling_row`,
+    `joint_row`)."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
     b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
@@ -1464,6 +1497,8 @@ def stiffness_checks() -> list[CheckResult]:
         CheckResult(LC3_STRENGTH_ROW, _within(lc, "LC3"),
                     f"{stress} / ULTIMATE_FACTOR {P.ULTIMATE_FACTOR:g}, the worst of the four stall sign pairs: "
                     f"{_peaks_text(lc, 'LC3')}", True),
+        buckling_row(),
+        joint_row(),
     ]
 
 

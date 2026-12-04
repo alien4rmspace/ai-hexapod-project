@@ -187,6 +187,14 @@ def test_bom_from_the_cad():
                 in text), name
         assert f"`{name}_x{PART_COUNTS[name]}.step`" in text
     assert "horn and case screws" in text                            # the supplied servo screws: named, not counted
+    assert f"| M3 washer | {build.washer_count(parts)} | tibia 12 |" in text
+
+
+def test_washers_under_the_tibia_joint_bolts():
+    """ISO 7089 M3 washers: one under each of the yoke's two joint bolt heads, six legs."""
+    assert build.washer_count(build_all()) == 12
+    assert "M3 washer" not in build.bom_markdown({**build_all(), "tibia": fake_part(name="tibia")}).split(
+        "### Bearings")[0]
 
 
 def test_vendor_status_follows_the_files():

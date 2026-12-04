@@ -1,11 +1,28 @@
 import math
 
 import pytest
-from build123d import Circle, Cylinder, Pos, Vector
+from build123d import Circle, Cylinder, Location, Pos, Vector
 
 from cad import params as P
-from cad.part import first_layer_area, overhangs
+from cad.fasteners import NutSlot, nut_wall_violations, screw_length
+from cad.part import first_layer_area, overhangs, probe_misses
+from cad.parts import foot_cap as cap_mod
 from cad.parts import tibia, tibia_shank as sh
+
+
+@pytest.fixture(scope="module")
+def shank():
+    return sh.build()
+
+
+@pytest.fixture(scope="module")
+def cap():
+    return cap_mod.build()
+
+
+def _at(loc, x, y, z):
+    """A point given in loc's frame, in the tibia frame."""
+    return (loc * Location((x, y, z))).position
 
 
 def _slope(f, s, h=1e-4):
@@ -119,3 +136,96 @@ def test_member_forces_statics():
     d, w = P.SHANK_D[0] - P.SHANK_CHORD, P.SHANK_W[0] - P.SHANK_CHORD
     chord, diag = sh.member_forces(1000.0, 0.0, 0.0, 0.0, 0.0, 85.0)
     assert chord == pytest.approx(1000.0 / d / 2) and diag == 0.0
+
+
+# --- the foot: the spigot, the cap and its cross-bolt (moved here from test_tibia with the foot) ---
+
+def test_cap_is_tpu_and_carries_no_fasteners(cap):
+    """The shank owns the cap's cross-bolt and its nut (nuts never sit in TPU)."""
+    assert cap.material == "TPU" and cap.print_class == "foot"
+    assert cap.screws == [] and cap.nuts == 0 and cap.nut_pockets == []
+    assert nut_wall_violations(cap.solid, cap.nut_pockets) == []
+
+
+def test_cap_and_shank_do_not_overlap():
+    assert cap_mod.tibia_overlap() <= P.COLLISION_VOL
+
+
+def test_cap_tip_is_hemispherical(cap):
+    c = cap.datums["foot_centre"]
+    for deg in (0, 30, 60, 85):
+        a = math.radians(deg)
+        for d in (Vector(math.sin(a), 0, -math.cos(a)), Vector(0, math.sin(a), -math.cos(a))):
+            assert cap.solid.is_inside(c + d * (P.FOOT_R - 0.2))
+            assert not cap.solid.is_inside(c + d * (P.FOOT_R + 0.2))
+
+
+def test_cap_walls_at_least_2mm(cap):
+    """Along rays from the foot axis: TPU from the outer surface to FOOT_CAP_WALL_MIN in, round the
+    tip and the sleeve (clear of the cross-bolt's head hole)."""
+    assert P.FOOT_CAP_WALL_MIN == pytest.approx(2.0)                    # the brief's cap rule
+    probes = cap_mod.wall_probes()
+    assert len(probes) == (5 * 8 + 2 * 8) * 3
+    assert probe_misses(cap, probes) == []
+
+
+def test_cap_press_fits_the_spigot(cap):
+    """The socket is the shank's spigot grown by FIT_PRESS (diametral): a press fit once printed. The cross-bolt's head
+    has its room with TPU round it, and the cap closes the nut's channel (foot_cap.fit_problems)."""
+    assert cap_mod.fit_problems() == []
+
+
+def test_cap_bolt(shank, cap):
+    """One M3 cross-bolt along the bed's normal: its head bears on a counterbore floor in the spigot (PETG), print-up
+    (+y), and sits in the cap's hole under the cap's surface, retaining the cap; its nut sits in a side-loaded slot in
+    the spigot, captured on both faces, the slot's channel closed by the cap once fitted (the head's room and the closed
+    channel: test_cap_press_fits_the_spigot)."""
+    head, nut = shank.datums["cap_bolt"], shank.nut_pockets[0]
+    assert isinstance(nut, NutSlot)
+    d = head.z_axis.direction                                            # head -> nut
+    assert d.dot(sh.bed_plane().z_dir) == pytest.approx(1)              # along the bed's normal, toward the bed
+    assert nut.z_axis.direction.dot(d) == pytest.approx(-1)
+    off = nut.position - head.position
+    assert (off - d * off.dot(d)).length == pytest.approx(0, abs=1e-6)  # coaxial
+    grip = off.dot(d) - P.M3_NUT_DEPTH
+    assert shank.screws == [screw_length(grip)]
+    assert grip + P.M3_NUT_H + P.M3_PROTRUDE <= shank.screws[0] + 1e-9
+    r_seat = (P.M3_CLEAR + P.M3_HEAD_D) / 4                              # under the head, beside the shank
+    assert shank.solid.is_inside(_at(head, r_seat, 0, 0.5))              # PETG under the head
+    assert P.TIBIA_CAP_BOLT_SEAT + P.M3_HEAD_H <= P.FOOT_R               # head under the cap's surface
+    # the screw passes PETG either side of the nut
+    for z in (P.TIBIA_CAP_BOLT_SEAT / 2, off.dot(d) + 0.5):
+        assert shank.solid.is_inside(_at(head, P.M3_CLEAR / 2 + 0.5, 0, z))
+
+
+def test_cap_nut_slot_runs_level_in_print(shank):
+    """The cap bolt's nut slot runs out the back (-x), level in print: its roof is a flat bridge M3_NUT_AF across."""
+    pl, nut = shank.print_location, shank.nut_pockets[0]
+    run = (pl * nut * Location((1, 0, 0))).position - (pl * nut).position
+    assert run.Z == pytest.approx(0, abs=1e-6)
+    assert ((nut * Location((1, 0, 0))).position - nut.position).X == pytest.approx(-1)
+    assert P.M3_NUT_AF <= P.PRINT_BRIDGE_MAX
+
+
+def test_spigot_end_cone_at_45(shank):
+    """The spigot's end cone runs at PRINT_OVERHANG_DEG to the foot axis round its +y half and both x sides."""
+    r, zc = P.TIBIA_SPIGOT_R, tibia.foot_centre_z()
+    c = math.cos(math.radians(P.PRINT_OVERHANG_DEG))
+    for d in (Vector(0, 1, 0), Vector(1, 0, 0), Vector(-1, 0, 0)):
+        m = (d - Vector(0, 0, 1)) * c                                    # the cone's outward normal
+        for t in (0.3, 0.6):
+            q = d * (r * (1 - t)) + Vector(0, 0, zc - r * t)
+            assert shank.solid.is_inside(q - m * 0.3), (tuple(d), t)
+            assert not shank.solid.is_inside(q + m * 0.3), (tuple(d), t)
+
+
+def test_bed_plane_touches_the_seam_and_the_spigot_flat(shank):
+    """The shank's bed plane carries its horn-side face from the seam to the spigot's flat: in print both lie on the
+    bed, and nothing stands proud of it."""
+    bp, pl = sh.bed_plane(), shank.print_location
+    bed_y = lambda z: bp.origin.Y - bp.z_dir.Z / bp.z_dir.Y * (z - bp.origin.Z)  # noqa: E731
+    assert shank.solid.moved(pl).bounding_box().min.Z == pytest.approx(0, abs=1e-6)
+    for z in (-P.TIBIA_JOINT_S - 3.0, tibia.shoulder_z() - 2.0, tibia.foot_centre_z() + 1.0):   # the top block
+        q = Vector(0, bed_y(z), z)                                       # on the bed plane, on the foot axis's plane
+        assert (pl * Location(tuple(q))).position.Z == pytest.approx(0, abs=1e-6)
+        assert shank.solid.is_inside(q - bp.z_dir * 0.3) and not shank.solid.is_inside(q + bp.z_dir * 0.3), z

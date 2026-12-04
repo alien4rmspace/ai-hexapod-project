@@ -3,7 +3,8 @@ the tibia frame (cad.parts.tibia: origin on the knee axis, y along it, the tibia
 s is measured along the knee-foot chord from the knee; the shank's axis is `tibia.axis_point(s)`, its sections square
 to `tibia.axis_tangent(s)`. It prints on its horn-side face (bed_plane()), the idler face up.
 
-Today's tibia (cad.parts.tibia.build) is untouched: the shank stands on its own until the leg's assembly takes it up.
+The yoke (cad.parts.tibia, part "tibia") is bolted to the seam face by two axial M3 bolts whose nuts sit in this
+block's slots; the tibia link is the yoke, the shank and the foot cap (cad.leg).
 
 The seam face, the finished outline the yoke's end must match (Task 6), in the section's own (u, y) at s
 TIBIA_JOINT_S (u along the section's +x from the axis, y the tibia's):
@@ -28,7 +29,6 @@ from build123d import (Align, Box, Compound, Edge, Face, Location, Part, Plane, 
 
 from cad import outline
 from cad import params as P
-from cad import torsion
 from cad.fasteners import NutSlot, clearance_hole, counterbore, nut_slot, screw_length
 from cad.part import BuiltPart
 from cad.parts import tibia
@@ -82,6 +82,7 @@ def lattice_section(s: float) -> LatticeSection:
     """The lattice's section at s (spec s9): chords only for bending, 4 (a (half - CH/2)^2 + CH^4 / 12); the side faces'
     diagonals for in-plane shear, GA = 2 E A_d sin^2 th cos th at SHANK_SIDE_DEG; Bredt J on the chords' centre box with
     each face's thickness from torsion.lattice_face_t (side faces at SHANK_SIDE_DEG, front and back at SHANK_FB_DEG)."""
+    from cad import torsion          # here, not at the top: it imports cad.stiffness, which imports this module
     ch, (dw, dt) = P.SHANK_CHORD, P.SHANK_DIAG
     a, ad = ch * ch, dw * dt
     hd, hw = half_depth(s), half_width(s)

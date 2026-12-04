@@ -254,11 +254,15 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    the window. No plug passes a closed hole: every slot is open on one side for laying the lead in.
 4. **Knee servo.** Slide the knee STS3215 into the femur from its open end; four case screws; horn on, no centre
    screw; the knee axle's nut into the arm's slot from below. Plug the knee lead on through the window.
-5. **Knee.** The tibia slides on from below at knee 90°, then the joint order above. The femur carries the knee
-   axle.
-6. **Foot.** Slide the cap bolt's nut into the side slot in the tibia's spigot, press the TPU cap onto the spigot
-   until its rim meets the shoulder, and fit the M3 × 10 cross-bolt through the cap into the nut.
-7. **Hip.** The femur slides onto the bracket, level, then the joint order above. The knee lead between the
+5. **Tibia.** It is two prints: the yoke (`tibia`) and the lattice shank (`tibia_shank`). Slide an M3 nut into
+   each of the two slots in the shank's top block, set the shank's key into the pocket in the yoke's end, and fit
+   the two M3 × 16 joint bolts, a washer under each head, down the yoke's channel into the nuts; a short 2.5 mm L
+   key reaches them, its short arm out the open back.
+6. **Foot.** Slide the cap bolt's nut into the slot in the shank's spigot, press the TPU cap onto the spigot until
+   its rim meets the shoulder, and fit the cross-bolt through the cap into the nut.
+7. **Knee.** The tibia, shank and cap on, slides on from below at knee 90°, then the joint order above. The femur
+   carries the knee axle.
+8. **Hip.** The femur slides onto the bracket, level, then the joint order above. The knee lead between the
    bracket's tie and the femur's first tie is the hip's slack loop: leave it free.
 
 ### Body
@@ -372,7 +376,8 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
   in the walk stance and at 43° in the tall one (in the low one, not before 45°). Never drive a coxa past its limit:
   set the limit in the servo too.
 - **Femur −60° to +90°** from level.
-- **Knee 28° to 160°** (included angle; R26). Below about 27° the tibia meets the femur.
+- **Knee 28° to 160°** (included angle; R26). The one-piece tibia met the femur below about 27°; the two-piece one
+  clears it down to about 17.5°, and the range is unchanged.
 - **The coupled limit (R27):** with the femur at −60° the knee folds only to 34.5°, or the foot cap runs into the
   bracket's bearing arm under the yaw axis. It eases as the femur rises (32° at −55°, 29° at −50°) and is gone from
   about −48°. The sim's per-joint limits and the URDF can't express it; the gait keeps the femur above +16°.
@@ -441,7 +446,8 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
 ## Strength and stiffness
 
 - **Beam theory, not FEA** (`cad/stiffness.py`). The femur and the tibia are beams, each cut into sections that
-  count only the printed skin (the walls); infill counts for nothing.
+  count only the printed skin (the walls); infill counts for nothing. The tibia's lattice shank, between its two
+  solid blocks, is taken from its chords' and diagonals' formulas instead, with a buckling check on them.
 - **Left out:** the bracket's and the servos' give (taken as rigid), shear, the twist of the femur's U-channel, the
   TPU cap and the joints' play.
 - **Also left out: how the servos sit in their pockets.** They are held only by their far-end case screws (see

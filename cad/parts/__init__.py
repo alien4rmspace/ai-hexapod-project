@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 _LEGS = len(LEG_NAMES)
 PART_COUNTS: dict[str, int] = {                    # copies printed per robot: one per leg, per spacer wall, or one
-    "femur": _LEGS, "coxa_bracket": _LEGS, "tibia": _LEGS, "foot_cap": _LEGS,
+    "femur": _LEGS, "coxa_bracket": _LEGS, "tibia": _LEGS, "tibia_shank": _LEGS, "foot_cap": _LEGS,
     "body_bottom": 1, "body_top": 1, "body_spacer": len(P.BODY_SPACERS), "body_servo_pad": _LEGS,
     "battery_rail": 1, "battery_latch": 1, "battery_cap": 2, "deck": 1, "lidar_mast": 1,
     "arm_base": 1, "arm_base_collar": 1}
