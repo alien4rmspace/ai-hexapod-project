@@ -46,6 +46,7 @@ make cad.parts and cad.mass_report import this module.
 """
 from __future__ import annotations
 
+import copy
 import functools
 import math
 
@@ -507,21 +508,24 @@ def _relieved(jaw: str, solid):
 
 
 @functools.cache
-def sector_solid(jaw: str):
-    """The jaw's gear sector, a build123d Solid in its mesh frame (mm): sector_profile extruded over band_mesh_z(),
-    with jaw A's peg relief cut from its web (_relieved)."""
+def _sector_solid(jaw: str):
+    """sector_solid's solid (the cache's own: never handed out)."""
     from build123d import Location, Polyline, extrude, make_face
     z0, z1 = band_mesh_z()
     face = make_face(Polyline(*map(tuple, _profile(jaw)), close=True))
     return _relieved(jaw, extrude(face, amount=z1 - z0).solid().moved(Location((0, 0, z0)))).solid()
 
 
+def sector_solid(jaw: str):
+    """The jaw's gear sector, a build123d Solid in its mesh frame (mm): sector_profile extruded over band_mesh_z(),
+    with jaw A's peg relief cut from its web (_relieved). A copy of the cached solid: moving it in place leaves the
+    cache be."""
+    return copy.copy(_sector_solid(jaw))
+
+
 @functools.cache
-def sector_envelope(jaw: str):
-    """The jaw's gear sector revolved a full turn about its hinge, a build123d Solid in its mesh frame (mm): every
-    place it reaches at any angle (S20). The ring from the profile's least distance to the hinge (its inner arc's
-    chords, just inside rf - 2 m) to its most (a vertex: the tips), over band_mesh_z(), with jaw A's peg relief cut
-    from it (_relieved)."""
+def _sector_envelope(jaw: str):
+    """sector_envelope's solid (the cache's own: never handed out)."""
     p = _profile(jaw)
     q = np.roll(p, -1, axis=0) - p                              # each edge, from its point to the next
     t = np.clip(-np.einsum("ij,ij->i", p, q) / np.einsum("ij,ij->i", q, q), 0.0, 1.0)
@@ -529,6 +533,14 @@ def sector_envelope(jaw: str):
     z0, z1 = band_mesh_z()
     ring = _about_z(float(np.hypot(*p.T).max()), z0, z1) - _about_z(least, z0 - 1, z1 + 1)
     return _relieved(jaw, ring).solid()
+
+
+def sector_envelope(jaw: str):
+    """The jaw's gear sector revolved a full turn about its hinge, a build123d Solid in its mesh frame (mm): every
+    place it reaches at any angle (S20). The ring from the profile's least distance to the hinge (its inner arc's
+    chords, just inside rf - 2 m) to its most (a vertex: the tips), over band_mesh_z(), with jaw A's peg relief cut
+    from it (_relieved). A copy of the cached solid, as sector_solid's."""
+    return copy.copy(_sector_envelope(jaw))
 
 
 @functools.lru_cache(maxsize=4)

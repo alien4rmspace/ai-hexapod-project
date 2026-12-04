@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 import pytest
-from build123d import Vector
+from build123d import Location, Vector
 from pytest import approx
 
 from cad import arm, finray, so101, twin_jaw
@@ -250,12 +250,21 @@ def test_sector_profile_is_the_toothed_rim():
 
 
 def test_teeth_mesh_without_interference():
-    bad = []
+    """No overlap and a gap at every whole degree; the least gap is the designed backlash on one side.
+
+    Each tooth is thinned by TWIN_GEAR_THIN (0.15) at its reference radius r 21.0 (R3), so at the working pitch radius
+    R 20.7 the pair's circular backlash is 2 x 0.15 x (20.7 / 21.0) = 0.295714, split evenly between the two flanks
+    while the jaws mirror; along the line of action (the working pressure angle, cos a' = 0.9533114, test_gear_radii)
+    each side's gap is 0.15 x 0.9857143 x 0.9533114 = 0.140954. The sampled flanks' chords lie inside the involutes,
+    so the profiles' least gap comes out a little wider (0.1414)."""
+    bad, gaps = [], []
     for d in _travel_degrees():
         overlap, gap = twin_jaw.teeth_overlap_mm2(d), twin_jaw.teeth_gap_mm(d)
+        gaps.append(gap)
         if not (overlap <= 1e-6 and 0 < gap <= 2 * P.TWIN_GEAR_THIN):
             bad.append((d, overlap, gap))
     assert not bad
+    assert min(gaps) == approx(0.140954, abs=0.005)
 
 
 def test_sector_solid_spans_the_band():
@@ -295,6 +304,16 @@ def test_peg_relief_cuts_jaw_a_only():
         assert not a.is_inside(Vector(x, y, (z_face + z_relief) / 2)), bearing
         assert b.is_inside(Vector(-x, y, (z_face + z_relief) / 2)), bearing
         assert a.is_inside(Vector(x, y, (z_relief + z_far) / 2)), bearing
+
+
+def test_sector_solids_are_copies():
+    """sector_solid and sector_envelope cache their solids: moving what they hand out in place leaves the cache be."""
+    for get in (twin_jaw.sector_solid, twin_jaw.sector_envelope):
+        want = get("gripper_jaw_a").bounding_box()
+        get("gripper_jaw_a").move(Location((7.0, 0.0, 0.0)))
+        get("gripper_jaw_a").locate(Location((0.0, 5.0, 0.0)))
+        got = get("gripper_jaw_a").bounding_box()
+        assert (got.min.X, got.min.Y, got.max.X) == approx((want.min.X, want.min.Y, want.max.X), abs=1e-9), get
 
 
 def test_sector_envelope_holds_every_angle():
