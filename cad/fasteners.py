@@ -49,31 +49,45 @@ def nut_pocket() -> Part:
     return _hex(P.M3_NUT_AF, P.M3_NUT_DEPTH)
 
 
-def nut_slot(length: float) -> Part:
-    """Nut pocket plus a channel open toward +x (channel width = across flats)."""
-    pocket = _hex(P.M3_NUT_AF, P.M3_NUT_DEPTH, corners_on_y=False)
-    chan = Box(length, P.M3_NUT_AF, P.M3_NUT_DEPTH, align=(Align.MIN, Align.CENTER, Align.MIN))
+def nut_slot(length: float, depth: float = P.M3_NUT_DEPTH) -> Part:
+    """Nut pocket plus a channel open toward +x (channel width = across flats), `depth` thick (a plain nut's
+    M3_NUT_DEPTH unless given: a nyloc's slot is M3_NYLOC_H + FIT_SLIP)."""
+    pocket = _hex(P.M3_NUT_AF, depth, corners_on_y=False)
+    chan = Box(length, P.M3_NUT_AF, depth, align=(Align.MIN, Align.CENTER, Align.MIN))
     return Part((pocket + chan).wrapped)
 
 
 class NutSlot(Location):
     """Marks a side-loaded nut slot (R21) where a part lists its nut pockets. Same z sense as a
     pocket: origin on the slot's face toward the bolt's free end, +z through the slot toward the
-    head, the nut bearing on the far face (z = M3_NUT_DEPTH); +x along the channel to its opening.
-    The cutter is `nut_slot(length).moved(slot)`; the nut is captured on both faces."""
+    head, the nut bearing on the far face (z = depth); +x along the channel to its opening.
+    `depth` is the slot's thickness, M3_NUT_DEPTH unless given (a nyloc's is M3_NYLOC_H + FIT_SLIP).
+    The cutter is `nut_slot(length, slot.depth).moved(slot)`; the nut is captured on both faces,
+    and nut_wall_violations probes the slot at its own depth."""
+
+    def __init__(self, *args, depth: float = P.M3_NUT_DEPTH, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.depth = depth
+
+    def __copy__(self) -> NutSlot:
+        return NutSlot(self.wrapped.Transformation(), depth=self.depth)
+
+    def __deepcopy__(self, _memo) -> NutSlot:
+        return self.__copy__()
 
 
 def nut_wall_violations(solid: Part, pockets: list[Location]) -> list[int]:
     """Indices of pockets with < M3_NUT_WALL of material around them. A plain pocket's open face
     (z = 0) is ignored; a NutSlot must have the wall on both faces and beside its channel, which
-    alone is open. The coaxial bolt hole is ignored."""
+    alone is open; it is probed at its own depth (NutSlot.depth). The coaxial bolt hole is ignored."""
     w, d = P.M3_NUT_WALL, P.M3_NUT_DEPTH
     bad = []
     for i, loc in enumerate(pockets):
         if isinstance(loc, NutSlot):
-            grown = _hex(P.M3_NUT_AF + 2 * w, d + 2 * w, corners_on_y=False, z0=-w).moved(loc)
-            bolt = _cyl(P.M3_CLEAR, d + 2 * w).moved(loc * Location((0, 0, -w)))
-            cut = nut_slot(P.M3_NUT_AF + 2 * w).moved(loc)     # pocket and channel, out past the grown hex
+            ds = loc.depth
+            grown = _hex(P.M3_NUT_AF + 2 * w, ds + 2 * w, corners_on_y=False, z0=-w).moved(loc)
+            bolt = _cyl(P.M3_CLEAR, ds + 2 * w).moved(loc * Location((0, 0, -w)))
+            cut = nut_slot(P.M3_NUT_AF + 2 * w, ds).moved(loc)     # pocket and channel, out past the grown hex
         else:
             grown = _hex(P.M3_NUT_AF + 2 * w, d + w).moved(loc)
             bolt = _cyl(P.M3_CLEAR, d + w).moved(loc)

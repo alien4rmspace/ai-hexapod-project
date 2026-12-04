@@ -65,14 +65,16 @@ def test_nut_wall_check_ignores_coaxial_bolt_hole():
         assert nut_wall_violations(cut, [loc]) == expected
 
 
-def _slotted_block(face_wall: float, side_wall: float, slot: NutSlot):
-    """A block holding a side-loaded nut slot (channel along +x out of the block) and its bolt hole,
-    with `face_wall` of material on each face of the slot and `side_wall` beside the channel."""
-    d, af = P.M3_NUT_DEPTH, P.M3_NUT_AF
-    block = Box(20, af + 2 * side_wall, d + 2 * face_wall, align=(Align.MAX, Align.CENTER, Align.MIN))
+def _slotted_block(face_wall: float, side_wall: float, slot: NutSlot, far_wall: float | None = None):
+    """A block holding a side-loaded nut slot (channel along +x out of the block, the slot's own depth) and its bolt
+    hole, with `face_wall` of material on each face of the slot (`far_wall` on its far face, if given) and
+    `side_wall` beside the channel."""
+    d, af = slot.depth, P.M3_NUT_AF
+    far = face_wall if far_wall is None else far_wall
+    block = Box(20, af + 2 * side_wall, d + face_wall + far, align=(Align.MAX, Align.CENTER, Align.MIN))
     block = block.moved(Location((8, 0, -face_wall)))
-    bolt = clearance_hole(d + 2 * face_wall + 2).moved(Location((0, 0, -face_wall - 1)))
-    return block - nut_slot(10.0).moved(slot) - bolt
+    bolt = clearance_hole(d + face_wall + far + 2).moved(Location((0, 0, -face_wall - 1)))
+    return block - nut_slot(10.0, d).moved(slot) - bolt
 
 
 def test_nut_slot_wall_check():
@@ -94,3 +96,20 @@ def test_nut_slot_marks_a_location():
     assert isinstance(slot, Location)
     assert tuple(slot.position) == pytest.approx(tuple(base.position))
     assert tuple(slot.z_axis.direction) == pytest.approx(tuple(base.z_axis.direction))
+    assert slot.depth == P.M3_NUT_DEPTH                                     # a plain nut's, unless given
+
+
+def test_deeper_slot_is_probed_at_its_own_depth():
+    """Ruling S3: a nyloc's slot (M3_NYLOC_H + FIT_SLIP = 4.3 thick, jaw B's pin) is cut and probed at its NutSlot's
+    depth. Walled on both faces at that depth it passes; probed as a plain nut's 2.8 slot, its extra 1.5 reads as a
+    missing far wall; a far wall thinned under M3_NUT_WALL at its own depth fails."""
+    deep = P.M3_NYLOC_H + P.FIT_SLIP
+    assert deep == pytest.approx(4.3)
+    assert nut_slot(12.0, deep).bounding_box().size.Z == pytest.approx(deep)
+    slot = NutSlot(Location((0, 0, 0)), depth=deep)
+    assert slot.depth == deep
+    w = P.M3_NUT_WALL
+    good = _slotted_block(w + 0.1, w + 0.1, slot)
+    assert nut_wall_violations(good, [slot]) == []
+    assert nut_wall_violations(good, [NutSlot(Location((0, 0, 0)))]) == [0]     # at 2.8: the slot's rest is a hole
+    assert nut_wall_violations(_slotted_block(w + 0.1, w + 0.1, slot, far_wall=w - 0.5), [slot]) == [0]

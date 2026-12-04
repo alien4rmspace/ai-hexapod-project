@@ -39,6 +39,14 @@ alone: `swept_reach`), and a solid's part in the band revolved a full turn (`ban
 cleared against (S23). Jaw B is jaw A mirrored (`mirror_solid`, MIRROR) but at its hub and in its band, and it holds
 its blades at jaw A's poses mirrored (`mirror_plate_pose`: P.TWIN_PLATE_POSES); `box` and `about_z` serve both parts.
 
+The pin and the palm (spec G3, G4, R9, S25), which cad.parts.gripper_palm puts together: jaw B's pin (`pin_axis`), the
+stack along it from the bolt's head (`pin_stack`), what the bolt clamps (`pin_grip_mm`), its length
+(`pin_bolt_length`) and its shank (`pin_shank`); the room jaw B's carrier sweeps over the travel (`swing_room`, from
+`swept_reach` and its nearest counterpart, `swept_least`), which the palm leaves it; and the palm's frame on the
+gripper link (`palm_location`, the stock follower's mesh pose); `along_y` makes its cylinders about the gripper's y.
+`parts`, `write_assets` and `main` (`python -m cad.twin_jaw`) write the three parts' STLs (`metres`: mm to m) into
+so101.ASSETS_DIR for the sim (spec G10).
+
 The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; jaw B's share when both jaws bear,
 `jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
 the 150 g item, the lever the farthest blade point from the hinge, R7).
@@ -50,14 +58,17 @@ hinge, runs along y through `hinge_a()` (20.2, ., -23.4), and the stock gripper 
 stock moving jaw's: its hinge is that frame's z axis through (0, 0). Quaternions are (w, x, y, z). Distances between
 build123d shapes are Shape.distance_to's.
 
-cad.arm and hexapod.model_builder are imported inside the functions that use them, as in cad.finray_fit: later tasks
-make cad.parts and cad.mass_report import this module.
+cad.arm, cad.urdf, cad.parts and hexapod.model_builder are imported inside the functions that use them, as in
+cad.finray_fit: cad.parts imports this module, and later tasks make cad.mass_report import it (ruling S16).
 """
 from __future__ import annotations
 
 import copy
 import functools
 import math
+import sys
+from collections.abc import Sequence
+from pathlib import Path
 
 import numpy as np
 
@@ -233,18 +244,39 @@ def hinge_a() -> tuple[float, float]:
     return round(link.pos[0] * 1000, 6), round(link.pos[2] * 1000, 6)
 
 
-@functools.cache
-def stock_solid(mesh: str):
-    """A stock part of the gripper link (FOLLOWER or SERVO), its STEP solid placed in the gripper frame at the official
-    mesh pose (cad.arm.step_solid, cad.arm.frame)."""
+def _mesh_location(mesh: str):
+    """The official mesh pose of a stock part of the gripper link (FOLLOWER or SERVO) in the gripper frame, a
+    Location in mm (cad.arm.frame)."""
     from cad import arm
     m = next((m for m in _official(GRIPPER).meshes if m.name == mesh), None)
     if m is None:
         raise ValueError(f"the official {GRIPPER} link has no mesh {mesh!r}")
-    return arm.step_solid(mesh).moved(arm.frame(m.pos, m.quat))
+    return arm.frame(m.pos, m.quat)
 
 
-def _along_y(radius: float, x: float, z: float, y0: float, y1: float):
+@functools.cache
+def _stock_solid(mesh: str):
+    """stock_solid's solid (the cache's own: never handed out), a deep copy of cad.arm.step_solid's."""
+    from cad import arm
+    at = _mesh_location(mesh)                   # first: it names a mesh the gripper link hasn't
+    return copy.deepcopy(arm.step_solid(mesh)).moved(at)
+
+
+def stock_solid(mesh: str):
+    """A stock part of the gripper link (FOLLOWER or SERVO), its STEP solid placed in the gripper frame at the official
+    mesh pose (cad.arm.step_solid, cad.arm.frame). A deep copy of the cached solid, its own shapes: build123d's
+    booleans run OCCT's in place, and a STEP solid they have been through can come out of the next one empty (the
+    follower, cut to a box less a cylinder, then cut to a box)."""
+    return copy.deepcopy(_stock_solid(mesh))
+
+
+def palm_location():
+    """The palm's frame in the gripper frame, a Location in mm: the stock follower's mesh pose (FOLLOWER), since the
+    palm (cad.parts.gripper_palm) is built in the follower's mesh frame and takes its place on the gripper link."""
+    return _mesh_location(FOLLOWER)
+
+
+def along_y(radius: float, x: float, z: float, y0: float, y1: float):
     """A solid cylinder of `radius` about the line (x, ., z), from y0 to y1, mm."""
     from build123d import Cylinder, Location
     return Cylinder(radius, y1 - y0, rotation=(90, 0, 0)).moved(Location((x, (y0 + y1) / 2, z)))
@@ -262,8 +294,8 @@ def gear_inner_y() -> float:
     x, z = hinge_a()
     least = math.inf
     for hx in (x, x - 2 * P.TWIN_PITCH_R):
-        ring = (_along_y(hi, hx, z, bb.min.Y - 1, bb.max.Y + 1)
-                - _along_y(lo, hx, z, bb.min.Y - 1, bb.max.Y + 1))
+        ring = (along_y(hi, hx, z, bb.min.Y - 1, bb.max.Y + 1)
+                - along_y(lo, hx, z, bb.min.Y - 1, bb.max.Y + 1))
         cut = servo & ring
         if cut.volume > 0:
             least = min(least, cut.bounding_box().min.Y)
@@ -298,7 +330,7 @@ def pin_clearance_mm(radius: float) -> tuple[float, float]:
     P.TWIN_PIN_BOSS_R about the pin's axis (along y through x = hinge x - 2 radius, the hinge's z), from the housing's
     outline (P.TWIN_HOUSING_MIN_Y) to the inner boss's end (pin_inner_y)."""
     x, z = hinge_a()
-    boss = _along_y(P.TWIN_PIN_BOSS_R, x - 2 * radius, z, P.TWIN_HOUSING_MIN_Y, pin_inner_y())
+    boss = along_y(P.TWIN_PIN_BOSS_R, x - 2 * radius, z, P.TWIN_HOUSING_MIN_Y, pin_inner_y())
     return boss.distance_to(stock_solid(SERVO)), boss.distance_to(_bore())
 
 
@@ -451,10 +483,10 @@ def peg_relief() -> tuple[float, float]:
     x, z = hinge_a()
     y0, y1 = band_y()
     rf = gear_radii()["rf"]
-    cut = stock_solid(SERVO) & _along_y(rf, x, z, y0, y1)
+    cut = stock_solid(SERVO) & along_y(rf, x, z, y0, y1)
     if cut.volume <= 0:
         raise ValueError("no servo material in the gear band under the teeth's root: jaw A's web needs no relief")
-    tube = _along_y(rf + 1, x, z, y0 - 1, y1 + 1) - _along_y(rf, x, z, y0 - 1, y1 + 1)
+    tube = along_y(rf + 1, x, z, y0 - 1, y1 + 1) - along_y(rf, x, z, y0 - 1, y1 + 1)
     radius = rf - cut.distance_to(tube) + P.SERVO_CLEAR
     least_y = cut.bounding_box().min.Y - P.SERVO_CLEAR
     return (math.ceil(round(radius * 10, 6)) / 10,              # round(): the STEP's float noise
@@ -834,6 +866,173 @@ def band_envelope(solid, pivot_r: float = 0.0):
     return _union(rings)
 
 
+# --- jaw B's pin and swing room, the palm, the parts' files (spec G3, G4, G10, R9, R11) ---
+
+ROOM_STEP_DEG = 0.5        # swing_room puts a corner of its polygon this often round the pin
+
+
+def pin_axis() -> tuple[np.ndarray, np.ndarray]:
+    """(point, direction), mm in the gripper frame: jaw B's pin, the M3 bolt its hub turns on (spec G4): its hinge
+    (mesh_frames' jaw B z axis, at x hinge x - 2 P.TWIN_PITCH_R, -21.2, and the hinge's z), from the outer boss's outer
+    face (pin_stack), under the bolt's head, along +y toward the servo."""
+    f = mesh_frames(0.0)[JAWS[1]]
+    if not np.allclose(np.abs(f[:3, 2]), (0.0, 1.0, 0.0), atol=1e-9):
+        raise ValueError(f"jaw B's hinge runs along {f[:3, 2]}, not the gripper's y")
+    return np.array([f[0, 3], pin_stack()["outer_boss"][0], f[2, 3]]), np.array([0.0, 1.0, 0.0])
+
+
+def pin_stack() -> dict[str, tuple[float, float]]:
+    """The stack along jaw B's pin (R9), each a (low, high) y interval in mm in the gripper frame, from the bolt's head
+    in: the outer boss (P.TWIN_BOSS_T, under the head), a washer (M3_WASHER_T), the axial play (P.TWIN_AXIAL_PLAY, on
+    the outer side, between the washer and the hub), jaw B's hub (the gear band, band_y()), a washer, and the inner
+    boss up to pin_inner_y(), which holds the nyloc in a side-loaded slot (M3_NYLOC_H + FIT_SLIP) between two
+    M3_NUT_WALL walls."""
+    hub = band_y()
+    outer_washer = (hub[0] - P.TWIN_AXIAL_PLAY - P.M3_WASHER_T, hub[0] - P.TWIN_AXIAL_PLAY)
+    inner_washer = (hub[1], hub[1] + P.M3_WASHER_T)
+    return {"outer_boss": (outer_washer[0] - P.TWIN_BOSS_T, outer_washer[0]), "outer_washer": outer_washer,
+            "hub": hub, "inner_washer": inner_washer, "inner_boss": (inner_washer[1], pin_inner_y())}
+
+
+def pin_grip_mm() -> float:
+    """mm: what the pin bolt clamps, from the outer boss's outer face (under its head) to the face of the inner boss's
+    nyloc slot that the nut bears on, one M3_NUT_WALL into the boss (pin_stack)."""
+    stack = pin_stack()
+    return stack["inner_boss"][0] + P.M3_NUT_WALL - stack["outer_boss"][0]
+
+
+def pin_bolt_length() -> int:
+    """The pin bolt's stocked M3 length: the grip (pin_grip_mm) and the nyloc's full height (M3_NYLOC_H) and
+    M3_PROTRUDE past it (cad.fasteners.screw_length, which counts a plain nut's M3_NUT_H)."""
+    from cad.fasteners import screw_length
+    return screw_length(pin_grip_mm() + P.M3_NYLOC_H - P.M3_NUT_H)
+
+
+def pin_shank():
+    """The pin bolt's shank, mm in the gripper frame (ruling S25): an M3_D cylinder pin_bolt_length() long from the
+    outer boss's outer face along pin_axis(). Its tip stands past pin_inner_y(), in the palm's end wall."""
+    (x, y, z), direction = pin_axis()
+    if not np.allclose(direction, (0.0, 1.0, 0.0)):
+        raise ValueError(f"jaw B's pin runs along {direction}, not +y")
+    return along_y(P.M3_D / 2, x, z, y, y + pin_bolt_length())
+
+
+def _polar_least(ring: np.ndarray, bearings: np.ndarray) -> np.ndarray:
+    """mm: where each ray from the origin along bearings (rad) first enters a convex polygon (ring, counter-clockwise)
+    that doesn't hold the origin, inf where it misses it."""
+    d = np.c_[np.cos(bearings), np.sin(bearings)]
+    a, e = ring, np.roll(ring, -1, axis=0) - ring
+    den = d[:, None, 1] * e[None, :, 0] - d[:, None, 0] * e[None, :, 1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = (a[None, :, 1] * e[None, :, 0] - a[None, :, 0] * e[None, :, 1]) / den
+        u = (d[:, None, 0] * a[None, :, 1] - d[:, None, 1] * a[None, :, 0]) / den
+    hit = (s > 0) & (u >= -1e-12) & (u <= 1 + 1e-12)
+    return np.where(hit, s, np.inf).min(axis=1)
+
+
+def swept_least(ring: np.ndarray, bearings: np.ndarray, travel: tuple[float, float], sign: int) -> np.ndarray:
+    """mm: swept_reach's nearest counterpart. The least a convex polygon (ring, counter-clockwise) that doesn't hold
+    the origin comes to the origin along each of bearings (rad) as the jaw turns over travel (rad, (lo, hi)): over the
+    polygon's bearings b + sign d, the span from b + min(sign lo, sign hi) to b + max(...) (under half a turn); inf
+    where the span misses the polygon. Over that wedge the polygon comes nearest where a span end's ray enters it
+    (_polar_least) or at a point of it inside the span nearest the origin: each edge's point nearest the origin."""
+    lo, hi = sorted(sign * t for t in travel)
+    if hi - lo >= math.pi:
+        raise ValueError(f"swept_least sweeps under half a turn, not {math.degrees(hi - lo):g} deg")
+    a, e = ring, np.roll(ring, -1, axis=0) - ring
+    if np.all(e[:, 1] * a[:, 0] - e[:, 0] * a[:, 1] > 0):        # the origin left of every edge
+        raise ValueError("the polygon holds the origin: it has no least reach")
+    out = np.minimum(_polar_least(ring, bearings + lo), _polar_least(ring, bearings + hi))
+    feet = a + np.clip(-(a * e).sum(axis=1) / (e * e).sum(axis=1), 0.0, 1.0)[:, None] * e
+    for at, r in zip(np.arctan2(feet[:, 1], feet[:, 0]), np.hypot(feet[:, 0], feet[:, 1])):
+        out = np.where((at - bearings - lo) % (2 * math.pi) <= hi - lo, np.minimum(out, r), out)
+    return out
+
+
+@functools.cache
+def _swing_room(jaw: str):
+    """swing_room's solid (the cache's own: never handed out)."""
+    from build123d import Location, Polyline, extrude, make_face
+    half, least, z0, z1 = carrier_extent()
+    c = P.SERVO_CLEAR
+    x0, x1, y0, y1 = -half - c, half + c, least - c, P.TWIN_HUB_CUT_Y + c
+    ring = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])         # counter-clockwise
+    step = math.radians(ROOM_STEP_DEG)
+    lo, hi = (math.radians(d) for d in P.TWIN_TRAVEL_DEG)
+    corners = np.radians(np.arange(0.0, 360.0, ROOM_STEP_DEG))
+    # over one step either side of each corner: the travel widened by a step at each end
+    sign = -JAW_SIGN[jaw]          # the jaw turns by JAW_SIGN d: a ray of the palm at b meets the carrier's b - that
+    most = swept_reach(ring, corners, (lo - step, hi + step), sign)
+    near = swept_least(ring, corners, (lo - step, hi + step), sign)
+    on = np.isfinite(near)
+    starts = np.flatnonzero(on & ~np.roll(on, 1))
+    if len(starts) != 1:
+        raise ValueError(f"{jaw}'s carrier sweeps {len(starts)} runs of bearings round its hinge, not one")
+    k = np.roll(np.arange(len(corners)), -starts[0])[:int(on.sum())]
+    outer = [(r * math.cos(b), r * math.sin(b)) for r, b in zip(most[k] / math.cos(step), corners[k])]
+    inner = [(r * math.cos(b), r * math.sin(b)) for r, b in zip(near[k], corners[k])]
+    face = make_face(Polyline(*outer, *inner[::-1], close=True))
+    return extrude(face, amount=z1 - z0 + 2 * c).moved(Location((0, 0, z0 - c)))
+
+
+def swing_room(jaw: str):
+    """The room a jaw's blade carrier (carrier_extent, up to P.TWIN_HUB_CUT_Y) sweeps through round its hinge over
+    P.TWIN_TRAVEL_DEG, grown by SERVO_CLEAR, in the jaw's mesh frame at gripper 0 (spec G3): what the palm leaves jaw B.
+    A polygon: a corner every ROOM_STEP_DEG round the hinge, at the most the grown carrier reaches over one step either
+    side (swept_reach) over cos ROOM_STEP_DEG, so its chords stand outside, and back at the least it comes
+    (swept_least), whose chords stand inside; over the carrier's z grown by SERVO_CLEAR. A copy of the cached solid, as
+    sector_solid's."""
+    return copy.copy(_swing_room(_jaw(jaw)))
+
+
+def parts() -> dict:
+    """The gripper's three printed parts (cad.part.BuiltPart), by mesh name (so101.TWIN_MESHES): the palm and the two
+    jaws, each in its mesh frame (mm)."""
+    import importlib
+    return {name: importlib.import_module(f"cad.parts.{name}").build() for name in so101.TWIN_MESHES}
+
+
+def metres(shape):
+    """shape scaled from mm to m about the origin, its placement included (build123d's scale drops a shape's
+    Location)."""
+    from build123d import Shape
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.gp import gp_Pnt, gp_Trsf
+    t = gp_Trsf()
+    t.SetScale(gp_Pnt(0.0, 0.0, 0.0), 0.001)
+    return Shape.cast(BRepBuilderAPI_Transform(shape.wrapped, t, True).Shape())
+
+
+def write_assets() -> list[Path]:
+    """Write so101.ASSETS_DIR / f"{name}.stl" for each of parts(), in m in its mesh frame (as the official meshes): the
+    solid over 1000, meshed at cad.urdf.VISUAL_TOL, the linear deflection over 1000 too."""
+    from cad import urdf
+    so101.ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    tol = (urdf.VISUAL_TOL[0] / 1000, urdf.VISUAL_TOL[1])
+    out = []
+    for name, part in parts().items():
+        path = so101.ASSETS_DIR / f"{name}.stl"
+        urdf.write_stl([metres(part.solid)], path, tol)
+        out.append(path)
+    return out
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """`python -m cad.twin_jaw`: build the gripper's parts from the official STEPs and write their STLs
+    (write_assets), naming each. Without the STEPs, say what's missing and how to fetch it (arm.official_steps_missing)
+    and return 1."""
+    import argparse
+
+    from cad import arm
+    argparse.ArgumentParser(prog="python -m cad.twin_jaw", description=main.__doc__).parse_args(argv)
+    if not so101.official_steps_present():
+        print(arm.official_steps_missing())
+        return 1
+    for path in write_assets():
+        print(path)
+    return 0
+
+
 # --- the hold (spec G6, R7) ---
 
 @functools.cache
@@ -913,3 +1112,7 @@ def hold_margin() -> float:
     split the servo's torque, so each finger squeezes with tau / 2 / L, and friction acts on both sides."""
     weight = P.ARM_ITEM_MASS_G / 1000 * shared.GRAVITY
     return item_friction() * gripper_torque_cap() / (P.TWIN_HOLD_LEVER / 1000 * weight)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

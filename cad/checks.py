@@ -43,17 +43,18 @@ shape inside another without their faces meeting is caught by a point-in-solid t
 relative placement of two prepared shapes: a bracket on its own hip's servo at one coxa angle is measured once for
 all six legs and stances (the body's repeated parts share one solid, cad.body.body_parts).
 
-What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probes, support-free), fit_checks (the
-leg parts' fits, and each rider against its holder over its joint's range; the arm base's), leg_checks (FK,
-self-collision, range of motion, the bus keep-outs over the joint ranges, ties), body_checks (BODY_FLOOR and Task
-11's and Task 12's checks), assembly_checks (every assembly path: servos, plugs, lay-ins, riders, insertions),
-robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's shoulder sweep over its pan range on the arm base,
-the pan servo's lead among its obstacles, and its plugs reported, spec D2; it uses this kernel), arm_stow_checks
-(the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks (the pick zone, spec D6: reach, clearance, the
-item's torque, the CoM, the shadow while picking and the heaviest item), mass_checks
-(cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness: the foot's
-deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
-cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift apart.
+What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probes, support-free; the twin-jaw
+gripper's parts' bed and nut walls), fit_checks (the leg parts' fits, and each rider against its holder over its
+joint's range; the arm base's), leg_checks (FK, self-collision, range of motion, the bus keep-outs over the joint
+ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's checks), assembly_checks (every assembly path:
+servos, plugs, lay-ins, riders, insertions), robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's
+shoulder sweep over its pan range on the arm base, the pan servo's lead among its obstacles, and its plugs reported,
+spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks
+(the pick zone, spec D6: reach, clearance, the item's torque, the CoM, the shadow while picking and the heaviest
+item), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness:
+the foot's deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of
+its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report, cad.stiffness, cad.urdf) that the part
+tests call too, so a test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -123,7 +124,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, assembly, body, leg, mass_report, stiffness, urdf, vendor_parts
+from cad import arm, assembly, body, leg, mass_report, so101, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
@@ -849,12 +850,16 @@ PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_SHADOW_ROW = "lidar shadow: arm picking (D4)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
-ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
+GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed fit", "nut walls"))
+"""The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11): built from the
+official STEPs, so they fail without them."""
+ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW,
+                 *GRIPPER_PART_ROWS)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
 without the STEPs or the Fin-Ray STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
-ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW)
-"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder): they need the official STEPs
-(arm.official_steps_missing), not the Fin-Ray STLs."""
+ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
+"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder) and the gripper's parts built from
+them: they need the official STEPs (arm.official_steps_missing), not the Fin-Ray STLs."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
@@ -865,23 +870,16 @@ def part_checks() -> list[CheckResult]:
     and the bottom plate's tie slots MIN_WALL off its edge; the support-free scan for the parts printed without
     supports or long bridges (the tibia and its cap, the arm base and its collar; the other parts carry short bridges
     the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
-    (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/."""
-    from cad.fasteners import nut_wall_violations
-    from cad.part import first_layer_area, fits_bed, overhangs, print_bbox, probe_misses
+    (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/; and
+    the twin-jaw gripper's parts' bed-fit and nut-wall rows (gripper_part_rows)."""
+    from cad.part import overhangs, probe_misses
     from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
     from cad.parts import tibia as tibia_mod
     out = []
     parts = build_all()
     for name, part in parts.items():
-        bb, area = print_bbox(part), first_layer_area(part)
-        out.append(CheckResult(f"bed fit: {name}", fits_bed(part) and area >= P.PRINT_FIRST_LAYER_MIN,
-                               f"{bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} mm, lowest z {bb.min.Z:.2f}, "
-                               f"{area:.0f} mm^2 on the bed", True))
-        bad = nut_wall_violations(part.solid, part.nut_pockets)
-        out.append(CheckResult(f"nut walls: {name}", not bad and part.nuts == len(part.nut_pockets),
-                               f"{len(part.nut_pockets)} pockets, {len(bad)} under M3_NUT_WALL, {part.nuts} nuts",
-                               True))
+        out += _print_rows(name, part)
     for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap, arm_base, arm_base_collar):   # walls round holes, lips
         probes, part = mod.wall_probes(), mod.build()
         miss = probe_misses(part, probes)
@@ -895,7 +893,32 @@ def part_checks() -> list[CheckResult]:
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
     out.append(CheckResult(STEP_SHAPED_ROW, not vendor_parts.step_shaped_prints_missing(),
                            vendor_parts.step_shaped_text(), False))
-    return out
+    return out + gripper_part_rows()
+
+
+def _print_rows(name: str, part) -> list[CheckResult]:
+    """A printed part's bed-fit row (in its print pose inside the bed, standing on PRINT_FIRST_LAYER_MIN of a flat
+    face: cad.part) and nut-wall row (its pockets walled, cad.fasteners, and one nut to each), both hard."""
+    from cad.fasteners import nut_wall_violations
+    from cad.part import first_layer_area, fits_bed, print_bbox
+    bb, area = print_bbox(part), first_layer_area(part)
+    bad = nut_wall_violations(part.solid, part.nut_pockets)
+    return [CheckResult(f"bed fit: {name}", fits_bed(part) and area >= P.PRINT_FIRST_LAYER_MIN,
+                        f"{bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} mm, lowest z {bb.min.Z:.2f}, "
+                        f"{area:.0f} mm^2 on the bed", True),
+            CheckResult(f"nut walls: {name}", not bad and part.nuts == len(part.nut_pockets),
+                        f"{len(part.nut_pockets)} pockets, {len(bad)} under M3_NUT_WALL, {part.nuts} nuts", True)]
+
+
+def gripper_part_rows() -> list[CheckResult]:
+    """The twin-jaw gripper's parts (cad.twin_jaw.parts: the palm and the two jaws), each's bed-fit and nut-wall rows
+    as part_checks' (R11, spec G10): GRIPPER_PART_ROWS. They are built from the official STEPs: without them each row
+    fails hard, naming what's missing (arm.official_steps_missing)."""
+    if not so101.official_steps_present():
+        missing = arm.official_steps_missing()
+        return [CheckResult(name, False, missing, True) for name in GRIPPER_PART_ROWS]
+    from cad import twin_jaw
+    return [row for name, part in twin_jaw.parts().items() for row in _print_rows(name, part)]
 
 
 def rear_boss_row() -> CheckResult:

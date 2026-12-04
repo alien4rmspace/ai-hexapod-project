@@ -1,13 +1,15 @@
-"""The twin-jaw gripper (the 2026-12-03 twin-jaw design): its gears' size, jaw B's pin, the jaws' mirror, and the hold
-and teeth checks (spec G1, G2, G4, G6)."""
+"""The twin-jaw gripper (the 2026-12-03 twin-jaw design): its gears' size, jaw B's pin and the stack along it, the
+jaws' mirror, jaw B's swing room, the parts' STLs and check rows, and the hold and teeth checks (spec G1 to G4, G6,
+G10)."""
 import math
+import struct
 
 import numpy as np
 import pytest
-from build123d import Location, Vector
+from build123d import Edge, Location, Vector
 from pytest import approx
 
-from cad import arm, finray, so101, twin_jaw
+from cad import arm, checks, finray, so101, twin_jaw, urdf
 from cad import params as P
 from cad.twin_jaw import (BORE, gear_choice, gear_inner_y, gripper_torque_cap, hold_lever_mm, hold_margin,
                           housing_min_y, involute, item_friction, jaw_b_torque_nm, lewis_y, max_face_mm,
@@ -517,6 +519,164 @@ def test_servo_keepout_is_the_shaft_jaws():
     outside the servo, so it has none (its carrier clears the servo on its own: test_jaw_b_clears_the_servo)."""
     with pytest.raises(ValueError, match="does not surround gripper_jaw_b's hinge"):
         twin_jaw.servo_keepout("gripper_jaw_b")
+
+
+# --- jaw B's swing room, its pin, and the parts' files and rows (spec G3, G4, G10, R9, R11) ---
+
+def test_swept_least_turns_with_the_jaw():
+    """swept_reach's nearest counterpart, on an outline off the hinge: the square of corners (2, -1), (4, -1), (4, 1),
+    (2, 1), which spans the bearings -26.565..26.565 deg (atan 1/2), the jaw turning over gripper angles 0..30 deg. A
+    ray of the jaw at bearing b meets the square's bearings b .. b + 30 (sign +1) or b - 30 .. b (sign -1). It enters
+    through the edge x = 2, at 2 / cos t along bearing t, least where t is nearest 0; where the span misses the square,
+    nothing: inf."""
+    inf = math.inf
+    ring = np.array([(2.0, -1.0), (4.0, -1.0), (4.0, 1.0), (2.0, 1.0)])         # counter-clockwise
+    bearings = np.radians([-10.0, 10.0, -40.0, 30.0, -60.0])
+    travel = (0.0, math.radians(30.0))
+    # +1: -10..20 holds 0: 2; 10..40, nearest 0 at 10: 2 / cos 10 = 2.030853; -40..-10, at -10: 2.030853; 30..60 and
+    #     -60..-30 miss the square
+    assert twin_jaw.swept_least(ring, bearings, travel, 1) == approx([2.0, 2.030853, 2.030853, inf, inf], abs=1e-6)
+    # -1: -40..-10: 2.030853; -20..10 holds 0: 2; -70..-40 misses; 0..30 holds 0: 2; -90..-60 misses
+    assert twin_jaw.swept_least(ring, bearings, travel, -1) == approx([2.030853, 2.0, inf, 2.0, inf], abs=1e-6)
+    # swept_reach on the same square: -10..20 holds its corner (4, 1), at 14.036 deg: sqrt 17 = 4.123106
+    assert twin_jaw.swept_reach(ring, bearings[:1], travel, 1) == approx([4.123106], abs=1e-6)
+
+
+def test_swing_room_holds_jaw_bs_carrier():
+    """Jaw B's swing room (swing_room, in its mesh frame at gripper 0): its blade carrier (carrier_extent) grown by
+    SERVO_CLEAR, turned with the jaw (JAW_SIGN: -1 deg a gripper degree) to every whole degree of the travel and both
+    ends, lies inside it. It comes no nearer the pin than the carrier's near face (TWIN_HUB_CUT_Y, 15 from it) less
+    SERVO_CLEAR: 14.5 (to the chords' 1.4e-4); and it reaches no farther than the grown carrier's far corners,
+    sqrt(30.7^2 + 11.2^2) = 32.679, over cos ROOM_STEP_DEG (its chords stand outside the arcs): 32.681."""
+    b = twin_jaw.JAWS[1]
+    room = twin_jaw.swing_room(b)
+    assert room.is_valid
+    half, least, z0, z1 = twin_jaw.carrier_extent()
+    c = P.SERVO_CLEAR
+    carrier = twin_jaw.box(-half - c, half + c, least - c, P.TWIN_HUB_CUT_Y + c, z0 - c, z1 + c)
+    out = {}
+    for d in _travel_degrees():
+        miss = carrier.moved(Location((0, 0, 0), (0, 0, twin_jaw.JAW_SIGN[b] * d))) - room
+        if miss is not None and miss.volume > 1e-6:
+            out[d] = miss.volume
+    assert not out, out
+    box = room.bounding_box()
+    assert (box.min.Z, box.max.Z) == approx((z0 - c, z1 + c), abs=1e-6)
+    assert room.distance_to(Edge.make_line((0, 0, -50), (0, 0, 50))) == approx(14.5, abs=1e-3)
+    assert max(math.hypot(v.X, v.Y) for v in room.vertices()) == approx(32.681, abs=1e-3)
+    room.move(Location((50.0, 0.0, 0.0)))                          # a copy: the cache stays put
+    assert twin_jaw.swing_room(b).bounding_box().max.X < 40.0
+
+
+def test_pin_stack_fits_inside_the_housing():
+    """R9: along jaw B's pin (pin_axis: x 20.2 - 2 x 20.7 = -21.2, z -23.4, +y from under the bolt's head), the outer
+    boss (TWIN_BOSS_T 3), a washer, the axial play (0.2, on the outer side), jaw B's hub (the gear band, -24.1..-18.1),
+    a washer, and the inner boss to pin_inner_y (two nut walls round the nyloc's slot, 4.0 + 0.3). The grip, from the
+    outer boss's outer face to the slot's face the nut bears on, is 3 + 0.5 + 0.2 + 6 + 0.5 + 2 = 12.2; the bolt passes
+    the nyloc's 4.0 and M3_PROTRUDE: 16.7, an M3x20."""
+    stack = twin_jaw.pin_stack()
+    assert list(stack) == ["outer_boss", "outer_washer", "hub", "inner_washer", "inner_boss"]
+    want = {"outer_boss": (-27.8, -24.8), "outer_washer": (-24.8, -24.3), "hub": (-24.1, -18.1),
+            "inner_washer": (-18.1, -17.6), "inner_boss": (-17.6, -9.3)}
+    for name, span in want.items():
+        assert stack[name] == approx(span, abs=1e-9), name
+    assert stack["outer_boss"][0] >= P.TWIN_HOUSING_MIN_Y
+    assert stack["outer_boss"][1] - stack["outer_boss"][0] == approx(P.TWIN_BOSS_T)
+    assert stack["hub"] == twin_jaw.band_y()
+    for washer in ("outer_washer", "inner_washer"):
+        assert stack[washer][1] - stack[washer][0] == approx(P.M3_WASHER_T), washer
+    assert stack["hub"][0] - stack["outer_washer"][1] == approx(P.TWIN_AXIAL_PLAY)
+    assert stack["inner_boss"][1] == twin_jaw.pin_inner_y()
+    point, direction = twin_jaw.pin_axis()
+    assert point == approx((-21.2, -27.8, -23.4), abs=1e-9) and direction == approx((0.0, 1.0, 0.0), abs=1e-12)
+    assert twin_jaw.pin_grip_mm() == approx(12.2, abs=1e-9)
+    assert twin_jaw.pin_bolt_length() == 20 and twin_jaw.pin_bolt_length() in P.M3_LENGTHS
+
+
+@needs_steps
+def test_pin_bolt_clears_the_servo():
+    """Ruling S25: the pin bolt's shank (pin_shank: M3_D across, pin_bolt_length() from the outer boss's outer face
+    along pin_axis, so its tip stands 20 - 18.5 = 1.5 past pin_inner_y) stays SERVO_CLEAR off the gripper servo, and off
+    jaw A at every whole degree of the travel and both ends (jaw B turns on it, so it is left out)."""
+    from cad.parts import gripper_jaw_a
+    shank = twin_jaw.pin_shank()
+    point, _ = twin_jaw.pin_axis()
+    box = shank.bounding_box()
+    assert (box.min.Y, box.max.Y) == approx((point[1], point[1] + twin_jaw.pin_bolt_length()), abs=1e-6)
+    assert box.max.Y - twin_jaw.pin_inner_y() == approx(1.5, abs=1e-6)
+    assert (box.size.X, box.size.Z) == approx((P.M3_D, P.M3_D), abs=1e-6)
+    servo = shank.distance_to(twin_jaw.stock_solid(twin_jaw.SERVO))
+    assert servo >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, servo
+    jaw = gripper_jaw_a.build().solid
+    gaps = {d: jaw.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[twin_jaw.JAWS[0]])).distance_to(shank)
+            for d in _travel_degrees()}
+    assert min(gaps.values()) >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, min(gaps.items(), key=lambda kv: kv[1])
+
+
+def test_main_without_steps_names_the_fetch(monkeypatch, tmp_path, capsys):
+    """`python -m cad.twin_jaw` without the official STEPs names what's missing and how to fetch it, returns 1 and
+    writes nothing."""
+    monkeypatch.setattr(so101, "STEP_DIR", tmp_path / "step")
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path / "assets")
+    assert twin_jaw.main([]) == 1
+    missing = arm.official_steps_missing()
+    assert missing and missing in capsys.readouterr().out
+    assert not list(tmp_path.rglob("gripper_*.stl"))
+    assert "python -m cad.twin_jaw" in so101.TWIN_FETCH
+
+
+def _stl_box(path) -> tuple[np.ndarray, np.ndarray]:
+    """A binary STL's vertex bounding box (min, max), in its own units."""
+    data = path.read_bytes()
+    n = struct.unpack_from("<I", data, 80)[0]
+    assert len(data) == 84 + 50 * n, path
+    rec = np.dtype([("normal", "<f4", 3), ("v", "<f4", (3, 3)), ("attr", "<u2")])
+    v = np.frombuffer(data, dtype=rec, count=n, offset=84)["v"].reshape(-1, 3).astype(float)
+    return v.min(axis=0), v.max(axis=0)
+
+
+@needs_steps
+def test_gripper_stls_are_current():
+    """Each part's STL in so101.ASSETS_DIR (python -m cad.twin_jaw writes them, in m, each in its mesh frame) spans
+    the built solid's bounding box over 1000 to within the mesh's deflection, urdf.VISUAL_TOL[0] / 1000 m (ruling S5,
+    as test_urdf's _spans: the mesh's nodes lie on the surface, so its box lies inside the solid's, at most that far
+    in)."""
+    tol, slack = urdf.VISUAL_TOL[0] / 1000, 1e-6
+    for name, part in twin_jaw.parts().items():
+        path = so101.ASSETS_DIR / f"{name}.stl"
+        assert path.is_file(), f"{path} is missing: {so101.TWIN_FETCH}"
+        lo, hi = _stl_box(path)
+        box = part.solid.bounding_box()
+        want_lo, want_hi = np.array(tuple(box.min)) / 1000, np.array(tuple(box.max)) / 1000
+        spans = (np.all(lo >= want_lo - slack) and np.all(lo <= want_lo + tol + slack)
+                 and np.all(hi <= want_hi + slack) and np.all(hi >= want_hi - tol - slack))
+        assert spans, f"{path.name} spans {lo}..{hi} m, the part {want_lo}..{want_hi}: stale, {so101.TWIN_FETCH}"
+
+
+def test_gripper_part_row_names():
+    assert checks.GRIPPER_PART_ROWS == (
+        "bed fit: gripper_palm", "nut walls: gripper_palm", "bed fit: gripper_jaw_a", "nut walls: gripper_jaw_a",
+        "bed fit: gripper_jaw_b", "nut walls: gripper_jaw_b")
+    assert set(checks.GRIPPER_PART_ROWS) <= set(checks.ARM_OFFICIAL_STEP_ROWS) <= set(checks.ARM_STEP_ROWS)
+
+
+@needs_steps
+def test_gripper_part_rows():
+    """R11, spec G10: each gripper part stands on the bed inside the build volume, and its nut pockets are walled (the
+    palm's nyloc slot at its own depth, ruling S3): hard, in the STEP rows."""
+    rows = checks.gripper_part_rows()
+    assert [r.name for r in rows] == list(checks.GRIPPER_PART_ROWS)
+    assert all(r.hard and r.ok for r in rows), [r for r in rows if not r.ok]
+    assert set(checks.GRIPPER_PART_ROWS) <= set(checks.ARM_OFFICIAL_STEP_ROWS) <= set(checks.ARM_STEP_ROWS)
+
+
+def test_gripper_part_rows_without_steps(monkeypatch):
+    """R11: without the official STEPs every gripper part row fails hard, naming what's missing."""
+    monkeypatch.setattr(so101, "official_steps_present", lambda: False)
+    monkeypatch.setattr(arm, "official_steps_missing", lambda: "MISSING")
+    rows = checks.gripper_part_rows()
+    assert [r.name for r in rows] == list(checks.GRIPPER_PART_ROWS)
+    assert all(r.hard and not r.ok and "MISSING" in r.value for r in rows), rows
 
 
 # --- the hold (spec G6, R7) ---

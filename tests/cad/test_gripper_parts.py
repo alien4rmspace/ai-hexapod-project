@@ -1,6 +1,7 @@
-"""The twin-jaw gripper's printed parts (the 2026-12-03 twin-jaw design, spec G4): jaw A, on the servo's shaft, with
-the stock moving jaw's hub, its gear sector and the Fin-Ray blades' mount (R10); jaw B, on its pin, jaw A mirrored but
-at its hub and in its gear band."""
+"""The twin-jaw gripper's printed parts (the 2026-12-03 twin-jaw design, spec G3, G4): jaw A, on the servo's shaft,
+with the stock moving jaw's hub, its gear sector and the Fin-Ray blades' mount (R10); jaw B, on its pin, jaw A mirrored
+but at its hub and in its gear band; the palm, the stock gripper body cut for the gears and jaw B, carrying the pin."""
+import copy
 import math
 
 import numpy as np
@@ -10,7 +11,8 @@ from pytest import approx
 
 from cad import arm, finray, finray_fit, so101, twin_jaw
 from cad import params as P
-from cad.parts import gripper_jaw_a, gripper_jaw_b
+from cad.fasteners import NutSlot
+from cad.parts import gripper_jaw_a, gripper_jaw_b, gripper_palm
 
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 needs_all = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
@@ -18,6 +20,8 @@ needs_finray = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF
 A, B = twin_jaw.JAWS
 PARTS = {A: gripper_jaw_a, B: gripper_jaw_b}
 FAR = 100.0             # mm: past anything of a jaw
+VOLUME_NOISE = 0.01     # mm^3: two volumes of the same piece of the follower's B-spline faces, cut by different
+                        # booleans, differ by this much at most (2.5e-3 and 4e-3 seen)
 
 
 def _vol(shape) -> float:
@@ -302,4 +306,131 @@ def test_jaw_b_clears_the_servo():
     servo = twin_jaw.stock_solid(twin_jaw.SERVO)
     solid = gripper_jaw_b.build().solid
     gaps = {d: solid.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[B])).distance_to(servo) for d in _travel(10)}
+    assert min(gaps.values()) >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, gaps
+
+
+# --- the palm (spec G3, R9) ---
+
+def _palm():
+    """The palm's solid in the gripper frame (it is built in the follower's mesh frame): a deep copy, which the tests'
+    booleans may change (twin_jaw.stock_solid) without touching the cached part."""
+    return copy.deepcopy(gripper_palm.build().solid).moved(twin_jaw.palm_location())
+
+
+def _outside_the_band():
+    """The gripper frame from the band slab's top up, y over TWIN_GEAR_Y + M3_WASHER_T + TWIN_AXIAL_PLAY (-17.4): what
+    the gears, jaw B's hub, its washers and its play leave the palm."""
+    return twin_jaw.box(-FAR, FAR, P.TWIN_GEAR_Y + P.M3_WASHER_T + P.TWIN_AXIAL_PLAY, FAR, -FAR, FAR)
+
+
+@needs_steps
+def test_palm_is_printed_petg():
+    """The palm (plan D1: PETG, the link print class), one solid in the follower's mesh frame. Its datum "pin" is jaw
+    B's pin (twin_jaw.pin_axis) in that frame; the pin bolt is its one screw, the nyloc its one nut, in a side-loaded
+    slot M3_NYLOC_H + FIT_SLIP thick (ruling S3). It prints standing on its cut (TWIN_PALM_CUT_Z)."""
+    part = gripper_palm.build()
+    assert (part.name, part.material, part.print_class) == ("gripper_palm", "PETG", "link")
+    assert part.solid.is_valid and len(part.solid.solids()) == 1
+    assert part.screws == [twin_jaw.pin_bolt_length()] and part.nuts == 1
+    slot, = part.nut_pockets
+    assert isinstance(slot, NutSlot) and slot.depth == approx(P.M3_NYLOC_H + P.FIT_SLIP)
+    pin = part.datums["pin"]
+    assert isinstance(pin, Axis)
+    point, direction = twin_jaw.pin_axis()
+    at = twin_jaw.palm_location()
+    assert tuple((at * Location(pin.position)).position) == approx(tuple(point), abs=1e-6)
+    ahead = (at * Location(pin.position + pin.direction)).position - (at * Location(pin.position)).position
+    assert tuple(ahead) == approx(tuple(direction), abs=1e-9)
+    posed = part.solid.moved(part.print_location).bounding_box()
+    assert posed.min.Z == approx(0.0, abs=1e-6)
+    down = (part.print_location * Location((0, 0, 1))).position - part.print_location.position
+    assert tuple(down) == approx((0, 0, -1), abs=1e-9)             # mesh +z (gripper -z) down: it stands on its cut
+
+
+def _lost(region) -> tuple[float, float]:
+    """(mm^3 of the stock follower in region, mm^3 the palm holds of it) where the palm adds nothing of its own: each
+    a box cut of one solid. OCCT can't cut the palm from the follower (their shared B-spline faces come back as garbage:
+    the follower less the palm outweighs the follower), so what the palm loses there is the difference."""
+    stock = twin_jaw.stock_solid(twin_jaw.FOLLOWER) & region
+    return stock.volume, _vol(_palm() & region)
+
+
+@needs_steps
+def test_palm_keeps_the_servo_pocket_but_the_band():
+    """Spec G3, the servo pocket as it is, but for R1's band: of the stock follower within 1 mm of the gripper servo
+    and outside the band slab, the palm loses at most 1 mm^3. OCCT can't offset the STEP's solid, so "within 1 mm" is
+    the servo's bounding box grown by 1 mm, which holds it. Jaw B's inner pin boss stands in that box at the servo's -x
+    end (0.54 from it), where the palm is the boss (test_palm_holds_the_pin), so the box is taken without the boss's
+    cylinder: there the palm adds nothing, and the loss is the follower's volume less the palm's (_lost)."""
+    s = twin_jaw.stock_solid(twin_jaw.SERVO).bounding_box()
+    (x, _, z), _ = twin_jaw.pin_axis()
+    boss = twin_jaw.along_y(P.TWIN_PIN_BOSS_R + 0.01, x, z, -FAR, FAR)
+    grown = twin_jaw.box(s.min.X - 1, s.max.X + 1, s.min.Y - 1, s.max.Y + 1, s.min.Z - 1, s.max.Z + 1)
+    stock, kept = _lost((grown & _outside_the_band()) - boss)
+    assert stock > 1.0e3                                            # the pocket is there
+    assert stock - kept <= 1.0 and kept <= stock + VOLUME_NOISE, (stock, kept)
+
+
+@needs_steps
+def test_palm_keeps_the_wrist_seat():
+    """Spec G3, the wrist-horn seat as it is: of the stock above the servo's top (gripper z -11.0, where it sits under
+    the follower's top plate) and outside the band slab, the palm loses at most 1 mm^3. The palm adds nothing there
+    (its bosses are in the band slab or under z -17.7), so the loss is the follower's volume less the palm's (_lost)."""
+    top = twin_jaw.stock_solid(twin_jaw.SERVO).bounding_box().max.Z
+    assert top == approx(-11.0, abs=1e-6)
+    stock, kept = _lost(_outside_the_band() & twin_jaw.box(-FAR, FAR, -FAR, FAR, top, FAR))
+    assert stock > 1.0e4                                            # the seat is there: 15178 mm^3 of the follower
+    assert stock - kept <= 1.0 and kept <= stock + VOLUME_NOISE, (stock, kept)
+
+
+@needs_steps
+def test_palm_holds_the_pin():
+    """R9: the pin's hole runs through both bosses (points on pin_axis in each are outside the palm), each holds
+    MIN_WALL round its M3_CLEAR hole (8 points at M3_CLEAR / 2 + MIN_WALL - 0.1 from the axis are inside): at the
+    outer boss's middle, and at the middle of each of the inner boss's nut walls (its middle is the nyloc's slot). The
+    slot's channel runs from the pin out through the palm's -x end: at the slot's mid-depth, all void."""
+    solid = _palm()
+    point, direction = twin_jaw.pin_axis()
+    stack = twin_jaw.pin_stack()
+
+    def at(y: float, dx: float = 0.0, dz: float = 0.0) -> Vector:
+        p = point + (y - point[1]) / direction[1] * direction
+        return Vector(p[0] + dx, p[1], p[2] + dz)
+
+    for name in ("outer_boss", "inner_boss"):
+        for y in np.linspace(*stack[name], 9):
+            assert not solid.is_inside(at(y)), (name, y)
+    r, w = P.M3_CLEAR / 2 + P.MIN_WALL - 0.1, P.M3_NUT_WALL
+    lo, hi = stack["inner_boss"]
+    for y in (sum(stack["outer_boss"]) / 2, lo + w / 2, hi - w / 2):
+        for k in range(8):
+            a = k * math.pi / 4
+            assert solid.is_inside(at(y, r * math.cos(a), r * math.sin(a))), (y, k)
+    slot_mid = lo + w + (P.M3_NYLOC_H + P.FIT_SLIP) / 2
+    x_end = twin_jaw.stock_solid(twin_jaw.FOLLOWER).bounding_box().min.X
+    for x in np.linspace(point[0], x_end - 0.5, 15):
+        assert not solid.is_inside(at(slot_mid, x - point[0])), x
+    part = gripper_palm.build()
+    assert part.nuts == len(part.nut_pockets) == 1
+
+
+@needs_steps
+def test_jaw_b_swings_clear_of_the_palm_below_the_seat():
+    """Below the servo's top (z -11.0), the palm stays SERVO_CLEAR off jaw B over its travel, at both ends and every 5
+    deg between: the gear band and jaw B's swing room (twin_jaw.swing_room) are cut from it. Above, the palm keeps the
+    stock's wrist seat whole (test_palm_keeps_the_wrist_seat): jaw B's carrier comes within SERVO_CLEAR of its -x edge
+    from 94.7 deg and meets it at 96.6 (spec G5's range ends there, not at 100)."""
+    top = twin_jaw.stock_solid(twin_jaw.SERVO).bounding_box().max.Z
+    below = _palm() & twin_jaw.box(-FAR, FAR, -FAR, FAR, -FAR, top)
+    jaw = gripper_jaw_b.build().solid
+    gaps = {d: jaw.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[B])).distance_to(below) for d in _travel(5)}
+    assert min(gaps.values()) >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, gaps
+
+
+@needs_steps
+def test_jaw_a_swings_clear_of_the_palm():
+    """Jaw A turns in the gear band's disc about its hinge and clears the rest of the palm as it cleared the stock
+    follower: SERVO_CLEAR off the whole palm at both ends of the travel and every 5 deg between."""
+    jaw, palm = gripper_jaw_a.build().solid, _palm()
+    gaps = {d: jaw.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[A])).distance_to(palm) for d in _travel(5)}
     assert min(gaps.values()) >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, gaps

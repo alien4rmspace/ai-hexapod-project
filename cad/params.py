@@ -730,6 +730,14 @@ TWIN_HUB_CUT_Y = -15.0     # mm, in jaw A's mesh frame (my call; spec G4): jaw A
                            # y -15 to -22), so the cut keeps the side plates whole and drops the bridge and fingers,
                            # which the carrier replaces. Jaw B mirrors the carrier, so its carrier starts 15 from its pin,
                            # clear of the servo's -x corner (13.9 from it)
+TWIN_PALM_CUT_Z = -37.5    # mm, gripper frame (my call; spec G3): the palm keeps the stock follower from this z up and
+                           # drops the finger below. Higher than the spec's -48.4 (where the Fin-Ray fixed jaw ends):
+                           # jaw B now swings where the finger hung. The follower's floor under the servo's -x end (x
+                           # -19.9 to 1.7) has its top at z -35.75, where the servo sits on it, and its underside at
+                           # -37.05; the cut stands 0.45 under that, so the servo pocket stays whole. Jaw B's carrier,
+                           # 15 from its pin (TWIN_HUB_CUT_Y), comes down to z -38.4 at gripper 0, and the palm leaves
+                           # it its swing room (cad.twin_jaw.swing_room) above.
+                           # test_palm_keeps_the_servo_pocket_but_the_band checks
 TWIN_PLATE_POSES = {       # the blade plates' poses on each twin jaw, ((x, y, z) mm, (w, x, y, z)) in its mesh frame
     "gripper_jaw_a": FINRAY_PLATE_POSES["finray_moving_jaw"],  # jaw A carries the Fin-Ray moving jaw's mount, so its
                            # plates sit where that jaw's do (R10)
