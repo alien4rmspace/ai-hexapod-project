@@ -332,7 +332,8 @@ def test_knee_ribs_grip_the_servo():
 
 def test_knee_ribs_fused_on_and_left_out_of_the_fits(femur):
     """Each rib runs from its lead-in at the +x end (the servo enters from +x), its plane SERVO_CLEAR off the STS3215
-    STEP's housing face (0.05 into the top flange), and is fused on; without_ribs is the femur before that fuse."""
+    STEP's housing face (0.05 into the top flange), and is fused on; without_ribs is the femur before that fuse, which
+    fuses on the belly plate ear's ribs too (femur.belly_ribs, test_belly_plate.py)."""
     bare, extra = femur_mod.without_ribs(), 0.0
     for r in femur_mod.knee_ribs():
         rib = crush_rib.solid(r)
@@ -342,7 +343,12 @@ def test_knee_ribs_fused_on_and_left_out_of_the_fits(femur):
         assert hits(femur.solid, rib) == pytest.approx(rib.volume, rel=1e-3)
         assert 0 < hits(bare, rib) < 0.5 * rib.volume                  # its root in the flange, not floating
         extra += rib.volume - hits(bare, rib)
-    assert extra > 0 and femur.solid.volume - bare.volume == pytest.approx(extra, rel=1e-3)
+    assert extra > 0
+    for r in femur_mod.belly_ribs():
+        rib = crush_rib.solid(r)
+        assert hits(femur.solid, rib) == pytest.approx(rib.volume, rel=1e-3)
+        extra += rib.volume - hits(bare, rib)
+    assert femur.solid.volume - bare.volume == pytest.approx(extra, rel=1e-3)
 
 
 def test_no_arm_side_ribs(monkeypatch):

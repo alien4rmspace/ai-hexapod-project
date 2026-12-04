@@ -43,29 +43,35 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
 - Crush ribs (the leg redesign's Task 7, spec s7.1, R48; cad.parts.crush_rib, the arm-grip G1 form): the knee STS3215
   is gripped by ribs on the top flange's underside at KNEE_RIB_X (`knee_ribs`; the belly plate's opposed ribs stand on
   its top, cad.parts.belly_plate), fused on after every cut (`build`), so its housing counts in the femur's torsion
-  (`housing_zone`, cad.stiffness). Each runs along x, its lead-in at its +x end, where the servo enters. Deliberate
-  MIN_WALL exception (R48, as R15/R16): a rib is CRUSH_RIB_W across its root, crushed by design. None at the output
-  end: the back gap there holds the idler horn, the axle boss, the nut channel and the plug. None on the arm side
-  either, a deviation from the spec's y ribs (KNEE_ARM_RIB_X): the far-end case-screw pads already hold the housing's
-  back, and a rib on the arm's face would print lying down, over PRINT_OVERHANG_DEG. The fits and cad.stiffness's
-  sections take the femur without its ribs (`without_ribs`; the sections with the belly plate fused on,
-  `link_solid`): they carry nothing.
+  (`housing_zone`, cad.stiffness). Each runs along x, its lead-in at its +x end, where the servo enters. The belly
+  plate's ear is held along x by four more on the arm's rebate's end faces (`belly_ribs`), fused on with them.
+  Deliberate MIN_WALL exception (R48, as R15/R16): a rib is CRUSH_RIB_W across its root, crushed by design. None at
+  the output end: the back gap there holds the idler horn, the axle boss, the nut channel and the plug. None on the
+  arm side either, a deviation from the spec's y ribs (KNEE_ARM_RIB_X): the far-end case-screw pads already hold the
+  housing's back, and a rib on the arm's face would print lying down, over PRINT_OVERHANG_DEG. The fits and
+  cad.stiffness's sections take the femur without its ribs (`without_ribs`; the sections with the belly plate fused
+  on, `link_solid`): they carry nothing.
 - The belly plate (the leg redesign's Task 10, spec s7.1, R48's locating floor; cad.parts.belly_plate): a 3 mm plate
   under the knee servo closes the knee box. It goes on last (servo, plug and lead, tibia, then the plate), lip first,
   and swings up into its seat (`belly_seat`, the user's choice (a) as ruled):
   - a BELLY_GROOVE_D groove along the plate wall's inner face, from the far-end wall to BELLY_GROOVE_END_X, stopped at
-    both ends so the plate's lip locks it along x. Its lower face is the 45 deg hinge line, so upside down it prints
-    within PRINT_OVERHANG_DEG and its top flat faces up;
+    both ends so the plate's lip locks it along x, line to line (no play in x). Its lower face is the 45 deg hinge
+    line, so upside down it prints within PRINT_OVERHANG_DEG and its top flat faces up. Past the plate-side lower
+    case-screw pad at both its ends (the keys, BellySeat.low) it rises to the plate's top, so the plate's whole edge
+    runs in it there and bears on its stops;
   - the plate-side lower case-screw pad trimmed to the plate's top;
   - a rebate in the arm's underside, up to the plate's top, open below and to +y, which the plate's ear fills; the arm
-    stands at both its ends, so the ear's ends lock the plate along x too;
+    stands at both its ends, and its crush ribs (`belly_ribs`) close the ear's ends on them, so the ear locks the
+    plate along x too;
   - one M3 heat-set insert (HEAT_SET_INSERT_*, `insert_probes`) up from the rebate's ceiling, midway between the
-    arm-side lower case-screw counterbore and the plug window, MIN_WALL under the knee lead groove's ceiling.
-  Named thin-wall exceptions (the user's ruling): the insert's hole leaves 1.5 mm of arm either side in y; the rebate's
-  +x end leaves 2.3 mm of arm before the plug window; the pad trim leaves 1.45 mm under the plate-side case screw's
-  through-hole; the groove's top comes 1.2 mm (diagonally) off that screw's counterbore; the groove's +x stop is 1.5 mm
-  of wall before the hub slot. cad.stiffness's sections take the plate fused on over the groove's span (`link_solid`):
-  past it, at the neck, nothing anchors the plate.
+    arm-side lower case-screw counterbore and the plug window, MIN_WALL under the knee lead groove's ceiling, in a boss
+    on the arm's servo-side face (BellySeat.boss_y, inside the housing's back gap; its print-down end at
+    PRINT_OVERHANG_DEG), so a skin of BellySeat.skin (the link's walls, 2.1 mm) stands round the insert's outside
+    (HEAT_SET_INSERT_OD) in y on both sides, and 3.5 mm to the counterbore and to the plug window in x.
+  Named thin-wall exceptions (the user's ruling): the rebate's +x end leaves 2.3 mm of arm before the plug window; the
+  pad trim leaves 1.45 mm under the plate-side case screw's through-hole; the groove's top comes 1.2 mm (diagonally)
+  off that screw's counterbore; the groove's +x stop is 1.5 mm of wall before the hub slot. cad.stiffness's sections
+  take the plate fused on over the groove's span (`link_solid`): past it, at the neck, nothing anchors the plate.
 
 Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
 PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
@@ -571,6 +577,21 @@ def knee_ribs() -> list[crush_rib.Rib]:
             for x in P.KNEE_RIB_X]
 
 
+def belly_ribs() -> list[crush_rib.Rib]:
+    """The belly plate's ear's crush ribs (the leg redesign's Task 10, cad.parts.crush_rib's G1 form): two on each of
+    the arm's rebate's end faces (`belly_seat`), at the arm's quarter widths, bearing on the ear's ends, which stand
+    FIT_SLIP / 2 off them, so each crushes FIT_CRUSH (Rib.gap) and the ear is held along x without play. Each runs up
+    the rebate's height from the arm's underside, its lead-in there, where the ear swings up in. Upside down in the
+    femur's print they stand upright."""
+    from cad.parts import crush_rib        # not at the top: cad.parts.crush_rib imports this module
+    seat = belly_seat()
+    q = (seat.out_y - seat.arm_y) / 4
+    return [crush_rib.Rib(f"rebate x {x:g}, y {y:g}", Plane(origin=(x, y, seat.z_under), x_dir=(0, 0, 1),
+                                                            z_dir=(toward, 0, 0)),
+                          seat.z_top - seat.z_under, gap=P.FIT_SLIP / 2)
+            for x, toward in ((seat.rebate[0], 1.0), (seat.rebate[1], -1.0)) for y in (seat.arm_y + q, seat.out_y - q)]
+
+
 def housing_zone() -> tuple[float, float]:
     """x where the knee servo's housing, gripped by its crush ribs, counts in the femur's torsion
     (cad.stiffness.link_tables(housing=True)): from the far-end wall's servo-side face to the knee axis."""
@@ -592,9 +613,17 @@ class BellySeat(NamedTuple):
     hinge: float                 # the hinge line, y + z = hinge: the groove's lower face, the lip's, the plate's
                                  # chamfer
     groove_floor: float          # y of the groove's floor, BELLY_GROOVE_D into the plate wall
-    groove_top: float            # z of its top: the lip's (BELLY_LIP_TOP) and BELLY_LIP_PLAY
+    groove_top: float            # z of its top beside the plate-side lower case-screw pad (`low`): the lip's
+                                 # (BELLY_LIP_TOP) and BELLY_LIP_PLAY
+    low: tuple[float, float]     # x of that pad (MIN_WALL round its counterbore): the groove stays low beside it
+    key_top: float               # z of the groove's top past the pad, at both its ends: the plate's top and
+                                 # BELLY_LIP_PLAY, so the plate's whole edge runs in it there (its keys)
     rebate: tuple[float, float]  # x of the arm's rebate the ear fills: the insert's x +- BELLY_EAR_HALF
+    stops: tuple[float, float]   # x where the walls past the +x stops end: the hub slot's -x edge (past the groove's
+                                 # stop) and the plug window's (past the rebate's)
     insert: tuple[float, float]  # (x, y) of the heat-set insert's axis
+    boss_y: float                # y of the boss's servo-side face on the arm round the insert
+    skin: float                  # the arm's skin round the insert's outside (HEAT_SET_INSERT_OD), each side
 
 
 @functools.cache
@@ -602,8 +631,12 @@ def belly_seat() -> BellySeat:
     """The belly plate's seat (the leg redesign's Task 10, the user's choice (a) as ruled). The plate's top is
     BELLY_PLATE_T over its outer face (BELLY_PLATE_Z). The hinge line runs through the plate's -y edge (FIT_SLIP / 2 off
     the wall) chamfered FEMUR_BED_CHAMFER, on into the groove's mouth: there it meets the wall's face above the
-    underside, so the wall's ledge holds the lip. The insert sits midway between the arm-side lower case-screw
-    counterbore and the plug window, on the arm's mid-line; the rebate BELLY_EAR_HALF either side of it."""
+    underside, so the wall's ledge holds the lip. The groove stays low (BELLY_LIP_TOP) beside the plate-side lower
+    case-screw pad, under the screw's counterbore; past the pad, at both ends, it rises to the plate's top, so the
+    plate's whole edge runs in it there and bears on its stops (the keys). The insert sits midway between the arm-side
+    lower case-screw counterbore and the plug window, the link's skin (PRINT_SETTINGS["link"]'s walls x PRINT_LINE_W)
+    of arm outside its outside diameter (HEAT_SET_INSERT_OD) on the arm's outer face, and as much inside it on a boss
+    off the arm's servo-side face; the rebate BELLY_EAR_HALF either side of it."""
     gk = P.STS3215_GEOM
     sk, zk = pitch_stack(gk), _y_dir(P.KNEE_SERVO_Z_DIR)
     y0k = -sk.mid * zk                                                   # the knee servo frame's origin, as in _bare
@@ -611,47 +644,64 @@ def belly_seat() -> BellySeat:
     wall_y, arm_y, out_y = (y0k + s * zk for s in (0.0, sk.arm_in, sk.arm_out))
     if not wall_y < arm_y < out_y:
         raise ValueError("the belly plate's seat is laid out for the knee plate on -y and the arm on +y")
-    (x_s, y_s, z_s), = [h for h in case_screw_holes(gk) if h[2] <= -gk.body[2] / 2 and _at(knee, *h).Z < 0]
-    p = _at(knee, x_s, y_s, z_s)                                         # the arm-side lower case screw
+    def lower(top: bool) -> tuple[Vector, float]:                       # a face's lower case screw, its servo z
+        (h,) = [h for h in case_screw_holes(gk) if (h[2] > -gk.body[2] / 2) == top and _at(knee, *h).Z < 0]
+        return _at(knee, *h), h[2]
+    (p, z_s), (q, _) = lower(False), lower(True)                         # the arm-side one, the plate-side one
+    r_pad = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL                       # its pad round it, as in _bare
     x_window = P.FEMUR_LEN - gk.cable_exit[0] - P.BUS_PLUG_WINDOW[0] / 2
     x_ins = (p.X + P.SERVO_SCREW_CBORE_D / 2 + x_window) / 2
+    skin = P.PRINT_SETTINGS["link"][0] * P.PRINT_LINE_W
+    y_ins = out_y - P.HEAT_SET_INSERT_OD / 2 - skin
     z_top, c = P.BELLY_PLATE_Z + P.BELLY_PLATE_T, P.FIT_SLIP / 2
     seat = BellySeat(
         x0=_far_wall()[0], x1=P.BELLY_GROOVE_END_X, wall_y=wall_y, arm_y=arm_y, out_y=out_y,
-        pad=(y0k + z_s * zk, p.X + P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL), z_under=-P.FEMUR_KNEE_UNDER, z_top=z_top,
+        pad=(y0k + z_s * zk, p.X + r_pad), z_under=-P.FEMUR_KNEE_UNDER, z_top=z_top,
         hinge=wall_y + c + P.BELLY_PLATE_Z + P.FEMUR_BED_CHAMFER, groove_floor=wall_y - P.BELLY_GROOVE_D,
-        groove_top=P.BELLY_PLATE_Z + P.BELLY_LIP_TOP + P.BELLY_LIP_PLAY,
-        rebate=(x_ins - P.BELLY_EAR_HALF, x_ins + P.BELLY_EAR_HALF), insert=(x_ins, (arm_y + out_y) / 2))
+        groove_top=P.BELLY_PLATE_Z + P.BELLY_LIP_TOP + P.BELLY_LIP_PLAY, low=(q.X - r_pad, q.X + r_pad),
+        key_top=z_top + P.BELLY_LIP_PLAY, rebate=(x_ins - P.BELLY_EAR_HALF, x_ins + P.BELLY_EAR_HALF),
+        stops=(P.FEMUR_LEN - sk.plate_hole_d / 2, x_window), insert=(x_ins, y_ins),
+        boss_y=y_ins - P.HEAT_SET_INSERT_OD / 2 - skin, skin=skin)
     if not seat.z_under < seat.hinge - wall_y < seat.groove_top < z_top:
         raise ValueError("the hinge groove must open above the knee box's underside and below the plate's top")
+    if not seat.x0 < seat.low[0] < seat.low[1] < seat.x1 < seat.stops[0]:
+        raise ValueError("the groove's keys must stand at both its ends, past the plate-side lower case-screw pad")
     if not (seat.rebate[0] < seat.pad[1] and seat.rebate[1] < x_window):
         raise ValueError("the rebate must cut the arm-side pad's end and stop short of the plug window")
+    if not seat.pad[0] < seat.boss_y < arm_y:
+        raise ValueError("the insert's boss must stand off the arm's servo-side face, inside the housing's back gap")
     return seat
 
 
-@functools.cache
-def link_solid() -> Part:
+def link_solid(span: tuple[float, float] | None = None) -> Part:
     """The femur link's printed parts as cad.stiffness's sections cut them (the leg redesign's Task 10): the femur
     without its crush ribs (`without_ribs`) fused with the belly plate seated with its fits closed, over the span where
-    it is anchored to the walls only (cad.parts.belly_plate.anchored_solid)."""
+    it is anchored to the walls only (cad.parts.belly_plate.anchored_solid), or over `span` (x0, x1) instead (a
+    sensitivity: cad.stiffness.lc2_lateral). Cached on `span` (`link_solid()` and `link_solid(None)` are one solid)."""
+    return _link_solid(span)
+
+
+@functools.cache
+def _link_solid(span: tuple[float, float] | None) -> Part:
     from cad.parts import belly_plate        # not at the top: it imports this module
-    return Part((without_ribs() + belly_plate.anchored_solid()).wrapped)
+    return Part((without_ribs() + belly_plate.anchored_solid(span)).wrapped)
 
 
 @functools.cache
 def build() -> BuiltPart:
-    """The femur: every cut made (`_bare`), then the knee servo's crush ribs (`knee_ribs`) fused on."""
+    """The femur: every cut made (`_bare`), then the knee servo's crush ribs (`knee_ribs`) and the belly plate ear's
+    (`belly_ribs`) fused on."""
     from cad.parts import crush_rib
     bare = _bare()
     solid = bare.solid
-    for r in knee_ribs():
+    for r in knee_ribs() + belly_ribs():
         solid = solid + crush_rib.solid(r)
     return dataclasses.replace(bare, solid=Part(solid.wrapped))
 
 
 def without_ribs() -> Part:
-    """The femur's solid before its crush ribs are fused on: what its fits (`servo_fit_overlaps`) and
-    cad.stiffness's sections take (the ribs are crushed by design and carry nothing)."""
+    """The femur's solid before its crush ribs are fused on: what its fits (`servo_fit_overlaps`, the belly plate's)
+    and cad.stiffness's sections take (the ribs are crushed by design and carry nothing)."""
     return _bare().solid
 
 
@@ -752,16 +802,23 @@ def _bare() -> BuiltPart:
 
     # the belly plate's seat (the leg redesign's Task 10, `belly_seat`): the plate-side lower case-screw pad trimmed to
     # the plate's top; the hinge groove along the plate wall's inner face, stopped at both ends (the far-end wall, the
-    # wall before the hub slot), its lower face the hinge line; the rebate in the arm's underside the plate's ear fills,
-    # open below and to +y, the arm left at both its ends; the heat-set insert's hole up from the rebate's ceiling
+    # wall before the hub slot), its lower face the hinge line, low beside that pad and up to the plate's top past it
+    # (the keys); the rebate in the arm's underside the plate's ear fills, open below and to +y, the arm left at both
+    # its ends; the boss on the arm's servo-side face round the heat-set insert, its print-down end at
+    # PRINT_OVERHANG_DEG, and the insert's hole up from the rebate's ceiling
     seat = belly_seat()
     body -= _box(seat.x0, L, seat.wall_y, 0.0, -H - _OVER, seat.z_top)
     z_mouth, z_floor = seat.hinge - seat.wall_y, seat.hinge - seat.groove_floor
-    body -= _yz_prism([(seat.wall_y + _OVER, z_mouth), (seat.wall_y, z_mouth), (seat.groove_floor, z_floor),
-                       (seat.groove_floor, seat.groove_top), (seat.wall_y + _OVER, seat.groove_top)], seat.x0, seat.x1)
+    for top, xa, xb in ((seat.groove_top, seat.x0, seat.x1), (seat.key_top, seat.x0, seat.low[0]),
+                        (seat.key_top, seat.low[1], seat.x1)):
+        body -= _yz_prism([(seat.wall_y + _OVER, z_mouth), (seat.wall_y, z_mouth), (seat.groove_floor, z_floor),
+                           (seat.groove_floor, top), (seat.wall_y + _OVER, top)], xa, xb)
     body -= _box(*seat.rebate, 0.0, y_hi + _OVER, -H - _OVER, seat.z_top)
-    x_ins, y_ins = seat.insert
-    body -= _zcyl(P.HEAT_SET_INSERT_D / 2, seat.z_top - _EPS, seat.z_top + P.HEAT_SET_INSERT_DEPTH, x_ins, y_ins)
+    (x_ins, y_ins), reach = seat.insert, P.HEAT_SET_INSERT_OD / 2 + seat.skin
+    z_end, rise = seat.z_top + P.HEAT_SET_INSERT_DEPTH, seat.arm_y - seat.boss_y
+    body += _yz_prism([(seat.arm_y + _EPS, seat.z_top), (seat.boss_y, seat.z_top), (seat.boss_y, z_end),
+                       (seat.arm_y, z_end + rise), (seat.arm_y + _EPS, z_end + rise)], x_ins - reach, x_ins + reach)
+    body -= _zcyl(P.HEAT_SET_INSERT_D / 2, seat.z_top - _EPS, z_end, x_ins, y_ins)
 
     # knee idler axle: spacer boss under the tibia bearing's inner race, bolt hole, nut slot
     body += _ycyl(P.PITCH_SPACER_D / 2, yk(sk.arm_out), yk(sk.boss_end), x=L)
@@ -861,16 +918,19 @@ def lip_probes() -> list[Probe]:
 
 def insert_probes() -> list[Probe]:
     """The belly plate's heat-set insert (the leg redesign's Task 10, `belly_seat`): its hole open on its axis, at its
-    mouth and its end; the arm round it at its mid-depth (1.5 mm either side in y, a named thin-wall exception), and
-    MIN_WALL of arm over its end, under the knee lead groove's ceiling (the femur tests and cad.checks.run_all check
-    them)."""
+    mouth and its end; the arm round its outside (HEAT_SET_INSERT_OD) at its mid-depth, the link's skin thick each way
+    (seat.skin, under MIN_WALL: a named thin-wall exception), on the arm's outer face and on the boss off its
+    servo-side face, and no more; MIN_WALL of arm over its end, under the knee lead groove's ceiling (the femur tests
+    and cad.checks.run_all check them)."""
     seat = belly_seat()
     (x, y), r, end = seat.insert, P.HEAT_SET_INSERT_D / 2, seat.z_top + P.HEAT_SET_INSERT_DEPTH
-    side = (seat.out_y - seat.arm_y) / 2 - r
-    mid = _frame((x, y, (seat.z_top + end) / 2), (0, 0, 1))
+    reach, z = P.HEAT_SET_INSERT_OD / 2 + seat.skin, (seat.z_top + seat.z_top + P.HEAT_SET_INSERT_L) / 2
+    mid = _frame((x, y, z), (0, 0, 1))
     return ([Probe("insert hole", Vector(x, y, seat.z_top + _PROBE_FACE), False),
              Probe("insert hole's end", Vector(x, y, end - _PROBE_FACE), False)]
-            + ring("insert wall", mid, r + side - _PROBE_IN)
+            + ring("insert skin", mid, reach - _PROBE_IN)
+            + [Probe(f"insert skin's face at y {y + s * (reach + _PROBE_FACE):g}",
+                     Vector(x, y + s * (reach + _PROBE_FACE), z), False) for s in (-1, 1)]
             + [Probe(f"MIN_WALL over the insert at y {y + dy:g}", Vector(x, y + dy, end + P.MIN_WALL - _PROBE_IN), True)
                for dy in (-r, 0.0, r)])
 

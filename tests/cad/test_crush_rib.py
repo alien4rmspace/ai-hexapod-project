@@ -26,6 +26,20 @@ def test_rib_shape():
     assert full * (20.0 - P.CRUSH_RIB_LEAD) < crush_rib.designed_crush(r) < full * 20.0
 
 
+def test_a_rib_stands_its_own_gap():
+    """A rib across another fit's gap than SERVO_CLEAR (Rib.gap: the belly plate's ear, FIT_SLIP / 2 off the femur's
+    rebate) stands that gap and FIT_CRUSH off its wall, and its designed crush is its tip past the gap. SERVO_CLEAR is
+    the default (every servo's rib)."""
+    assert _test_rib().gap == P.SERVO_CLEAR
+    gap = P.FIT_SLIP / 2
+    r = _test_rib()._replace(gap=gap)
+    h = gap + P.FIT_CRUSH
+    assert crush_rib.solid(r).bounding_box().size.Z == pytest.approx(h)
+    assert crush_rib.solid(r).volume == pytest.approx(0.5 * P.CRUSH_RIB_W * h * (20.0 - P.CRUSH_RIB_LEAD / 2), rel=1e-6)
+    full = 0.5 * P.CRUSH_RIB_W * P.FIT_CRUSH ** 2 / h                    # the tip's section past the gap
+    assert full * (20.0 - P.CRUSH_RIB_LEAD) < crush_rib.designed_crush(r) < full * 20.0
+
+
 
 # --- the skewed section (the leg redesign's Task 8: the coxa bracket's ribs print lying down) ---
 

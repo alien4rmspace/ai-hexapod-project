@@ -973,17 +973,20 @@ BELLY_FIT_ROW = "belly plate: seat, swing, ribs and screw (R48)"
 
 def belly_fit_row() -> CheckResult:
     """R48, hard (the leg redesign's Task 10): the belly plate in the femur (belly_plate.fit_problems). Seated, it
-    clears the femur; it goes on lip first and swings up clear of it; its crush ribs crush as designed against the knee
-    servo's STEP; its screw is reached from below with the tibia on. Its ribs are set against the STEP's measured
-    housing, so without it the row fails naming the file, as knee_rib_row does."""
-    from cad.parts import belly_plate
+    clears the femur; the crush ribs on the arm's rebate crush the ear's ends as designed; it goes on lip first and
+    swings up clear of it; its own crush ribs crush as designed against the knee servo's STEP; its screw is reached
+    from below with the tibia on and its head clears the tibia. Its ribs are set against the STEP's measured housing,
+    so without it the row fails naming the file, as knee_rib_row does."""
+    from cad.parts import belly_plate, femur
     if not vendor_parts.load("sts3215").from_step:
         return CheckResult(BELLY_FIT_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
                            "(cad/vendor/MANIFEST.md): the plate's ribs are set against its measured housing", True)
-    n, h = len(belly_plate.ribs()), belly_plate.fit_problems()
+    n, e, h = len(belly_plate.ribs()), len(femur.belly_ribs()), belly_plate.fit_problems()
+    d, k = belly_plate.head_clearance()
     return CheckResult(BELLY_FIT_ROW, not h,
-                       f"{n} ribs, FIT_CRUSH {P.FIT_CRUSH:g} mm; lip first, tilted {P.BELLY_SWING_DEG:g} deg; one M3 x "
-                       f"{belly_plate.screw_length()} into a heat-set insert: {_listed(h)}", True)
+                       f"{n} ribs under the servo and {e} on the ear's ends, FIT_CRUSH {P.FIT_CRUSH:g} mm; lip first, "
+                       f"tilted {P.BELLY_SWING_DEG:g} deg; one M3 x {belly_plate.screw_length()} into a heat-set "
+                       f"insert, its head {d:.1f} mm off the tibia at nearest (knee {k:g} deg): {_listed(h)}", True)
 
 
 def fit_checks() -> list[CheckResult]:
@@ -1521,20 +1524,48 @@ PLATE_ROW = "belly plate: retention at LC3"
 
 def plate_row() -> CheckResult:
     """Reported (the leg redesign's Task 10, ruling 5): the box's shear flow at LC3 along each of the belly plate's
-    edges over the span where it is anchored (belly_plate.retention), against the bearing on its ear's and its lip's
-    ends (along the layers in both parts) and the screw's clamp friction alone. ok: the bearing carries it."""
+    edges over the span where it is anchored (belly_plate.retention), against the bearing on each end of its lip and
+    of its ear (measured on the solids), the shear-out of the two +x stops, the in-plane couple of the two edges'
+    reactions as y-bearing either side of the screw, and the screw's clamp friction alone, at the ear. ok: every
+    bearing within the allowable along the layers, every stop's shear within the shear allowable."""
     from cad.parts import belly_plate
     r = belly_plate.retention()
-    return CheckResult(PLATE_ROW, max(r.ear_mpa, r.lip_mpa) <= r.allowable,
+    ends = ", ".join(f"{b.where} {b.mpa:.1f} MPa on {b.mm2:.2f} mm^2" for b in r.ends)
+    stops = ", ".join(f"the {b.where} {b.mpa:.1f} MPa on {b.mm2:.2f} mm^2" for b in r.stops)
+    couples = "; ".join(f"{c.where}, {c.lever:.1f} mm apart: {c.newtons:.0f} N, lip side {c.lip.mpa:.1f} MPa on "
+                        f"{c.lip.mm2:.1f} mm^2, arm side {c.arm.mpa:.1f} MPa on {c.arm.mm2:.1f} mm^2" for c in r.couples)
+    return CheckResult(PLATE_ROW, r.ok,
                        f"{r.edge_n:.1f} N along each edge over x {r.span[0]:g} to {r.span[1]:g} ({r.case}: torque "
                        f"{r.torque:.0f} N.mm, Bredt q = T / 2 A_m = {r.shear_flow:.2f} N/mm, A_m {r.area:.0f} mm^2). "
-                       f"Bearing: the ear's end {r.ear_mpa:.1f} MPa on {r.ear_mm2:.1f} mm^2, the lip's end "
-                       f"{r.lip_mpa:.1f} MPa on {r.lip_mm2:.2f} mm^2 (allowable {r.allowable:.1f}, along the layers in "
-                       f"both parts). The screw's clamp friction alone: {r.friction_n:.0f} N (BELLY_SCREW_PRELOAD_N "
-                       f"{P.BELLY_SCREW_PRELOAD_N:g} x BELLY_FRICTION {P.BELLY_FRICTION:g}). The neck (x "
-                       f"{r.span[1]:g} to the plug window's end) isn't anchored: the hub slot and the window leave no "
-                       "wall to fix the plate to, so its margin is unchanged (spec s7.1's 105 N was four screws' share "
-                       "over x 81 to 116)", False)
+                       f"End bearing, measured on the solids: {ends} (allowable {r.allowable:.1f}, along the layers in "
+                       f"both parts). Shear-out: {stops} (allowable {r.shear_allowable:.1f}, across the layers over "
+                       f"sqrt 3). The in-plane couple, {r.edge_n:.1f} N x {r.lever_y:.1f} mm = {r.couple_nmm:.0f} N.mm, "
+                       f"as y-bearing either side of the screw (the ear's rebate is open in y; the 45 deg hinge faces "
+                       f"left out): {couples}. The screw's clamp friction alone, at the ear (the +y edge) only: "
+                       f"{r.friction_n:.0f} N (BELLY_SCREW_PRELOAD_N {P.BELLY_SCREW_PRELOAD_N:g} x BELLY_FRICTION "
+                       f"{P.BELLY_FRICTION:g}). The neck (x {r.span[1]:g} to the plug window's end) isn't anchored: the "
+                       "hub slot and the window leave no wall to fix the plate to, so its margin is unchanged (spec "
+                       "s7.1's 105 N was four screws' share over x 81 to 116)", False)
+
+
+PLATE_SPAN_ROW = "belly plate: LC2 sideways, fused over the ear only"
+
+
+def plate_span_row() -> CheckResult:
+    """Reported, a sensitivity (the leg redesign's Task 10, fix round 1): the LC2 sideways foot deflection with the
+    femur's belly plate fused only over the screw-held ear's span (the arm's rebate) instead of the anchored span
+    (cad.stiffness.lc2_lateral), without the knee servo's housing in torsion and with it, beside the leg's own model's.
+    Judged as LC2_SIDEWAYS_ROW: with the housing, against LATERAL_DEFLECTION_TARGET."""
+    from cad.parts import femur
+    seat = femur.belly_seat()
+    ear = {h: stiffness.lc2_lateral(seat.rebate, h) for h in (False, True)}
+    own = {h: stiffness.lc2_lateral(None, h) for h in (False, True)}
+    return CheckResult(PLATE_SPAN_ROW, max(ear[True].values()) <= P.LATERAL_DEFLECTION_TARGET,
+                       f"fused over x {seat.rebate[0]:g} to {seat.rebate[1]:g}: {_mm_by_stance(ear[False])} without "
+                       f"the knee servo's housing in torsion, {_mm_by_stance(ear[True])} with it; the leg's model, "
+                       f"fused over x {seat.x0:g} to {seat.x1:g}: {_mm_by_stance(own[False])} without, "
+                       f"{_mm_by_stance(own[True])} with (LATERAL_DEFLECTION_TARGET "
+                       f"{P.LATERAL_DEFLECTION_TARGET:g} mm, judged with the housing)", False)
 
 
 def stiffness_checks() -> list[CheckResult]:
@@ -1549,7 +1580,8 @@ def stiffness_checks() -> list[CheckResult]:
     servo's housing in torsion (its grip depends on how its crush ribs print); reported, the LC2 sideways deflection
     with the housing and without, judged with it against LATERAL_DEFLECTION_TARGET (spec s8: without it is the
     fallback). Hard too, the tibia shank's lattice buckling and its joint's bearing under LC3 (`buckling_row`,
-    `joint_row`). Reported, the belly plate's retention at LC3 (`plate_row`)."""
+    `joint_row`). Reported, the belly plate's retention at LC3 (`plate_row`) and the LC2 sideways deflection with it
+    fused over its ear only (`plate_span_row`, a sensitivity)."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
     b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
@@ -1597,6 +1629,7 @@ def stiffness_checks() -> list[CheckResult]:
         buckling_row(),
         joint_row(),
         plate_row(),
+        plate_span_row(),
     ]
 
 

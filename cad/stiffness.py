@@ -332,11 +332,11 @@ def _section_plane(link: str, s: float) -> Plane:
     return plane.offset(s)
 
 
-def _link_solid(link: str) -> Shape:
+def _link_solid(link: str, plate: tuple[float, float] | None = None) -> Shape:
     """The link's printed parts, in its link frame: the femur without its crush ribs (crushed by design, they carry
-    nothing) and the belly plate fused on where it is anchored (femur.link_solid, the leg redesign's Task 10); the
-    tibia's yoke and shank fused (tibia.link_solid)."""
-    return femur_mod.link_solid() if link == "femur" else tibia_mod.link_solid()
+    nothing) and the belly plate fused on where it is anchored, or over `plate` (x0, x1) instead (femur.link_solid, the
+    leg redesign's Task 10); the tibia's yoke and shank fused (tibia.link_solid)."""
+    return femur_mod.link_solid(plate) if link == "femur" else tibia_mod.link_solid()
 
 
 def _lattice_span() -> tuple[float, float]:
@@ -354,12 +354,17 @@ def _cut_spans(link: str) -> list[tuple[float, float]]:
 
 
 @functools.cache
-def _link_beams() -> tuple[tuple[str, tuple[Station, ...]], ...]:
+def _beam(link: str, plate: tuple[float, float] | None = None) -> tuple[Station, ...]:
+    """The link's stations (`link_beams`), the femur's belly plate fused over `plate` if given (`_link_solid`)."""
+    plane, _ = _beam_planes()[link]
     joint = Vector(0, 1, 0)                     # both pitch joints turn about the link frames' y
-    return tuple((link, sum((beam_stations(_link_solid(link), plane, b - a, joint, start=a,
-                                           plane_at=functools.partial(_section_plane, link))
-                             for a, b in _cut_spans(link)), ()))
-                 for link, (plane, _) in _beam_planes().items())
+    return sum((beam_stations(_link_solid(link, plate), plane, b - a, joint, start=a,
+                              plane_at=functools.partial(_section_plane, link)) for a, b in _cut_spans(link)), ())
+
+
+@functools.cache
+def _link_beams() -> tuple[tuple[str, tuple[Station, ...]], ...]:
+    return tuple((link, _beam(link)) for link in _beam_planes())
 
 
 def link_beams() -> dict[str, tuple[Station, ...]]:
@@ -412,10 +417,11 @@ def _torsion_samples(st: Station) -> list[tuple[Sample, float]]:
 
 
 @functools.cache
-def _prandtl(link: str, s: float) -> tuple[float, float]:
-    """(J mm^4, peak shear per N.mm) of the link's skin cut s along it (cad.torsion)."""
+def _prandtl(link: str, s: float, plate: tuple[float, float] | None = None) -> tuple[float, float]:
+    """(J mm^4, peak shear per N.mm) of the link's skin cut s along it (cad.torsion), the femur's belly plate fused
+    over `plate` if given (`_link_solid`)."""
     from cad import torsion          # here, not at the top: cad.torsion imports this module
-    r = torsion.raster(_link_solid(link), _section_plane(link, s))
+    r = torsion.raster(_link_solid(link, plate), _section_plane(link, s))
     return torsion.prandtl(torsion.skin(r, _skin()), r.res)
 
 
@@ -432,24 +438,26 @@ def _lattice_rows() -> list[Row]:
 
 
 @functools.cache
+def _rows(link: str, plate: tuple[float, float] | None = None) -> tuple[Row, ...]:
+    """The link's rows (`link_tables`, without the housing), the femur's belly plate fused over `plate` if given."""
+    rows = []
+    for st in _beam(link, plate):
+        w = st.weakest
+        j = st.ds / sum(ds / _prandtl(link, x.s, plate)[0] for x, ds in _torsion_samples(st))
+        rows.append(Row(st.s, st.ds, _series([x.i for x in st.samples]), _series([x.i_lat for x in st.samples]),
+                        w.c, w.c_lat, j, _prandtl(link, w.s, plate)[1],
+                        along=not (link == "tibia" and w.s < P.TIBIA_KNEE_R),    # the cheeks bend across them
+                        z_in=w.i / w.c, z_lat=w.i_lat / w.c_lat, s_stress=w.s))
+    if link == "femur":
+        x0, x1, ga = femur_mod.web_ga()                      # the truss web carries the shear over its span
+        couples = femur_mod.torsion_couples()
+        return tuple(_in_couple(r, couples)._replace(ga=ga if x0 <= r.s < x1 else None) for r in rows)
+    return tuple(sorted(rows + _lattice_rows(), key=lambda r: r.s))
+
+
+@functools.cache
 def _link_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
-    out, couples = [], femur_mod.torsion_couples()
-    for link, beam in _link_beams():
-        rows = []
-        for st in beam:
-            w = st.weakest
-            j = st.ds / sum(ds / _prandtl(link, x.s)[0] for x, ds in _torsion_samples(st))
-            rows.append(Row(st.s, st.ds, _series([x.i for x in st.samples]), _series([x.i_lat for x in st.samples]),
-                            w.c, w.c_lat, j, _prandtl(link, w.s)[1],
-                            along=not (link == "tibia" and w.s < P.TIBIA_KNEE_R),    # the cheeks bend across them
-                            z_in=w.i / w.c, z_lat=w.i_lat / w.c_lat, s_stress=w.s))
-        if link == "femur":
-            x0, x1, ga = femur_mod.web_ga()                      # the truss web carries the shear over its span
-            rows = [_in_couple(r, couples)._replace(ga=ga if x0 <= r.s < x1 else None) for r in rows]
-        else:
-            rows = sorted(rows + _lattice_rows(), key=lambda r: r.s)
-        out.append((link, tuple(rows)))
-    return tuple(out)
+    return tuple((link, _rows(link)) for link in _beam_planes())
 
 
 def housing_j() -> float:
@@ -461,12 +469,16 @@ def housing_j() -> float:
     return 4 * (a * b) ** 2 / (2 * (a + b) / t) * P.STS3215_HOUSING_G / P.PETG_G
 
 
-@functools.cache
-def _housed_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
+def _housed(link: str, rows: Sequence[Row]) -> tuple[Row, ...]:
+    """The rows with the knee servo's housing in the femur's torsion (`housing_j` in femur.housing_zone)."""
     lo, hi = femur_mod.housing_zone()
     j = housing_j()
-    return tuple((link, tuple(r._replace(j=r.j + j) if link == "femur" and lo <= r.s < hi else r for r in rows))
-                 for link, rows in _link_tables())
+    return tuple(r._replace(j=r.j + j) if link == "femur" and lo <= r.s < hi else r for r in rows)
+
+
+@functools.cache
+def _housed_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
+    return tuple((link, _housed(link, rows)) for link, rows in _link_tables())
 
 
 def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
@@ -725,6 +737,23 @@ def _case_results(housing: bool) -> tuple[CaseResult, ...]:
 def case_results(housing: bool = False) -> tuple[CaseResult, ...]:
     """Every load case (`cases`) evaluated, with or without the knee servo's housing in the femur's torsion."""
     return _case_results(bool(housing))
+
+
+def lc2_lateral(plate: tuple[float, float] | None = None, housing: bool = False) -> dict[str, float]:
+    """mm per stance, the foot's LC2 sideways deflection (as `evaluate`'s lateral_mm), the femur cut with its belly
+    plate fused over `plate` (x0, x1) instead of where it is anchored (None: the leg's own tables), with or without the
+    knee servo's housing in its torsion: a sensitivity (the leg redesign's Task 10, cad.checks' PLATE_SPAN_ROW)."""
+    tables = dict(_link_tables())
+    tables["femur"] = _rows("femur", plate)
+    if housing:
+        tables = {link: _housed(link, rows) for link, rows in tables.items()}
+    out = {}
+    for case in cases():
+        if case.kind == "LC2":
+            contact, force = loads.leg_plane(case.stance).contact, np.array(case.force)
+            out[case.stance] = sum(link_deflection(rows, [link_point(case.stance, link, r.s) for r in rows], contact,
+                                                   force, case.lateral)[1] for link, rows in tables.items())
+    return out
 
 
 class MemberForce(NamedTuple):

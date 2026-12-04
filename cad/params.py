@@ -60,9 +60,7 @@ M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fi
 M3_HEAD_H = 3.0            # screw head height
 M3_PROTRUDE = 0.5          # thread past the nut
 M3_WASHER_OD, M3_WASHER_T = 7.0, 0.5  # ISO 7089 M3 washer: under each tibia joint bolt's head (the leg redesign)
-M3_LENGTHS = (5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths. 5: the belly plate's screw into its
-                                                        # 4 mm heat-set insert (the leg redesign's Task 10); an M3 x 6
-                                                        # would reach past the insert's hole (no other part's changes)
+M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
 FIT_PRESS = 0.2            # press-fit diametral allowance
 FIT_SLIP = 0.3             # slip-fit diametral allowance
 FIT_CRUSH = 0.2            # crush ribs' interference, per side: each rib stands this far into the housing it holds and
@@ -330,8 +328,9 @@ STS3215_HOUSING_G = 1000.0  # MPa, the knee servo housing's shear modulus for it
 STS3215_HOUSING_WALL = 2.0  # mm, its walls' thickness for its torsion: an estimate (spec s7.1)
 # The leg redesign's Task 10 (spec s7.1, R48's locating floor): the belly plate (cad.parts.belly_plate) closes the knee
 # box under the knee STS3215. The user's choice (a) (2026-12-04), as ruled: one M3 heat-set insert in the arm, and a
-# hinge lip in a groove along the plate wall's inner face; the plate is locked along x by its ear's ends in the arm's
-# rebate and its lip's ends in the stopped groove (femur.belly_seat)
+# hinge lip in a groove along the plate wall's inner face; the plate is locked along x without play by its ear's ends in
+# the arm's rebate, held by crush ribs on the rebate's ends (femur.belly_ribs), and its lip's ends, line to line with
+# the stopped groove's (femur.belly_seat)
 BELLY_PLATE_T = 3.0         # the plate's thickness (spec s7.1)
 BELLY_PLATE_Z = -15.9       # femur z of its outer face (spec s7.1): 0.4 below the knee box's underside, inside the
                             # flank strip the tibia keeps out of (FEMUR_HALF_H + PITCH_CLEVIS_CLEAR); its top then
@@ -346,28 +345,34 @@ BELLY_GROOVE_END_X = 106.0  # the hinge groove's +x end, stopped 1.5 mm short of
                             # neck (to the plug window's end, x 110.45), the hub slot and the window leave no wall to
                             # fix it to
 BELLY_GROOVE_D = 1.0        # the hinge groove's depth into the plate wall's inner face (spec s7.1: 1 mm)
-BELLY_LIP_TOP = 2.25        # the lip's top above the plate's outer face (z -13.65): its end then bears 0.75 mm^2 (the
-                            # lip's lower face is the 45 deg hinge line, so its tip keeps a 0.25 flat), and the groove
-                            # over it (BELLY_LIP_PLAY) stops 1.9 under the plate-side case screw's through-hole and 1.2
-                            # off its counterbore (named thin-wall exceptions, femur.py)
+BELLY_LIP_TOP = 2.25        # the lip's top above the plate's outer face (z -13.65) beside the plate-side lower case-screw
+                            # pad (the lip's lower face is the 45 deg hinge line, so its tip keeps a 0.25 flat): the
+                            # groove over it (BELLY_LIP_PLAY) stops 1.9 under that screw's through-hole and 1.2 off its
+                            # counterbore (named thin-wall exceptions, femur.py). Past the pad, at both ends, the groove
+                            # rises to the plate's top and the plate's whole edge runs in it (femur.belly_seat's keys)
 BELLY_LIP_PLAY = 0.3        # the groove's room over the lip, so the plate swings up into its seat about the lip's lower
-                            # edge: the lip's top corner rises 0.29 at most (at 38 deg)
+                            # edge: the lip's top corner rises 0.29 at most (at 38 deg), the keys' 0.19 (at 25 deg)
 BELLY_EAR_HALF = 3.7        # the arm's rebate the plate's ear fills, half its length either side of the insert: its
                             # -x end MIN_WALL (3.02) off the arm-side lower case-screw counterbore at the plate's top,
-                            # its +x end 2.3 mm of arm short of the plug window (a named thin-wall exception, femur.py)
-HEAT_SET_INSERT_L = 4.0     # a typical short M3 heat-set insert (M3 x 4): check yours. Short, so MIN_WALL of arm stays
-                            # between its hole and the knee lead groove's ceiling (3.4)
-HEAT_SET_INSERT_D = 4.0     # the hole it melts into, typical for an M3 insert: check yours. 1.5 mm of arm either side
-                            # in y (a named thin-wall exception, femur.py)
+                            # its +x end 2.3 mm of arm short of the plug window (a named thin-wall exception, femur.py).
+                            # The ear's ends stand FIT_SLIP / 2 off the rebate's, where crush ribs hold them
+HEAT_SET_INSERT_L = 4.0     # the user's M3 heat-set inserts (their parts list: M3, 5 mm across, 4 mm long). Short, so
+                            # MIN_WALL of arm stays between its hole and the knee lead groove's ceiling (3.4)
+HEAT_SET_INSERT_OD = 5.0    # their outside diameter (the user's parts list): the brass fills the hole out to it once
+                            # set, so the arm's skin round the insert is measured from it (femur.belly_seat)
+HEAT_SET_INSERT_D = 4.0     # the hole it melts into, typical for an M3 insert 5 mm across: check your insert's datasheet
 HEAT_SET_INSERT_DEPTH = 4.5  # the hole's depth: the insert and 0.5 past it, for the plastic it pushes ahead and the
                              # screw's tip
-BELLY_SCREW_CBORE = 1.9     # the screw head's counterbore into the plate (M3_HEAD_D + FIT_SLIP across): the head stands
-                            # M3_HEAD_H - 1.9 under it, to z -17, where the folded tibia passes 10.9 mm under it (x 95)
+BELLY_SCREW_CBORE = 0.9     # the screw head's counterbore into the plate (M3_HEAD_D + FIT_SLIP across), so the user's
+                            # shortest M3 (M3 x 6) engages 3.9 mm of the insert and stops 0.6 short of its hole's end:
+                            # the head stands M3_HEAD_H - 0.9 under the plate, to z -18 (the tibia's nearest pass,
+                            # belly_plate.head_clearance)
 BELLY_SCREW_PRELOAD_N = 100.0  # N, the plate screw's clamp, for its friction (PLATE_ROW): about what the head's annulus
                                # (M3_HEAD_D less M3_CLEAR, 14.7 mm^2) holds on PETG across the layers at half of
-                               # PETG_STRENGTH_MPA, so the 1.1 mm of ear under it doesn't creep away: an estimate
+                               # PETG_STRENGTH_MPA, so the 2.1 mm of ear under it doesn't creep away: an estimate
 BELLY_FRICTION = 0.2        # PETG on PETG, the ear on the rebate's ceiling, for that friction: a low, conservative
-                            # figure (the head's own face adds more, not counted)
+                            # figure (the head's own face adds more, not counted). It acts at the ear, on the plate's
+                            # +y edge only
 BELLY_SWING_DEG = 10.0      # the plate goes on lip first, tilted this far (its +y side down, clear of the arm and the
                             # pad from about 5 deg), and swings up into its seat: belly_plate.swing_overlaps checks it
 

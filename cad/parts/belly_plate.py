@@ -6,14 +6,17 @@ frame (cad.parts.femur); one per leg, riding with the femur link (cad.leg).
 
 Fixing (the user's choice (a), 2026-12-04, as ruled), into the femur's seat (femur.belly_seat):
 - The hinge. Along its -y edge a lip (BELLY_LIP_TOP) sits in the BELLY_GROOVE_D groove along the plate wall's inner
-  face. The groove is stopped at both ends, so the lip's ends lock the plate along x. The lip's lower face carries on
-  the plate's bed chamfer at 45 deg (the hinge line), so both parts print it within PRINT_OVERHANG_DEG. The groove
-  leaves BELLY_LIP_PLAY over the lip: the plate goes on lip first, tilted BELLY_SWING_DEG, and swings up into its seat
-  about the groove's mouth (`swing_overlaps`).
-- The ear. On its +y edge the plate fills the arm's rebate less FIT_SLIP, so the ear's ends bear on the rebate's ends
-  along x. Its outer face is 0.4 below the arm, flush with the arm's outer face. One M3 (ISO 4762, `screw_length`)
-  goes up through it into the femur's heat-set insert. Its head is counterbored BELLY_SCREW_CBORE into the ear and
-  stands under the plate to z -17.
+  face. Past the plate-side lower case-screw pad, at both ends, the groove rises to the plate's top and the plate's
+  whole edge runs in it (the keys). The groove is stopped at both ends and the lip's ends meet its stops line to line,
+  so they lock the plate along x without play (a lip printed long is shaved at its ends as it goes in: each end is
+  under 1.5 mm^2). The lip's lower face carries on the plate's bed chamfer at 45 deg (the hinge line), so both parts
+  print it within PRINT_OVERHANG_DEG. The groove leaves BELLY_LIP_PLAY over the lip and the keys: the plate goes on
+  lip first, tilted BELLY_SWING_DEG, and swings up into its seat about the groove's mouth (`swing_overlaps`).
+- The ear. On its +y edge the plate fills the arm's rebate less FIT_SLIP; crush ribs on the rebate's end faces
+  (femur.belly_ribs) stand across that slip into the ear's ends, so they lock it along x without play too. Its outer
+  face is 0.4 below the arm, flush with the arm's outer face. One M3 (ISO 4762, `screw_length`) goes up through it into
+  the femur's heat-set insert. Its head is counterbored BELLY_SCREW_CBORE into the ear and stands under the plate to
+  z -18 (`head_clearance`: the tibia's nearest pass).
 - Elsewhere the plate stands FIT_SLIP / 2 off the femur: its -x end off the far-end wall, its +y edge off the arm,
   notched round the arm-side case-screw pad.
 Crush ribs on its top at KNEE_RIB_X (`ribs`, cad.parts.crush_rib's G1 form) oppose the top flange's (femur.knee_ribs):
@@ -22,21 +25,24 @@ the plate is the housing's floor. They stand up in print, so they aren't skewed.
 Print pose: flat on its outer face, ribs up. Its outer face's edges get the femur's bed chamfer (FEMUR_BED_CHAMFER);
 on the -y edge that chamfer is the hinge line. The ear's edges stay square, a deviation: they sit in the rebate or
 flush with the arm's face, 0.4 below the arm, where the first layer's flare clears both, and its ends bear there in
-full. The counterbore leaves 0.6 mm of ear round the head (a named thin-wall exception, not structural), which a
-chamfer would break through.
+full. The counterbore leaves 0.65 mm of ear round the head along x (a named thin-wall exception, not structural),
+which a chamfer would break through.
 
 Assembly (spec s7.1): servo, plug and lead, tibia, then the plate. Its screw is reached from below with the tibia on,
 at some knee angle (`fixing_paths`).
 
 cad.stiffness's femur sections take the plate seated with its fits closed, fused to the femur over the span where it
 is anchored (`anchored_solid`, femur.link_solid): the far-end wall to BELLY_GROOVE_END_X. Past it, at the neck (to the
-plug window's end), nothing anchors the plate, so the neck's margin is unchanged. `retention` (cad.checks' PLATE_ROW,
-reported) sets the box's Bredt shear flow at LC3, along each edge over that span, against the ear's and the lip's end
-bearing and the screw's clamp friction.
+plug window's end), nothing anchors the plate, so the neck's margin is unchanged. cad.stiffness.lc2_lateral takes it
+fused over the screw-held ear's span only, a sensitivity (cad.checks' PLATE_SPAN_ROW). `retention` (cad.checks'
+PLATE_ROW, reported) sets the box's Bredt shear flow at LC3, along each edge over the anchored span, against the
+lip's and the ear's end bearing (measured on the solids), the shear-out of the +x stops, the in-plane couple of the two
+edges' reactions as y-bearing either side of the screw, and the screw's clamp friction at the ear.
 """
 from __future__ import annotations
 
 import functools
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -54,6 +60,8 @@ from cad.paths import hits
 _FLOAT = 1e-6        # mm: float noise where a stocked length meets its need exactly (not a part dimension)
 _STEPS = 5           # the swing check's steps over BELLY_SWING_DEG, and the slide's over the lip's depth (not a
                      # dimension)
+_PROBE_D = 0.05      # mm: a bearing face is measured as the slab this thick behind it, pressed this far past its
+                     # contact (`_end_bearing`; not a part dimension)
 
 
 def _slip(c: float) -> float:
@@ -64,7 +72,8 @@ def _slip(c: float) -> float:
 @functools.cache
 def _plate(c: float) -> Part:
     """The plate without its ribs, c off the femur's seat on each side (FIT_SLIP / 2 as built; 0, seated with its fits
-    closed, the lip filling the groove), its outer face's edges chamfered and its screw's counterbore and hole cut."""
+    closed, the lip and the keys filling the groove), but for the lip's ends, line to line with the groove's stops; its
+    outer face's edges chamfered and its screw's counterbore and hole cut."""
     seat, ch = femur_mod.belly_seat(), P.FEMUR_BED_CHAMFER
     z0, z1 = P.BELLY_PLATE_Z, seat.z_top
     xa, xb = seat.x0 + c, P.BELLY_PLATE_X[1]
@@ -72,11 +81,18 @@ def _plate(c: float) -> Part:
     xe0, xe1 = seat.rebate[0] + c, seat.rebate[1] - c                     # the ear
     outline = [(xa, ya), (xb, ya), (xb, yb), (xe1, yb), (xe1, ye), (xe0, ye), (xe0, yn), (xa, yn)]
     plate = _xy_prism(outline, z0, z1)
-    # the lip, its lower face on the hinge line, run on into the plate (the hinge's chamfer trims under it)
-    yl, top = seat.groove_floor + c, seat.groove_top - _slip(c)
-    h = seat.hinge
-    plate += _yz_prism([(ya + _OVER, h - ya - _OVER), (yl, h - yl), (yl, top), (ya + _OVER, top)],
-                       seat.x0 + c, seat.x1 - c)
+    # the lip, its lower face on the hinge line, run on into the plate (the hinge's chamfer trims under it), its ends at
+    # the groove's stops; at both ends, past the plate-side pad, the keys: the plate's whole edge, up to the groove's
+    # top with the fits closed
+    yl, h = seat.groove_floor + c, seat.hinge
+    plate += _yz_prism([(ya + _OVER, h - ya - _OVER), (yl, h - yl), (yl, seat.groove_top - _slip(c)),
+                        (ya + _OVER, seat.groove_top - _slip(c))], seat.x0, seat.x1)
+    top = seat.key_top - _slip(c)
+    step = [(yl, top), (seat.wall_y, top), (seat.wall_y, z1)] if top > z1 else [(yl, z1)]
+    for x0, x1 in ((seat.x0, seat.low[0] - c), (seat.low[1] + c, seat.x1)):
+        plate += _yz_prism([(ya + _OVER, h - ya - _OVER), (yl, h - yl), *step, (ya + _OVER, z1)], x0, x1)
+    if c > 0:                                    # past the plate's -x end, the lip's end only
+        plate -= _box(seat.x0 - _OVER, xa, ya, ye + _OVER, z0 - _OVER, z1 + _OVER)
     # the bed chamfer: the hinge line along the -y edge, FEMUR_BED_CHAMFER at 45 deg round the rest but the ear's
     lo = z0 - _OVER
     plate -= _yz_prism([(h - lo, lo), (yl - _OVER, h - yl + _OVER), (yl - _OVER, lo)], xa - _OVER, xb + _OVER)
@@ -146,14 +162,21 @@ def build() -> BuiltPart:
 
 
 @functools.cache
-def anchored_solid() -> Part:
-    """The plate seated with its fits closed (no slip, the lip filling its groove; no ribs: they carry nothing), over
-    the span where it is anchored to the walls only: the far-end wall to BELLY_GROOVE_END_X. femur.link_solid fuses it
-    on for cad.stiffness's sections."""
+def anchored_solid(span: tuple[float, float] | None = None) -> Part:
+    """The plate seated with its fits closed (no slip, the lip and the keys filling the groove; no ribs: they carry
+    nothing), over the span where it is anchored to the walls only: the far-end wall to BELLY_GROOVE_END_X, or over
+    `span` (x0, x1) instead. femur.link_solid fuses it on for cad.stiffness's sections."""
     seat = femur_mod.belly_seat()
-    clip = _box(seat.x0 - _OVER, seat.x1, seat.groove_floor - _OVER, seat.out_y + _OVER, P.BELLY_PLATE_Z - _OVER,
-                seat.z_top + _OVER)
+    x0, x1 = span or (seat.x0 - _OVER, seat.x1)
+    clip = _box(x0, x1, seat.groove_floor - _OVER, seat.out_y + _OVER, P.BELLY_PLATE_Z - _OVER, seat.z_top + _OVER)
     return Part((_plate(0.0) & clip).wrapped)
+
+
+def _head() -> Part:
+    """The screw's head (M3_HEAD_D round, M3_HEAD_H tall) on its seat, standing under the plate."""
+    x, y = femur_mod.belly_seat().insert
+    head = Cylinder(P.M3_HEAD_D / 2, P.M3_HEAD_H, align=(Align.CENTER, Align.CENTER, Align.MAX))
+    return Part(head.moved(Location((x, y, P.BELLY_PLATE_Z + P.BELLY_SCREW_CBORE))).wrapped)
 
 
 def fixing_paths() -> list[Part]:
@@ -166,6 +189,20 @@ def fixing_paths() -> list[Part]:
     return [Part(key.moved(Location((x, y, head))).wrapped)]
 
 
+def _knee_degs() -> list[float]:
+    """The knee angles the plate's checks take the tibia at: KNEE_RANGE_DEG every JOINT_SWEEP_STEP_DEG[1]."""
+    from cad import leg                                  # it imports this module
+    return leg._even(*P.KNEE_RANGE_DEG, P.JOINT_SWEEP_STEP_DEG[1])
+
+
+def head_clearance() -> tuple[float, float]:
+    """(mm, knee deg): the nearest the tibia link (its yoke and shank) comes to the screw's head over KNEE_RANGE_DEG
+    (`_knee_degs`), and where; 0 if it meets it."""
+    from cad.parts import tibia as tibia_mod
+    tibia, head = tibia_mod.link_solid(), _head()
+    return min((tibia_mod.knee_posed(tibia, k).distance_to(head), k) for k in _knee_degs())
+
+
 def _hinge() -> Axis:
     """The hinge: along x through the groove's mouth, its lower corner; turning about it, the plate's +y side drops."""
     seat = femur_mod.belly_seat()
@@ -173,10 +210,11 @@ def _hinge() -> Axis:
 
 
 def swing_overlaps() -> list[tuple[str, float]]:
-    """(where, mm^3) wherever the plate (as built, its ribs on) going on shares more than CLEAR_VOL with the femur:
+    """(where, mm^3) wherever the plate (as built, its ribs on) going on shares more than CLEAR_VOL with the femur
+    without its crush ribs (the ear's crush the ribs on the rebate's ends by design: `fit_problems` checks them):
     tilted BELLY_SWING_DEG about the hinge, its lip slid into the groove along the tilted plate (from clear of the
     groove's floor by FIT_SLIP / 2 past the lip's depth); then swung up into its seat in _STEPS steps."""
-    femur, plate = femur_mod.build().solid, build().solid
+    femur, plate = femur_mod.without_ribs(), build().solid
     tilt = np.radians(P.BELLY_SWING_DEG)
     tilted = plate.rotate(_hinge(), P.BELLY_SWING_DEG)
     out = []
@@ -196,30 +234,51 @@ def swing_overlaps() -> list[tuple[str, float]]:
 
 def unreachable_fixings() -> list[int]:
     """The fixings whose driver's path (`fixing_paths`) meets the tibia link (its yoke and shank) by CLEAR_VOL or
-    more at every knee angle of KNEE_RANGE_DEG, every JOINT_SWEEP_STEP_DEG[1] (straightest first): the plate goes on
-    with the tibia on."""
-    from cad import leg                                  # it imports this module
+    more at every knee angle of `_knee_degs` (straightest first): the plate goes on with the tibia on."""
     from cad.parts import tibia as tibia_mod
     tibia = tibia_mod.link_solid()
-    degs = leg._even(*P.KNEE_RANGE_DEG, P.JOINT_SWEEP_STEP_DEG[1])[::-1]
+    degs = _knee_degs()[::-1]
     return [i for i, path in enumerate(fixing_paths())
             if not any(hits(path, tibia_mod.knee_posed(tibia, k)) < P.CLEAR_VOL for k in degs)]
 
 
 def fit_problems() -> list[str]:
     """What fails, if anything, of the plate in the femur (cad.checks' BELLY_FIT_ROW): seated, it shares nothing with
-    the femur (CLEAR_VOL); its ribs crush as designed against the knee servo's STEP and the plate less its ribs clears
-    the servo (crush_rib.crush_problems); it goes on lip first and swings up clear of the femur (`swing_overlaps`);
-    its screw is reached from below with the tibia on (`unreachable_fixings`)."""
+    the femur without its crush ribs (CLEAR_VOL); the ribs on the rebate's ends crush the ear's ends as designed
+    (femur.belly_ribs); its own ribs crush as designed against the knee servo's STEP and the plate less its ribs clears
+    the servo (crush_rib.crush_problems); it goes on lip first and swings up clear of the femur (`swing_overlaps`); its
+    screw is reached from below with the tibia on (`unreachable_fixings`) and its head clears the tibia
+    (`head_clearance`)."""
     femur, plate = femur_mod.build(), build().solid
     out = []
-    if (v := hits(plate, femur.solid)) >= P.CLEAR_VOL:
+    if (v := hits(plate, femur_mod.without_ribs())) >= P.CLEAR_VOL:
         out.append(f"seated: {v:.3f} mm^3 in the femur")
+    out += crush_rib.crush_problems(femur_mod.belly_ribs(), plate, femur.solid)
     servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
     out += crush_rib.crush_problems(ribs(), servo, plate)
     out += [f"going on at {where}: {v:.3f} mm^3 in the femur" for where, v in swing_overlaps()]
     out += [f"fixing {i}: its driver's path meets the tibia at every knee angle" for i in unreachable_fixings()]
+    if (d := head_clearance())[0] <= 0.0:
+        out.append(f"the screw's head meets the tibia at knee {d[1]:g} deg")
     return out
+
+
+# --- retention (cad.checks' PLATE_ROW) ---
+
+class Bearing(NamedTuple):
+    """A bearing or shear face of the plate's fixing (`retention`)."""
+    where: str
+    mm2: float
+    mpa: float
+
+
+class Couple(NamedTuple):
+    """One sign of the in-plane couple's y-bearing pair (`retention`)."""
+    where: str
+    lever: float                # mm along x between the two bearings' centres
+    newtons: float              # each bearing's force: the couple over the lever
+    lip: Bearing                # the plate's -y edge on the plate wall (+y on the plate)
+    arm: Bearing                # its +y edge on the arm side (-y on the plate)
 
 
 class Retention(NamedTuple):
@@ -230,21 +289,84 @@ class Retention(NamedTuple):
     shear_flow: float           # N/mm round the cell (Bredt): torque / (2 area)
     span: tuple[float, float]   # x where the plate is anchored
     edge_n: float               # N along each of the plate's two edges over the span: the shear flow times its length
-    ear_mm2: float              # the ear's end bearing on the rebate's end (the +x one, the smaller)
-    ear_mpa: float
-    lip_mm2: float              # the lip's end on the groove's stop
-    lip_mpa: float
-    friction_n: float           # N, the screw's clamp friction alone (BELLY_SCREW_PRELOAD_N x BELLY_FRICTION)
-    allowable: float            # MPa, LC3 along the layers: every bearing face is square to x, so it bears along the
-                                # layers in both parts' print poses (cad.loads.allowable_mpa)
+    ends: tuple[Bearing, ...]   # each end of the lip and of the ear bearing on its stop, edge_n on it (`_end_bearing`)
+    stops: tuple[Bearing, ...]  # the +x stops' shear-out under edge_n: mm^2 of their shear planes, MPa of shear
+    lever_y: float              # mm along y between the lip's and the ear's bearings
+    couple_nmm: float           # the in-plane couple of the two edges' reactions: edge_n x lever_y
+    couples: tuple[Couple, Couple]   # its y-bearing pair for either sign of the torque
+    friction_n: float           # N, the screw's clamp friction alone, at the ear (BELLY_SCREW_PRELOAD_N x BELLY_FRICTION)
+    allowable: float            # MPa, LC3 bearing along the layers: every bearing face stands square to the layers in
+                                # both parts' print poses (cad.loads.allowable_mpa)
+    shear_allowable: float      # MPa, LC3 shear on a stop's planes, one of them a layer plane: across the layers over
+                                # sqrt 3 (von Mises)
+
+    def _min(self, part: str) -> Bearing:
+        return min((b for b in self.ends if b.where.startswith(part)), key=lambda b: b.mm2)
+
+    @property
+    def ear_mm2(self) -> float:
+        """The ear's smaller end bearing (mm^2)."""
+        return self._min("ear").mm2
+
+    @property
+    def ear_mpa(self) -> float:
+        return self._min("ear").mpa
+
+    @property
+    def lip_mm2(self) -> float:
+        """The lip's smaller end bearing (mm^2)."""
+        return self._min("lip").mm2
+
+    @property
+    def lip_mpa(self) -> float:
+        return self._min("lip").mpa
+
+    @property
+    def ok(self) -> bool:
+        """Every bearing within the allowable, every stop's shear within the shear allowable."""
+        bearings = list(self.ends) + [b for c in self.couples for b in (c.lip, c.arm)]
+        return (all(b.mpa <= self.allowable for b in bearings)
+                and all(s.mpa <= self.shear_allowable for s in self.stops))
+
+
+def _end_bearing(x_end: float, toward: float, gap: float) -> float:
+    """mm^2 of the as-built plate's end face at x_end, facing `toward` (+-1 along x), that bears on the femur (without
+    its ribs) once it has closed `gap`: the plate's slab _PROBE_D thick behind the face, moved gap + _PROBE_D toward the
+    stop, the volume it shares with the femur over _PROBE_D."""
+    plate = _plate(P.FIT_SLIP / 2)
+    bb = plate.bounding_box()
+    lo, hi = sorted((x_end, x_end - toward * _PROBE_D))
+    slab = plate & _box(lo, hi, bb.min.Y - _OVER, bb.max.Y + _OVER, bb.min.Z - _OVER, bb.max.Z + _OVER)
+    return hits(slab.moved(Location((toward * (gap + _PROBE_D), 0.0, 0.0))), femur_mod.without_ribs()) / _PROBE_D
+
+
+def _overlap(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
+
+
+def _patch(faces: list[tuple[float, float, float]], lo: float, hi: float) -> tuple[float, float]:
+    """(mm^2, its centre's x) of the faces' parts between x lo and hi, each face (x0, x1, its height)."""
+    parts = [(max(a, lo), min(b, hi), h) for a, b, h in faces if min(b, hi) > max(a, lo)]
+    area = sum((b - a) * h for a, b, h in parts)
+    return area, sum((b - a) * h * (a + b) / 2 for a, b, h in parts) / area
 
 
 def retention() -> Retention:
     """The box's shear flow at LC3 (the leg redesign's ruling 5): the largest torque of the LC3 cases about the femur's
     axis over the anchored span (cad.stiffness.section_loads), Bredt's q = T / 2 A_m round the closed cell, so each of
-    the plate's edges carries q along the span's length. One edge hands it to the femur through the lip's end on the
-    groove's stop, the other through the ear's end on the rebate's (each end bears one way; the -x ends also bear on
-    the far-end wall); the screw's clamp friction alone is set beside them. The neck, past the span, isn't anchored."""
+    the plate's edges carries q along the span's length, one edge one way along x, the other the other way.
+    - x: the -y edge hands it to the femur through the lip's ends on the groove's stops (line to line), the +y edge
+      through the ear's ends on the rebate's (once their crush ribs crush through the FIT_SLIP / 2 between); either end
+      of each, as the torque's sign goes. Each end's bearing face is measured on the solids (`_end_bearing`). The +x
+      stops (the groove's before the hub slot, the rebate's before the plug window) shear out along their planes in
+      the wall; the -x ones are the far-end wall and the arm-side pad, far bigger.
+    - The two edges' reactions, opposite along x and lever_y apart in y, make an in-plane couple. The ear's rebate is
+      open in y, so it is taken as y-bearing either side of the screw: the plate's -y edge on the plate wall (the faces
+      square to y: the keys' and the lip's on the groove's floor, the plate's on the wall over the groove; the 45 deg
+      hinge faces, which bear too, are left out) on one side, its +y edge on the arm-side pad's face or on the arm's
+      face between the rebate and the plug window (beside the ear's chamfer-free height) on the other.
+    - The screw's clamp friction alone, which acts at the ear only (the +y edge), is set beside them.
+    The neck, past the span, isn't anchored."""
     from cad import loads, stiffness                     # they import cad.leg, which imports this module
     seat, c = femur_mod.belly_seat(), P.FIT_SLIP / 2
     span = (seat.x0, seat.x1)
@@ -261,8 +383,38 @@ def retention() -> Retention:
     area = width * height
     q = t / (2 * area)
     edge = q * (span[1] - span[0])
-    ear = (seat.out_y - seat.arm_y) * (seat.z_top - seat.z_under)
-    ya, yl, top = seat.wall_y + c, seat.groove_floor + c, seat.groove_top - P.BELLY_LIP_PLAY
-    lip = (ya - yl) * ((top - (seat.hinge - ya)) + (top - (seat.hinge - yl))) / 2
-    return Retention(name, t, area, q, span, edge, ear, edge / ear, lip, edge / lip,
-                     P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION, loads.allowable_mpa("LC3", along=True))
+    allowable = loads.allowable_mpa("LC3", along=True)
+    shear_allowable = loads.allowable_mpa("LC3", along=False) / math.sqrt(3)
+
+    def bearing(where: str, mm2: float, n: float = edge) -> Bearing:
+        return Bearing(where, mm2, n / mm2)
+    ends = (bearing("lip -x end", _end_bearing(seat.x0, -1.0, 0.0)),
+            bearing("lip +x end", _end_bearing(seat.x1, 1.0, 0.0)),
+            bearing("ear -x end", _end_bearing(seat.rebate[0] + c, -1.0, c)),
+            bearing("ear +x end", _end_bearing(seat.rebate[1] - c, 1.0, c)))
+    depth = seat.wall_y - seat.groove_floor
+    groove = (seat.key_top - (seat.hinge - seat.groove_floor)) + depth + depth * math.sqrt(2)   # floor, top, hinge face
+    stops = (bearing(f"groove's +x stop ({seat.stops[0] - seat.x1:g} mm before the hub slot)",
+                     (seat.stops[0] - seat.x1) * groove),
+             bearing(f"rebate's +x stop ({seat.stops[1] - seat.rebate[1]:g} mm before the plug window)",
+                     (seat.stops[1] - seat.rebate[1]) * (seat.out_y - seat.arm_y)))
+    # the couple: the lip's bearing (its part in the groove) and the ear's (on the arm's end) apart in y
+    yl = seat.groove_floor + c
+    lever_y = (seat.arm_y + seat.out_y) / 2 - (yl + seat.wall_y) / 2
+    couple = edge * lever_y
+    floor = (seat.hinge - seat.groove_floor, seat.key_top)                # the groove's floor, z
+    key = _overlap((seat.hinge - yl, seat.z_top), floor)
+    low = (_overlap((seat.hinge - yl, seat.groove_top - P.BELLY_LIP_PLAY), floor)
+           + _overlap((seat.hinge - (seat.wall_y + c), seat.z_top), (seat.groove_top, seat.z_top)))
+    arm = _overlap((P.BELLY_PLATE_Z + P.FEMUR_BED_CHAMFER, seat.z_top), (seat.z_under, seat.z_top))
+    lip_faces = [(seat.x0, seat.low[0] - c, key), (seat.low[0] - c, seat.low[1] + c, low), (seat.low[1] + c, seat.x1, key)]
+    arm_faces = [(seat.x0 + c, seat.rebate[0], arm), (seat.rebate[1], seat.stops[1], arm)]
+    xs, far = seat.insert[0], 2 * P.FEMUR_LEN
+    couples = []
+    for where, lip_x, arm_x in (("the lip side past the screw, the pad short of it", (xs, far), (-far, xs)),
+                                ("the lip side short of the screw, the arm past it", (-far, xs), (xs, far))):
+        (al, xl), (aa, xa) = _patch(lip_faces, *lip_x), _patch(arm_faces, *arm_x)
+        n = couple / abs(xl - xa)
+        couples.append(Couple(where, abs(xl - xa), n, bearing("lip side", al, n), bearing("arm side", aa, n)))
+    return Retention(name, t, area, q, span, edge, ends, stops, lever_y, couple, tuple(couples),
+                     P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION, allowable, shear_allowable)
