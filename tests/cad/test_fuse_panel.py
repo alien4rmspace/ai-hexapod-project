@@ -164,3 +164,15 @@ def test_fuse_panel_prints_and_its_bom():
     bb = part.solid.moved(part.print_location).bounding_box()
     assert bb.min.Z == pytest.approx(0.0)
     assert part.solid.moved(part.print_location).faces().sort_by().first.area > 0    # on its underside
+
+
+def test_python_m_cad_body_shows_the_panel(monkeypatch, capsys, tmp_path):
+    """`python -m cad.body` draws every printed body part in a colour of its own, the fuse panel's too, and prints
+    each one's size and mass, the fuse panel's included (the renders and the legs' height are stubbed: slow)."""
+    printed = {kind for *_, kind in body.body_parts() if kind.startswith("printed:")}
+    assert "printed:fuse_panel" in printed
+    assert all(body.colour(kind) != body._OTHER_RGBA for kind in printed)
+    monkeypatch.setattr(body, "render", lambda out_dir: [])
+    monkeypatch.setattr(body, "leg_max_z", lambda: 0.0)
+    assert body.main(["--out", str(tmp_path)]) == 0
+    assert "fuse_panel: bbox" in capsys.readouterr().out

@@ -1462,7 +1462,7 @@ def rear_limit_x(resolution: float = 0.005) -> float | None:
 
 _ORANGE, _DARK = (0.9, 0.6, 0.25, 1.0), (0.15, 0.15, 0.18, 1.0)
 _COLOURS = {"printed:body_bottom": (0.55, 0.65, 0.8, 1.0), "printed:body_top": (0.75, 0.78, 0.85, 1.0),
-            "printed:body_servo_pad": _ORANGE, "printed:battery_rail": _ORANGE,
+            "printed:fuse_panel": (0.35, 0.45, 0.65, 1.0), "printed:body_servo_pad": _ORANGE, "printed:battery_rail": _ORANGE,
             "printed:battery_latch": (0.85, 0.2, 0.2, 1.0), "printed:deck": (0.6, 0.75, 0.6, 1.0),
             "printed:lidar_mast": _ORANGE, "vendor:sts3215": _DARK, "vendor:battery": (0.3, 0.45, 0.85, 1.0),
             "vendor:jetson": (0.2, 0.5, 0.25, 1.0), "vendor:d500": (0.25, 0.25, 0.3, 1.0),
@@ -1490,7 +1490,8 @@ def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from cad.parts import battery_latch, battery_rail, body_bottom, body_servo_pad, body_top, deck, lidar_mast
+    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad, body_top, deck, fuse_panel,
+                           lidar_mast)
     from cad.render import summarize
     ap = argparse.ArgumentParser(prog="python -m cad.body")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent / "out")
@@ -1499,7 +1500,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(p)
     print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm "
           "(the arm's shadow: python -m cad.checks)")
-    for part in (body_bottom.build(), body_top.build(), body_servo_pad.build(),
+    for part in (body_bottom.build(), body_top.build(), fuse_panel.build(), body_servo_pad.build(),
                  battery_rail.build(), battery_latch.build(), deck.build(), lidar_mast.build()):
         s = summarize(part)
         print(f"{part.name}: bbox {s['bbox_mm'][0]:.1f} x {s['bbox_mm'][1]:.1f} x {s['bbox_mm'][2]:.1f} mm, "

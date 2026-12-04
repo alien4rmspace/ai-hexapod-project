@@ -538,9 +538,11 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
   rows: the build fails if any is softer than its goal. The peak stress is 8.4 MPa (body_top, hip RM low) against
   `ASA_STRENGTH_MPA` 30. The structure is 412.7 g in ASA against the goal of at most 346.5 g (15 % under the PETG
-  baseline of 407.6 g), so the mass row reads FAIL and stays reported. Twist and mass could not both be met, and the
-  user chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
-  Polymaker ASA.
+  baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 412.7 g and the 29.09 N*m/deg need the
+  STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads are trimmed to it
+  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 410.3 g and 29.06. Without the arm's STEPs the arm pad isn't measured, and its row reads "skipped"
+  and is reported. Twist and mass could not both be met, and the user chose twist over mass on 2026-12-04: keep twist
+  at 3 x or more, trim walls for weight, and print the body in Polymaker ASA.
 - **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
   housings' give. The servo housings are rigid.
 - **Model limits** (BR17, BR28 and the other BR numbers, here and in the code, are the closed-box body's rulings:
