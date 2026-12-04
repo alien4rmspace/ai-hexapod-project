@@ -43,7 +43,9 @@ def test_plate_grids_read_the_cad():
     top_face = sum(f.area for f in body_bottom.build().solid.faces()
                    if abs(f.center().Z - z_top) < 1e-6 and f.normal_at().Z > 0.99)
     assert (grid.t > 0).sum() * body_stiffness.MESH ** 2 == pytest.approx(top_face, rel=0.06)
-    assert grid.t[_cell(grid, -60.0, 20.0)] == pytest.approx(P.BODY_BOTTOM_THIN)    # the thinned bay floor
+    probe = Vector(-75.0, 20.0, 0)                          # the thinned bay floor, between the isogrid's windows
+    assert min(w.distance_to(probe) for w in body_bottom._windows()) >= 2 * grid.h
+    assert grid.t[_cell(grid, probe.X, probe.Y)] == pytest.approx(P.BODY_BOTTOM_THIN)
     nx, ny = grid.t.shape
     xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
     thin = body_bottom._thin()
@@ -247,5 +249,92 @@ def test_hip_spots_catch_their_nodes():
     xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
     g, (x, y, _), r = body_stiffness._hip_spots("LF")[-1]                       # the axle's boss
     near = np.hypot(xs[:, None] - x, ys[None, :] - y) <= r + 2 * grid.h
-    with pytest.raises(ValueError, match="hip_LF's spot on body_bottom"):
+    with pytest.raises(ValueError, match=rf"hip_LF's spot on body_bottom at \({x:.1f}, {y:.1f}\) joins"):
         body_stiffness._build({**gs, g: dataclasses.replace(grid, t=np.where(near, 0.0, grid.t))})
+
+
+# --- the window search (Task 9 part (b)): its bookkeeping, on fake plates and a fake judge ---
+
+_FAKE_AREA = {("body_bottom", "bay floor"): 100.0, ("body_bottom", "tab"): 50.0, ("body_bottom", "side boxes"): 30.0,
+              ("body_top", "noses"): 80.0, ("body_top", "side boxes"): 20.0, ("body_top", "main box"): 200.0}
+
+
+class _Window:
+    def __init__(self, area):
+        self.area = area
+
+
+class _FakePlate:
+    """A plate whose windows are _FAKE_AREA's for the zones its param names (bottom noses and top tab: none)."""
+    def __init__(self, plate):
+        self.plate = plate
+
+    def _windows(self):
+        zones = getattr(P, body_stiffness._ZONE_PARAMS[self.plate])
+        return [_Window(_FAKE_AREA[(self.plate, z)]) for z in zones if (self.plate, z) in _FAKE_AREA]
+
+
+def _fake_search(monkeypatch, gain: float = 4.18):
+    """window_search on fake plates (1000 g less 0.01 g per mm^2 of window) and a judge that fails any body with the
+    top plate's main box windowed; returns the log, the judge's calls and the search to run."""
+    plates = {k: _FakePlate(k) for k in body_stiffness._ZONE_PARAMS}
+    calls = []
+
+    def judge():
+        calls.append((P.BODY_BOTTOM_WINDOW_ZONES, P.BODY_TOP_WINDOW_ZONES))
+        soft = "main box" in P.BODY_TOP_WINDOW_ZONES and _FAKE_AREA[("body_top", "main box")] > 0
+        return body_stiffness.WindowTry(30.0, gain, "hip LF walk", 1.2 if soft else 0.5, not soft)
+
+    monkeypatch.setattr(body_stiffness, "_PLATES", plates)
+    monkeypatch.setattr(body_stiffness, "_judge", judge)
+    monkeypatch.setattr(body_stiffness, "_plates_g",
+                        lambda: 1000.0 - 0.01 * sum(w.area for m in plates.values() for w in m._windows()))
+    monkeypatch.setattr(P, "BODY_BOTTOM_WINDOW_ZONES", ("sentinel",))
+    monkeypatch.setattr(P, "BODY_TOP_WINDOW_ZONES", ("sentinel", "too"))
+    log = []
+    return log, calls, (lambda: body_stiffness.window_search(log.append))
+
+
+def test_window_search_tries_each_zone_on_the_kept_ones(monkeypatch):
+    """Spec section 4's order, bottom then top in each zone; a zone with no window to add is "nothing to cut" with no
+    model run; a zone is kept only if the judge passes it, on top of the zones kept so far; then the all-zones line
+    (grams against no windows); the zone params are put back."""
+    log, calls, search = _fake_search(monkeypatch)
+    out = search()
+    assert [(p, z, round(g, 6), k) for p, z, g, k in out] == [
+        ("body_bottom", "bay floor", 1.0, True), ("body_bottom", "noses", 0.0, False), ("body_top", "noses", 0.8, True),
+        ("body_bottom", "tab", 0.5, True), ("body_top", "tab", 0.0, False), ("body_bottom", "side boxes", 0.3, True),
+        ("body_top", "side boxes", 0.2, True), ("body_top", "main box", 2.0, False), ("both", "all zones", 4.8, False)]
+    assert len(calls) == 1 + 6 + 1                                            # the start, six tries, every zone
+    assert calls[-2] == (("bay floor", "tab", "side boxes"), ("noses", "side boxes", "main box"))
+    assert [line for line in log if "nothing to cut" in line] == ["body_bottom noses: nothing to cut",
+                                                                  "body_top tab: nothing to cut"]
+    assert "twist 30.00 N*m/deg (4.18 x); worst hip LF walk 1.20; dropped" in log[-3]
+    assert log[-2].startswith("both plates, every zone: 4.8 g saved")
+    assert log[-1] == ("kept: BODY_TOP_WINDOW_ZONES = ('noses', 'side boxes'); "
+                       "BODY_BOTTOM_WINDOW_ZONES = ('bay floor', 'tab', 'side boxes')")
+    assert P.BODY_BOTTOM_WINDOW_ZONES == ("sentinel",) and P.BODY_TOP_WINDOW_ZONES == ("sentinel", "too")
+
+
+def test_window_search_keeps_every_zone_when_all_pass(monkeypatch):
+    log, _, search = _fake_search(monkeypatch)
+    monkeypatch.setitem(_FAKE_AREA, ("body_top", "main box"), 0.0)          # nothing there, so nothing fails
+    out = search()
+    assert out[-1] == ("both", "all zones", pytest.approx(2.8), True)
+    assert log[-1] == ("kept: BODY_TOP_WINDOW_ZONES = ('noses', 'tab', 'side boxes', 'main box'); "
+                       "BODY_BOTTOM_WINDOW_ZONES = ('bay floor', 'noses', 'tab', 'side boxes')")
+
+
+def test_window_search_stops_under_the_twist_goal(monkeypatch):
+    """Ruling 27: a start under BODY_TWIST_GAIN_MIN turns lattice families off first, which the search doesn't do."""
+    log, calls, search = _fake_search(monkeypatch, gain=2.9)
+    with pytest.raises(ValueError, match="Ruling 27"):
+        search()
+    assert len(calls) == 1 and len(log) == 1
+    assert P.BODY_BOTTOM_WINDOW_ZONES == ("sentinel",) and P.BODY_TOP_WINDOW_ZONES == ("sentinel", "too")
+
+
+def test_cli_runs_the_window_search(monkeypatch, capsys):
+    monkeypatch.setattr(body_stiffness, "window_search", lambda log: log("a line") or [])
+    assert body_stiffness.main(["--search-windows"]) == 0
+    assert capsys.readouterr().out == "a line\n"

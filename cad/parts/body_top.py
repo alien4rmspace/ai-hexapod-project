@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import functools
 
-from build123d import Face, Location, Part
+from build123d import Face, Kind, Location, Part, offset
 
 from cad import body, body_walls
 from cad import params as P
@@ -146,20 +146,24 @@ def lead_openings() -> list[Face]:
 
 def _windows() -> list[Face]:
     """Isogrid lightening windows (plan, cad.body.isogrid_windows) in the zones BODY_TOP_WINDOW_ZONES names
-    (cad.body.window_zones): BODY_TOP_WEB in from the zones' and the sheet's edges and off each hip's keep zone, the
-    walls' footprints (so the plate stays whole over W4), every bolt point's boss, the arm pad and the openings."""
+    (cad.body.window_zones; Ruling 37): BODY_TOP_WEB in from the sheet's edges (the bay's cut included), BODY_TOP_WEB
+    ribs between them, MIN_WALL off the walls' footprints, every bolt point's boss, the arm pad and the openings,
+    BODY_TOP_WEB off W4 (spec section 2: the plate stays whole over the bay walls), and off each hip's keep zone, which
+    carries its own MIN_WALL."""
     if not P.BODY_TOP_WINDOW_ZONES:
         return []
     zones = body.window_zones("body_top")
-    keep = [body.hip_keep(P.BODY_HIP_MARGIN, leads=False).moved(body.hip_location(n)) for n in body.LEG_NAMES]
-    keep += [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()]
-    keep += [body._rect(b.x0, b.x1, b.y0, b.y1) for b in body_walls.bosses()]
     a = P.ARM_PAD_HALF
+    keep = [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls() if w.name != "W4"]
+    keep += [body._rect(b.x0, b.x1, b.y0, b.y1) for b in body_walls.bosses()]
     keep += [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)] + lead_openings()
-    regions = [r for name in P.BODY_TOP_WINDOW_ZONES
-               for r in body.window_region(zones[name], _sheet(), P.BODY_TOP_WEB, keep)]
-    return [w for r in regions
-            for w in body.isogrid_windows(r, P.BODY_ISOGRID_PITCH, P.BODY_ISOGRID_RIB, P.BODY_WINDOW_FILLET_R)]
+    clear = [body.hip_keep(P.BODY_HIP_MARGIN, leads=False).moved(body.hip_location(n)) for n in body.LEG_NAMES]
+    clear += [body._one(offset(body._rect(w.x0, w.x1, w.y0, w.y1), amount=P.BODY_TOP_WEB, kind=Kind.ARC))
+              for w in body_walls.walls() if w.name == "W4"]
+    region = body.window_region([f for name in P.BODY_TOP_WINDOW_ZONES for f in zones[name]], _sheet(), P.BODY_TOP_WEB,
+                                keep, clear)
+    return [w for r in region
+            for w in body.isogrid_windows(r, P.BODY_ISOGRID_PITCH, P.BODY_TOP_WEB, P.BODY_WINDOW_FILLET_R)]
 
 
 @functools.cache

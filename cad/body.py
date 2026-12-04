@@ -60,6 +60,11 @@ from typing import NamedTuple, Sequence
 
 import numpy as np
 from build123d import Align, Box, Cylinder, Face, Kind, Location, Part, Shape, Vector, Wire, extrude, offset
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from OCP.GeomAbs import GeomAbs_JoinType
+from OCP.TopAbs import TopAbs_WIRE
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 
 from cad import params as P
 from cad import vendor_parts
@@ -389,9 +394,8 @@ def isogrid_windows(region: Face, pitch: float, rib: float, fillet: float) -> li
     """Isogrid lightening windows (plan) in the region: the equilateral triangles of a lattice fixed in the body frame
     (its vertices at ((i + j / 2) pitch, j pitch sqrt 3 / 2), its own mirror image in y = 0), each `rib` / 2 in from
     its sides (the ribs `rib` wide on the lattice's lines) with its corners rounded to `fillet`, clipped to the region.
-    Each clipped piece is opened by `fillet` (offset in, then out), so every corner the clip leaves is rounded too and
-    the ribs only grow; a piece under _MIN_WINDOW, or one round an island of the region (it would cut it free), is
-    dropped."""
+    Each clipped piece is opened by `fillet` (`opened`), so every corner the clip leaves is rounded too and the ribs
+    only grow; a piece round an island of the region (it would cut it free), or under _MIN_WINDOW, is dropped."""
     h = pitch * math.sqrt(3) / 2
     shrink = rib / 2 + fillet                                          # the sharp triangle's inset, before rounding
     if shrink >= h / 3:
@@ -407,18 +411,43 @@ def isogrid_windows(region: Face, pitch: float, rib: float, fillet: float) -> li
                 k = 1 - shrink / (h / 3)                               # the inset triangle, about the centroid
                 sharp = _polygon([(cx + k * (px - cx), cy + k * (py - cy)) for px, py in tri])
                 cell = _one(offset(sharp, amount=fillet, kind=Kind.ARC))
-                for piece in faces(cell.intersect(region)):
-                    out += _opened(piece, fillet)
+                out += [g for piece in faces(cell.intersect(region)) if not piece.inner_wires()
+                        for g in opened(piece, fillet)]
     return [f for f in out if f.area >= _MIN_WINDOW and not f.inner_wires()]
 
 
-def _opened(face: Face, r: float) -> list[Face]:
-    """The face opened by r (offset in by r, then out): its convex corners rounded to r; [] if nothing is left."""
-    try:
-        inner = faces(offset(face, amount=-r, kind=Kind.ARC))
-    except (ValueError, RuntimeError):                                 # OCCT: nothing left of it
+def _wire_offset(wire: Wire, d: float) -> list[Face]:
+    """The faces the closed plan wire's offset by d bounds (round corners; d < 0 in), in as many pieces as it leaves,
+    [] if nothing is left. build123d's offset raises alike for nothing left and for a result split into several wires
+    (a neck narrower than 2 |d|), so this calls OCCT's offset itself and keeps every wire."""
+    w = Face(wire).outer_wire()
+    if len(w.edges()) == 1:                                            # OCCT's offset fails on a one-edge wire
+        e = w.edges()[0]
+        w = Wire([e.trim(0.0, 0.5), e.trim(0.5, 1.0)])
+    maker = BRepOffsetAPI_MakeOffset()
+    maker.Init(GeomAbs_JoinType.GeomAbs_Arc)
+    maker.AddWire(w.wrapped)
+    maker.Perform(d)
+    if not maker.IsDone():
         return []
-    return [g for f in inner if f.area > 1e-3 for g in faces(offset(f, amount=r, kind=Kind.ARC))]
+    out, found = [], TopExp_Explorer(maker.Shape(), TopAbs_WIRE)
+    while found.More():
+        w = Wire(TopoDS.Wire(found.Current()))
+        if w.is_closed:                    # OCCT leaves a stray open arc round a reflex corner of a piece with no room
+            out.append(Face(w))
+        found.Next()
+    return [f for f in out if f.area > 1e-6]
+
+
+def opened(face: Face, r: float) -> list[Face]:
+    """The plan face opened by r (offset in by r, then out by r): its convex corners rounded to r and every part of it
+    narrower than 2 r gone, in as many pieces as that leaves (a neck splits it); [] if nothing is left. Its holes are
+    kept, grown by the same opening."""
+    pieces = _wire_offset(face.outer_wire(), -r)
+    for w in face.inner_wires():
+        hole = _one(offset(Face(w), amount=r, kind=Kind.ARC))
+        pieces = [g for f in pieces for g in faces(f.cut(hole))]
+    return [g for f in pieces for g in faces(offset(f, amount=r, kind=Kind.ARC))]
 
 
 def window_zones(plate: str) -> dict[str, list[Face]]:
@@ -456,17 +485,23 @@ def window_zones(plate: str) -> dict[str, list[Face]]:
     return {k: z for k, z in zones.items() if k != drop}
 
 
-def window_region(zone: list[Face], sheet: Face, margin: float, keep: list[Face]) -> list[Face]:
-    """Where a zone's faces may be windowed in a plate's sheet (plan): `margin` in from the zone's and the sheet's edges
-    and `margin` off every keep face (grown round, so the region's inside corners are rounded to at least `margin`)."""
-    inner = faces(offset(sheet, amount=-margin, kind=Kind.ARC))
-    out = []
-    for z in zone:
-        for zi in faces(offset(z, amount=-margin, kind=Kind.ARC)):
-            out += [piece for s in inner for piece in faces(zi.intersect(s))]
-    for k in keep:
-        grown = _one(offset(k, amount=margin, kind=Kind.ARC))
-        out = [piece for f in out for piece in faces(f.cut(grown))]
+def window_region(zones: list[Face], sheet: Face, edge: float, keep: list[Face], clear: list[Face] = ()) -> list[Face]:
+    """Where a plate's windows may go (plan; spec 2026-12-02 section 4, Ruling 37): the zones' union inside the sheet,
+    `edge` in from the sheet's edges (the plate's rim rule), MIN_WALL off every keep face (a fixing, an opening, a
+    wall; grown round) and off every `clear` face, which carries its own clearance, as is (hip_keep's MIN_WALL), its
+    convex corners rounded to BODY_WINDOW_FILLET_R (`opened`) so the region's inside corners are round: hip_keep's
+    square corners are its servo footprint's grown square by MIN_WALL, so rounding them by BODY_WINDOW_FILLET_R
+    (MIN_WALL) leaves them MIN_WALL round the footprint's corners. One union, so a window may run across the line
+    between two zones that are both on."""
+    union = zones[0]
+    for z in zones[1:]:
+        union = union.fuse(z)
+    inner = faces(offset(sheet, amount=-edge, kind=Kind.ARC))
+    out = [piece for u in faces(union.clean()) for s in inner for piece in faces(u.intersect(s))]
+    cuts = [_one(offset(k, amount=P.MIN_WALL, kind=Kind.ARC)) for k in keep]
+    cuts += [g for c in clear for g in opened(c, P.BODY_WINDOW_FILLET_R)]
+    for c in cuts:
+        out = [piece for f in out for piece in faces(f.cut(c))]
     return out
 
 

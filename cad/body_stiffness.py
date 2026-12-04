@@ -4,6 +4,8 @@ numbers as the baseline (`baseline_params`).
 
     python -m cad.body_stiffness                          prints every case
     python -m cad.body_stiffness --baseline COMMIT DATE   prints the params.py block of the baseline
+    python -m cad.body_stiffness --search-windows         runs the window search (`window_search`, Task 9): a line per
+                                                          try, then the zone params it keeps
 
 The model (`model`; fixed before the baseline: changing it means re-measuring the old body from its commit):
 - Plates: a grid each on the plate's nominal mid-plane (bottom z -8.35, top 35.15), square cells MESH on a side on a
@@ -87,7 +89,8 @@ from OCP.TopoDS import TopoDS
 
 from cad import arm, body, mass_report, shell_fe, stiffness
 from cad import params as P
-from cad.parts import battery_rail, body_servo_pad, body_top, fuse_panel
+from cad.part import effective_density
+from cad.parts import battery_rail, body_bottom, body_servo_pad, body_top, fuse_panel
 from hexapod.config import LEG_NAMES
 
 BASELINE_RTOL = 1e-9                        # a row is ok within this of its baseline (not a part dimension)
@@ -285,7 +288,8 @@ def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
             raise ValueError(f"rigid body {name} joins {len(mine - joined)} nodes, under {_RIGID_MIN_NODES}")
         for g, p, r in spots if each_spot else ():
             if (k := len(caught(g, p, r) - joined)) < _RIGID_MIN_NODES:
-                raise ValueError(f"rigid body {name}'s spot on {g} joins {k} nodes, under {_RIGID_MIN_NODES}")
+                raise ValueError(f"rigid body {name}'s spot on {g} at ({p[0]:.1f}, {p[1]:.1f}) joins {k} nodes, "
+                                 f"under {_RIGID_MIN_NODES}")
         joined.update(mine)
         return fe.rigid(name, tuple(master), spots)
 
@@ -527,12 +531,118 @@ def baseline_params(commit: str, date: str) -> str:
     return "\n".join(lines)
 
 
+# --- the window search (Task 9; the build never runs it) ---
+
+_ZONE_PARAMS = {"body_bottom": "BODY_BOTTOM_WINDOW_ZONES", "body_top": "BODY_TOP_WINDOW_ZONES"}
+_PLATES = {"body_bottom": body_bottom, "body_top": body_top}
+
+
+class WindowTry(NamedTuple):
+    nm_per_deg: float       # the twist case after the try
+    gain: float             # its stiffness over the baseline's
+    worst: str              # the case softest against its baseline: "hip LF walk", "arm pad pick", "floor LF LR RM"
+    worst_ratio: float      # its per-unit-load number over its baseline's (1 or less passes)
+    ok: bool                # every row passes: twist at least BODY_TWIST_GAIN_MIN x, no case softer than its baseline
+
+
+def _set_zones(zones: dict[str, tuple[str, ...]]) -> None:
+    """Set the plates' window-zone params and forget everything built from them: the plates, the outline (the brief
+    lists it), the model and its grids."""
+    for plate, name in _ZONE_PARAMS.items():
+        setattr(P, name, tuple(zones[plate]))
+    for f in (body_bottom.build, body_top.build, body.plate_outline, model, grids):
+        f.cache_clear()
+
+
+def _plates_g() -> float:
+    """Grams: both plates at the mass model's effective density (the walls are the top plate's)."""
+    return sum(mass_report.solid_inertial(m.build().solid, effective_density(m.build())).mass / mass_report.KG_PER_G
+               for m in _PLATES.values())
+
+
+def _judge() -> WindowTry:
+    """The body as it now is against the goals the search keeps (the pad's stowed pose is reported only: Ruling 14)."""
+    tw = twist().nm_per_deg
+    gain = tw / P.BODY_BASELINE_TWIST_NM_PER_DEG
+    ratios = {f"hip {c.leg} {c.stance}": c.mm_per_n / P.BODY_BASELINE_HIP_MM_PER_N[f"{c.leg} {c.stance}"]
+              for c in hip_cases()}
+    ratios.update({f"arm pad {c.pose}": c.deg_per_nm / P.BODY_BASELINE_PAD_DEG_PER_NM[c.pose]
+                   for c in pad_cases() if c.pose == "pick"})
+    ratios.update({f"floor {' '.join(c.tripod)}": c.mm_per_n / P.BODY_BASELINE_FLOOR_MM_PER_N[" ".join(c.tripod)]
+                   for c in floor_cases()})
+    worst = max(ratios, key=ratios.get)
+    ok = gain >= P.BODY_TWIST_GAIN_MIN * (1 - BASELINE_RTOL) and ratios[worst] <= 1 + BASELINE_RTOL
+    return WindowTry(tw, gain, worst, ratios[worst], ok)
+
+
+def _line(head: str, grams: float, t: WindowTry, verdict: str) -> str:
+    return (f"{head}: {grams:.1f} g saved; twist {t.nm_per_deg:.2f} N*m/deg ({t.gain:.2f} x); worst {t.worst} "
+            f"{t.worst_ratio:.2f}; {verdict}")
+
+
+def window_search(log=print) -> list[tuple[str, str, float, bool]]:
+    """The skins' windows (spec 2026-12-02 section 4, Task 9): from no windows, try each plate's zones in the spec's
+    order (cad.body.window_zones: "bay floor", "noses", "tab", "side boxes", "main box"; each zone on the bottom plate,
+    then the top), each on top of the zones kept so far. A try sets the zone params and clears the caches; it keeps the
+    zone only if every row still passes (`_judge`). A zone that adds no window is "nothing to cut", with no model run.
+    Then one more line: every zone on at once, kept if it passes (Ruling 37: a point past the kept set for Task 10).
+    Each line goes to `log`. Returns (plate, zone, grams saved, kept), the last ("both", "all zones", grams saved
+    against no windows, kept). The zone params are put back as they were. ValueError if the start (no windows) is under
+    BODY_TWIST_GAIN_MIN: Ruling 27 then turns lattice families off first, which this doesn't do."""
+    before = {plate: getattr(P, name) for plate, name in _ZONE_PARAMS.items()}
+    kept: dict[str, tuple[str, ...]] = {plate: () for plate in _ZONE_PARAMS}
+    out = []
+    try:
+        _set_zones(kept)
+        start, grams = _judge(), _plates_g()
+        log(_line(f"start, no windows ({grams:.1f} g of plates)", 0.0, start, "the start"))
+        if start.gain < P.BODY_TWIST_GAIN_MIN:
+            raise ValueError(f"the start is {start.gain:.2f} x, under BODY_TWIST_GAIN_MIN: Ruling 27's lattice step "
+                             "comes first")
+        for zone in dict.fromkeys(z for plate in _ZONE_PARAMS for z in body.window_zones(plate)):   # bottom's, top's
+            for plate in (p for p in _ZONE_PARAMS if zone in body.window_zones(p)):
+                area = sum(f.area for f in _PLATES[plate]._windows())
+                trial = {**kept, plate: kept[plate] + (zone,)}
+                _set_zones(trial)
+                if sum(f.area for f in _PLATES[plate]._windows()) <= area + 1e-3:
+                    log(f"{plate} {zone}: nothing to cut")
+                    out.append((plate, zone, 0.0, False))
+                    _set_zones(kept)
+                    continue
+                g = _plates_g()
+                t = _judge()
+                log(_line(f"{plate} {zone}", grams - g, t, "kept" if t.ok else "dropped"))
+                out.append((plate, zone, grams - g, t.ok))
+                if t.ok:
+                    kept, grams = trial, g
+                _set_zones(kept)
+        every = {plate: tuple(body.window_zones(plate)) for plate in _ZONE_PARAMS}
+        _set_zones({plate: () for plate in _ZONE_PARAMS})
+        g0 = _plates_g()
+        _set_zones(every)
+        g = _plates_g()
+        t = _judge()
+        log(_line("both plates, every zone", g0 - g, t, "kept" if t.ok else "dropped"))
+        out.append(("both", "all zones", g0 - g, t.ok))
+        if t.ok:
+            kept = every
+        log(f"kept: {_ZONE_PARAMS['body_top']} = {kept['body_top']!r}; "
+            f"{_ZONE_PARAMS['body_bottom']} = {kept['body_bottom']!r}")
+    finally:
+        _set_zones(before)
+    return out
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m cad.body_stiffness", description="The body's shell model's cases.")
     ap.add_argument("--baseline", nargs=2, metavar=("COMMIT", "DATE"), help="print the params.py block of the baseline")
+    ap.add_argument("--search-windows", action="store_true", help="run the window search (Task 9), a line per try")
     args = ap.parse_args(argv)
     if args.baseline:
         print(baseline_params(*args.baseline))
+        return 0
+    if args.search_windows:
+        window_search(lambda line: print(line, flush=True))
         return 0
     f = stiffness.governing_force()
     print(f"the body's shell model, mesh {MESH:g} mm; F {f.newtons:.2f} N ({f.source})")

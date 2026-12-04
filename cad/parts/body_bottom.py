@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import functools
 
-from build123d import Face, Location, Part
+from build123d import Face, Kind, Location, Part, offset
 
 from cad import body, body_walls, vendor_parts
 from cad import params as P
@@ -207,36 +207,47 @@ def _solid_zones() -> list[Face]:
     return keep + [body._rect(x - ix / 2 - rim, x + ix / 2 + rim, y - iy / 2 - rim, y + iy / 2 + rim)]
 
 
-def _webs() -> list[Face]:
-    """Strips the plate keeps whole and full thickness: along y = 0 and across the middle (cad.body.cross_webs),
-    and (Task 12) along the battery rail's two bolt lines, from the rear edge to the bay's front, tying the
-    slots' zones in."""
+def _rail_webs() -> list[Face]:
+    """Strips along the battery rail's two bolt lines (Task 12), from the rear edge to the bay's front, tying the slots'
+    pads in: the rail's bars bear on them."""
     rim = P.BODY_BOTTOM_RIM
-    rail = [body._rect(P.BODY_REAR_X - _OVER, P.BATT_BAY_FRONT_X + rim, y - rim / 2, y + rim / 2)
+    return [body._rect(P.BODY_REAR_X - _OVER, P.BATT_BAY_FRONT_X + rim, y - rim / 2, y + rim / 2)
             for y in sorted({y for _, y in battery_rail.bolt_points()})]
-    return body.cross_webs(rim) + rail
+
+
+def _webs() -> list[Face]:
+    """Strips the plate keeps whole and full thickness: along y = 0 and across the middle (cad.body.cross_webs), and
+    along the rail's bolt lines (`_rail_webs`)."""
+    return body.cross_webs(P.BODY_BOTTOM_RIM) + _rail_webs()
 
 
 def _windows() -> list[Face]:
     """Isogrid lightening windows (plan, cad.body.isogrid_windows) in the zones BODY_BOTTOM_WINDOW_ZONES names
-    (cad.body.window_zones): BODY_BOTTOM_RIM in from the zones' and the plate's edges and off the full-thickness zones,
-    the webs, each hip's keep zone (the coxa lead's loop stays covered), the walls' footprints and the two openings."""
+    (cad.body.window_zones; Ruling 37): BODY_BOTTOM_RIM in from the plate's edge, BODY_BOTTOM_RIM ribs between them,
+    MIN_WALL off the full-thickness zones (the hip cores, the pads, the IMU, the fuse panel's lap), the rail's bolt
+    lines, the two openings and the walls' footprints, and off each hip's keep zone, which carries its own MIN_WALL
+    (the coxa lead's loop stays covered). The isogrid's ribs stand in for the cross webs where it goes."""
     if not P.BODY_BOTTOM_WINDOW_ZONES:
         return []
     zones = body.window_zones("body_bottom")
-    keep = _solid_zones() + _webs() + [xt60_opening(), fuse_opening()]
-    keep += [body.hip_keep(P.BODY_HIP_MARGIN, leads=True).moved(body.hip_location(n)) for n in body.LEG_NAMES]
+    keep = _solid_zones() + _rail_webs() + [xt60_opening(), fuse_opening()]
     keep += [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()]
-    regions = [r for name in P.BODY_BOTTOM_WINDOW_ZONES
-               for r in body.window_region(zones[name], body.plate_outline(), P.BODY_BOTTOM_RIM, keep)]
-    return [w for r in regions
-            for w in body.isogrid_windows(r, P.BODY_ISOGRID_PITCH, P.BODY_ISOGRID_RIB, P.BODY_WINDOW_FILLET_R)]
+    hips = [body.hip_keep(P.BODY_HIP_MARGIN, leads=True).moved(body.hip_location(n)) for n in body.LEG_NAMES]
+    region = body.window_region([f for name in P.BODY_BOTTOM_WINDOW_ZONES for f in zones[name]],
+                                body.plate_outline(), P.BODY_BOTTOM_RIM, keep, hips)
+    return [w for r in region
+            for w in body.isogrid_windows(r, P.BODY_ISOGRID_PITCH, P.BODY_BOTTOM_RIM, P.BODY_WINDOW_FILLET_R)]
 
 
 def _thin() -> list[Face]:
-    """Where the plate's underside steps up to leave BODY_BOTTOM_THIN (plan): inside the rim, off the full-thickness
-    zones and the webs, and off the XT60's finger opening (cut through). The windows are cut through it anyway."""
-    return body.windows(body.plate_outline(), P.BODY_BOTTOM_RIM, _solid_zones() + _webs() + [xt60_opening()])
+    """Where the plate's underside steps up to leave BODY_BOTTOM_THIN (plan; spec 2026-12-02 section 4): inside its
+    BODY_BOTTOM_RIM rim, off the full-thickness zones, the webs and the XT60's finger opening (cut through), opened by
+    BODY_BOTTOM_THIN_MIN_W / 2 so no sliver of pocket is left (cad.body.opened), however small a pocket is. The windows
+    are cut through it."""
+    out = list(offset(body.plate_outline(), amount=-P.BODY_BOTTOM_RIM, kind=Kind.ARC).faces())
+    for k in _solid_zones() + _webs() + [xt60_opening()]:
+        out = [piece for f in out for piece in body.faces(f.cut(k))]
+    return [g for f in out for g in body.opened(f, P.BODY_BOTTOM_THIN_MIN_W / 2)]
 
 
 @functools.cache

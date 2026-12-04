@@ -560,8 +560,26 @@ def test_plate_holes_keep_min_wall_to_the_edge():
 
 # --- the skins: thinning, hip cores, isogrid (Task 9) ---
 
-def test_thin_is_not_the_windows():
+def test_thin_is_not_the_windows(monkeypatch):
+    """The brief's test, at the build's zones and with every zone windowed (as the search would try them)."""
     assert sum(f.area for f in body_bottom._thin()) > 1.5 * sum(f.area for f in body_bottom._windows())
+    _all_zones(monkeypatch)
+    assert sum(f.area for f in body_bottom._thin()) > 1.5 * sum(f.area for f in body_bottom._windows())
+
+
+def test_floor_is_thinned_wherever_a_pocket_fits():
+    """Ruling 37 (v): the thinned floor has no minimum area, only a minimum width. Inside the rim and off the
+    full-thickness zones, the webs and the XT60's opening, what stays full thickness is narrower than
+    BODY_BOTTOM_THIN_MIN_W: none of it survives opening by half that (RF's lobe pocket, 382 mm^2, is thinned like
+    LF's)."""
+    out = list(offset(body.plate_outline(), amount=-P.BODY_BOTTOM_RIM, kind=Kind.ARC).faces())
+    for k in body_bottom._solid_zones() + body_bottom._webs() + [body_bottom.xt60_opening()]:
+        out = [piece for f in out for piece in body.faces(f.cut(k))]
+    left = out
+    for g in body_bottom._thin():
+        left = [piece for f in left for piece in body.faces(f.cut(g))]
+    assert all(body.opened(f, P.BODY_BOTTOM_THIN_MIN_W / 2 + 1e-3) == [] for f in left), [
+        (round(f.area), f.center()) for f in left if body.opened(f, P.BODY_BOTTOM_THIN_MIN_W / 2 + 1e-3)]
 
 
 def _material(solid, x, y, z) -> bool:
@@ -574,7 +592,7 @@ def test_floor_is_thin_off_the_cores():
     lap, which stay full thickness. Each full-thickness probe stands 1.5 off its cut (inside the zone's margin)."""
     plate = body_bottom.build().solid
     z0, z1 = body.bottom_z()
-    x, y = -60.0, 20.0                                   # the bay floor, between the y = 0 web and the rail's line
+    x, y = -75.0, 20.0                                   # the bay floor, between the isogrid's windows
     assert any(f.is_inside(Vector(x, y, 0)) for f in body_bottom._thin())
     assert not _material(plate, x, y, z0 + 1) and _material(plate, x, y, z1 - P.BODY_BOTTOM_THIN + 0.5)
     off = (P.M3_HEAD_D + P.FIT_SLIP) / 2 + 1.5           # past a counterbore's edge
@@ -622,10 +640,10 @@ def test_windows_have_round_corners(monkeypatch):
 
 
 def test_isogrid_windows_on_a_sample_region():
-    """Ruling 5's isogrid on a 100 x 60 rectangle: corners rounded, at least BODY_ISOGRID_RIB between windows, all
-    inside the region, pieces under _MIN_WINDOW dropped (a strip too narrow for one is left whole)."""
+    """Ruling 5's isogrid on a 100 x 60 rectangle: corners rounded, at least the rib between windows, all inside the
+    region, pieces too narrow for the fillet or under _MIN_WINDOW dropped (a narrow strip is left whole)."""
     region = body._rect(0, 100, 0, 60)
-    args = P.BODY_ISOGRID_PITCH, P.BODY_ISOGRID_RIB, P.BODY_WINDOW_FILLET_R
+    args = P.BODY_ISOGRID_PITCH, P.BODY_BOTTOM_RIM, P.BODY_WINDOW_FILLET_R
     windows = body.isogrid_windows(region, *args)
     assert len(windows) >= 2 and all(f.area >= body._MIN_WINDOW for f in windows)
     _round(windows)
@@ -633,29 +651,52 @@ def test_isogrid_windows_on_a_sample_region():
         assert sum(g.area for g in body.faces(region.intersect(f))) == pytest.approx(f.area, rel=1e-6)
     for i, f in enumerate(windows):
         for g in windows[i + 1:]:
-            assert f.distance_to(g) >= P.BODY_ISOGRID_RIB - 1e-6
-    assert body.isogrid_windows(body._rect(0, 100, 0, 12), *args) == []
+            assert f.distance_to(g) >= P.BODY_BOTTOM_RIM - 1e-6
+    assert body.isogrid_windows(body._rect(0, 100, 0, 8), *args) == []     # 5 past the rib on y = 0: under 2 fillets
+
+
+def test_opening_keeps_both_sides_of_a_neck():
+    """Ruling 37 (v): a piece whose opening splits it at a neck keeps both sides (build123d's offset raises alike for a
+    split and for nothing left), each rounded; a piece too small for the opening leaves nothing."""
+    r = P.BODY_WINDOW_FILLET_R
+    necked = body._one(body._rect(0, 30, 0, 30).fuse(body._rect(30, 40, 13, 17)).fuse(body._rect(40, 70, 0, 30)))
+    sides = body.opened(necked, r)
+    assert len(sides) == 2 and all(f.area >= body._MIN_WINDOW for f in sides)
+    assert sorted(round(f.center().X) for f in sides) == [15, 55]
+    _round(sides)
+    assert body.opened(body._rect(0, 5, 0, 30), r) == []
+    holed = body._rect(0, 50, 0, 50).cut(body._rect(20, 30, 20, 30))
+    assert len(body.opened(holed, r)) == 1 and len(body.opened(holed, r)[0].inner_wires()) == 1
 
 
 def test_windows_keep_off_walls_fixings_and_w4(monkeypatch):
-    """Every zone windowed: no window within its plate's margin (the brief's clip rule: BODY_TOP_WEB on the top plate,
-    BODY_BOTTOM_RIM on the bottom) of a wall's footprint (W4 included), a bolt point, a hip's keep zone, the arm pad and
-    the lead openings (top), the floor's full-thickness zones and its two openings (bottom)."""
+    """Ruling 37: every zone windowed, no window within MIN_WALL of a wall's footprint, a bolt point's boss, the arm pad
+    or a lead opening (top), the floor's full-thickness zones, the rail's bolt lines or its two openings (bottom), or a
+    hip's keep features (hip_keep, ungrown: BODY_HIP_MARGIN is that MIN_WALL); none within its plate's rim of the
+    plate's edges (BODY_TOP_WEB, the bay's cut included, and BODY_BOTTOM_RIM); on the top plate none within
+    BODY_TOP_WEB of W4."""
     _all_zones(monkeypatch)
-    walls = [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()]
-    bolts = [Vector(b.x, b.y, 0) for b in body_walls.bolt_points()]
+    walls = {w: body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()}
+    bosses = [body._rect(b.x0, b.x1, b.y0, b.y1) for b in body_walls.bosses()]
     a = P.ARM_PAD_HALF
-    top_keep = walls + [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)] + body_top.lead_openings()
-    bottom_keep = walls + body_bottom._solid_zones() + [body_bottom.xt60_opening(), body_bottom.fuse_opening()]
-    for windows, keep, m, leads in ((body_top._windows(), top_keep, P.BODY_TOP_WEB, False),
-                                    (body_bottom._windows(), bottom_keep, P.BODY_BOTTOM_RIM, True)):
+    top_keep = ([f for w, f in walls.items() if w.name != "W4"] + bosses
+                + [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)] + body_top.lead_openings())
+    bottom_keep = (list(walls.values()) + body_bottom._solid_zones() + body_bottom._rail_webs()
+                   + [body_bottom.xt60_opening(), body_bottom.fuse_opening()])
+    w4 = [f for w, f in walls.items() if w.name == "W4"]
+    for windows, keep, far, sheet, rim, leads in (
+            (body_top._windows(), top_keep, w4, body_top._sheet(), P.BODY_TOP_WEB, False),
+            (body_bottom._windows(), bottom_keep, [], body.plate_outline(), P.BODY_BOTTOM_RIM, True)):
         assert windows
-        keep = keep + [body.hip_keep(P.BODY_HIP_MARGIN, leads).moved(body.hip_location(n)) for n in LEG_NAMES]
+        hips = [body.hip_keep(0.0, leads).moved(body.hip_location(n)) for n in LEG_NAMES]   # the features, ungrown
         for f in windows:
+            assert min(f.distance_to(w) for w in sheet.wires()) >= rim - 1e-3, f.center()
             for k in keep:
-                assert f.distance_to(k) >= m - 1e-3, (f.center(), k.center())
-            for p in bolts:
-                assert f.distance_to(p) >= m - 1e-3, (f.center(), p)
+                assert f.distance_to(k) >= P.MIN_WALL - 1e-3, (f.center(), k.center())
+            for k in far:
+                assert f.distance_to(k) >= P.BODY_TOP_WEB - 1e-3, (f.center(), k.center())
+            for k in hips:
+                assert f.distance_to(k) >= P.BODY_HIP_MARGIN - 1e-3, (f.center(), k.center())
 
 
 def test_openings_kept():
