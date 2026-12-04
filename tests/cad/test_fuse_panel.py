@@ -90,6 +90,19 @@ def test_panel_bolts():
     assert panel.screws and len(panel.screws) == len(pts) and panel.nuts == 0
 
 
+def test_panel_counterbores_and_tie_slots_keep_min_wall():
+    """MIN_WALL of panel round each bolt head's counterbore (cad.fasteners.counterbore: M3_HEAD_D + FIT_SLIP across)
+    to the panel's edge, which its own params and the wall foot bolts' cuts set apart; and round each tie slot to its
+    tab's edge (the plug: the fuse's seat FIT_SLIP / 2 inside the opening)."""
+    edge = fuse_panel.outline().outer_wire()
+    for x, y in fuse_panel.bolt_points():
+        wall = edge.distance_to(Vector(x, y, 0)) - (P.M3_HEAD_D + P.FIT_SLIP) / 2
+        assert wall >= P.MIN_WALL, (x, y, wall)
+    plug = body_bottom.fuse_seat(P.FIT_SLIP / 2).outer_wire()
+    for slot in fuse_panel.tie_slots():
+        assert slot.distance_to(plug) >= P.MIN_WALL, (slot.center(), slot.distance_to(plug))
+
+
 def test_panel_bolts_clear_of_the_idler_arms():
     """Review Focus 3: no panel bolt's head (and a mm round it) lies where a bracket's idler arm sweeps under the
     bottom plate, so each is reached with the legs on."""
