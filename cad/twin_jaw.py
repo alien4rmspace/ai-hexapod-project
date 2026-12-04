@@ -11,10 +11,11 @@ The gears and the pin (spec G2):
   P.TWIN_GEAR_Y) and the housing's -y outline (`housing_min_y`, P.TWIN_HOUSING_MIN_Y). Along jaw B's pin, from the
   outline in: the outer boss (P.TWIN_BOSS_T), a washer, the play (R9), the gear face, a washer and the inner boss,
   which holds the nyloc nut in a side-loaded slot (`pin_inner_y`). `max_face_mm` is what that leaves for the face.
-- The module, teeth and face (`gear_choice`): the smallest module, then the smallest face, whose Lewis bending stress
-  at the servo's full stall (D2: an off-centre item meets one jaw alone, and the whole stall crosses the mesh until
-  the other arrives) is within PETG_YIELD_MPA. No allowed module puts a whole number of teeth on R, so both gears take
-  an equal profile shift that makes the centre distance exactly 2R (`profile_shift`, R2).
+- The module, teeth and face (`gear_choice`): the smallest module, then the smallest face, whose bending stress at
+  the servo's full stall (D2: an off-centre item meets one jaw alone, and the whole stall crosses the mesh until the
+  other arrives) is within PETG_YIELD_MPA. No allowed module puts a whole number of teeth on R, so both gears take an
+  equal profile shift that makes the centre distance exactly 2R (`profile_shift`, R2). The stress is Lewis's for the
+  tooth as cut, thinned (R3) and shifted (`tooth_stress_mpa`, ruling S17).
 
 The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; jaw B's share when both jaws bear,
 `jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
@@ -93,10 +94,24 @@ def lewis_y(teeth: int) -> float:
 
 
 def tooth_stress_mpa(module: float, teeth: int, face: float, torque_nm: float, radius: float | None = None) -> float:
-    """The Lewis bending stress, MPa, in a tooth carrying the torque (N m) at the pitch radius (mm, default
-    P.TWIN_PITCH_R): F_t = torque / radius, sigma = F_t / (face module Y), face and module in mm."""
+    """The bending stress, MPa, in a tooth of the gear pair carrying the torque (N m) at the pitch radius (mm, default
+    P.TWIN_PITCH_R): Lewis's, F_t = torque / radius and F_t / (face module Y), face and module in mm, scaled by
+    (s0 / s)^2 for the tooth as cut (ruling S17).
+
+    Lewis's Y is for a full, unshifted tooth, but these teeth are neither: R3 thins each by P.TWIN_GEAR_THIN, and the
+    profile shift that makes the centre distance 2 radius (profile_shift, x) is negative wherever m N > 2 radius,
+    which narrows the tooth. Lewis's stress goes as one over the square of the tooth's thickness, so it is scaled by
+    the square of the full tooth's pitch-line thickness, s0 = pi m / 2, over this one's,
+    s = m (pi / 2 + 2 x tan a) - P.TWIN_GEAR_THIN (a = P.TWIN_PRESSURE_DEG). The pitch line's ratio is conservative:
+    Lewis's section is at the root, which is thicker than the pitch line, so the same loss is a smaller fraction of
+    it (the root loses less than the pitch line)."""
     r = P.TWIN_PITCH_R if radius is None else radius
-    return torque_nm / (r / 1000) / (face * module * lewis_y(teeth))
+    alpha = math.radians(P.TWIN_PRESSURE_DEG)
+    s0 = math.pi * module / 2
+    s = module * (math.pi / 2 + 2 * profile_shift(module, teeth, r) * math.tan(alpha)) - P.TWIN_GEAR_THIN
+    if s <= 0:
+        raise ValueError(f"module {module:g}, {teeth} teeth at r {r:g}: no tooth left ({s:.3f} mm at the pitch line)")
+    return torque_nm / (r / 1000) / (face * module * lewis_y(teeth)) * (s0 / s) ** 2
 
 
 def teeth_torque_nm() -> float:

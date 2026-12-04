@@ -645,10 +645,10 @@ FINRAY_TOOL_POS = (-14.14, 0.3, -102.78)  # measured (cad.finray_fit.tool_pos_mm
 # Gripper frame, mm. Not on the arm until cad.so101.links() switches over (G10 of its plan).
 TWIN_PITCH_R = 20.7        # measured (cad.twin_jaw.pitch_radius; spec G2): mm, each gear sector's pitch radius. Jaw B's
                            # pin is at x 20.2 - 2R = -21.2 and the jaws mirror about x 20.2 - R = -0.5, 0.5 mm off the
-                           # wrist's twist axis. The search starts at the hinge's x, 20.2 (the mirror plane on the axis),
-                           # and grows by TWIN_R_STEP until jaw B's pin bosses (TWIN_PIN_BOSS_R) clear the servo by
-                           # SERVO_CLEAR and the follower's bore by MIN_WALL: the servo's -x end is at x -15.0, the
-                           # bosses come 0.0 mm from it at 20.2, 0.14 at 20.5 and 0.54 at 20.7.
+                           # wrist's twist axis. The search starts at the hinge's x, 20.2 (the mirror plane on the
+                           # axis), and grows by TWIN_R_STEP until jaw B's pin bosses (TWIN_PIN_BOSS_R) clear the
+                           # servo by SERVO_CLEAR and the follower's bore by MIN_WALL: the servo's -x end is at
+                           # x -15.0, the bosses come 0.0 mm from it at 20.2, 0.14 at 20.5 and 0.54 at 20.7.
                            # test_pitch_radius_is_the_search_result re-measures
 TWIN_R_STEP = 0.5          # mm: pitch_radius's step (spec G2)
 TWIN_PITCH_R_MAX = 25.0    # mm: pitch_radius's bound (my call): past it the search stops with an error
@@ -656,15 +656,17 @@ TWIN_PRESSURE_DEG = 20.0   # the gears' pressure angle: involute teeth, 20 deg f
 TWIN_MODULES = (1.0, 1.25, 1.5, 2.0)  # mm: the modules gear_choice tries, smallest first (spec G2)
 TWIN_FACE_MIN = 6.0        # mm: the narrowest gear face gear_choice tries (spec G2)
 TWIN_FACE_STEP = 1.0       # mm: gear_choice's face width step, up to cad.twin_jaw.max_face_mm (spec G2)
-TWIN_MODULE = 1.5          # measured (cad.twin_jaw.gear_choice; spec G2, G6, D2): mm, the smallest module whose teeth,
-                           # at the narrowest face that fits, are within PETG_YIELD_MPA at the gripper servo's full stall
-                           # (2.94 N m: an off-centre item meets one jaw alone). At face 6, the only face that fits
-                           # (max_face_mm 6.2): module 1 (41 teeth) 60.4 MPa, 1.25 (33) 51.5, 1.5 (28) 44.7, 2.3 under
-                           # the 47; jaw B's half share when both jaws bear is 22.4. test_gear_choice_is_params
-                           # re-measures, test_teeth_within_the_in_layer_yield checks
-TWIN_TEETH = 28            # measured (cad.twin_jaw.gear_choice): each sector's tooth count on the full circle,
-                           # round(2 TWIN_PITCH_R / TWIN_MODULE); both gears take an equal profile shift (-0.189 modules,
-                           # cad.twin_jaw.profile_shift) for the 2 TWIN_PITCH_R centre distance (R2).
+TWIN_MODULE = 2.0          # measured (cad.twin_jaw.gear_choice; spec G2, G6, D2): mm, the smallest module whose teeth,
+                           # at the narrowest face that fits, are within PETG_YIELD_MPA at the gripper servo's full
+                           # stall (2.94 N m: an off-centre item meets one jaw alone). The stress is Lewis's scaled for
+                           # the tooth as cut, thinned by TWIN_GEAR_THIN and profile-shifted
+                           # (cad.twin_jaw.tooth_stress_mpa, ruling S17). At face 6, the only face that fits
+                           # (max_face_mm 6.2): module 1 (41 teeth) 60.4 MPa, 1.25 (33) 56.8, 1.5 (28) 62.0, 2 (21)
+                           # 45.9, 1.1 under the 47; jaw B's half share when both jaws bear is 22.9.
+                           # test_gear_choice_is_params re-measures, test_teeth_within_the_in_layer_yield checks
+TWIN_TEETH = 21            # measured (cad.twin_jaw.gear_choice): each sector's tooth count on the full circle,
+                           # round(2 TWIN_PITCH_R / TWIN_MODULE); both gears take an equal profile shift (-0.141
+                           # modules, cad.twin_jaw.profile_shift) for the 2 TWIN_PITCH_R centre distance (R2).
                            # test_gear_choice_is_params re-measures
 TWIN_FACE = 6.0            # measured (cad.twin_jaw.gear_choice): mm, the gears' face width along the pin.
                            # test_gear_choice_is_params re-measures; test_face_fits_inside_the_housing

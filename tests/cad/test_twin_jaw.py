@@ -41,9 +41,18 @@ def test_lewis_y_is_the_table():
 
 
 def test_tooth_stress_is_lewis():
+    """Lewis, scaled by (s0 / s)^2 for the real tooth: s0 = pi m / 2, s = m (pi / 2 + 2 x tan 20) - TWIN_GEAR_THIN."""
+    assert P.TWIN_GEAR_THIN == 0.15 and P.TWIN_PRESSURE_DEG == 20.0
     # 1.47 N m at r 20.2 mm: F_t = 1.47 / 0.0202 = 72.77 N; m 1, N 40, face 6: Y(40) = 0.384 + 2/5 * 0.013 = 0.3892,
-    # sigma = 72.77 / (6 * 1 * 0.3892) = 72.77 / 2.3352 = 31.16 MPa
-    assert tooth_stress_mpa(1.0, 40, 6.0, 1.47, 20.2) == approx(31.163, abs=0.001)
+    # Lewis = 72.77 / (6 * 1 * 0.3892) = 72.77 / 2.3352 = 31.163 MPa. Shift x = +0.2073 (40 teeth span 40 < 40.4):
+    # s = 1 * (1.5708 + 2 * 0.2073 * 0.36397) - 0.15 = 1.5708 + 0.1509 - 0.15 = 1.5717, s0 = 1.5708,
+    # factor (1.5708 / 1.5717)^2 = 0.99885: sigma = 31.163 * 0.99885 = 31.128 MPa
+    assert tooth_stress_mpa(1.0, 40, 6.0, 1.47, 20.2) == approx(31.128, abs=0.001)
+    # A negative shift: 2.94 N m at r 20.7: F_t = 2.94 / 0.0207 = 142.03 N; m 2, N 21, face 6: Y(21) = 0.328,
+    # Lewis = 142.03 / (6 * 2 * 0.328) = 142.03 / 3.936 = 36.085 MPa. Shift x = -0.14147 (21 teeth span 42 > 41.4):
+    # s = 2 * (1.5708 - 2 * 0.14147 * 0.36397) - 0.15 = 2 * (1.5708 - 0.10298) - 0.15 = 2.9356 - 0.15 = 2.7856,
+    # s0 = 3.1416, factor (3.1416 / 2.7856)^2 = 1.2719: sigma = 36.085 * 1.2719 = 45.896 MPa
+    assert tooth_stress_mpa(2.0, 21, 6.0, 2.94, 20.7) == approx(45.896, abs=0.001)
 
 
 def test_gear_choice_is_params():
