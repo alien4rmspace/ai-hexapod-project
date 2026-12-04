@@ -1,9 +1,10 @@
+import dataclasses
 import math
 
 import pytest
 from build123d import Location, Vector
 
-from cad import checks, mass_report, stiffness
+from cad import checks, mass_report, stiffness, vendor_parts
 from cad import params as P
 from cad.fasteners import nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs, probe_misses
@@ -14,6 +15,8 @@ from cad.parts.femur import _beam_faces
 from cad.paths import hits
 
 WEB_Y = min(_beam_faces()) + P.MIN_WALL / 2               # the -y web's mid-plane
+needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
+                                      reason="cad/vendor/STS3215_03a.step isn't here")
 
 
 def _at(loc, x, y, z):
@@ -319,6 +322,7 @@ def test_lc_rows_still_pass_with_the_windows():
 
 # --- the leg redesign's Task 7 (spec s7.1, R48): crush ribs on the knee servo ---
 
+@needs_servo_step
 def test_knee_ribs_grip_the_servo():
     assert femur_mod.rib_problems() == []
     ribs = femur_mod.knee_ribs()
@@ -350,12 +354,23 @@ def test_no_arm_side_ribs(monkeypatch):
         femur_mod.knee_ribs()
 
 
+@needs_servo_step
 def test_knee_rib_row(monkeypatch):
     row = checks.knee_rib_row()
     assert row.name == checks.KNEE_RIB_ROW and row.hard and row.ok
     monkeypatch.setattr(femur_mod, "rib_problems", lambda: ["femur top x 90: 0.000 mm^3 in the servo"])
     row = checks.knee_rib_row()
     assert not row.ok and "femur top x 90" in row.value
+
+
+def test_knee_rib_row_names_a_missing_step(monkeypatch):
+    """The ribs are set against the STS3215 STEP's measured housing (femur.knee_ribs): without it, the datasheet box
+    standing in, the row fails naming the file (as arm_fit_rows does), not the ribs."""
+    load = vendor_parts.load
+    monkeypatch.setattr(vendor_parts, "load", lambda name: dataclasses.replace(load(name), from_step=False))
+    row = checks.knee_rib_row()
+    assert row.name == checks.KNEE_RIB_ROW and row.hard and not row.ok
+    assert "cad/vendor/STS3215_03a.step" in row.value and "femur top" not in row.value
 
 
 def test_housing_zone_is_the_knee_box():

@@ -921,9 +921,14 @@ KNEE_RIB_ROW = "crush ribs: knee STS3215 (R48)"
 
 def knee_rib_row() -> CheckResult:
     """R48, hard (the leg redesign's Task 7): the knee STS3215's crush ribs in the femur (femur.rib_problems): each
-    crushes as designed against the servo's STEP, and the femur less its ribs clears the servo."""
+    crushes as designed against the servo's STEP, and the femur less its ribs clears the servo. The ribs are set
+    against the STEP's measured housing (femur.knee_ribs), so without it (the datasheet box stands in) the row fails
+    naming the file, as arm_fit_rows does."""
     from cad.parts import crush_rib
     from cad.parts import femur as femur_mod
+    if not vendor_parts.load("sts3215").from_step:
+        return CheckResult(KNEE_RIB_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
+                           "(cad/vendor/MANIFEST.md): the ribs are set against its measured housing", True)
     n, h = len(femur_mod.knee_ribs()), femur_mod.rib_problems()
     return CheckResult(KNEE_RIB_ROW, not h,
                        f"{n} ribs, FIT_CRUSH {P.FIT_CRUSH:g} mm, within {crush_rib.CRUSH_TOL:.0%} of their designed "
