@@ -1525,27 +1525,40 @@ PLATE_ROW = "belly plate: retention at LC3"
 def plate_row() -> CheckResult:
     """Reported (the leg redesign's Task 10, ruling 5): the box's shear flow at LC3 along each of the belly plate's
     edges over the span where it is anchored (belly_plate.retention), against the bearing on each end of its lip and
-    of its ear (measured on the solids), the shear-out of the two +x stops, the in-plane couple of the two edges'
-    reactions as y-bearing either side of the screw, and the screw's clamp friction alone, at the ear. ok: every
-    bearing within the allowable along the layers, every stop's shear within the shear allowable."""
+    of its ear (measured on the solids); the in-plane couple of the two edges' reactions as y-bearing either side of
+    the screw, on every face each edge bears on; each +x stop under the loads it carries at once (its end's x-bearing
+    and its face's share of the couple), the rebate's a stub held by its root alone (belly_plate.stub_root); and the
+    screw's clamp friction alone, at the ear. ok: every bearing within the allowable along the layers, every stop's
+    von Mises within the allowable across the layers."""
     from cad.parts import belly_plate
     r = belly_plate.retention()
+    lx, ly, hx, hy = belly_plate.stub_root()
+    groove, stub = r.stops
     ends = ", ".join(f"{b.where} {b.mpa:.1f} MPa on {b.mm2:.2f} mm^2" for b in r.ends)
-    stops = ", ".join(f"the {b.where} {b.mpa:.1f} MPa on {b.mm2:.2f} mm^2" for b in r.stops)
     couples = "; ".join(f"{c.where}, {c.lever:.1f} mm apart: {c.newtons:.0f} N, lip side {c.lip.mpa:.1f} MPa on "
-                        f"{c.lip.mm2:.1f} mm^2, arm side {c.arm.mpa:.1f} MPa on {c.arm.mm2:.1f} mm^2" for c in r.couples)
+                        f"{c.lip.mm2:.1f} mm^2, arm side {c.arm.mpa:.1f} MPa on {c.arm.mm2:.1f} mm^2 ("
+                        + ", ".join(f"{w} {n:.1f} N" for w, n in c.shares) + ")" for c in r.couples)
     return CheckResult(PLATE_ROW, r.ok,
                        f"{r.edge_n:.1f} N along each edge over x {r.span[0]:g} to {r.span[1]:g} ({r.case}: torque "
                        f"{r.torque:.0f} N.mm, Bredt q = T / 2 A_m = {r.shear_flow:.2f} N/mm, A_m {r.area:.0f} mm^2). "
                        f"End bearing, measured on the solids: {ends} (allowable {r.allowable:.1f}, along the layers in "
-                       f"both parts). Shear-out: {stops} (allowable {r.shear_allowable:.1f}, across the layers over "
-                       f"sqrt 3). The in-plane couple, {r.edge_n:.1f} N x {r.lever_y:.1f} mm = {r.couple_nmm:.0f} N.mm, "
-                       f"as y-bearing either side of the screw (the ear's rebate is open in y; the 45 deg hinge faces "
-                       f"left out): {couples}. The screw's clamp friction alone, at the ear (the +y edge) only: "
-                       f"{r.friction_n:.0f} N (BELLY_SCREW_PRELOAD_N {P.BELLY_SCREW_PRELOAD_N:g} x BELLY_FRICTION "
-                       f"{P.BELLY_FRICTION:g}). The neck (x {r.span[1]:g} to the plug window's end) isn't anchored: the "
-                       "hub slot and the window leave no wall to fix the plate to, so its margin is unchanged (spec "
-                       "s7.1's 105 N was four screws' share over x 81 to 116)", False)
+                       f"both parts). The in-plane couple, {r.edge_n:.1f} N x {r.lever_y:.1f} mm = {r.couple_nmm:.0f} "
+                       f"N.mm, as y-bearing either side of the screw, each side at one pressure (the ear's rebate is "
+                       f"open in y; the 45 deg hinge faces left out; every face FIT_SLIP / 2 = {P.FIT_SLIP / 2:g} mm "
+                       f"off the plate's edge, so of a side's faces one further from the screw closes no later): "
+                       f"{couples}. The +x stops under "
+                       f"both loads at once (von Mises, allowable {r.across_allowable:.1f} across the layers): the "
+                       f"{groove.where}, {groove.fx:.1f} N along x, shear-out {groove.tau:.1f} MPa on its three planes "
+                       f"({groove.mm2:.2f} mm^2, held along them: no lever), its {groove.fy:.1f} N of the couple "
+                       f"pressing it into the wall behind it, sigma_eq {groove.eq:.1f}; the {stub.where}, a stub held "
+                       f"only by its root ({lx:g} x {ly:g} mm, a layer plane), {stub.fx:.1f} N along x {hx:g} mm under "
+                       f"it and {stub.fy:.1f} N of the couple {hy:g} mm under it: shear {stub.tau:.1f} MPa, bending "
+                       f"{stub.sigma:.1f} across the layers, sigma_eq {stub.eq:.1f}. The screw's clamp friction alone, "
+                       f"at the ear (the +y edge) only: {r.friction_n:.0f} N (BELLY_SCREW_PRELOAD_N "
+                       f"{P.BELLY_SCREW_PRELOAD_N:g} x BELLY_FRICTION {P.BELLY_FRICTION:g}). The neck (x {r.span[1]:g} "
+                       "to the plug window's end) isn't anchored: the hub slot and the window leave no wall to fix the "
+                       "plate to, so its margin is unchanged (spec s7.1's 105 N was four screws' share over x 81 to "
+                       "116)", False)
 
 
 PLATE_SPAN_ROW = "belly plate: LC2 sideways, fused over the ear only"

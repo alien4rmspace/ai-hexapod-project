@@ -36,8 +36,10 @@ is anchored (`anchored_solid`, femur.link_solid): the far-end wall to BELLY_GROO
 plug window's end), nothing anchors the plate, so the neck's margin is unchanged. cad.stiffness.lc2_lateral takes it
 fused over the screw-held ear's span only, a sensitivity (cad.checks' PLATE_SPAN_ROW). `retention` (cad.checks'
 PLATE_ROW, reported) sets the box's Bredt shear flow at LC3, along each edge over the anchored span, against the
-lip's and the ear's end bearing (measured on the solids), the shear-out of the +x stops, the in-plane couple of the two
-edges' reactions as y-bearing either side of the screw, and the screw's clamp friction at the ear.
+lip's and the ear's end bearing (measured on the solids), the in-plane couple of the two edges' reactions as y-bearing
+either side of the screw (on every face each edge bears on, the arm past the plug window included), each +x stop under
+the loads it carries at once (the rebate's a stub held by its root alone: `stub_root`), and the screw's clamp friction
+at the ear.
 """
 from __future__ import annotations
 
@@ -279,6 +281,19 @@ class Couple(NamedTuple):
     newtons: float              # each bearing's force: the couple over the lever
     lip: Bearing                # the plate's -y edge on the plate wall (+y on the plate)
     arm: Bearing                # its +y edge on the arm side (-y on the plate)
+    shares: tuple[tuple[str, float], ...]   # (face, N) of each face of the two patches: its area's share
+
+
+class Stop(NamedTuple):
+    """A +x stop under the loads it carries at once (`retention`): its end's bearing along x and, in the same sign of
+    the torque, its face's share of the couple's y-bearing."""
+    where: str
+    fx: float                   # N along x: the lip's or the ear's end on it (edge_n)
+    fy: float                   # N along y: its face's share of the couple's y-bearing
+    mm2: float                  # its shear planes (the groove's) or its root (the rebate's stub)
+    tau: float                  # MPa, the mean shear over them
+    sigma: float                # MPa, bending across the layers at the root's worst corner (0: held on three planes)
+    eq: float                   # MPa, von Mises: sqrt(sigma^2 + 3 tau^2), against the allowable across the layers
 
 
 class Retention(NamedTuple):
@@ -290,15 +305,14 @@ class Retention(NamedTuple):
     span: tuple[float, float]   # x where the plate is anchored
     edge_n: float               # N along each of the plate's two edges over the span: the shear flow times its length
     ends: tuple[Bearing, ...]   # each end of the lip and of the ear bearing on its stop, edge_n on it (`_end_bearing`)
-    stops: tuple[Bearing, ...]  # the +x stops' shear-out under edge_n: mm^2 of their shear planes, MPa of shear
+    stops: tuple[Stop, Stop]    # the groove's and the rebate's +x stops under the loads each carries at once
     lever_y: float              # mm along y between the lip's and the ear's bearings
     couple_nmm: float           # the in-plane couple of the two edges' reactions: edge_n x lever_y
     couples: tuple[Couple, Couple]   # its y-bearing pair for either sign of the torque
     friction_n: float           # N, the screw's clamp friction alone, at the ear (BELLY_SCREW_PRELOAD_N x BELLY_FRICTION)
     allowable: float            # MPa, LC3 bearing along the layers: every bearing face stands square to the layers in
                                 # both parts' print poses (cad.loads.allowable_mpa)
-    shear_allowable: float      # MPa, LC3 shear on a stop's planes, one of them a layer plane: across the layers over
-                                # sqrt 3 (von Mises)
+    across_allowable: float     # MPa, LC3 across the layers: a stop's planes include a layer plane (its von Mises)
 
     def _min(self, part: str) -> Bearing:
         return min((b for b in self.ends if b.where.startswith(part)), key=lambda b: b.mm2)
@@ -323,10 +337,10 @@ class Retention(NamedTuple):
 
     @property
     def ok(self) -> bool:
-        """Every bearing within the allowable, every stop's shear within the shear allowable."""
+        """Every bearing within the allowable, every stop's von Mises within the allowable across the layers."""
         bearings = list(self.ends) + [b for c in self.couples for b in (c.lip, c.arm)]
         return (all(b.mpa <= self.allowable for b in bearings)
-                and all(s.mpa <= self.shear_allowable for s in self.stops))
+                and all(s.eq <= self.across_allowable for s in self.stops))
 
 
 def _end_bearing(x_end: float, toward: float, gap: float) -> float:
@@ -344,11 +358,42 @@ def _overlap(a: tuple[float, float], b: tuple[float, float]) -> float:
     return max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
 
 
-def _patch(faces: list[tuple[float, float, float]], lo: float, hi: float) -> tuple[float, float]:
-    """(mm^2, its centre's x) of the faces' parts between x lo and hi, each face (x0, x1, its height)."""
-    parts = [(max(a, lo), min(b, hi), h) for a, b, h in faces if min(b, hi) > max(a, lo)]
-    area = sum((b - a) * h for a, b, h in parts)
-    return area, sum((b - a) * h * (a + b) / 2 for a, b, h in parts) / area
+def _patch(faces: list[tuple[str, float, float, float]], lo: float,
+           hi: float) -> tuple[float, float, list[tuple[str, float]]]:
+    """(mm^2, its centre's x, (face, mm^2) of each part) of the faces' parts between x lo and hi, each face (where, x0,
+    x1, its height)."""
+    parts = [(w, max(a, lo), min(b, hi), h) for w, a, b, h in faces if min(b, hi) > max(a, lo)]
+    area = sum((b - a) * h for _, a, b, h in parts)
+    return (area, sum((b - a) * h * (a + b) / 2 for _, a, b, h in parts) / area,
+            [(w, (b - a) * h) for w, a, b, h in parts])
+
+
+def _arm_h() -> float:
+    """mm (z) of the plate's +y edge that bears on the arm: its bed chamfer's top to the plate's top, within the knee
+    box's underside."""
+    seat = femur_mod.belly_seat()
+    return _overlap((P.BELLY_PLATE_Z + P.FEMUR_BED_CHAMFER, seat.z_top), (seat.z_under, seat.z_top))
+
+
+def stub_root() -> tuple[float, float, float, float]:
+    """The rebate's +x stop (`retention`), a stub under the arm held only by its root, the layer plane of the rebate's
+    ceiling (seat.z_top): the rebate is open on its -x side, the plug window on its +x side from the underside up, the
+    servo's back gap and the outside on its sides. (mm): its root along x (the rebate's end to the window) and along y
+    (the arm's thickness); the ear's end's lever below it (its bearing's centroid, over the stub's height from the knee
+    box's underside) and the plate's +y edge's (over `_arm_h`)."""
+    seat = femur_mod.belly_seat()
+    return (seat.stops[1] - seat.rebate[1], seat.out_y - seat.arm_y,
+            (seat.z_top - max(seat.z_under, P.BELLY_PLATE_Z)) / 2, _arm_h() / 2)
+
+
+def stub_stress(fx: float, fy: float) -> tuple[float, float, float]:
+    """(tau, sigma, eq) MPa at the stub's root (`stub_root`) under fx along x (the ear's end) and fy along y (the
+    plate's +y edge): tau the mean shear of their resultant over the root, sigma the bending of both moments at its
+    worst corner (across the layers: the root is a layer plane), eq von Mises."""
+    lx, ly, hx, hy = stub_root()
+    tau = math.hypot(fx, fy) / (lx * ly)
+    sigma = fx * hx / (ly * lx ** 2 / 6) + fy * hy / (lx * ly ** 2 / 6)
+    return tau, sigma, math.sqrt(sigma ** 2 + 3 * tau ** 2)
 
 
 def retention() -> Retention:
@@ -357,14 +402,21 @@ def retention() -> Retention:
     the plate's edges carries q along the span's length, one edge one way along x, the other the other way.
     - x: the -y edge hands it to the femur through the lip's ends on the groove's stops (line to line), the +y edge
       through the ear's ends on the rebate's (once their crush ribs crush through the FIT_SLIP / 2 between); either end
-      of each, as the torque's sign goes. Each end's bearing face is measured on the solids (`_end_bearing`). The +x
-      stops (the groove's before the hub slot, the rebate's before the plug window) shear out along their planes in
-      the wall; the -x ones are the far-end wall and the arm-side pad, far bigger.
+      of each, as the torque's sign goes. Each end's bearing face is measured on the solids (`_end_bearing`).
     - The two edges' reactions, opposite along x and lever_y apart in y, make an in-plane couple. The ear's rebate is
-      open in y, so it is taken as y-bearing either side of the screw: the plate's -y edge on the plate wall (the faces
-      square to y: the keys' and the lip's on the groove's floor, the plate's on the wall over the groove; the 45 deg
-      hinge faces, which bear too, are left out) on one side, its +y edge on the arm-side pad's face or on the arm's
-      face between the rebate and the plug window (beside the ear's chamfer-free height) on the other.
+      open in y, so it is taken as y-bearing either side of the screw, each patch at one pressure: the plate's -y edge
+      on the plate wall (the faces square to y: the keys' and the lip's on the groove's floor, the plate's on the wall
+      over the groove, and on the groove's +x stop's face; the 45 deg hinge faces, which bear too, are left out) on one
+      side, its +y edge on the arm on the other: on the arm-side pad's face, the rebate's +x stop's and the arm's past
+      the plug window, to the plate's end. Each face stands FIT_SLIP / 2 off the plate's edge, and the couple turns
+      the plate (with any slide in y), so of a side's faces one further from the screw closes no later than one
+      nearer: the arm past the window before or with the rebate's stop.
+    - The +x stops (the -x ones are the far-end wall and the arm-side pad, far bigger), each under its end's x-bearing
+      and, in that sign of the torque, its face's share of the y-bearing (the ear on its +x stop pairs with the arm past
+      the screw, the lip on its own with the lip side past it): the groove's, a plug of the wall held on three planes
+      (the groove's floor, top and hinge face run on to the hub slot), shears out on them under the x-load; its y-load
+      presses it into the wall behind it, a bearing. The rebate's is a stub held only by its root (`stub_stress`): shear
+      and bending under both. Each is judged by von Mises across the layers.
     - The screw's clamp friction alone, which acts at the ear only (the +y edge), is set beside them.
     The neck, past the span, isn't anchored."""
     from cad import loads, stiffness                     # they import cad.leg, which imports this module
@@ -384,7 +436,7 @@ def retention() -> Retention:
     q = t / (2 * area)
     edge = q * (span[1] - span[0])
     allowable = loads.allowable_mpa("LC3", along=True)
-    shear_allowable = loads.allowable_mpa("LC3", along=False) / math.sqrt(3)
+    across = loads.allowable_mpa("LC3", along=False)
 
     def bearing(where: str, mm2: float, n: float = edge) -> Bearing:
         return Bearing(where, mm2, n / mm2)
@@ -392,12 +444,6 @@ def retention() -> Retention:
             bearing("lip +x end", _end_bearing(seat.x1, 1.0, 0.0)),
             bearing("ear -x end", _end_bearing(seat.rebate[0] + c, -1.0, c)),
             bearing("ear +x end", _end_bearing(seat.rebate[1] - c, 1.0, c)))
-    depth = seat.wall_y - seat.groove_floor
-    groove = (seat.key_top - (seat.hinge - seat.groove_floor)) + depth + depth * math.sqrt(2)   # floor, top, hinge face
-    stops = (bearing(f"groove's +x stop ({seat.stops[0] - seat.x1:g} mm before the hub slot)",
-                     (seat.stops[0] - seat.x1) * groove),
-             bearing(f"rebate's +x stop ({seat.stops[1] - seat.rebate[1]:g} mm before the plug window)",
-                     (seat.stops[1] - seat.rebate[1]) * (seat.out_y - seat.arm_y)))
     # the couple: the lip's bearing (its part in the groove) and the ear's (on the arm's end) apart in y
     yl = seat.groove_floor + c
     lever_y = (seat.arm_y + seat.out_y) / 2 - (yl + seat.wall_y) / 2
@@ -406,15 +452,33 @@ def retention() -> Retention:
     key = _overlap((seat.hinge - yl, seat.z_top), floor)
     low = (_overlap((seat.hinge - yl, seat.groove_top - P.BELLY_LIP_PLAY), floor)
            + _overlap((seat.hinge - (seat.wall_y + c), seat.z_top), (seat.groove_top, seat.z_top)))
-    arm = _overlap((P.BELLY_PLATE_Z + P.FEMUR_BED_CHAMFER, seat.z_top), (seat.z_under, seat.z_top))
-    lip_faces = [(seat.x0, seat.low[0] - c, key), (seat.low[0] - c, seat.low[1] + c, low), (seat.low[1] + c, seat.x1, key)]
-    arm_faces = [(seat.x0 + c, seat.rebate[0], arm), (seat.rebate[1], seat.stops[1], arm)]
+    wall = _overlap((seat.hinge - (seat.wall_y + c), seat.z_top), (seat.z_under, seat.z_top))  # past the groove
+    groove_stop = f"groove's +x stop ({seat.stops[0] - seat.x1:g} mm before the hub slot)"
+    rebate_stop = f"rebate's +x stop ({seat.stops[1] - seat.rebate[1]:g} mm before the plug window)"
+    lip_faces = [("the keys", seat.x0, seat.low[0] - c, key), ("the lip", seat.low[0] - c, seat.low[1] + c, low),
+                 ("the keys", seat.low[1] + c, seat.x1, key), (f"the {groove_stop}", seat.x1, seat.stops[0], wall)]
+    arm_faces = [("the pad", seat.x0 + c, seat.rebate[0], _arm_h()),
+                 (f"the {rebate_stop}", seat.rebate[1], seat.stops[1], _arm_h()),
+                 ("the arm past the plug window", seat.stops[1] + P.BUS_PLUG_WINDOW[0], P.BELLY_PLATE_X[1], _arm_h())]
     xs, far = seat.insert[0], 2 * P.FEMUR_LEN
     couples = []
     for where, lip_x, arm_x in (("the lip side past the screw, the pad short of it", (xs, far), (-far, xs)),
                                 ("the lip side short of the screw, the arm past it", (-far, xs), (xs, far))):
-        (al, xl), (aa, xa) = _patch(lip_faces, *lip_x), _patch(arm_faces, *arm_x)
+        (al, xl, pl), (aa, xa, pa) = _patch(lip_faces, *lip_x), _patch(arm_faces, *arm_x)
         n = couple / abs(xl - xa)
-        couples.append(Couple(where, abs(xl - xa), n, bearing("lip side", al, n), bearing("arm side", aa, n)))
+        shares: dict[str, float] = {}
+        for w, f in [(w, n * a / al) for w, a in pl] + [(w, n * a / aa) for w, a in pa]:
+            shares[w] = shares.get(w, 0.0) + f
+        couples.append(Couple(where, abs(xl - xa), n, bearing("lip side", al, n), bearing("arm side", aa, n),
+                              tuple(shares.items())))
+    depth = seat.wall_y - seat.groove_floor
+    groove = (seat.stops[0] - seat.x1) * ((seat.key_top - (seat.hinge - seat.groove_floor)) + depth
+                                          + depth * math.sqrt(2))      # its shear planes: floor, top, hinge face
+    fy_groove = dict(couples[0].shares)[f"the {groove_stop}"]
+    tau = edge / groove                                                    # its y-load bears into the wall behind it
+    fy_rebate = dict(couples[1].shares)[f"the {rebate_stop}"]
+    stops = (Stop(groove_stop, edge, fy_groove, groove, tau, 0.0, math.sqrt(3) * tau),
+             Stop(rebate_stop, edge, fy_rebate, (seat.stops[1] - seat.rebate[1]) * (seat.out_y - seat.arm_y),
+                  *stub_stress(edge, fy_rebate)))
     return Retention(name, t, area, q, span, edge, ends, stops, lever_y, couple, tuple(couples),
-                     P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION, allowable, shear_allowable)
+                     P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION, allowable, across)

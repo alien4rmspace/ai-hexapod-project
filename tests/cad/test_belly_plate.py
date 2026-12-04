@@ -287,8 +287,8 @@ def test_plate_row():
     and of the ear bearing on its stop, measured on the solids and pinned here against the seat's geometry: the lip's
     +x end is the key's section inside the groove (0.85 mm wide, 1.85 tall at the mouth and 1.0 at its floor), its -x
     end that and the strip beside it on the far-end wall; the ear's ends the arm's (7 mm by the rebate's 2.6) and the
-    arm's and the pad's (12.1 mm). The +x stops' shear planes, the in-plane couple's y-bearing pairs, the friction at
-    the ear only; the neck isn't anchored."""
+    arm's and the pad's (12.1 mm). The in-plane couple's y-bearing pairs on every face each edge bears on, the +x stops
+    under the loads each carries at once (fix round 2), the friction at the ear only; the neck isn't anchored."""
     seat, r = femur_mod.belly_seat(), belly_plate.retention()
     assert r.edge_n == pytest.approx(r.shear_flow * (r.span[1] - r.span[0]))
     assert r.shear_flow == pytest.approx(r.torque / (2 * r.area))
@@ -300,36 +300,95 @@ def test_plate_row():
     assert ends["ear -x end"].mm2 == pytest.approx((seat.out_y - seat.pad[0]) * 2.6, abs=1e-3)
     assert all(b.mpa == pytest.approx(r.edge_n / b.mm2) for b in r.ends)
     assert r.lip_mpa == pytest.approx(r.edge_n / key, rel=1e-3) and r.lip_mpa < r.allowable
-    groove, rebate = r.stops
-    assert groove.mm2 == pytest.approx(1.5 * (1.15 + 1.0 + math.sqrt(2)))       # its floor, top and hinge face
-    assert rebate.mm2 == pytest.approx(2.3 * 7.0)                                 # its plane under the arm
-    assert all(b.mpa == pytest.approx(r.edge_n / b.mm2) for b in r.stops)
-    assert r.shear_allowable == pytest.approx(14.0 / 1.5 / math.sqrt(3))
+    assert r.across_allowable == pytest.approx(14.0 / 1.5)
     assert r.lever_y == pytest.approx(21.0 + 20.925) and r.couple_nmm == pytest.approx(r.edge_n * r.lever_y)
+    # the couple, by hand: (mm^2, x of its centre) of each face; the keys' faces 0.85 tall, the lip's 0.55 (on the
+    # groove's floor and the wall over it), the groove's +x stop's and the arm's 2.0 (above the plate's bed chamfer)
+    lip_past = [(0.95 * 0.55, 95.925), (9.6 * 0.85, 101.2), (1.5 * 2.0, 106.75)]     # x 95.45 to 107.5
+    pad = [(7.1 * 2.0, 88.2)]                                                         # x 84.65 to 91.75
+    lip_short = [(1.1 * 0.85, 85.05), (9.85 * 0.55, 90.525)]                         # x 84.5 to 95.45
+    arm_past = [(2.3 * 2.0, 100.3), (5.55 * 2.0, 113.225)]          # the rebate's stop, the arm past the window
+
+    def patch(faces):
+        a = sum(m for m, _ in faces)
+        return a, sum(m * x for m, x in faces) / a
     past, short = r.couples
-    assert past.lip.mm2 == pytest.approx(0.95 * 0.55 + 9.6 * 0.85) and past.arm.mm2 == pytest.approx(7.1 * 2.0)
-    assert short.lip.mm2 == pytest.approx(1.1 * 0.85 + 9.85 * 0.55) and short.arm.mm2 == pytest.approx(2.3 * 2.0)
-    for cp in r.couples:
-        assert cp.newtons == pytest.approx(r.couple_nmm / cp.lever)
-        assert cp.lip.mpa == pytest.approx(cp.newtons / cp.lip.mm2) and cp.arm.mpa == pytest.approx(cp.newtons / cp.arm.mm2)
+    for cp, lip, arm in ((past, lip_past, pad), (short, lip_short, arm_past)):
+        (al, xl), (aa, xa) = patch(lip), patch(arm)
+        assert cp.lip.mm2 == pytest.approx(al) and cp.arm.mm2 == pytest.approx(aa)
+        assert cp.lever == pytest.approx(abs(xa - xl)) and cp.newtons == pytest.approx(r.couple_nmm / cp.lever)
+        assert cp.lip.mpa == pytest.approx(cp.newtons / al) and cp.arm.mpa == pytest.approx(cp.newtons / aa)
+        assert sum(n for _, n in cp.shares) == pytest.approx(2 * cp.newtons)
+    shares = dict(short.shares)
+    assert shares["the arm past the plug window"] == pytest.approx(short.newtons * 11.1 / 15.7)
+    # the stops under both loads at once: the groove's held on three planes, the rebate's a stub on its root alone
+    groove, stub = r.stops
+    fy_groove = past.newtons * 3.0 / patch(lip_past)[0]
+    fy_stub = short.newtons * 4.6 / 15.7
+    assert (groove.fx, stub.fx) == pytest.approx((r.edge_n, r.edge_n))
+    assert groove.fy == pytest.approx(fy_groove) and stub.fy == pytest.approx(fy_stub)
+    assert groove.mm2 == pytest.approx(1.5 * (1.15 + 1.0 + math.sqrt(2)))       # its floor, top and hinge face
+    assert groove.tau == pytest.approx(r.edge_n / groove.mm2) and groove.sigma == 0.0
+    assert groove.eq == pytest.approx(math.sqrt(3) * groove.tau)
+    assert belly_plate.stub_root() == pytest.approx((2.3, 7.0, 1.3, 1.0))
+    assert stub.mm2 == pytest.approx(2.3 * 7.0)
+    assert stub.tau == pytest.approx(math.hypot(r.edge_n, fy_stub) / (2.3 * 7.0))
+    sigma = r.edge_n * 1.3 / (7.0 * 2.3 ** 2 / 6) + fy_stub * 1.0 / (2.3 * 7.0 ** 2 / 6)
+    assert stub.sigma == pytest.approx(sigma) and stub.eq == pytest.approx(math.sqrt(sigma ** 2 + 3 * stub.tau ** 2))
+    assert max(groove.eq, stub.eq) <= r.across_allowable
+    # round 1's patch (the stub alone past the screw, 87 N of the couple on it) overloads it: the re-review's finding
+    lever_1 = 100.3 - patch(lip_short)[1]
+    assert r.couple_nmm / lever_1 == pytest.approx(87.0, abs=0.1)
+    assert belly_plate.stub_stress(r.edge_n, r.couple_nmm / lever_1)[2] > r.across_allowable
     assert r.friction_n == pytest.approx(P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION)
     assert r.ok
     row = checks.plate_row()
     assert row.name == checks.PLATE_ROW == "belly plate: retention at LC3" and not row.hard and row.ok == r.ok
     assert f"{r.edge_n:.1f} N" in row.value and "isn't anchored" in row.value and "neck" in row.value
-    assert "at the ear (the +y edge) only" in row.value and "Shear-out" in row.value and "couple" in row.value
+    assert "at the ear (the +y edge) only" in row.value and "couple" in row.value
+    assert "the arm past the plug window" in row.value and "a stub held only by its root" in row.value
+    assert f"sigma_eq {stub.eq:.1f}" in row.value and f"sigma_eq {groove.eq:.1f}" in row.value
     assert checks.PLATE_ROW in {x.name for x in checks.stiffness_checks()}
 
 
+def test_the_rebate_stop_is_a_stub_and_the_arm_past_the_window_is_not():
+    """The re-review's probes (fix round 2), on the solids: under the plate's top, the rebate's +x stop is held only by
+    its root (the rebate on its -x side, the plug window on its +x side, open from the underside up, the servo's back
+    gap and the outside on its sides); the arm past the window stands whole from the underside up through the plate's
+    top to the knee axle's height. The plate's +y edge stands FIT_SLIP / 2 off both, and off the pad; its -y edge as
+    far off the groove's +x stop's face."""
+    seat, femur, plate = femur_mod.belly_seat(), femur_mod.without_ribs(), belly_plate._plate(P.FIT_SLIP / 2)
+    c, z = P.FIT_SLIP / 2, -13.9
+    x_stub, y_mid = (seat.rebate[1] + seat.stops[1]) / 2, (seat.arm_y + seat.out_y) / 2
+    assert femur.is_inside(Vector(x_stub, y_mid, z))
+    for x, y in ((seat.rebate[1] - 0.1, y_mid), (seat.stops[1] + 0.1, y_mid), (x_stub, seat.arm_y - 0.1),
+                 (x_stub, seat.out_y + 0.1)):
+        assert not femur.is_inside(Vector(x, y, z))
+    assert all(not femur.is_inside(Vector(seat.stops[1] + 0.1, y_mid, zz)) for zz in (seat.z_top + 0.1, 0.0, 11.0))
+    x_end = seat.stops[1] + P.BUS_PLUG_WINDOW[0]
+    assert not femur.is_inside(Vector(x_end - 0.1, y_mid, z))
+    for x in (x_end + 0.1, P.BELLY_PLATE_X[1] - 0.1):
+        assert femur.is_inside(Vector(x, y_mid, seat.z_under + 0.1))
+        assert all(femur.is_inside(Vector(x, yy, zz)) for yy in (seat.arm_y + 0.1, y_mid, seat.out_y - 0.1)
+                   for zz in (z, seat.z_top + 0.1, -5.0, 0.0))
+    for x, face, side in ((x_stub, seat.arm_y, 1), (113.0, seat.arm_y, 1), (88.0, seat.pad[0], 1),
+                          (106.75, seat.wall_y, -1)):
+        assert femur.is_inside(Vector(x, face + side * 0.05, z))
+        assert not femur.is_inside(Vector(x, face - side * 0.05, z))
+        assert plate.is_inside(Vector(x, face - side * (c + 0.05), z))
+        assert not plate.is_inside(Vector(x, face - side * (c - 0.05), z))
+
+
 def test_plate_row_fails_on_a_miss(monkeypatch):
-    """The row's ok is every bearing and every stop's shear within its allowable: an end, a couple's side or a stop
-    over it fails the row."""
+    """The row's ok is every bearing within its allowable and every stop's von Mises within the allowable across the
+    layers: an end, a couple's side or either stop over it fails the row."""
     r = belly_plate.retention()
-    over = r.allowable * 1.01
+    over, past = r.allowable * 1.01, r.across_allowable * 1.01
     c = r.couples[1]
     misses = [r._replace(ends=(r.ends[0], r.ends[1]._replace(mpa=over)) + tuple(r.ends[2:])),
               r._replace(couples=(r.couples[0], c._replace(arm=c.arm._replace(mpa=over)))),
-              r._replace(stops=(r.stops[0]._replace(mpa=r.shear_allowable * 1.01), r.stops[1]))]
+              r._replace(stops=(r.stops[0]._replace(eq=past), r.stops[1])),
+              r._replace(stops=(r.stops[0], r.stops[1]._replace(eq=past)))]
     assert r.ok and not any(m.ok for m in misses)
     for m in misses:
         monkeypatch.setattr(belly_plate, "retention", lambda m=m: m)
