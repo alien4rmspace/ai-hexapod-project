@@ -6,7 +6,7 @@ Date: 2026-12-04. Branch: `feat/body-closed-box`. Companion to the design
 This page lists every call made while the closed-box body was built: first the user's own decisions, then each
 ruling made along the way. Each ruling gives what was decided, why, and what it costs if it was wrong.
 
-The ruling labels are **BR1** to **BR44** ("body ruling"), numbered as in the build log
+The ruling labels are **BR1** to **BR45** ("body ruling"), numbered as in the build log
 (`.superpowers/sdd/2026-12-02-body-closed-box/progress.md`, not in git). The code, the tests and `cad/README.md`
 cite them by these labels. They are not the R-numbers of `2026-11-26-hexapod-cad-decisions.md` (R21, R28, R42 and
 so on, which the code still cites for the yaw stack, the nut slots and the rest), nor the R-A labels of
@@ -193,3 +193,7 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
   arm-pad row is reported, not hard; the fuse panel in `python -m cad.body`; the README's note that its figures need
   the vendor STEP) and its note that ASA's shrink makes a rub at the rear pads likely. Each is a few lines, and the
   first two close the two ways a hard row could pass without a real measurement. If wrong: a slightly larger diff.
+- **BR45:** the README's fresh-clone figures (410.3 g, 29.06 N·m/deg) stand as the final review measured them on an
+  export of 2194054, without measuring them again after the merge. Nothing since changes the body's geometry or its
+  model's numbers: the merge brought arm changes only, and the fixes touch NaN handling, the skipped pad row, docs
+  and colours. If wrong: a fresh-clone figure off in its last digit.
