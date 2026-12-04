@@ -53,10 +53,10 @@ the pan servo's lead among its obstacles, and its plugs reported, spec D2; it us
 item's torque, the CoM, the shadow while picking and the heaviest item), mass_checks
 (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness: the foot's
 deflection), body_stiffness_checks (cad.body_stiffness: the body's shell model against today's body; the twist,
-hips, arm pad and battery floor rows are hard, the rest reported) and urdf_checks (cad.urdf: the URDF and MJCF
-compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm,
-cad.mass_report, cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift
-apart.
+hips, arm pad and battery floor rows are hard, the arm pad's only with the arm's STEPs, and the rest reported) and
+urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module
+(cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report, cad.stiffness, cad.urdf) that the part tests call too, so a
+test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -1470,14 +1470,15 @@ def stiffness_checks() -> list[CheckResult]:
 
 def body_stiffness_checks() -> list[CheckResult]:
     """The closed-box body's goals against today's body (cad.body_stiffness's shell model; the baselines are
-    params.BODY_BASELINE_*, measured on b2d4da5). The twist, hips, arm pad and battery floor rows are
-    hard; the stowed pad, the peak stress and the structure mass are reported. Twist: ok when its stiffness
-    is at least BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its
-    own, reported only: BR14) and battery floor: ok when no case is softer than its baseline (by more than
-    BASELINE_RTOL, relative). The rules are body_stiffness.gain_ok and softer, which the searches judge by too.
-    Peak stress under the body material's strength (P.BODY_MATERIAL: ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G
-    (reported, and FAIL: the user chose twist over mass on 2026-12-04).
-    The pad rows read "skipped" (ok) without the arm's STEPs."""
+    params.BODY_BASELINE_*, measured on b2d4da5). The twist, hips, arm pad and battery floor rows are hard; the
+    stowed pad, the peak stress and the structure mass are reported. Twist: ok when its stiffness is at least
+    BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its own,
+    reported only: its reading moves 63 % with the mesh, BR14) and battery floor: ok when no case is softer than its
+    baseline (by more than BASELINE_RTOL, relative) or unmeasured (NaN). The rules are body_stiffness.gain_ok and
+    softer, which the searches judge by too. Peak stress under the body material's strength (P.BODY_MATERIAL:
+    ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G (reported, and FAIL:
+    the user chose twist over mass on 2026-12-04). Without the arm's STEPs the pad rows read "skipped" (ok) and both
+    are reported: the pad isn't measured, so a hard PASS there would mean nothing."""
     bs = body_stiffness
     tw = body_stiffness.twist()
     ratio = tw.nm_per_deg / P.BODY_BASELINE_TWIST_NM_PER_DEG
@@ -1510,6 +1511,7 @@ def body_stiffness_checks() -> list[CheckResult]:
     else:
         pad_ok = stowed_ok = True
         pad_text = stowed_text = skipped
+    pad_hard = bool(pads)                 # the arm pad's goal row is hard only when it is measured
     return [
         CheckResult("body stiffness: twist", bs.gain_ok(ratio),
                     f"{tw.nm_per_deg:.2f} N*m/deg, {ratio:.2f} x the baseline {P.BODY_BASELINE_TWIST_NM_PER_DEG:.2f} "
@@ -1519,7 +1521,7 @@ def body_stiffness_checks() -> list[CheckResult]:
                     f"worst {hip_case} {hip_ratio:.2f} of its baseline (1.00 or less is the goal); the body's "
                     f"largest foot movement {foot.foot_mm:.3f} mm ({foot.leg} {foot.stance}) at {f:.1f} N, next to "
                     f"DEFLECTION_MAX {P.DEFLECTION_MAX:g} mm", True),
-        CheckResult("body stiffness: arm pad", pad_ok, pad_text, True),
+        CheckResult("body stiffness: arm pad", pad_ok, pad_text, pad_hard),
         CheckResult("body stiffness: arm pad stowed", stowed_ok, stowed_text, False),
         CheckResult("body stiffness: battery floor", not bs.softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
                     f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", True),

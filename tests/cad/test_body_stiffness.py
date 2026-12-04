@@ -14,7 +14,14 @@ from cad.parts import body_bottom, fuse_panel
 from hexapod.config import LEG_NAMES
 
 GOAL_ROWS = {"body stiffness: twist", "body stiffness: hips", "body stiffness: arm pad", "body stiffness: battery floor"}
-"""The hard rows: the goals the build holds. The structure mass is reported (the user chose twist over mass)."""
+"""The hard rows: the goals the build holds, with the arm's STEPs. The structure mass is reported (the user chose twist
+over mass). Without the arm's STEPs the arm pad isn't measured, so its row is reported too (`_goal_rows`)."""
+PAD_ROW = "body stiffness: arm pad"
+
+
+def _goal_rows() -> set[str]:
+    """The hard rows in this checkout: GOAL_ROWS, less the arm pad's without the arm's STEPs."""
+    return GOAL_ROWS - ({PAD_ROW} if arm.steps_missing() else set())
 
 
 def _cell(grid, x: float, y: float) -> tuple[int, int]:
@@ -153,7 +160,7 @@ def test_rows_compare_against_the_baseline(monkeypatch):
         3.0 * P.BODY_BASELINE_TWIST_NM_PER_DEG, {"behind": .5, "at": .3, "ahead": .2}))
     rows = _rows()
     assert rows["body stiffness: twist"].ok and "3.00" in rows["body stiffness: twist"].value
-    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS
+    assert {n for n, r in rows.items() if r.hard} == _goal_rows()
 
 
 def _at_baseline(first_factor: float = 1.0) -> list:
@@ -171,7 +178,7 @@ def test_the_rows_read_the_body_against_its_baseline():
     assert "x the baseline" in rows["body stiffness: twist"].value and "of its baseline" in rows[
         "body stiffness: hips"].value
     assert rows["body: structure mass"].value
-    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS
+    assert {n for n, r in rows.items() if r.hard} == _goal_rows()
     twist = rows["body stiffness: twist"]
     printed = float(re.search(r"N\*m/deg, ([\d.]+) x the baseline", twist.value).group(1))
     assert twist.ok and printed >= P.BODY_TWIST_GAIN_MIN
@@ -180,10 +187,11 @@ def test_the_rows_read_the_body_against_its_baseline():
 
 
 def test_goal_rows_are_hard():
-    """The twist, hips, arm pad and battery floor are hard. The structure mass stays reported, with the user's
-    2026-12-04 choice of twist over mass in its text; the stowed pad and the peak stress are reported too."""
+    """The twist, hips, arm pad and battery floor are hard (the arm pad with the arm's STEPs). The structure mass stays
+    reported, with the user's 2026-12-04 choice of twist over mass in its text; the stowed pad and the peak stress are
+    reported too."""
     rows = _rows()
-    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS
+    assert {n for n, r in rows.items() if r.hard} == _goal_rows()
     mass = rows["body: structure mass"]
     assert not mass.hard and "2026-12-04" in mass.value
 
@@ -229,6 +237,23 @@ def test_the_pad_rows(monkeypatch):
     rows = _rows()
     for name in ("arm pad", "arm pad stowed"):
         assert rows[f"body stiffness: {name}"].ok and rows[f"body stiffness: {name}"].value.startswith("skipped")
+
+
+def test_the_arm_pad_row_is_hard_only_when_measured(monkeypatch):
+    """Without the arm's STEPs the arm pad isn't measured: its row is reported (ok, "skipped"), so a hard PASS never
+    means "not measured", and the twist, hips and battery floor stay hard. With them (its cases at their baselines
+    here) the four goal rows are hard."""
+    monkeypatch.setattr(arm, "steps_missing", lambda: f"the SO-101 STEPs aren't in cad/vendor/so101/step: {arm.FETCH}")
+    rows = _rows()
+    pad = rows[PAD_ROW]
+    assert pad.ok and not pad.hard and pad.value.startswith("skipped")
+    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS - {PAD_ROW}
+    at = [body_stiffness.PadCase(pose, 0.0, 0.0, P.BODY_BASELINE_PAD_DEG_PER_NM[pose]) for pose in ("stowed", "pick")]
+    monkeypatch.setattr(arm, "steps_missing", lambda: "")
+    monkeypatch.setattr(body_stiffness, "pad_cases", lambda: at)
+    rows = _rows()
+    assert rows[PAD_ROW].ok and rows[PAD_ROW].hard
+    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS
 
 
 def test_baseline_keys_cover_every_case():
