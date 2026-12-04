@@ -9,7 +9,7 @@ from build123d import Plane
 
 from cad import arm, body, body_stiffness, body_walls, checks, mass_report
 from cad import params as P
-from cad.parts import body_bottom
+from cad.parts import body_bottom, fuse_panel
 from hexapod.config import LEG_NAMES
 
 
@@ -200,3 +200,29 @@ def test_baseline_keys_cover_every_case():
     assert set(P.BODY_BASELINE_FLOOR_MM_PER_N) == {" ".join(t) for t in mass_report.tripods()}
     assert set(P.BODY_BASELINE_PAD_DEG_PER_NM) == {"stowed", "pick"}
     assert type(P.BODY_BASELINE_TWIST_NM_PER_DEG) is float
+
+
+def test_fuse_panel_is_its_own_grid_joined_at_its_bolts():
+    """Task 8: the fuse panel is a grid of its own on its lap's mid-plane, holding the lap and the plug under the fuse,
+    and each of its bolts' rigid spot pairs catches at least _RIGID_MIN_NODES nodes on the panel and on the floor."""
+    grid = body_stiffness.grids(body_stiffness.MESH)["fuse_panel"]
+    assert grid.origin[2] == pytest.approx(body.bottom_z()[0] - P.FUSE_PANEL_T / 2)
+    fx, fy, *_ = P.COMPONENT_POS["fuse"]
+    i, j = _cell(grid, fx + 10.0, fy + 1.0)                                    # under the fuse, off the strap's channel
+    assert grid.t[i, j] == pytest.approx(P.BODY_FLOOR_TOP_Z - (body.bottom_z()[0] - P.FUSE_PANEL_T))   # lap + plug
+    counts = body_stiffness.panel_spot_nodes()
+    assert len(counts) == len(fuse_panel.bolt_points())
+    assert all(min(c) >= body_stiffness._RIGID_MIN_NODES for c in counts), counts
+
+
+def test_a_panel_spot_that_catches_no_nodes_is_an_error():
+    """The panel's spot pairs are checked spot by spot (a spot that caught nothing would drop silently from its rigid
+    body's count): the panel's grid emptied round a bolt raises."""
+    gs = body_stiffness.grids(body_stiffness.MESH)
+    grid = gs["fuse_panel"]
+    nx, ny = grid.t.shape
+    xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
+    x, y = fuse_panel.bolt_points()[0]
+    near = np.hypot(xs[:, None] - x, ys[None, :] - y) <= P.M3_HEAD_D / 2 + P.MIN_WALL + 2 * grid.h
+    with pytest.raises(ValueError, match="spot on fuse_panel"):
+        body_stiffness._build({**gs, "fuse_panel": dataclasses.replace(grid, t=np.where(near, 0.0, grid.t))})

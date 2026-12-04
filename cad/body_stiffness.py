@@ -29,6 +29,11 @@ The model (`model`; fixed before the baseline: changing it means re-measuring th
   coxa bracket, the spec's load path. The arm pad (the top plate's nodes round its bolts, the master on the pad's top
   face) and the battery rail (the bottom plate's nodes round its bolts at BATT_X, the master at the pack's underside)
   are rigid bodies too. Each rigid body joins at least _RIGID_MIN_NODES nodes, or it could turn about a plate's normal.
+- The fuse panel (cad.parts.fuse_panel, Task 8): its own grid on the body's lattice, on its lap's mid-plane (z -14.85),
+  its cells' thickness sampled over the panel's whole height (the lap and the plug up to the floor's top face). It is
+  joined to the floor at its bolts only (spec section 4a: the cautious case; the plug's bearing on the opening's edge is
+  left out): a rigid body per bolt over the panel's nodes and the floor's within M3_HEAD_D / 2 + MIN_WALL of its axis,
+  each of the two spots joining at least _RIGID_MIN_NODES nodes.
 Left out: the deck, the battery and the rail as structure; the fasteners' slip; the servo housings' give.
 
 The cases. F is stiffness.governing_force(); the model is linear, so the per-unit-load numbers don't depend on it.
@@ -81,7 +86,7 @@ from OCP.TopoDS import TopoDS
 
 from cad import arm, body, mass_report, shell_fe, stiffness
 from cad import params as P
-from cad.parts import battery_rail, body_servo_pad, body_top
+from cad.parts import battery_rail, body_servo_pad, body_top, fuse_panel
 from hexapod.config import LEG_NAMES
 
 BASELINE_RTOL = 1e-9                        # a row is ok within this of its baseline (not a part dimension)
@@ -214,12 +219,21 @@ def _wall_grid(line: body.WallLine, solid: Shape, mesh: float) -> shell_fe.Grid:
     return shell_fe.Grid(line.name, origin, (u[0], u[1], 0.0), (0.0, 0.0, 1.0), h, t, _skin())
 
 
+def _panel_z() -> tuple[float, float]:
+    """The fuse panel's lap, nominally: FUSE_PANEL_T under the bottom plate."""
+    z0 = body.bottom_z()[0]
+    return z0 - P.FUSE_PANEL_T, z0
+
+
 @functools.cache
 def grids(mesh: float = MESH) -> dict[str, shell_fe.Grid]:
-    """The model's grids sampled from body_solids(): "body_bottom", "body_top", then each wall line's by its name."""
+    """The model's grids sampled from body_solids(): "body_bottom", "body_top", "fuse_panel", then each wall line's by its
+    name."""
     solids = {label: s for label, s, _ in body.body_solids()}
     out = {"body_bottom": _plate_grid("body_bottom", solids["body_bottom"], body.bottom_z(), body.bottom_z(), mesh),
-           "body_top": _plate_grid("body_top", solids["body_top"], body.top_z(), _top_band(), mesh)}
+           "body_top": _plate_grid("body_top", solids["body_top"], body.top_z(), _top_band(), mesh),
+           "fuse_panel": _plate_grid("fuse_panel", solids["fuse_panel"], _panel_z(), (_panel_z()[0], P.BODY_FLOOR_TOP_Z),
+                                     mesh)}
     for line in body.wall_lines():
         out[line.name] = _wall_grid(line, solids[line.label], mesh)
     return out
@@ -238,12 +252,14 @@ class BodyModel(NamedTuple):
 @functools.cache
 def model(mesh: float = MESH) -> BodyModel:
     """The body's shell model at the mesh (see the module's docstring). ValueError if a wall ties to no node of a plate,
-    even under its own footprint (it would float), or a rigid body joins under _RIGID_MIN_NODES nodes."""
+    even under its own footprint (it would float), a rigid body joins under _RIGID_MIN_NODES nodes, or a fuse panel
+    bolt's spot on the panel or on the floor does."""
     return _build(grids(mesh))
 
 
 def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
-    """The model on these grids (keyed as grids() keys them): ties, then rigid bodies. See model()."""
+    """The model on these grids (keyed as grids() keys them; "fuse_panel" may be left out, for a body without one): ties,
+    then rigid bodies. See model()."""
     fe = shell_fe.ShellModel(P.PETG_E, P.PETG_NU)
     for grid in gs.values():
         fe.add_grid(grid)
@@ -252,15 +268,23 @@ def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
             if (fe.tie(line.name, plate) == 0
                     and fe.tie(line.name, plate, slack=line.half - body.WALL_SAMPLE_PAST) == 0):
                 raise ValueError(f"wall {line.name} ties to no node of {plate}: it would float")
-    where = {g: fe.nodes(g, lambda p: True) for g in ("body_bottom", "body_top")}
+    where = {g: fe.nodes(g, lambda p: True) for g in ("body_bottom", "body_top", "fuse_panel") if g in gs}
     xyz = {g: np.array([fe.position(n) for n in ids]) for g, ids in where.items()}
     joined: set[int] = set()
 
-    def rigid(name: str, master, spots: list[tuple[str, tuple[float, float, float], float]]) -> int:
-        # plate nodes are joined only by these rigid bodies (the ties join wall nodes), so these are the ones it takes
-        mine = {where[g][k] for g, p, r in spots for k in np.flatnonzero(np.linalg.norm(xyz[g] - p, axis=1) <= r)}
+    def caught(g: str, p, r: float) -> set[int]:
+        return {where[g][k] for k in np.flatnonzero(np.linalg.norm(xyz[g] - p, axis=1) <= r)}
+
+    def rigid(name: str, master, spots: list[tuple[str, tuple[float, float, float], float]],
+              each_spot: bool = False) -> int:
+        # plate nodes are joined only by these rigid bodies (the ties join wall nodes), so these are the ones it takes;
+        # each_spot: every spot must join _RIGID_MIN_NODES of its own (a pair of spots that must both hold)
+        mine = set().union(*(caught(*spot) for spot in spots))
         if len(mine - joined) < _RIGID_MIN_NODES:
             raise ValueError(f"rigid body {name} joins {len(mine - joined)} nodes, under {_RIGID_MIN_NODES}")
+        for g, p, r in spots if each_spot else ():
+            if (k := len(caught(g, p, r) - joined)) < _RIGID_MIN_NODES:
+                raise ValueError(f"rigid body {name}'s spot on {g} joins {k} nodes, under {_RIGID_MIN_NODES}")
         joined.update(mine)
         return fe.rigid(name, tuple(master), spots)
 
@@ -280,7 +304,21 @@ def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
     rail = rigid("rail", tuple(batt.position),
                  [("body_bottom", (p.X, p.Y, z_bottom), r_bolt)
                   for p in ((batt * Location((x, y, 0.0))).position for x, y in battery_rail.bolt_points())])
+    if "fuse_panel" in gs:                     # joined to the floor at its bolts only
+        z_panel = _mid(_panel_z())
+        for k, (x, y) in enumerate(fuse_panel.bolt_points()):
+            rigid(f"fuse_panel_bolt_{k}", (x, y, body.bottom_z()[0]),
+                  [("fuse_panel", (x, y, z_panel), r_bolt), ("body_bottom", (x, y, z_bottom), r_bolt)], each_spot=True)
     return BodyModel(fe, hips, pad, rail, gs["body_bottom"].h)
+
+
+def panel_spot_nodes(mesh: float = MESH) -> list[tuple[int, int]]:
+    """(panel, floor): the nodes each fuse panel bolt's rigid spots catch, in fuse_panel.bolt_points() order."""
+    fe, r = model(mesh).fe, P.M3_HEAD_D / 2 + P.MIN_WALL
+    z_panel, z_bottom = _mid(_panel_z()), _mid(body.bottom_z())
+    near = lambda x, y, z: (lambda p: math.dist(p, (x, y, z)) <= r)
+    return [(len(fe.nodes("fuse_panel", near(x, y, z_panel))), len(fe.nodes("body_bottom", near(x, y, z_bottom))))
+            for x, y in fuse_panel.bolt_points()]
 
 
 def _tripod_held(bm: BodyModel, tripod: Sequence[str]) -> dict[int, tuple[int, ...]]:
