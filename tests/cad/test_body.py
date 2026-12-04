@@ -287,7 +287,7 @@ FACE = (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2              # R24: a wall nut slot'
 def test_walls_join_the_plates(solids):
     """Spec section 2: the walls are the top plate's (printed with it): each wall's mid-length is solid 1 mm under the
     plate. Every foot boss reaches down to the bottom plate, and the deck posts' and spare bolts' bosses hang under the
-    plate (Ruling 20: each probed beside its bolt's hole). The body's parts only touch, never overlap."""
+    plate (BR20: each probed beside its bolt's hole). The body's parts only touch, never overlap."""
     top = body_top.build().solid
     for w in body_walls.walls():
         assert top.is_inside(Vector((w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2, Z_TOP_IN - 1.0)), w
@@ -342,7 +342,7 @@ def test_wall_bolts_line_up():
 
 
 def test_top_plate_lowers_into_place(solids):
-    """Review Focus 1, Rulings 19 and 25: the top plate, walls and all, goes down square (README Body step 6) over what
+    """Review Focus 1, BR19 and BR25: the top plate, walls and all, goes down square (README Body step 6) over what
     is placed before it: from 45 mm up to home, 5 mm at a time, it meets none of the bottom plate, the coxa servos and
     their pads, the BNO085, the fuse, the battery rail and latch, or the body leads (each *_body_lead, and each
     *_deck_lead up to the top plate's top face) by CLEAR_VOL. The plugs go up through their openings
@@ -362,7 +362,7 @@ def test_top_plate_lowers_into_place(solids):
 
 
 def test_wall_nut_channels_open_to_free_space():
-    """Review Focus 2, Rulings 21 and 22: each wall nut's channel (foot, deck and spare slots) runs on past its boss's
+    """Review Focus 2, BR21 and BR22: each wall nut's channel (foot, deck and spare slots) runs on past its boss's
     face into free space, so the nut slides in with the top plate on the bench: a box M3_NUT_AF wide and
     M3_NUT_DEPTH deep, continuing the channel 10 mm past the boss, meets nothing of body_top."""
     top = body_top.build().solid
@@ -582,7 +582,7 @@ def test_thin_is_not_the_windows(monkeypatch):
 
 
 def test_floor_is_thinned_wherever_a_pocket_fits():
-    """Ruling 37 (v): the thinned floor has no minimum area, only a minimum width. Inside the rim and off the
+    """BR37 (v): the thinned floor has no minimum area, only a minimum width. Inside the rim and off the
     full-thickness zones, the webs and the XT60's opening, what stays full thickness is narrower than
     BODY_BOTTOM_THIN_MIN_W: none of it survives opening by half that (RF's lobe pocket, 382 mm^2, is thinned like
     LF's)."""
@@ -643,7 +643,7 @@ def _round(windows):
 
 
 def test_windows_have_round_corners(monkeypatch):
-    """Ruling 5: every window's corners rounded to BODY_WINDOW_FILLET_R, after clipping too: no corner where two
+    """BR5: every window's corners rounded to BODY_WINDOW_FILLET_R, after clipping too: no corner where two
     straight edges meet. The build's windows (none until the search keeps a zone), and every zone's as the search would
     try them."""
     _round(body_bottom._windows() + body_top._windows())
@@ -654,7 +654,7 @@ def test_windows_have_round_corners(monkeypatch):
 
 
 def test_isogrid_windows_on_a_sample_region():
-    """Ruling 5's isogrid on a 100 x 60 rectangle: corners rounded, at least the rib between windows, all inside the
+    """BR5's isogrid on a 100 x 60 rectangle: corners rounded, at least the rib between windows, all inside the
     region, pieces too narrow for the fillet or under _MIN_WINDOW dropped (a narrow strip is left whole)."""
     region = body._rect(0, 100, 0, 60)
     args = P.BODY_ISOGRID_PITCH, P.BODY_BOTTOM_RIM, P.BODY_WINDOW_FILLET_R
@@ -670,7 +670,7 @@ def test_isogrid_windows_on_a_sample_region():
 
 
 def test_opening_keeps_both_sides_of_a_neck():
-    """Ruling 37 (v): a piece whose opening splits it at a neck keeps both sides (build123d's offset raises alike for a
+    """BR37 (v): a piece whose opening splits it at a neck keeps both sides (build123d's offset raises alike for a
     split and for nothing left), each rounded; a piece too small for the opening leaves nothing."""
     r = P.BODY_WINDOW_FILLET_R
     necked = body._one(body._rect(0, 30, 0, 30).fuse(body._rect(30, 40, 13, 17)).fuse(body._rect(40, 70, 0, 30)))
@@ -684,7 +684,7 @@ def test_opening_keeps_both_sides_of_a_neck():
 
 
 def test_windows_keep_off_walls_fixings_and_w4(monkeypatch):
-    """Ruling 37: every zone windowed, no window within MIN_WALL of a wall's footprint, a bolt point's boss, the arm pad
+    """BR37: every zone windowed, no window within MIN_WALL of a wall's footprint, a bolt point's boss, the arm pad
     or a lead opening (top), the floor's full-thickness zones, the rail's bolt lines or its two openings (bottom), or a
     hip's keep features (hip_keep, ungrown: BODY_HIP_MARGIN is that MIN_WALL); none within its plate's rim of the
     plate's edges (BODY_TOP_WEB, the bay's cut included, and BODY_BOTTOM_RIM); on the top plate none within

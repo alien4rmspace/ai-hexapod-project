@@ -21,7 +21,7 @@ def _along(w, x, y):
 
 
 def _holds(w, boss) -> bool:
-    """Ruling 18: a foot bolt bolts every wall its boss straddles (the boss spans the wall's centre line), its point
+    """BR18: a foot bolt bolts every wall its boss straddles (the boss spans the wall's centre line), its point
     within the wall's span +- BODY_WALL_T, so a junction's bolt counts for each wall."""
     b = boss.point
     lo, hi = (boss.y0, boss.y1) if w.along_x else (boss.x0, boss.x1)
@@ -80,7 +80,7 @@ def test_arches_only_where_the_concept_needs_them():     # openings that overlap
     a = body_walls.arches()
     met = [w for w in body_walls.walls() if _tops(_box(w.x0, w.x1, w.y0, w.y1, Z_FOOT, Z_TOP))]
     assert sorted(x.wall for x in a) == sorted(w.name for w in met) and "W4" in {x.wall for x in a}
-    for x in a:            # Ruling 15: body z, BODY_ARCH_CLEAR over the highest lead or pad it passes over
+    for x in a:            # BR15: body z, BODY_ARCH_CLEAR over the highest lead or pad it passes over
         tops = _cleared(x)
         assert tops, x
         run = max(0.0, x.s1 - x.s0 - P.PRINT_TEARDROP_MIN_D) / 2     # a roof wider than a bridge rises at 45 deg
@@ -95,7 +95,7 @@ def test_door_passes_the_xt60_pair():
 @pytest.mark.parametrize("wall", body_walls.walls(), ids=lambda w: f"{w.name}_x{w.x0:g}..{w.x1:g}_y{w.y0:g}..{w.y1:g}")
 def test_foot_bolts_every_50_mm(wall):
     """Along each stretch of the wall (W3's two, either side of its door): foot points at most BODY_WALL_BOLT_PITCH
-    apart and one within BODY_WALL_BOSS[0] of each end. Ruling 17's one exception: W3's +y stretch has the IMU in front
+    apart and one within BODY_WALL_BOSS[0] of each end. BR17's one exception: W3's +y stretch has the IMU in front
     of it and the battery rail behind, so no boss stands at its door end; from where one would (flush with the door,
     BODY_WALL_BOSS[0] / 2 past its edge) to its first boss is held to BODY_WALL_BOLT_PITCH instead."""
     feet = [b for b in body_walls.bosses() if b.point.kind == "foot" and _holds(wall, b)]
@@ -129,14 +129,14 @@ def test_imu_clears_w3():
     assert imu.min.X - w3.x1 == pytest.approx(1.5, abs=1e-3)
 
 
-# --- the rulings' bosses (16-18) ---
+# --- the bosses (BR16-BR18) ---
 
 def test_bosses_at_the_foot_and_under_the_plate():
     """Foot bolts have foot bosses; the deck posts' and W4's spare bolts have bosses under the top plate. Each nut
-    slot's channel runs along x or y on its boss's free side (Rulings 21, 22), and its boss keeps the slot's walled hex
+    slot's channel runs along x or y on its boss's free side (BR21, BR22), and its boss keeps the slot's walled hex
     round it: BODY_WALL_BOSS (12 x 12) where the channel runs across the wall, BODY_WALL_BOSS_MIN (11.32 along the
     channel, 9.8 across it) where it runs along it, as BODY_WALL_BOSS has no room there. Those are W3's two ends
-    (Ruling 17: along W3 and out of its end; each would straddle W1 too, but the wall search cut W1 at x -12..25) and
+    (BR17: along W3 and out of its end; each would straddle W1 too, but the wall search cut W1 at x -12..25) and
     on each W4 its rear end's bolt (the rear servo ahead of it, the idler arm outboard) and its middle one (the rear
     servo's pad behind it, the corner leg's riser outboard), with the spare bolts over them."""
     bosses = body_walls.bosses()
@@ -163,7 +163,7 @@ def test_bosses_at_the_foot_and_under_the_plate():
 
 def test_walls_print_without_supports():
     """Walls-up, as body_top prints (on its top face): the arches' roofs face up, the foot bosses' shoulders slope at
-    PRINT_OVERHANG_DEG and the top bosses stand on the plate, so nothing overhangs (Ruling 16)."""
+    PRINT_OVERHANG_DEG and the top bosses stand on the plate, so nothing overhangs (BR16)."""
     solid = body_walls.solid()
     turn = Location((0, 0, 0), (180, 0, 0))
     bb = solid.moved(turn).bounding_box()
@@ -251,7 +251,7 @@ def test_lattice_struts_and_keep_zones():
 
 def test_lattice_lightens_the_walls(monkeypatch):
     """body_top with the lattice is lighter than with every wall's lattice flag off by its openings' whole volume (a
-    CELL-diagonal square through BODY_WALL_T each), over 2 % (CELL 20, KEEP 3, Ruling 29: 2.9 % measured on 8310c44's
+    CELL-diagonal square through BODY_WALL_T each), over 2 % (CELL 20, KEEP 3, BR29: 2.9 % measured on 8310c44's
     walls, 11 openings; 2.47 % once Task 9c's wall search cut W1 behind the front side box, W4 ahead of the rear one
     and the jog, 9). The plan's 15 % is out of reach: one row of diamonds at mid-height opens at most ~29 % of a wall's
     face (CELL <= 38 - 2 x RIM = 26, pitch CELL + STRUT x sqrt 2), about 12 % of body_top even with no keep zones, and

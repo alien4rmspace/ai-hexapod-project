@@ -22,7 +22,7 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
     a bolt's wall and the bolt holds another part, its boss is a post from the plate to the bottom plate's top
     face, the hole and slot as in a foot boss;
   - each deck post's M3 (Task 12) comes down through the plate into its column's boss in W5 or W6 under
-    it (Ruling 24), its hole past the M3 x 40's end;
+    it (BR24), its hole past the M3 x 40's end;
   - each spare point (approach B) has a clearance hole through the plate into its slot
     (`reserved_nut_slots`): approach A puts no nut or screw in it.
 - The openings it keeps (`lead_openings`, spec §4): each body bus lead's riser, the corner legs' in the side
@@ -101,8 +101,8 @@ def _sheet():
 def wall_nut_slot(b: body_walls.BoltPoint) -> NutSlot:
     """The nut slot for a wall bolt point (R21), its channel the point's way out of the boss. A foot bolt's sits in
     its foot boss on R24's 2.1 mm face over the bottom plate's top face, +z down toward the head under the bottom
-    plate. A deck post's or spare's sits in its boss under the plate, M3_NUT_WALL off the boss's underside (Ruling
-    24), +z up toward the head over the plate, R24's face and the plate over the nut."""
+    plate. A deck post's or spare's sits in its boss under the plate, M3_NUT_WALL off the boss's underside (BR24), +z
+    up toward the head over the plate, R24's face and the plate over the nut."""
     cx, cy = b.channel
     if b.kind == "foot":
         z = body.bottom_z()[1] + (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2 + P.M3_NUT_DEPTH
@@ -149,7 +149,7 @@ def lead_openings() -> list[Face]:
 
 def _windows() -> list[Face]:
     """Isogrid lightening windows (plan, cad.body.isogrid_windows) in the zones BODY_TOP_WINDOW_ZONES names
-    (cad.body.window_zones; Ruling 37): BODY_TOP_WEB in from the sheet's edges (the bay's cut included), BODY_TOP_WEB
+    (cad.body.window_zones; BR37): BODY_TOP_WEB in from the sheet's edges (the bay's cut included), BODY_TOP_WEB
     ribs between them, MIN_WALL off the walls' footprints, every bolt point's boss, the arm pad and the openings,
     BODY_TOP_WEB off W4 (spec section 2: the plate stays whole over the bay walls), and off each hip's keep zone, which
     carries its own MIN_WALL."""

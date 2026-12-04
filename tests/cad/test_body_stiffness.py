@@ -24,7 +24,7 @@ def _cell(grid, x: float, y: float) -> tuple[int, int]:
 
 def test_wall_lines_are_the_walls():
     """One line per body_walls.walls() entry, on its centre line end to end, held by the top plate's solid; each sampled
-    WALL_SAMPLE_PAST past its faces (Ruling 13), each named once."""
+    WALL_SAMPLE_PAST past its faces (BR13), each named once."""
     walls, lines = body_walls.walls(), body.wall_lines()
     assert len(lines) == len(walls) and len({line.name for line in lines}) == len(lines)
     for w, line in zip(walls, lines):
@@ -86,7 +86,7 @@ def test_cases_are_finite_and_positive():
 
 def _thin_filled(grid):
     """The bottom plate's grid with the material cells whose centres lie in its thinned floor (body_bottom._thin) back
-    at the plate's full thickness: a stiffer body the model must rank the same at every mesh (Ruling 35: a change both
+    at the plate's full thickness: a stiffer body the model must rank the same at every mesh (BR35: a change both
     Task 9's parts have, with or without windows)."""
     nx, ny = grid.t.shape
     xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
@@ -210,7 +210,7 @@ def test_recomputation_noise_is_not_softer(monkeypatch):
 
 def test_the_pad_rows(monkeypatch):
     rows = _rows()
-    assert rows["body stiffness: arm pad stowed"].hard is False and "Ruling 14" in rows[
+    assert rows["body stiffness: arm pad stowed"].hard is False and "BR14" in rows[
         "body stiffness: arm pad stowed"].value
     soft = [c._replace(deg_per_nm=P.BODY_BASELINE_PAD_DEG_PER_NM[c.pose] * (1.5 if c.pose == "stowed" else 1.0))
             for c in body_stiffness.pad_cases()]
@@ -345,9 +345,9 @@ def test_window_search_keeps_every_zone_when_all_pass(monkeypatch):
 
 
 def test_window_search_stops_under_the_twist_goal(monkeypatch):
-    """Ruling 27: a start under BODY_TWIST_GAIN_MIN turns lattice families off first, which the search doesn't do."""
+    """BR27: a start under BODY_TWIST_GAIN_MIN turns lattice families off first, which the search doesn't do."""
     log, calls, search = _fake_search(monkeypatch, gain=2.9)
-    with pytest.raises(ValueError, match="Ruling 27"):
+    with pytest.raises(ValueError, match="BR27"):
         search()
     assert len(calls) == 1 and len(log) == 1
     assert P.BODY_BOTTOM_WINDOW_ZONES == ("sentinel",) and P.BODY_TOP_WINDOW_ZONES == ("sentinel", "too")

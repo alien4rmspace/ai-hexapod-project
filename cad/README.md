@@ -543,11 +543,13 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   Polymaker ASA.
 - **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
   housings' give. The servo housings are rigid.
-- **Model limits:**
+- **Model limits** (BR17, BR28 and the other BR numbers, here and in the code, are the closed-box body's rulings:
+  each is listed with its reason and its cost in
+  [the closed-box decisions](../docs/superpowers/specs/2026-12-02-body-closed-box-decisions.md)):
   - The model bonds each wall to both plates along its whole foot. In the build the walls are printed with the top
     plate and only bolted at the feet. One named case is W3's +y foot: a stretch of about 28 mm from the floor's XT60
-    opening edge (y about 1) to its first boss is bonded in the model, while only its far end is bolted (Ruling 17).
-  - The tie rule moves the twist ratio (Ruling 28). Strict ties (a wall node ties only where it lies over plate
+    opening edge (y about 1) to its first boss is bonded in the model, while only its far end is bolted (BR17).
+  - The tie rule moves the twist ratio (BR28). Strict ties (a wall node ties only where it lies over plate
     material; the slack fallback only for a wall with no such node): 29.09 N*m/deg, 3.63 x the baseline 8.00. Slack ties
     on every wall: 29.34 N*m/deg, 2.78 x the baseline's slack-tie 10.55. The baseline gains more from slack ties than
     this body, so the gain over the baseline reads 3.63 x or 2.78 x by the rule, and the 3 x goal is judged on the
@@ -555,7 +557,7 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   - The main box is no longer a closed cell after the wall trim. W1 stops at x 25, so W3's ends join no wall, and a
     jog gap leaves W1 and the nose sides unjoined at x 65..68. The twist now rides on the side boxes and the plates.
     The spec's "at the middle hips: the main box alone" no longer describes the body.
-- **The arm pad's stowed pose is reported only** (Ruling 14): its deg/(N*m) moves 63 % between the mesh and 0.75 of
+- **The arm pad's stowed pose is reported only** (BR14): its deg/(N*m) moves 63 % between the mesh and 0.75 of
   it (its tilt is tiny and mostly the force's), while the pick pose holds within 3 %, so only the pick pose is judged.
 
 ## Thin walls on purpose

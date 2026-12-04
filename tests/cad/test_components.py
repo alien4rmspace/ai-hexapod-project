@@ -190,7 +190,7 @@ def test_latch_holds_the_pack_and_releases_from_the_rear():
 
 def test_deck_on_posts_over_the_top_plate():
     """The deck's posts stand on the top plate outside every horn arm's sweep; an M3 through each post and the
-    plate into a NutSlot in its column's boss under the plate (W5 or W6, Ruling 24: BODY_WALL_BOSS_H deep, the slot
+    plate into a NutSlot in its column's boss under the plate (W5 or W6, BR24: BODY_WALL_BOSS_H deep, the slot
     M3_NUT_WALL off its underside), head counterbored flush in the deck: an M3 x 40, its end in the boss's hole. The
     deck stays inside the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out."""
     d = deck.build()
@@ -337,8 +337,8 @@ def test_batt_rear_limit_x_is_measured_and_its_row_says_what_to_set(monkeypatch)
 
 
 def test_fuse_ahead_of_the_socket_and_clear_of_the_lead_pass():
-    """Task 8 (Ruling 30): the fuse at x 42, BODY_BOTTOM_RIM + 2 FIT_SLIP (rounded up) ahead of the body's XT60 socket
-    with the pack forward; its plan stays clear of the battery leads' pass through the top plate (Ruling 3: 1.5 mm
+    """Task 8 (BR30): the fuse at x 42, BODY_BOTTOM_RIM + 2 FIT_SLIP (rounded up) ahead of the body's XT60 socket
+    with the pack forward; its plan stays clear of the battery leads' pass through the top plate (BR3: 1.5 mm
     off in y, whatever its x)."""
     assert P.COMPONENT_POS["fuse"][0] == 42.0
     l, w, _ = P.VENDOR["fuse"].size

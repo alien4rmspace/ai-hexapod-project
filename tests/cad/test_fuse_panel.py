@@ -1,4 +1,4 @@
-"""The fuse's access panel under the floor (spec 2026-12-02 section 4a; plan Task 8; Rulings 4, 30-32)."""
+"""The fuse's access panel under the floor (spec 2026-12-02 section 4a; plan Task 8; BR4, BR30-BR32)."""
 import math
 
 import pytest
@@ -26,7 +26,7 @@ def test_floor_between_the_openings():
 
 
 def test_floor_round_the_notches():
-    """Ruling 31: each of the opening's tie notches keeps BODY_BOTTOM_RIM of floor to the nearest hole or opening (the
+    """BR31: each of the opening's tie notches keeps BODY_BOTTOM_RIM of floor to the nearest hole or opening (the
     panel's bolt holes, the XT60's opening), and M3_NUT_WALL to the nut pockets beside it."""
     fx, fy, *_ = P.COMPONENT_POS["fuse"]
     half = P.VENDOR["fuse"].size[1] / 2
@@ -113,7 +113,7 @@ def test_panel_bolts_clear_of_the_idler_arms():
 
 
 def test_panel_clear_of_the_wall_bolts_the_xt60_and_the_arm_pad():
-    """Ruling 32: the panel leaves every wall foot bolt's head reachable (M3_HEAD_D / 2 + MIN_WALL round it), keeps
+    """BR32: the panel leaves every wall foot bolt's head reachable (M3_HEAD_D / 2 + MIN_WALL round it), keeps
     off the XT60's opening and the arm pad's footprint."""
     panel = fuse_panel.build().solid
     for x, y in body_bottom.wall_bolt_holes():

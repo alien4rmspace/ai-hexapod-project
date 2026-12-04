@@ -9,7 +9,7 @@ under it over the bay), so the pack slides out under it.
   by a web through it.
 - Posts (DECK_POSTS, DECK_POST_D) stand on the top plate's side strips over W5 and W6, outside every horn arm's
   sweep. Each takes an M3 from the deck's top (head counterbored flush) through the post and the top plate into a
-  NutSlot in its column's boss in the wall under the plate (`post_screw`, cad.parts.body_top; Ruling 24).
+  NutSlot in its column's boss in the wall under the plate (`post_screw`, cad.parts.body_top; BR24).
 - On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the servo buck
   and the servo adapter beside it (the adapter's ports open upward; the reserved twin stacks over it), the
   Jetson's buck behind it (both bucks in its airflow) and the lidar mast (four M3 up from under the deck into

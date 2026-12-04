@@ -583,7 +583,7 @@ def _plates_g() -> float:
 
 def _judge() -> WindowTry:
     """The body as it now is against the goals the searches keep, by the rows' own rules (`gain_ok`, `softer`): the
-    twist, the hips, the arm pad's pick pose (its stowed pose is reported only: Ruling 14) and the battery floor."""
+    twist, the hips, the arm pad's pick pose (its stowed pose is reported only: BR14) and the battery floor."""
     tw = twist().nm_per_deg
     gain = tw / P.BODY_BASELINE_TWIST_NM_PER_DEG
     groups = [({f"hip {c.leg} {c.stance}": c.mm_per_n for c in hip_cases()},
@@ -613,10 +613,10 @@ def _window_search(log) -> tuple[list[tuple[str, str, float, bool]], dict[str, t
     order (cad.body.window_zones: "bay floor", "noses", "tab", "side boxes", "main box"; each zone on the bottom plate,
     then the top), each on top of the zones kept so far. A try sets the zone params and clears the caches; it keeps the
     zone only if every row still passes (`_judge`). A zone that adds no window is "nothing to cut", with no model run.
-    Then one more line: every zone on at once, kept if it passes (Ruling 37: a point past the kept set for Task 10).
+    Then one more line: every zone on at once, kept if it passes (BR37: a point past the kept set for Task 10).
     Each line goes to `log`. Returns (plate, zone, grams saved, kept), the last ("both", "all zones", grams saved
     against no windows, kept), and the zones kept by plate. The zone params are put back as they were. ValueError if the start (no windows) is under
-    BODY_TWIST_GAIN_MIN: Ruling 27 then turns lattice families off first, which this doesn't do."""
+    BODY_TWIST_GAIN_MIN: BR27 then turns lattice families off first, which this doesn't do."""
     before = {plate: getattr(P, name) for plate, name in _ZONE_PARAMS.items()}
     kept: dict[str, tuple[str, ...]] = {plate: () for plate in _ZONE_PARAMS}
     out = []
@@ -625,7 +625,7 @@ def _window_search(log) -> tuple[list[tuple[str, str, float, bool]], dict[str, t
         start, grams = _judge(), _plates_g()
         log(_line(f"start, no windows ({grams:.1f} g of plates)", 0.0, start, "the start"))
         if start.gain < P.BODY_TWIST_GAIN_MIN:
-            raise ValueError(f"the start is {start.gain:.2f} x, under BODY_TWIST_GAIN_MIN: Ruling 27's lattice step "
+            raise ValueError(f"the start is {start.gain:.2f} x, under BODY_TWIST_GAIN_MIN: BR27's lattice step "
                              "comes first")
         for zone in dict.fromkeys(z for plate in _ZONE_PARAMS for z in body.window_zones(plate)):   # bottom's, top's
             for plate in (p for p in _ZONE_PARAMS if zone in body.window_zones(p)):

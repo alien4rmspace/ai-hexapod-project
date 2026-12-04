@@ -1473,7 +1473,7 @@ def body_stiffness_checks() -> list[CheckResult]:
     params.BODY_BASELINE_*, measured on b2d4da5). The twist, hips, arm pad and battery floor rows are
     hard; the stowed pad, the peak stress and the structure mass are reported. Twist: ok when its stiffness
     is at least BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its
-    own, reported only: Ruling 14) and battery floor: ok when no case is softer than its baseline (by more than
+    own, reported only: BR14) and battery floor: ok when no case is softer than its baseline (by more than
     BASELINE_RTOL, relative). The rules are body_stiffness.gain_ok and softer, which the searches judge by too.
     Peak stress under the body material's strength (P.BODY_MATERIAL: ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G
     (reported, and FAIL: the user chose twist over mass on 2026-12-04).
@@ -1504,7 +1504,7 @@ def body_stiffness_checks() -> list[CheckResult]:
                     f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f}")
         stowed = pads["stowed"]
         stowed_ok = not bs.softer({"stowed": stowed}, P.BODY_BASELINE_PAD_DEG_PER_NM)
-        stowed_text = (f"reported only: mesh-sensitive (Ruling 14): {stowed:.4f} deg/(N*m), "
+        stowed_text = (f"reported only: mesh-sensitive (BR14): {stowed:.4f} deg/(N*m), "
                        f"{stowed / P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.2f} of its baseline "
                        f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f}")
     else:

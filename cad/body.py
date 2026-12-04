@@ -132,7 +132,7 @@ class WallLine(NamedTuple):
 def wall_lines() -> list[WallLine]:
     """The walls between the plates: each of cad.body_walls.walls() along its centre line end to end, held by the top
     plate's solid ("body_top"), sampled WALL_SAMPLE_PAST past its faces (a WallLine's half is BODY_WALL_T / 2 +
-    WALL_SAMPLE_PAST, Ruling 13), named by its footprint."""
+    WALL_SAMPLE_PAST, BR13), named by its footprint."""
     from cad import body_walls                                         # it imports this module
     half = P.BODY_WALL_T / 2 + WALL_SAMPLE_PAST
     out = []
@@ -495,7 +495,7 @@ def window_zones(plate: str) -> dict[str, list[Face]]:
 
 
 def window_region(zones: list[Face], sheet: Face, edge: float, keep: list[Face], clear: list[Face] = ()) -> list[Face]:
-    """Where a plate's windows may go (plan; spec 2026-12-02 section 4, Ruling 37): the zones' union inside the sheet,
+    """Where a plate's windows may go (plan; spec 2026-12-02 section 4, BR37): the zones' union inside the sheet,
     `edge` in from the sheet's edges (the plate's rim rule), MIN_WALL off every keep face (a fixing, an opening, a
     wall; grown round) and off every `clear` face, which carries its own clearance, as is (hip_keep's MIN_WALL), its
     convex corners rounded to BODY_WINDOW_FILLET_R (`opened`) so the region's inside corners are round: hip_keep's
@@ -1379,7 +1379,7 @@ def component_pos_targets() -> dict[tuple[str, int], float]:
         ("buck_jetson", 0): jx - jl / 2 - _BUCK_BEHIND - size["buck_jetson"][1] / 2,         # behind it, turned 90
         ("fuse", 0): math.ceil(P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0]               # ahead of the body's
                                + P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP + size["fuse"][0] / 2),   # XT60 (pack forward)
-    }                                                   # by the floor between their openings, rounded up (Ruling 30)
+    }                                                   # by the floor between their openings, rounded up (BR30)
 
 
 def component_pos_hint() -> str:

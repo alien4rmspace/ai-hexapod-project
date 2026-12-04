@@ -3,13 +3,13 @@
 Body frame (cad.body). Once the box is closed the fuse inside the main box can't be reached from above, so it rides
 on this panel, which closes an opening in the bottom plate under it (`body_bottom.fuse_opening`) and drops out with it.
 - A FUSE_PANEL_T doubler under the floor, z bottom_z()[0] - FUSE_PANEL_T .. bottom_z()[0] (a lap, not a flush rebate:
-  the plan's call, Ruling 4), FUSE_PANEL_LIP past the opening's long sides. At the rear it stops at the XT60's
+  the plan's call, BR4), FUSE_PANEL_LIP past the opening's long sides. At the rear it stops at the XT60's
   finger opening (`body_bottom.xt60_opening`), at the front at the arm pad's footprint, and it leaves M3_HEAD_D / 2 +
   MIN_WALL round W2's foot bolt head it would cover (`outline`).
 - A plug rises from it into the opening to BODY_FLOOR_TOP_Z, FIT_SLIP / 2 inside the opening's edge all round (a slip
   fit), so it bears on the edge and carries the floor's shear in bearing; it is solid where the fuse sits.
 - The fuse stands on the plug, strapped down through a FEMUR_TIE_SLOT pair either side of it, one through each of the
-  plug's tabs (FUSE_PANEL_NOTCH, Ruling 31), the strap flush in a TIE_STRAP_RECESS channel across the underside.
+  plug's tabs (FUSE_PANEL_NOTCH, BR31), the strap flush in a TIE_STRAP_RECESS channel across the underside.
 - Four M3 up from below (`bolt_points`, two on each long side, FUSE_PANEL_BOLT_DX either side of the fuse's middle),
   heads counterbored flush in the underside, each into a nut in a pocket opening on the floor's top face. The panel
   owns the screws, the bottom plate the nuts.

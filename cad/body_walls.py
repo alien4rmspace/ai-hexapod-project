@@ -11,14 +11,14 @@ the walls up.
   through it.
 - `arches()`: an opening at a wall's foot wherever the wall's footprint meets a lead laid before the top plate (a body
   or deck lead) or a servo pad. It clears them by BODY_ARCH_CLEAR. The roof is flat over at most PRINT_TEARDROP_MIN_D
-  and rises at PRINT_OVERHANG_DEG past that. z_top is body z (Ruling 15).
+  and rises at PRINT_OVERHANG_DEG past that. z_top is body z (BR15).
 - `bolt_points()`, `bosses()`:
   - "foot": M3s up through the bottom plate at each wall's ends and junctions, at most BODY_WALL_BOLT_PITCH apart
     (BODY_WALL_FOOT_BOLTS), each into a foot boss. The boss is BODY_WALL_BOSS in plan and BODY_WALL_BOSS_H tall, with a
     shoulder above that tapers back to its walls at PRINT_OVERHANG_DEG (the foot is the walls' free end in print).
-  - Each point carries the way its nut slot's channel runs (plan): across its wall on the boss's free side (Rulings 21,
-    22), or along it where the boss is BODY_WALL_BOSS_MIN, the long way along the channel. That is at W3's two ends
-    (Ruling 17: flush with W3's rear face, the channel along W3 and out of its end; the battery rail's front stop is
+  - Each point carries the way its nut slot's channel runs (plan): across its wall on the boss's free side (BR21,
+    BR22), or along it where the boss is BODY_WALL_BOSS_MIN, the long way along the channel. That is at W3's two ends
+    (BR17: flush with W3's rear face, the channel along W3 and out of its end; the battery rail's front stop is
     behind them, and the middle legs' leads are 0.1 beside them. They were the W1/W3 corners until the wall search cut
     W1 at x -12..25, so they stand on W3 alone), at each W4's rear end (flush with it and the bay's edge, the channel
     out of the end: not beside W4, it cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin) and at W4's middle
@@ -298,7 +298,7 @@ def _feet() -> tuple[Boss, ...]:
     - Each W4's rear end: BODY_WALL_BOSS_MIN flush with the end and the bay's edge, the channel out of the end. The
       channel isn't beside W4: M3_NUT_AF wide on the boss's centre, BODY_WALL_BOSS_MIN[1] / 2 off the bay's edge, it
       cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin (which passes the nut-wall check). A BODY_WALL_BOSS
-      there would reach the rear coxa servo or, set further back, lie under its idler arm (Ruling 22). None where a
+      there would reach the rear coxa servo or, set further back, lie under its idler arm (BR22). None where a
       W4 foot bolt in BODY_WALL_FOOT_BOLTS is already within BODY_WALL_BOSS[0] of the end (W4 cut behind its side box).
     - BODY_WALL_FOOT_BOLTS, mirrored with their channels.
     - Each deck post's column on W5 or W6, bolted from below, its channel outboard.

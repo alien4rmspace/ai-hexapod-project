@@ -476,12 +476,12 @@ BODY_HIP_CORE_MARGIN = MIN_WALL  # the bottom plate stays full thickness this fa
                             # elsewhere it is thinned to BODY_BOTTOM_THIN (spec 2026-12-02 section 4)
 # Isogrid lightening windows (spec 2026-12-02 section 4, cad.body.isogrid_windows), placed zone by zone by the body
 # stiffness check (window_search; the build never runs it). The ribs between windows are each plate's web rule
-# (BODY_BOTTOM_RIM, BODY_TOP_WEB); windows keep MIN_WALL off every fixing, opening, wall and keep-out (Ruling 37)
-BODY_ISOGRID_PITCH = 75.0  # the triangles' side between rib centre lines, picked by geometry (Ruling 37): every zone
+# (BODY_BOTTOM_RIM, BODY_TOP_WEB); windows keep MIN_WALL off every fixing, opening, wall and keep-out (BR37)
+BODY_ISOGRID_PITCH = 75.0  # the triangles' side between rib centre lines, picked by geometry (BR37): every zone
                            # windowed, the most window area over both plates (ties to the smaller): 3387 mm^2 at 50,
                            # 4787 at 60, 6947 at 75. Narrow zones clip the cells, so the bigger cells keep more pieces
                            # over the 400 mm^2 a window needs (cad.body._MIN_WINDOW)
-BODY_WINDOW_FILLET_R = 3.0  # every window's corners rounded to at least this, after clipping too (Ruling 5)
+BODY_WINDOW_FILLET_R = 3.0  # every window's corners rounded to at least this, after clipping too (BR5)
 # The plates' windowed zones (cad.body.window_zones names): window_search's result (2026-12-03, pitch 75): every zone
 # on passes every row (twist 3.42 x, 20.3 g off the plates); only the top's main box and the bottom's bay floor hold a
 # window today; the others are on but cut nothing
@@ -650,13 +650,13 @@ BODY_WALLS = (("W1", 25.0, 50.2, 48, 51, True, True), ("W1", 50.2, 68, 48, 51, T
                            # edges, the front wall); W3 its rear diaphragm, with the door; W4 the bay walls, from -90
                            # (where the trimmed outline still carries them) to the rear side box's front; W5, W6 the
                            # side boxes' outer walls; W7 their end walls at the middle hips, at x +-(25..28) so one boss
-                           # at each W5/W6 corner clears the middle legs' coxa leads (Ruling 23). W1 and W4 are split at
+                           # at each W5/W6 corner clears the middle legs' coxa leads (BR23). W1 and W4 are split at
                            # the side boxes' bounds (W6's and W5's x), so each segment outside the side boxes is a row
                            # the wall search may cut; a wall's collinear segments that meet are one wall
                            # (cad.body_walls.walls). Task 9c's wall search (python -m cad.body_stiffness --search-walls,
                            # 2026-12-04) cut W1 behind the front side box (x -12..25, 6.3 g), W4 ahead of the rear one
                            # (x -25..-16, 1.8 g) and W2's jog (x 65..68, y 36.5..51); it cut W1 ahead of the side box
-                           # (x 50.2..68) too, put back: that left W1's front end with no foot bolt (Ruling 18)
+                           # (x 50.2..68) too, put back: that left W1's front end with no foot bolt (BR18)
 BODY_MAIN_BOX_REAR_X = next(x0 for name, x0, *_ in BODY_WALLS if name == "W3")
                            # = -12: W3's rear face, the main box's rear end. W3's two end bolts (BODY_WALL_BOSS_MIN,
                            # flush with it; W1 no longer reaches them: the wall search cut it at x -12..25) and the
@@ -675,13 +675,13 @@ BODY_WALL_BOLT_PITCH = 50.0  # foot bolts at most this far apart along a wall (s
 BODY_WALL_BOSS = (12.0, 12.0)  # a wall bolt's boss in plan, along x across its wall: its nut slot's walled hex is
                                # 11.32 across its corners along the channel (BODY_WALL_BOSS_MIN[0]: the slot's faces
                                # reach that far both ways) and 9.8 across it; 12 is the 11.32 plus print tolerance, and
-                               # square, so the channel may run either way (Ruling 22)
+                               # square, so the channel may run either way (BR22)
 BODY_WALL_BOSS_MIN = (2 * (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3), M3_NUT_AF + 2 * M3_NUT_WALL)
                            # = 11.32 x 9.8: the least boss that keeps M3_NUT_WALL round a nut (its walled hex across
                            # corners x across flats), the long way along its slot's channel, so the channel runs along
                            # its wall. Only where BODY_WALL_BOSS has no room: W3's two ends (the battery rail's front
                            # stop is 0.5 behind W3, the middle servo pads and the middle legs' leads are beside it;
-                           # Ruling 17) and each W4's rear end and middle bolts (Ruling 22: the rear servo, its pad,
+                           # BR17) and each W4's rear end and middle bolts (BR22: the rear servo, its pad,
                            # the idler arm and the corner leg's riser leave no room for 12 across)
 BODY_WALL_BOSS_H = (PITCH_ARM_T - M3_NUT_DEPTH) / 2 + M3_NUT_DEPTH + M3_NUT_WALL
                            # = 6.9: a boss's height, up from a wall's foot or down from the top plate's underside: the
@@ -721,10 +721,10 @@ BODY_WALL_FOOT_BOLTS = (
                            # (wall, x, y, mirrored, channel, boss): the foot bolts at each wall's ends and junctions and
                            # at most BODY_WALL_BOLT_PITCH apart (cad.body_walls adds W3's two ends', each W4's rear
                            # end's and the deck posts' columns). channel: the way the nut slot's channel runs (plan, at
-                           # +y), across the wall on the boss's free side where the boss is BODY_WALL_BOSS (Rulings 21,
-                           # 22), along it where it is BODY_WALL_BOSS_MIN. boss: its size round the point, along x
+                           # +y), across the wall on the boss's free side where the boss is BODY_WALL_BOSS (BR21,
+                           # BR22), along it where it is BODY_WALL_BOSS_MIN. boss: its size round the point, along x
                            # across its wall: centred on the wall, or flush with one face, 4.5 off its line, where a
-                           # centred one would meet the plates' edge, a part or a keep-out (Ruling 18). A mirrored one
+                           # centred one would meet the plates' edge, a part or a keep-out (BR18). A mirrored one
                            # stands at -y too, its channel mirrored
 BODY_SPARE_BOLTS = 3       # bolt points along each W4 for approach B (a later deck bolted down onto the top plate
                            # over them), over its foot bolts: a clearance hole through the top plate into a nut slot in
@@ -732,7 +732,7 @@ BODY_SPARE_BOLTS = 3       # bolt points along each W4 for approach B (a later d
 # The walls' lattice webs (spec §2, cad.body_walls.lattice_openings): a row of diamond openings (squares turned 45 deg)
 # at each wall's mid-height, so its web is +-45 deg struts between solid strips along its top and foot. Their edges
 # slope at PRINT_OVERHANG_DEG, so they print walls-up without supports. CELL and KEEP are tuned down from the plan's
-# start (24, 6), which leaves room for only W1's two openings: 20 and 3 open the most (11 openings, 6.6 cm^3; Ruling 29)
+# start (24, 6), which leaves room for only W1's two openings: 20 and 3 open the most (11 openings, 6.6 cm^3; BR29)
 BODY_LATTICE_CELL = 20.0   # an opening's size across (both diagonals: along the wall and up it)
 BODY_LATTICE_STRUT = MIN_WALL  # = 3: the 45 deg struts between neighbouring openings, across (their gap / sqrt 2)
 BODY_LATTICE_RIM = 6.0     # the solid strips along each wall's top and foot are at least this deep
@@ -838,7 +838,7 @@ DECK_POST_D = float(math.ceil(M3_CLEAR + 2 * MIN_WALL))
                            # = 10: post diameter: M3_CLEAR + 2 MIN_WALL, rounded up; a counterbore at its top takes the
                            # M3 head flush with the deck's top face
 DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
-                           # the NutSlot M3_NUT_WALL off its underside, its channel outboard (Ruling 24)
+                           # the NutSlot M3_NUT_WALL off its underside, its channel outboard (BR24)
 DECK_TIE_SLOT = (4.0, 2.0)  # zip-tie slot through the deck either side of a tied component (along, across its edge)
 DECK_TIE_GAP = 1.0         # tie slot to the component's edge
 JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
@@ -911,7 +911,7 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
              BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_STOP_H + BATT_CLEAR, 0.0),   # the pack's plug; its mate ahead
     "fuse": (42.0, XT60_Y, BODY_FLOOR_TOP_Z, 0.0),          # on its floor panel (FUSE_PANEL_*), BODY_BOTTOM_RIM +
                                                             # 2 FIT_SLIP ahead of the body's socket (pack forward),
-                                                            # rounded up to the mm (Ruling 30): the floor between the
+                                                            # rounded up to the mm (BR30): the floor between the
                                                             # panel's opening and the XT60's; the unfused battery lead
                                                             # stays short (R39)
     "bno085": (5.0, 13.0, BODY_FLOOR_TOP_Z, 0.0),           # on the bottom plate 13.9 off the centre, 1.5 ahead of W3
@@ -930,7 +930,7 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # deck if that already clears the legs (no mast)
 }
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,
-# Ruling 4): a doubler under the bottom plate, printed in BODY_MATERIAL (ASA), with a plug up into the floor's opening
+# BR4): a doubler under the bottom plate, printed in BODY_MATERIAL (ASA), with a plug up into the floor's opening
 # under the fuse, which rides on it, strapped down; the panel drops out with the fuse on it.
 FUSE_PANEL_T = M3_HEAD_H + MIN_WALL   # = 6: the panel under the floor: a flush-counterbored M3 head with MIN_WALL over
                                       # it (underside 2.15 above BODY_FLOOR)
@@ -942,12 +942,12 @@ FUSE_PANEL_LIP = 12.0      # the panel past the opening's long sides: its bolts 
                            # / 2 + MIN_WALL round any wall foot bolt's head it would cover (W2's at (66.5, -38))
 FUSE_PANEL_BOLT_PITCH = 30.0  # bolts no further apart going round the opening (spec 4a: the box's shear crosses it)
 FUSE_PANEL_BOLT_DX = 14.0  # the bolts on each long side at the fuse's x +- this: 28 apart along a side, 27.6 across an
-                           # end (the opening's width + FUSE_PANEL_LIP), both <= FUSE_PANEL_BOLT_PITCH (Ruling 32)
+                           # end (the opening's width + FUSE_PANEL_LIP), both <= FUSE_PANEL_BOLT_PITCH (BR32)
 FUSE_PANEL_NOTCH = (FEMUR_TIE_SLOT[1] + 2 * MIN_WALL, DECK_TIE_GAP + FEMUR_TIE_SLOT[0] + MIN_WALL)
                            # = (10, 6): the plug's tab past each of the fuse's long sides at its middle (along x, out
                            # from the fuse's side), carrying a FEMUR_TIE_SLOT turned 4 along x, 2 across, DECK_TIE_GAP
                            # off the fuse, with MIN_WALL round it; the floor's opening has the notch, FIT_SLIP round
-                           # it (Ruling 31)
+                           # it (BR31)
 ADAPTER_RESERVED_POS = (-10.0, -59.0, _DECK_TOP + VENDOR["servo_adapter"].size[2] + ADAPTER_STACK_GAP, 0.0)
                            # the second (arm) adapter's reserved box, the adapter's size: stacked over the first, 20 mm
                            # back so the first's ports stay open

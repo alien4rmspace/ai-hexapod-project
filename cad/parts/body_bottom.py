@@ -225,7 +225,7 @@ def _webs() -> list[Face]:
 
 def _windows() -> list[Face]:
     """Isogrid lightening windows (plan, cad.body.isogrid_windows) in the zones BODY_BOTTOM_WINDOW_ZONES names
-    (cad.body.window_zones; Ruling 37): BODY_BOTTOM_RIM in from the plate's edge, BODY_BOTTOM_RIM ribs between them,
+    (cad.body.window_zones; BR37): BODY_BOTTOM_RIM in from the plate's edge, BODY_BOTTOM_RIM ribs between them,
     MIN_WALL off the full-thickness zones (the hip cores, the pads, the IMU, the fuse panel's lap), the rail's bolt
     lines, the two openings and the walls' footprints, and off each hip's keep zone, which carries its own MIN_WALL
     (the coxa lead's loop stays covered). The isogrid's ribs stand in for the cross webs where it goes."""
