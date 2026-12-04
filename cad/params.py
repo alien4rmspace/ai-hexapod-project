@@ -672,8 +672,11 @@ TWIN_FACE = 6.0            # measured (cad.twin_jaw.gear_choice): mm, the gears'
                            # test_gear_choice_is_params re-measures; test_face_fits_inside_the_housing
 TWIN_GEAR_Y = -18.1        # measured (cad.twin_jaw.gear_inner_y; R1): mm, the gear band's servo-side face. The servo's
                            # -y face over any module's teeth about either hinge is at y -17.6, less SERVO_CLEAR, down to
-                           # 0.1. The band runs out from it to TWIN_HOUSING_MIN_Y. test_gear_band_clears_the_servo
-                           # re-measures
+                           # 0.1. The band runs out from it to TWIN_HOUSING_MIN_Y. It and TWIN_PITCH_R are measured
+                           # from each other (the rings sit about both hinges, 2 TWIN_PITCH_R apart; the pin's inner
+                           # boss ends past this face) and are a fixed point: the servo's face is -17.6 at every R from
+                           # 20.2 to 20.7, and R is 20.7 with this face at -17.6, -18.1 or -18.6.
+                           # test_gear_band_clears_the_servo re-measures
 TWIN_HOUSING_MIN_Y = -28.0  # measured (cad.twin_jaw.housing_min_y): mm, the stock follower's -y outline, where the
                            # band ends. test_housing_width_is_measured re-measures
 TWIN_PIN_BORE = 3.2        # mm: jaw B's hub bore, turning on the M3 pin bolt (spec G4)

@@ -122,7 +122,7 @@ def teeth_torque_nm() -> float:
 
 def jaw_b_torque_nm() -> float:
     """N m, jaw B's share of the gripper servo's stall once both jaws bear on the item: half of it (reported)."""
-    return arm_servo(GRIPPER_JOINT).stall_torque / 2
+    return teeth_torque_nm() / 2
 
 
 def max_face_mm() -> float:
@@ -145,8 +145,9 @@ def _faces() -> list[float]:
 def gear_choice() -> tuple[float, int, float]:
     """(module mm, teeth, face mm): the smallest module of P.TWIN_MODULES first, then the smallest face width that
     fits (_faces), N = round(2 R / m) teeth on R = P.TWIN_PITCH_R; the first whose tooth_stress_mpa at
-    teeth_torque_nm() is within P.PETG_YIELD_MPA (D2). ValueError if none is, naming each module's stress at the
-    widest face that fits."""
+    teeth_torque_nm() is within P.PETG_YIELD_MPA (D2). A module whose stress can't be had (tooth_stress_mpa's
+    ValueError: no mesh at 2 R, a tooth count off the Lewis table, no tooth left) is passed over. ValueError if none
+    passes, naming each module's stress at the widest face that fits, or why it has none."""
     torque, faces = teeth_torque_nm(), _faces()
     if not faces:
         raise ValueError(f"no face width fits: max_face_mm() is {max_face_mm():.2f} mm, under "
@@ -154,10 +155,14 @@ def gear_choice() -> tuple[float, int, float]:
     tried = []
     for module in P.TWIN_MODULES:
         teeth = round(2 * P.TWIN_PITCH_R / module)
-        for face in faces:
-            if tooth_stress_mpa(module, teeth, face, torque) <= P.PETG_YIELD_MPA:
-                return module, teeth, face
-        tried.append(f"module {module:g} ({teeth} teeth) {tooth_stress_mpa(module, teeth, faces[-1], torque):.1f} MPa")
+        try:
+            for face in faces:
+                if tooth_stress_mpa(module, teeth, face, torque) <= P.PETG_YIELD_MPA:
+                    return module, teeth, face
+            stress = f"{tooth_stress_mpa(module, teeth, faces[-1], torque):.1f} MPa"
+        except ValueError as e:
+            stress = f"no stress: {e}"
+        tried.append(f"module {module:g} ({teeth} teeth) {stress}")
     raise ValueError(f"no gear passes the teeth check at {torque:g} N m, R {P.TWIN_PITCH_R:g} mm, the widest face "
                      f"{faces[-1]:g} mm, against {P.PETG_YIELD_MPA:g} MPa: " + "; ".join(tried))
 
@@ -166,7 +171,11 @@ def gear_choice() -> tuple[float, int, float]:
 
 @functools.cache
 def _official(name: str) -> so101.Link:
-    return next(link for link in so101.official_links() if link.name == name)
+    """The official model's link `name` (so101.official_links). ValueError if it has none."""
+    link = next((link for link in so101.official_links() if link.name == name), None)
+    if link is None:
+        raise ValueError(f"the official SO-101 model has no link {name!r}")
+    return link
 
 
 @functools.cache
@@ -184,7 +193,9 @@ def stock_solid(mesh: str):
     """A stock part of the gripper link (FOLLOWER or SERVO), its STEP solid placed in the gripper frame at the official
     mesh pose (cad.arm.step_solid, cad.arm.frame)."""
     from cad import arm
-    m = next(m for m in _official(GRIPPER).meshes if m.name == mesh)
+    m = next((m for m in _official(GRIPPER).meshes if m.name == mesh), None)
+    if m is None:
+        raise ValueError(f"the official {GRIPPER} link has no mesh {mesh!r}")
     return arm.step_solid(mesh).moved(arm.frame(m.pos, m.quat))
 
 
@@ -280,14 +291,24 @@ def _gripper_links() -> tuple[str, ...]:
     return tuple(names)
 
 
+def _sim_id(m, kind: str, name: str) -> int:
+    """The sim model m's id of its `kind` (a mujoco.mjtObj name: "geom", "body", "actuator") called `name`.
+    ValueError if it has none (mj_name2id's -1)."""
+    import mujoco
+    got = mujoco.mj_name2id(m, getattr(mujoco.mjtObj, f"mjOBJ_{kind.upper()}"), name)
+    if got < 0:
+        raise ValueError(f"the sim model has no {kind} {name!r}")
+    return got
+
+
 def item_friction() -> float:
     """The sliding friction of an item-finger contact in the sim (R7): over the gripper links' geoms that can touch
     the item (their contype and conaffinity), the least of what MuJoCo gives the pair: the higher-priority geom's
-    friction, or at equal priority the larger of the two."""
-    import mujoco
+    friction, or at equal priority the larger of the two. ValueError naming the item's geom or a gripper link's body
+    if the sim has none."""
     m = _sim_model()
-    item = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "item")
-    bodies = {mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, SIM_PREFIX + name) for name in _gripper_links()}
+    item = _sim_id(m, "geom", "item")
+    bodies = {_sim_id(m, "body", SIM_PREFIX + name) for name in _gripper_links()}
     out = []
     for g in range(m.ngeom):
         if m.geom_bodyid[g] not in bodies:
@@ -305,9 +326,8 @@ def item_friction() -> float:
 
 def gripper_torque_cap() -> float:
     """N m, the sim's gripper actuator's force limit (its forcerange's upper end)."""
-    import mujoco
     m = _sim_model()
-    a = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, SIM_PREFIX + GRIPPER_JOINT)
+    a = _sim_id(m, "actuator", SIM_PREFIX + GRIPPER_JOINT)
     if not m.actuator_forcelimited[a]:
         raise ValueError(f"the sim's {SIM_PREFIX + GRIPPER_JOINT} actuator has no force limit")
     return float(m.actuator_forcerange[a][1])

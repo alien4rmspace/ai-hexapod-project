@@ -62,6 +62,23 @@ def test_gear_choice_is_params():
     assert P.TWIN_TEETH == round(2 * P.TWIN_PITCH_R / P.TWIN_MODULE)
 
 
+def test_gear_choice_names_each_module_when_none_passes(monkeypatch):
+    monkeypatch.setattr(P, "TWIN_MODULES", (1.0,))
+    # module 1 on R 20.7: round(41.4) = 41 teeth, at face 6 (the widest that fits) 60.4 MPa (P.TWIN_MODULE's comment)
+    with pytest.raises(ValueError, match=r"module 1 \(41 teeth\) 60\.4 MPa"):
+        gear_choice()
+
+
+def test_gear_choice_records_a_module_that_cannot_be_cut(monkeypatch):
+    """A module whose stress can't be had (5: round(41.4 / 5) = 8 teeth, under the Lewis table's 12) goes in the
+    record, and the search goes on to the next."""
+    monkeypatch.setattr(P, "TWIN_MODULES", (5.0, 2.0))
+    assert gear_choice() == (2.0, 21, 6.0)
+    monkeypatch.setattr(P, "TWIN_MODULES", (5.0,))
+    with pytest.raises(ValueError, match=r"module 5 \(8 teeth\).*not 8"):
+        gear_choice()
+
+
 def test_teeth_within_the_in_layer_yield():
     """Hard (spec G6, D2): the whole stall crosses the mesh while an off-centre item meets one jaw alone."""
     assert teeth_torque_nm() == arm_servo("gripper").stall_torque
@@ -111,6 +128,25 @@ def test_pitch_radius_is_the_search_result():
 
 def test_item_friction_is_the_sims():
     assert item_friction() == 1.0           # neither geom sets friction: MuJoCo's default
+
+
+def test_item_friction_names_what_it_cannot_find(monkeypatch):
+    monkeypatch.setattr(twin_jaw, "_gripper_links", lambda: ("no_such_link",))
+    with pytest.raises(ValueError, match="no body 'arm_no_such_link'"):
+        item_friction()
+    monkeypatch.undo()
+    from hexapod.model_builder import load_model
+    from hexapod.config import RobotConfig
+    monkeypatch.setattr(twin_jaw, "_sim_model", lambda: load_model(RobotConfig()))      # no item in it
+    with pytest.raises(ValueError, match="no geom 'item'"):
+        item_friction()
+
+
+def test_lookups_name_what_is_missing():
+    with pytest.raises(ValueError, match="no link 'no_such_link'"):
+        twin_jaw._official("no_such_link")
+    with pytest.raises(ValueError, match="no mesh 'no_such_mesh'"):
+        twin_jaw.stock_solid("no_such_mesh")
 
 
 def test_gripper_torque_cap_is_the_actuators():
