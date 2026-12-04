@@ -336,6 +336,21 @@ def test_batt_rear_limit_x_is_measured_and_its_row_says_what_to_set(monkeypatch)
     assert any(f"set BATT_REAR_LIMIT_X = {x:.2f}" in h for h in body.battery_travel_problems())
 
 
+def test_fuse_ahead_of_the_socket_and_clear_of_the_lead_pass():
+    """Task 8 (Ruling 30): the fuse at x 42, BODY_BOTTOM_RIM + 2 FIT_SLIP (rounded up) ahead of the body's XT60 socket
+    with the pack forward; its plan stays clear of the battery leads' pass through the top plate (Ruling 3: 1.5 mm
+    off in y, whatever its x)."""
+    assert P.COMPONENT_POS["fuse"][0] == 42.0
+    l, w, _ = P.VENDOR["fuse"].size
+    fx, fy, *_ = P.COMPONENT_POS["fuse"]
+    socket = P.BATT_X_MAX + P.BATT_L / 2 + 2 * P.VENDOR["xt60"].size[0]     # the socket's front, pack forward
+    assert fx - l / 2 - socket >= P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP
+    (px, py), (pl, pw) = P.BATT_LEAD_PASS_XY, P.BATT_LEAD_PASS
+    fuse = body._rect(fx - l / 2, fx + l / 2, fy - w / 2, fy + w / 2)
+    lead_pass = body._rect(px - pl / 2, px + pl / 2, py - pw / 2, py + pw / 2)
+    assert fuse.distance_to(lead_pass) == pytest.approx(1.5)
+
+
 def test_component_positions_follow_their_comments(monkeypatch):
     """The COMPONENT_POS literals whose comments give a rule match it; change what the rule uses (a bigger Jetson,
     when its STEP arrives) and the placement rows' hint names the values to set."""

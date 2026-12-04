@@ -108,6 +108,8 @@ ignored for the box; the build warns, naming the file.
   42 mm. The walls stiffen its sheet against curl, but the brim and the enclosure still apply. It takes about 236 g of
   PETG against the old flat plate's 113 g, and 42 mm of layers instead of 8: expect roughly twice that plate's print
   time, or more (your slicer gives the real figure). The bottom plate prints on its top face, as before.
+- **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
+  are short bridges.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
   printer runs tight or loose, print one tibia first and try a 623 in its seat.
 - **Measure before printing:** a Feetech bus plug and lead (their sizes are estimates; the cable slots allow
@@ -130,7 +132,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.1 x 50.0 | 85.5 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 192.1 x 65.2 x 24.4 | 77.9 | `tibia_x6.step` |
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.8 | `foot_cap_x6.step` |
-| body_bottom | 1 | PETG | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 200.9 | `body_bottom_x1.step` |
+| body_bottom | 1 | PETG | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 203.5 | `body_bottom_x1.step` |
 | body_top | 1 | PETG | 3 walls, 20% infill | 245.5 x 249.0 x 42.0 | 230.8 | `body_top_x1.step` |
 | body_servo_pad | 6 | PETG | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.9 | `body_servo_pad_x6.step` |
 | battery_rail | 1 | PETG | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.8 | `battery_rail_x1.step` |
@@ -140,8 +142,9 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | lidar_mast | 1 | PETG | 3 walls, 20% infill | 73.0 x 44.0 x 45.7 | 31.5 | `lidar_mast_x1.step` |
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.8 | `arm_base_collar_x1.step` |
+| fuse_panel | 1 | PETG | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 12.3 | `fuse_panel_x1.step` |
 
-Filament for one robot, from the mass model: 2266 g of PETG, 35 g of TPU (add some for brims and purging).
+Filament for one robot, from the mass model: 2280 g of PETG, 35 g of TPU (add some for brims and purging).
 
 ### Fasteners
 
@@ -150,10 +153,10 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 | Item | Count | Goes in |
 |---|---|---|
 | M3 x 10 | 60 | femur 6, coxa_bracket 6, tibia 6, body_bottom 34, battery_rail 4, lidar_mast 4 |
-| M3 x 12 | 5 | battery_latch 1, arm_base 4 |
+| M3 x 12 | 9 | battery_latch 1, arm_base 4, fuse_panel 4 |
 | M3 x 35 | 2 | arm_base 2 |
 | M3 x 40 | 4 | deck 4 |
-| M3 hex nut | 71 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_top 34, battery_rail 5, lidar_mast 4, arm_base 2 |
+| M3 hex nut | 75 | femur 6, coxa_bracket 6, tibia 6, body_bottom 12, body_top 34, battery_rail 5, lidar_mast 4, arm_base 2 |
 
 Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
 
@@ -274,9 +277,15 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      side slot. Set the rail on the bay floor over its slots and fit four M3 × 10 up from below. Snug them with the
      rail fully forward.
    - **Latch:** the M3 × 12 through the paddle into the pivot nut, paddle up.
-   - **Fuse** on the floor beside the body's XT60 socket, so the unfused battery lead stays short. Hold it down with
-     tape or a zip tie; no seat is modelled. Its leads go to the socket and to the kill switch; give the socket's
-     lead slack for the rail's travel.
+   - **Fuse** on its panel (`fuse_panel`), in the floor just ahead of the body's XT60 socket, so the unfused battery
+     lead stays short.
+     - The panel's four nuts go into the pockets on the floor's top face round the fuse's opening. Tape them.
+     - Stand the fuse on the panel's plug and strap it down with a zip tie through the slot either side of it. The
+       strap runs across the channel under the panel.
+     - Offer the panel up from below into the opening and fit four M3 × 12 up through it into the nuts.
+     - Its leads go to the socket and to the kill switch. Leave both 30 mm of slack, so the panel can drop out with
+       the fuse on it (see [Changing the fuse](#changing-the-fuse)), and give the socket's lead slack for the rail's
+       travel too.
 3. **Each hip.** Set a servo pad where the coxa servo's far end goes. Stand the coxa STS3215 on it, its connector
    over the plate's window, and fit its two far-end bottom case screws from below, through the plate and the pad.
 4. **Body bus leads.** Plug each from below through the window (the leg's +y plug) and lay it inward in its groove
@@ -363,6 +372,15 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
    pan servo plugs vs shoulder" row reads FAIL. Either the estimate is too large or the plugs rub; check by hand,
    and measure a plug if they do.
 
+### Changing the fuse
+
+The fuse rides on a panel bolted under the floor, so the top plate stays on.
+1. Set the body on a stand, legs clear of the floor.
+2. Undo the panel's four bolts from below.
+3. Lower the panel with the fuse strapped on it. Its leads' 30 mm of slack let it drop clear of the floor.
+4. Swap the fuse.
+5. Refit the panel: offer it up into the opening and fit the four bolts.
+
 ### Battery
 
 - **Out:** switch off at the kill switch (the rear edge of the deck, facing back). Set the rear legs straight out
@@ -409,8 +427,8 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
   servos as the legs' 12 V STS3215, and every arm torque figure here assumes it. If your kit's servos are the
   7.4 V STS3215, they give about 2/3 of that torque and need a 7.4 V rail of their own: don't put them on the 12 V
   one. With them, the stow's holding margin and the 150 g pick under [The arm](#the-arm) no longer hold.
-- **Power:** the XT60 unplugs from below the robot; the fuse sits beside it on the floor; the kill switch is at the
-  rear, on the deck's back edge.
+- **Power:** the XT60 unplugs from below the robot; the fuse sits just ahead of it, on a panel in the floor that drops
+  out from below; the kill switch is at the rear, on the deck's back edge.
 - The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre; the lidar's lead runs
   down inside the mast.
 

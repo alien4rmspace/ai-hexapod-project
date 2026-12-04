@@ -25,6 +25,10 @@ Body frame (cad.body). One flat PETG sheet on `cad.body.plate_outline`, z -11.85
   (BATT_X_MIN .. BATT_X_MAX), its head in a counterbored slot flush with the underside.
 - The BNO085 (Task 12) sits on the floor near the centre: two M3 down through its board into nut pockets
   in the underside.
+- The fuse (spec 2026-12-02 section 4a) stands on its panel (cad.parts.fuse_panel) in an opening under it
+  (`fuse_opening`: its footprint and the panel's tie tabs, FIT_SLIP each side), BODY_BOTTOM_RIM and more ahead of the
+  XT60's finger opening (`xt60_opening`); both are cut through explicitly. The panel's four bolts come up through the
+  plate into nut pockets opening on its top face; the plate is full thickness over the panel.
 - Lightening windows inside a BODY_BOTTOM_RIM rim keep clear of the hips (`cad.body.hip_keep`), the walls'
   feet and foot bosses (W3's door left open for the XT60's reach), the arm pad's footprint, the rail's slots,
   the BNO085 and webs along y = 0 and across the middle; the bay is windowed round the rail's slots. The plate
@@ -42,7 +46,7 @@ import functools
 
 from build123d import Face, Location, Part
 
-from cad import body, body_walls
+from cad import body, body_walls, vendor_parts
 from cad import params as P
 from cad.fasteners import NutSlot, clearance_hole, counterbore, nut_pocket, nut_slot, screw_length
 from cad.part import BuiltPart
@@ -147,6 +151,35 @@ def wall_bolt_cutter() -> Part:
     return Part(out.wrapped)
 
 
+def fuse_seat(grow: float) -> Face:
+    """The fuse's footprint at COMPONENT_POS with a tab out of each long side at its middle (FUSE_PANEL_NOTCH, where
+    the panel's tie slots go), grown by `grow` all round (plan, body frame)."""
+    fx, fy, *_ = P.COMPONENT_POS["fuse"]
+    length, w, _ = P.VENDOR["fuse"].size
+    a, d = P.FUSE_PANEL_NOTCH
+    g = grow
+    out = body._rect(fx - length / 2 - g, fx + length / 2 + g, fy - w / 2 - g, fy + w / 2 + g)
+    for sy in (-1, 1):
+        out = out.fuse(body._rect(fx - a / 2 - g, fx + a / 2 + g, *sorted((fy, fy + sy * (w / 2 + d + g)))))
+    return body._one(out)
+
+
+def fuse_opening() -> Face:
+    """The floor's opening under the fuse (plan, spec section 4a): its footprint and the panel's tie tabs, FIT_SLIP
+    each side; the fuse panel (cad.parts.fuse_panel) closes it from below."""
+    return fuse_seat(P.FIT_SLIP)
+
+
+def xt60_opening() -> Face:
+    """The XT60's finger opening (plan): cad.body.xt60_reach_hits' reach box over the rail's travel, the body's socket
+    XT60_FINGER either side, from the pack fully back to fully forward."""
+    boxes = [vendor_parts.load("xt60").solid.moved(Location((P.VENDOR["xt60"].size[0], 0, 0))
+                                                   * body.component_location("xt60", bx)).bounding_box()
+             for bx in (P.BATT_X_MIN, P.BATT_X_MAX)]
+    return body._rect(min(b.min.X for b in boxes), max(b.max.X for b in boxes),
+                      min(b.min.Y for b in boxes) - P.XT60_FINGER, max(b.max.Y for b in boxes) + P.XT60_FINGER)
+
+
 def _slot(x0: float, x1: float, y: float, d: float, z0: float, z1: float) -> Part:
     """A round-ended slot d wide along x, its axis x0 .. x1 at y, z0 .. z1."""
     return _box(x0, x1, y - d / 2, y + d / 2, z0, z1) + _zcyl(d / 2, z0, z1, x0, y) + _zcyl(d / 2, z0, z1, x1, y)
@@ -155,8 +188,9 @@ def _slot(x0: float, x1: float, y: float, d: float, z0: float, z1: float) -> Par
 def _solid_zones() -> list[Face]:
     """Where the plate keeps its full thickness inside its rim (plan): the hips; the walls' feet and their foot
     bosses, BODY_BOTTOM_RIM round each (so the foot bolts' counterbores sit in full plate), W3's door left open for the
-    XT60's reach from below; the arm pad's footprint (the arm's loads reach it through the pad's walls); and (Task 12)
-    round the battery rail's slots and under the BNO085."""
+    XT60's reach from below; the arm pad's footprint (the arm's loads reach it through the pad's walls); (Task 12)
+    round the battery rail's slots and under the BNO085; and over the fuse panel (its lap and its bolts' nuts)."""
+    from cad.parts import fuse_panel                                   # it imports this module
     rim = P.BODY_BOTTOM_RIM
     keep = [body.hip_keep(P.BODY_HIP_MARGIN, leads=True).moved(body.hip_location(n)) for n in body.LEG_NAMES]
     d0, d1 = body_walls.door()
@@ -169,6 +203,7 @@ def _solid_zones() -> list[Face]:
     keep.append(body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a))
     c = (P.M3_HEAD_D + P.FIT_SLIP) / 2 + rim
     keep += [body._rect(sx0 - c, sx1 + c, y - c, y + c) for sx0, sx1, y in rail_slots()]
+    keep.append(fuse_panel.outline())
     ix, iy, _ = P.VENDOR["bno085"].size
     x, y, *_ = P.COMPONENT_POS["bno085"]
     return keep + [body._rect(x - ix / 2 - rim, x + ix / 2 + rim, y - iy / 2 - rim, y + iy / 2 + rim)]
@@ -198,6 +233,7 @@ def _thin() -> list[Face]:
 
 @functools.cache
 def build() -> BuiltPart:
+    from cad.parts import fuse_panel                                   # it imports this module
     z0, z1 = body.bottom_z()
     s = pitch_stack(P.STS3215_GEOM)
     solid = body.prism(body.plate_outline(), z0, z1)
@@ -221,6 +257,14 @@ def build() -> BuiltPart:
         solid -= clearance_hole(z1 - z0 + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
         solid -= nut_pocket().moved(Location((x, y, z0 - _EPS)))
         imu_pockets.append(Location((x, y, z0)))            # opening on the underside, +z into it
+    # the fuse's opening, closed by its panel from below, and the XT60's finger opening: explicit cuts
+    solid -= body.prism([fuse_opening(), xt60_opening()], z0 - _OVER, z1 + _OVER)
+    # the fuse panel's bolts: up through the plate into nut pockets opening on its top face
+    panel_pockets = []
+    for x, y in fuse_panel.bolt_points():
+        solid -= clearance_hole(z1 - z0 + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
+        solid -= nut_pocket().moved(Location((x, y, z1 + _EPS), (180, 0, 0)))
+        panel_pockets.append(Location((x, y, z1), (180, 0, 0)))    # opening on the top face, +z down into it
     solid = Part(solid.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                 # print pose: on its top face
@@ -231,7 +275,7 @@ def build() -> BuiltPart:
     n_legs = len(body.LEG_NAMES)
     imu_grip = P.BNO085_BOARD_T + (z1 - z0) - P.M3_NUT_DEPTH    # the board, then the floor over the nut
     wall_grip = (z1 - z0) - P.M3_HEAD_H + (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2   # the plate over the head, R24's face
-    pockets = [axle_nut_slot(n) for n in body.LEG_NAMES] + imu_pockets
+    pockets = [axle_nut_slot(n) for n in body.LEG_NAMES] + imu_pockets + panel_pockets
     return BuiltPart(
         name="body_bottom", solid=solid, material="PETG", print_class="frame",
         print_location=print_location, datums=datums,

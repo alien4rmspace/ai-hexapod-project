@@ -807,8 +807,11 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
     "battery": (BATT_X, 0.0, BODY_FLOOR_TOP_Z + BATT_RAIL_H, 0.0),
     "xt60": (BATT_X + BATT_L / 2 + VENDOR["xt60"].size[0] / 2, XT60_Y,
              BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_STOP_H + BATT_CLEAR, 0.0),   # the pack's plug; its mate ahead
-    "fuse": (37.0, XT60_Y, BODY_FLOOR_TOP_Z, 0.0),          # on the floor, 2 mm ahead of the body's socket (pack
-                                                            # forward): the unfused battery lead stays short (R39)
+    "fuse": (42.0, XT60_Y, BODY_FLOOR_TOP_Z, 0.0),          # on its floor panel (FUSE_PANEL_*), BODY_BOTTOM_RIM +
+                                                            # 2 FIT_SLIP ahead of the body's socket (pack forward),
+                                                            # rounded up to the mm (Ruling 30): the floor between the
+                                                            # panel's opening and the XT60's; the unfused battery lead
+                                                            # stays short (R39)
     "bno085": (5.0, 13.0, BODY_FLOOR_TOP_Z, 0.0),           # on the bottom plate 13.9 off the centre, 1.5 ahead of W3
                                                             # (BODY_WALLS), its floor zone left of the y = 0 web (the
                                                             # XT60's reach is right of it)
@@ -824,6 +827,25 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
     "d500": (LIDAR_XY[0], LIDAR_XY[1], max(LIDAR_SCAN_Z - D500_SCAN_H, _DECK_TOP), 0.0),  # on the mast, or on the
                                                             # deck if that already clears the legs (no mast)
 }
+# The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,
+# Ruling 4): a PETG doubler under the bottom plate with a plug up into the floor's opening under the fuse, which rides
+# on it, strapped down; the panel drops out with the fuse on it.
+FUSE_PANEL_T = M3_HEAD_H + MIN_WALL   # = 6: the panel under the floor: a flush-counterbored M3 head with MIN_WALL over
+                                      # it (underside 2.15 above BODY_FLOOR)
+FUSE_PANEL_LIP = 12.0      # the panel past the opening's long sides: its bolts on the lip's middle line (6 off the
+                           # opening: the floor's nut pocket keeps M3_NUT_WALL to the opening, 3.35 + 2 = 5.35; the
+                           # head's counterbore MIN_WALL to the panel's edge, 2.9 + 3 = 5.9). At the rear the panel
+                           # stops at the XT60's opening (6.7 of floor between them, no bolt); at the front it stops at
+                           # the arm pad's footprint (ARM_PAD_X - ARM_PAD_HALF, kept whole: no bolt) and leaves M3_HEAD_D
+                           # / 2 + MIN_WALL round any wall foot bolt's head it would cover (W2's at (66.5, -38))
+FUSE_PANEL_BOLT_PITCH = 30.0  # bolts no further apart going round the opening (spec 4a: the box's shear crosses it)
+FUSE_PANEL_BOLT_DX = 14.0  # the bolts on each long side at the fuse's x +- this: 28 apart along a side, 27.6 across an
+                           # end (the opening's width + FUSE_PANEL_LIP), both <= FUSE_PANEL_BOLT_PITCH (Ruling 32)
+FUSE_PANEL_NOTCH = (FEMUR_TIE_SLOT[1] + 2 * MIN_WALL, DECK_TIE_GAP + FEMUR_TIE_SLOT[0] + MIN_WALL)
+                           # = (10, 6): the plug's tab past each of the fuse's long sides at its middle (along x, out
+                           # from the fuse's side), carrying a FEMUR_TIE_SLOT turned 4 along x, 2 across, DECK_TIE_GAP
+                           # off the fuse, with MIN_WALL round it; the floor's opening has the notch, FIT_SLIP round
+                           # it (Ruling 31)
 ADAPTER_RESERVED_POS = (-10.0, -59.0, _DECK_TOP + VENDOR["servo_adapter"].size[2] + ADAPTER_STACK_GAP, 0.0)
                            # the second (arm) adapter's reserved box, the adapter's size: stacked over the first, 20 mm
                            # back so the first's ports stay open

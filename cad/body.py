@@ -649,10 +649,11 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     bought part's VENDOR frame) and where it goes in the body frame (None: built in place). `body_solids` places
     them; the sweeps (cad.checks) place them without copying, so the six coxa servos share one solid."""
     from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad,  # they import this module
-                           body_top, deck, lidar_mast)
+                           body_top, deck, fuse_panel, lidar_mast)
     out: list[tuple[str, Shape, Location | None, str]] = [
         ("body_bottom", body_bottom.build().solid, None, "printed:body_bottom"),
-        ("body_top", body_top.build().solid, None, "printed:body_top")]
+        ("body_top", body_top.build().solid, None, "printed:body_top"),
+        ("fuse_panel", fuse_panel.build().solid, None, "printed:fuse_panel")]
     pad = body_servo_pad.build().solid
     servo = vendor_parts.load("sts3215").solid
     for n in LEG_NAMES:
@@ -1196,7 +1197,7 @@ def _centre(shape: Shape) -> Vector:
     return (bb.min + bb.max) * 0.5
 
 
-_PLACEMENT_GAP = 2.0     # mm: the side gaps COMPONENT_POS's comments give ("2 mm off" the Jetson, the fuse "2 mm ahead")
+_PLACEMENT_GAP = 2.0     # mm: the side gaps COMPONENT_POS's comments give ("2 mm off" the Jetson)
 _BUCK_BEHIND = 6.0       # mm: the Jetson's buck behind its rear face, COMPONENT_POS's comment (room for the straps)
 
 
@@ -1212,9 +1213,9 @@ def component_pos_targets() -> dict[tuple[str, int], float]:
         ("servo_adapter", 1): jy - jw / 2 - _PLACEMENT_GAP - size["servo_adapter"][1] / 2,   # beside the Jetson
         ("buck_servo", 1): jy + jw / 2 + _PLACEMENT_GAP + size["buck_servo"][1] / 2,         # beside it, other side
         ("buck_jetson", 0): jx - jl / 2 - _BUCK_BEHIND - size["buck_jetson"][1] / 2,         # behind it, turned 90
-        ("fuse", 0): (P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0] + _PLACEMENT_GAP     # ahead of the body's
-                      + size["fuse"][0] / 2),                                                # XT60, pack forward
-    }
+        ("fuse", 0): math.ceil(P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0]               # ahead of the body's
+                               + P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP + size["fuse"][0] / 2),   # XT60 (pack forward)
+    }                                                   # by the floor between their openings, rounded up (Ruling 30)
 
 
 def component_pos_hint() -> str:
