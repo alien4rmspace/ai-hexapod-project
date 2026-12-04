@@ -352,13 +352,19 @@ def _row(name: str, i: Inertial, frame: str) -> str:
     return f"| {name} | {i.mass / KG_PER_G:.1f} | {com} | {inertia} | {frame} |"
 
 
+def shoulder_extra_g() -> float:
+    """The STS3250's extra mass over the official STS3215 that links() adds to the shoulder, g."""
+    by = {l.name: l for l in so101.official_links()}
+    return (next(l for l in so101.links() if l.name == "shoulder").inertial.mass - by["shoulder"].inertial.mass) / KG_PER_G
+
+
 def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[str, str]) -> str:
     """The Markdown mass report: per link and total (props), the vendor sources it was built from, and the com_report
     table (report)."""
     leg_g = sum(i.mass for i in (props.coxa, props.femur, props.tibia)) / KG_PER_G
     stowed = arm_stowed()
     arm_g, base_g = stowed.mass / KG_PER_G, arm_base_inertial().mass / KG_PER_G
-    lift_g = sum(a.inertial.mass - b.inertial.mass for a, b in zip(so101.links(), so101.official_links())) / KG_PER_G
+    lift_g = shoulder_extra_g()
     ax, ay, az = (v / M_PER_MM for v in stowed.com)
     stow = ", ".join(f"{v:g}" for v in P.ARM_STOW_DEG)
     where = {"no_arm": f"battery at BATT_X {P.BATT_X:g}",
@@ -383,7 +389,7 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         f"Each leg {leg_g:.1f} g, six legs {6 * leg_g:.1f} g, torso {props.torso.mass / KG_PER_G:.1f} g. "
         f"**Total {props.total_mass / KG_PER_G:.0f} g** without the arm. The arm adds {arm_g:.0f} g: its base "
         f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials, with "
-        f"the STS3250's extra {lift_g:.1f} g on the shoulder).", "",
+        f"the STS3250's extra {lift_g:.1f} g on the shoulder, and the Fin-Ray gripper links' `FINRAY_INERTIALS`).", "",
         "## Centre of mass at the walk stance", "",
         "Every coxa at 0. Tripod margin: the CoM's distance inside the nearer edge of either tripod's support triangle "
         f"(negative outside). The battery rail runs BATT_X {P.BATT_X_MIN:g} .. {P.BATT_X_MAX:g}.", "",

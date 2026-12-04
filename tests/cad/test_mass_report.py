@@ -45,6 +45,14 @@ def test_json_round_trip_and_fresh(tmp_path):
     md = (tmp_path / "m.md").read_text(encoding="utf-8")
     assert f"{props.total_mass * 1000:.0f}" in md
     assert all(case in md for case in com_report())
+    assert "the STS3250's extra 19.5 g on the shoulder" in md and "FINRAY_INERTIALS" in md
+
+
+def test_shoulder_figure_is_the_sts3250_only():
+    """The report's shoulder figure is the STS3250's 19.5 g, not every link's difference from the official model (the
+    Fin-Ray gripper links differ too)."""
+    assert mass_report.shoulder_extra_g() == pytest.approx(
+        P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G, abs=1e-9) == pytest.approx(19.5, abs=1e-9)
 
 
 def test_com_centred_without_arm():

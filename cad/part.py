@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 from typing import NamedTuple, Sequence
 
-from build123d import Align, Axis, BoundBox, Box, GeomType, Location, Part, Vector
+from build123d import Align, Axis, BoundBox, Box, GeomType, Location, Part, Shape, Vector
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
 from cad import params
@@ -27,12 +27,18 @@ class BuiltPart:
     nut_pockets: list[Location]     # origin at the opening, +z into the pocket
 
 
+def printed_density(solid: Shape, material: str, print_class: str) -> float:
+    """Printed-part bulk density in kg/m^3 (shell walls solid, interior at infill): the solid in `material` at the
+    walls and infill of params.PRINT_SETTINGS[print_class]. The rule effective_density and the Fin-Ray masses share."""
+    walls, infill = params.PRINT_SETTINGS[print_class]
+    rho = {"PETG": params.PETG_DENSITY, "TPU": params.TPU_DENSITY}[material] * 1000.0
+    f = min(1.0, solid.area * walls * params.PRINT_LINE_W / solid.volume)
+    return rho * (f + (1.0 - f) * infill)
+
+
 def effective_density(part: BuiltPart) -> float:
     """Printed-part bulk density in kg/m^3 (shell walls solid, interior at infill)."""
-    walls, infill = params.PRINT_SETTINGS[part.print_class]
-    rho = {"PETG": params.PETG_DENSITY, "TPU": params.TPU_DENSITY}[part.material] * 1000.0
-    f = min(1.0, part.solid.area * walls * params.PRINT_LINE_W / part.solid.volume)
-    return rho * (f + (1.0 - f) * infill)
+    return printed_density(part.solid, part.material, part.print_class)
 
 
 # --- print checks (the part tests and cad.checks.run_all call them) ---

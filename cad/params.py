@@ -613,11 +613,11 @@ FINRAY_INERTIALS = {       # measured (cad.finray_fit.link_inertials; spec F5): 
                            # (M3X20_MASS_G each, point masses at the plates' holes); `moving_jaw_so101_v1`: the Moving Jaw,
                            # 2 plates and 4 screws. test_link_inertials_are_params re-measures them
     "gripper": (0.132719681,
-            (-0.00623135281, 0.000323195384, -0.0278401612),
-            (5.85876979e-05, 8.4681224e-05, 6.00299164e-05, -3.87045665e-07, -1.53476126e-05, 2.03895364e-07)),
+            (-0.00623152657, 0.000323109262, -0.0278399224),
+            (5.85866804e-05, 8.46810808e-05, 6.00307917e-05, -3.87262971e-07, -1.5347382e-05, 2.0371247e-07)),
     "moving_jaw_so101_v1": (0.0369306246,
-            (-0.00216081692, -0.029310238, 0.0191882239),
-            (1.8845854e-05, 7.3285645e-06, 1.48373219e-05, -1.42207245e-06, -1.66717006e-08, -2.44681691e-07)),
+            (-0.00216019251, -0.0293093798, 0.0191882239),
+            (1.88460954e-05, 7.32866406e-06, 1.48376628e-05, -1.42222866e-06, -1.66650542e-08, -2.44672556e-07)),
 }
 FINRAY_GRIP_DEPTH = 5.6    # measured (cad.finray_fit.tip_clearance_mm; spec F4 of the Fin-Ray design): mm, the tool
                            # point back from the fixed finger's tip along the approach axis, to 0.1, so that the lower
