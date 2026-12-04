@@ -12,6 +12,9 @@ are gitignored and come from `python -m cad.vendor_fetch so101`. Parsing needs n
 blade plates (FINRAY_MESHES) in place of the stock jaws. Their STLs come from the user's 3MF (`python -m cad.finray`,
 gitignored like the 3MF). Likewise `site()` gives the tool point (`gripperframe`) on the Fin-Ray fixed finger's ridged
 face (P.FINRAY_TOOL_POS); `official_site()` gives the XML's.
+
+The twin-jaw gripper (the 2026-12-03 twin-jaw design) is measured before links() takes it up: `twin_meshes()` gives its
+three links' meshes (the palm, jaw A, and jaw B on the JAW_B link at `jaw_b_pose()`), each jaw with its two blades.
 """
 from __future__ import annotations
 
@@ -59,6 +62,14 @@ _GRIPPER_LINK = "moving_jaw_so101_v1"   # the link that carries the gripper join
 _FINRAY_FOR_STOCK = {"wrist_roll_follower_so101_v1": "finray_fixed_jaw", "moving_jaw_so101_v1": "finray_moving_jaw"}
 _TOOL_SITE = "gripperframe"  # the tool point's site, on the gripper body: site() moves it for the Fin-Ray gripper (F4)
 JAW_B = "jaw_b"         # the twin-jaw gripper's second moving jaw's link (spec G1 of the 2026-12-03 twin-jaw design)
+# The twin-jaw gripper's printed parts (spec G3, G4 of the 2026-12-03 twin-jaw design): the palm and the two jaws. Each
+# stands in for a stock mesh, in that mesh's frame (_TWIN_FOR_STOCK; jaw B in the stock moving jaw's, on JAW_B), each
+# jaw carrying two blades at P.TWIN_PLATE_POSES (twin_meshes). Their STLs are built from the official STEPs
+# (TWIN_FETCH), into ASSETS_DIR, gitignored.
+TWIN_MESHES = ("gripper_palm", "gripper_jaw_a", "gripper_jaw_b")
+TWIN_FETCH = "run python -m cad.twin_jaw (it builds the gripper's parts from the SO-101 STEPs)"
+_TWIN_FOR_STOCK = {"wrist_roll_follower_so101_v1": "gripper_palm", "moving_jaw_so101_v1": "gripper_jaw_a"}
+_JAW_B_FOR_STOCK = {"moving_jaw_so101_v1": "gripper_jaw_b"}  # on JAW_B, at the stock moving jaw's mesh pose
 
 
 @dataclass(frozen=True)
@@ -168,22 +179,49 @@ def _qrot(q: tuple[float, ...], v: tuple[float, float, float]) -> tuple[float, f
             v[2] + w * t[2] + x * t[1] - y * t[0])
 
 
-def _finray_meshes(meshes: tuple[Mesh, ...]) -> tuple[Mesh, ...]:
-    """The meshes with each stock jaw's entry made its Fin-Ray jaw's (same pose and class), followed by its two plates
-    at the jaw's pose composed with P.FINRAY_PLATE_POSES (mm there): pos = jaw pos + R(jaw quat) plate pos, quat =
-    jaw quat plate quat."""
+def _swap_meshes(meshes: tuple[Mesh, ...], swap: dict[str, str], plates: dict[str, tuple]) -> tuple[Mesh, ...]:
+    """The meshes with each entry that `swap` names renamed to its part (same pose and class), followed by the part's
+    plates (_FINRAY_PLATE) in `plates`, if it has any, at the entry's pose composed with them (mm there): pos = entry
+    pos + R(entry quat) plate pos, quat = entry quat plate quat."""
     out = []
     for m in meshes:
-        jaw = _FINRAY_FOR_STOCK.get(m.name)
-        if jaw is None:
+        part = swap.get(m.name)
+        if part is None:
             out.append(m)
             continue
-        out.append(replace(m, name=jaw))
-        for pos_mm, quat in P.FINRAY_PLATE_POSES[jaw]:
+        out.append(replace(m, name=part))
+        for pos_mm, quat in plates.get(part, ()):
             turned = _qrot(m.quat, tuple(v / 1000 for v in pos_mm))
             out.append(Mesh(_FINRAY_PLATE, tuple(a + b for a, b in zip(m.pos, turned)), _unit(_qmul(m.quat, quat)),
                             m.collision))
     return tuple(out)
+
+
+def _finray_meshes(meshes: tuple[Mesh, ...]) -> tuple[Mesh, ...]:
+    """The meshes with each stock jaw's entry made its Fin-Ray jaw's (same pose and class), followed by its two plates
+    at P.FINRAY_PLATE_POSES (_swap_meshes)."""
+    return _swap_meshes(meshes, _FINRAY_FOR_STOCK, P.FINRAY_PLATE_POSES)
+
+
+def _official_link(name: str) -> Link:
+    """The official model's link `name` (official_links). ValueError if it has none."""
+    link = next((l for l in official_links() if l.name == name), None)
+    if link is None:
+        raise ValueError(f"the official SO-101 model has no link {name!r}")
+    return link
+
+
+def twin_meshes() -> dict[str, tuple[Mesh, ...]]:
+    """The twin-jaw gripper's meshes (spec G3, G4 of the 2026-12-03 twin-jaw design), by link: "gripper" carries the
+    palm where the stock follower was; "moving_jaw_so101_v1" jaw A where the stock moving jaw was; JAW_B jaw B, at the
+    stock moving jaw's entries' poses in its own link (whose frame mirrors the moving jaw's: jaw_b_pose). Each jaw's
+    entry is followed by its two blades at P.TWIN_PLATE_POSES (_swap_meshes), and every entry keeps its stock entry's
+    class. ValueError naming the official link it needs, if the model lacks it."""
+    gripper, moving = _official_link("gripper"), _official_link(_GRIPPER_LINK)
+    stock_jaw = tuple(m for m in moving.meshes if m.name in _JAW_B_FOR_STOCK)
+    return {"gripper": _swap_meshes(gripper.meshes, _TWIN_FOR_STOCK, P.TWIN_PLATE_POSES),
+            _GRIPPER_LINK: _swap_meshes(moving.meshes, _TWIN_FOR_STOCK, P.TWIN_PLATE_POSES),
+            JAW_B: _swap_meshes(stock_jaw, _JAW_B_FOR_STOCK, P.TWIN_PLATE_POSES)}
 
 
 @functools.lru_cache(maxsize=None)
@@ -216,8 +254,8 @@ def jaw_b_pose() -> tuple[tuple[float, float, float], tuple[float, float, float,
     """(pos m, quat) of the twin-jaw gripper's JAW_B link in the gripper's frame, at joint angle 0 (spec G1 of the
     2026-12-03 twin-jaw design): jaw B turns on a pin 2 P.TWIN_PITCH_R along -x from the gripper joint's shaft, so its
     frame is the official moving jaw's moved that far along x and turned as it is (its axis the link's z, as the
-    moving jaw's: ruling R6)."""
-    mj = next(l for l in official_links() if l.name == _GRIPPER_LINK)
+    moving jaw's: ruling R6). ValueError if the official model has no moving-jaw link."""
+    mj = _official_link(_GRIPPER_LINK)
     return (mj.pos[0] - 2 * P.TWIN_PITCH_R / 1000, mj.pos[1], mj.pos[2]), mj.quat
 
 

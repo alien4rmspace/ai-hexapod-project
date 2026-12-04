@@ -730,9 +730,16 @@ TWIN_HUB_CUT_Y = -15.0     # mm, in jaw A's mesh frame (my call; spec G4): jaw A
                            # y -15 to -22), so the cut keeps the side plates whole and drops the bridge and fingers,
                            # which the carrier replaces. Jaw B mirrors the carrier, so its carrier starts 15 from its pin,
                            # clear of the servo's -x corner (13.9 from it)
-TWIN_PLATE_POSES = {"gripper_jaw_a": FINRAY_PLATE_POSES["finray_moving_jaw"]}
-                           # the blade plates' poses on each twin jaw, in its mesh frame: jaw A carries the Fin-Ray
-                           # moving jaw's mount, so its plates sit where that jaw's do (R10); G4 adds jaw B's
+TWIN_PLATE_POSES = {       # the blade plates' poses on each twin jaw, ((x, y, z) mm, (w, x, y, z)) in its mesh frame
+    "gripper_jaw_a": FINRAY_PLATE_POSES["finray_moving_jaw"],  # jaw A carries the Fin-Ray moving jaw's mount, so its
+                           # plates sit where that jaw's do (R10)
+    "gripper_jaw_b": (((4.15, -55.99, -8.5), (0.0, 0.0, 0.70710678, -0.70710678)),
+                      ((4.15, -55.99, 8.5), (0.0, 0.0, 0.70710678, -0.70710678))),
+                           # measured (cad.twin_jaw.mirror_plate_pose of jaw A's; spec G1, G4): jaw B's, jaw A's
+                           # mirrored (the mesh x negated), each blade flipped through its own thickness so its frame
+                           # stays right-handed (the blade is its own image so, to 4.8e-7 mm: tests/cad/test_twin_jaw.py
+                           # checks it). test_twin_plate_poses_are_measured re-measures
+}
 
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),

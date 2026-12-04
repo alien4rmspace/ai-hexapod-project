@@ -242,6 +242,43 @@ def test_jaw_b_pose_mirrors_the_moving_jaw():
     assert quat == mj.quat == (0.707107, 0.707107, -1.85362e-08, 1.85362e-08)
 
 
+def test_twin_lookups_name_a_missing_link(monkeypatch):
+    """jaw_b_pose and twin_meshes read the official moving jaw's link: without it, a ValueError that names it."""
+    real = so101.official_links()
+    monkeypatch.setattr(so101, "official_links", lambda: tuple(l for l in real if l.name != "moving_jaw_so101_v1"))
+    for lookup in (so101.jaw_b_pose, so101.twin_meshes):
+        with pytest.raises(ValueError, match="no link 'moving_jaw_so101_v1'"):
+            lookup()
+
+
+def test_twin_meshes():
+    """The twin-jaw gripper's meshes on its three links (spec G1, G4): the palm where the stock follower is, jaw A where
+    the stock moving jaw is, and jaw B at that same mesh pose in its own link (so101.JAW_B, whose frame jaw_b_pose
+    mirrors); each jaw's entry followed by its two blades at its TWIN_PLATE_POSES composed with it, as the Fin-Ray jaws'
+    (test_plate_mesh_poses_compose). Every entry keeps its stock entry's class."""
+    assert so101.TWIN_MESHES == ("gripper_palm", "gripper_jaw_a", "gripper_jaw_b")
+    assert so101.TWIN_FETCH.startswith("run python -m cad.twin_jaw")
+    got = so101.twin_meshes()
+    assert list(got) == ["gripper", "moving_jaw_so101_v1", "jaw_b"]
+    off = {l.name: l for l in so101.official_links()}
+    assert [m.name for m in got["gripper"]] == ["sts3215_03a_v1"] * 2 + ["gripper_palm"] * 2
+    assert [(m.pos, m.quat, m.collision) for m in got["gripper"]] == [(m.pos, m.quat, m.collision)
+                                                                     for m in off["gripper"].meshes]
+    stock = [m for m in off["moving_jaw_so101_v1"].meshes if m.name == "moving_jaw_so101_v1"]
+    assert len(stock) == 2
+    for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), (so101.JAW_B, "gripper_jaw_b")):
+        meshes = got[link]
+        assert [m.name for m in meshes] == [jaw, "finray_blade", "finray_blade"] * 2, link
+        assert [(m.pos, m.quat, m.collision) for m in meshes if m.name == jaw] == [(m.pos, m.quat, m.collision)
+                                                                                  for m in stock], link
+        want = [(_t(m.pos, m.quat) @ _t(np.array(pos) / 1000, quat), m.collision)
+                for m in stock for pos, quat in P.TWIN_PLATE_POSES[jaw]]
+        blades = [m for m in meshes if m.name == "finray_blade"]
+        assert [m.collision for m in blades] == [False, False, True, True], link
+        for m, (w, wc) in zip(blades, want):
+            assert m.collision == wc and _t(m.pos, m.quat) == pytest.approx(w, abs=1e-12), link
+
+
 def test_so101_is_stdlib_only():
     code = ("import cad.so101, sys; "
             "bad = [m for m in ('numpy', 'build123d', 'OCP') if m in sys.modules]; assert not bad, bad")

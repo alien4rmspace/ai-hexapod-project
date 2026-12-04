@@ -1,24 +1,23 @@
 """The twin-jaw gripper's printed parts (the 2026-12-03 twin-jaw design, spec G4): jaw A, on the servo's shaft, with
-the stock moving jaw's hub, its gear sector and the Fin-Ray blades' mount (R10)."""
+the stock moving jaw's hub, its gear sector and the Fin-Ray blades' mount (R10); jaw B, on its pin, jaw A mirrored but
+at its hub and in its gear band."""
 import math
 
 import numpy as np
 import pytest
-from build123d import Align, Axis, Box, Cylinder, Location, Vector
+from build123d import Axis, Box, Location, Vector
 from pytest import approx
 
 from cad import arm, finray, finray_fit, so101, twin_jaw
 from cad import params as P
-from cad.parts import gripper_jaw_a
+from cad.parts import gripper_jaw_a, gripper_jaw_b
 
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 needs_all = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
 needs_finray = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF: {finray.FETCH}")
-A = "gripper_jaw_a"
-
-
-def _about_z(r: float, z0: float, z1: float):
-    return Cylinder(r, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
+A, B = twin_jaw.JAWS
+PARTS = {A: gripper_jaw_a, B: gripper_jaw_b}
+FAR = 100.0             # mm: past anything of a jaw
 
 
 def _vol(shape) -> float:
@@ -35,10 +34,19 @@ def test_jaw_a_is_printed_petg():
 
 
 @needs_steps
-def test_jaw_a_hinge_screws_and_print_pose():
-    """In the jaw's mesh frame: the hinge is its z axis. Four M3x20 hold the two blades, into the rib's tapped holes,
-    no nuts. It prints on its gear band's outer face (mesh z up to 24), so the teeth print flat, in-layer (spec G6)."""
-    part = gripper_jaw_a.build()
+def test_jaw_b_is_printed_petg():
+    part = gripper_jaw_b.build()
+    assert (part.name, part.material, part.print_class) == ("gripper_jaw_b", "PETG", "link")
+    assert part.solid.is_valid and len(part.solid.solids()) == 1
+
+
+@needs_steps
+@pytest.mark.parametrize("jaw", twin_jaw.JAWS)
+def test_jaw_hinge_screws_and_print_pose(jaw):
+    """In the jaw's mesh frame: the hinge (jaw B's pin) is its z axis. Four M3x20 hold the two blades, into the rib's
+    tapped holes, no nuts. It prints on its gear band's outer face (mesh z up to 24), so the teeth print flat, in-layer
+    (spec G6)."""
+    part = PARTS[jaw].build()
     hinge = part.datums["hinge"]
     assert isinstance(hinge, Axis)
     assert tuple(hinge.position) == approx((0, 0, 0), abs=1e-12)
@@ -64,7 +72,7 @@ def test_jaw_a_leaves_the_hub_open():
     """Within 9.7 of the hinge (the reach of the stock jaw's four horn-screw holes' counterbores, r 2.7 at 7 from it,
     measured in Moving_Jaw_SO101.step) jaw A is the stock hub and no more: the band's web and arm fill none of its
     holes and recesses."""
-    near = _about_z(9.7, -30.0, 30.0)
+    near = twin_jaw.about_z(9.7, -30.0, 30.0)
     assert _vol((gripper_jaw_a.build().solid & near) - twin_jaw.stock_hub()) <= 1e-3
 
 
@@ -73,21 +81,73 @@ def test_jaw_a_carries_its_sector():
     assert _vol(twin_jaw.sector_solid(A) - gripper_jaw_a.build().solid) <= 1.0
 
 
+def _loose(solid, r: float, z: float, lo: float, hi: float) -> list[float]:
+    """The bearings (deg), every 5 from lo and hi itself, at which the point at r, mesh z, is not inside solid."""
+    return [b for b in [*np.arange(lo, hi, 5.0), hi]
+            if not solid.is_inside(Vector(r * math.cos(math.radians(b)), r * math.sin(math.radians(b)), z))]
+
+
 @needs_steps
 def test_jaw_a_backs_its_sector():
     """S22: the web joins the sector's inner edge to the hub over all its bearings, in the band below the relief: no
-    free inner rim. Points 0.5 inside the inner edge (rf - 2 m = 14.217, so r 13.717), half-way down the band from the
-    relief's floor (gripper y -19.8 to -24.1: mesh z 19.7 to 24.0, so 21.85), every 5 deg across the sector."""
+    free inner rim. Points 0.5 inside the inner edge (rf - 2 m = 14.217, so r 13.717) and at the web's join to the hub
+    (r 10.5: the web runs from 9.8, the stock hub's back disc to 10), half-way down the band from the relief's floor
+    (gripper y -19.8 to -24.1: mesh z 19.7 to 24.0, so 21.85), every 5 deg across the sector."""
     solid = gripper_jaw_a.build().solid
-    r, z = 13.717066, 21.85
-    assert twin_jaw.gear_radii()["rf"] - 2 * P.TWIN_MODULE - 0.5 == approx(r, abs=1e-6)
+    z = 21.85
+    assert twin_jaw.sector_inner_r() - 0.5 == approx(13.717066, abs=1e-6)
     lo, hi = twin_jaw.sector_bearings_deg(A)
     assert (lo, hi) == approx((45.714286, 219.285714), abs=1e-6)    # 180 - (100 + 2 x 360 / 21), 180 - (-5 - ...)
-    assert r > finray_fit.HORN_SEAT_MM                             # outside the pivot: the web, not the stock hub
-    bearings = [*np.arange(lo, hi, 5.0), hi]
-    loose = [b for b in bearings
-             if not solid.is_inside(Vector(r * math.cos(math.radians(b)), r * math.sin(math.radians(b)), z))]
-    assert not loose
+    for r in (13.717066, 10.5):
+        assert not _loose(solid, r, z, lo, hi), r
+
+
+@needs_steps
+def test_jaw_b_backs_its_sector():
+    """S22, as jaw A's: the hub disc and the band web join the sector's inner edge over all its bearings: points 0.5
+    inside the inner edge (r 13.717) and at the web's join to the hub (r 10.5), at the band's middle (mesh z 21: jaw B
+    has no relief), every 5 deg across the sector, all outside the pin's bore."""
+    solid = gripper_jaw_b.build().solid
+    z = sum(twin_jaw.band_mesh_z()) / 2
+    assert z == approx(21.0, abs=1e-6)
+    lo, hi = twin_jaw.sector_bearings_deg(B)
+    assert (lo, hi) == approx((-39.285714, 134.285714), abs=1e-6)   # -5 - 2 x 360 / 21, 100 + 2 x 360 / 21
+    for r in (13.717066, 10.5):
+        assert r > P.TWIN_PIN_BORE / 2
+        assert not _loose(solid, r, z, lo, hi), r
+
+
+@needs_steps
+def test_jaw_b_carries_its_sector():
+    assert _vol(twin_jaw.sector_solid(B) - gripper_jaw_b.build().solid) <= 1.0
+
+
+@needs_steps
+def test_jaw_b_turns_on_the_pin():
+    """Jaw B's hub is a disc in the band bored TWIN_PIN_BORE (3.2) for the M3 pin (spec G4): at the band's middle
+    (mesh z 21), points just inside the bore's wall are outside the jaw and points 0.5 out are inside, all round.
+    Above TWIN_HUB_CUT_Y jaw B is all in the band: it has nothing of the stock jaw's hub, whose horn is jaw A's."""
+    solid = gripper_jaw_b.build().solid
+    z = sum(twin_jaw.band_mesh_z()) / 2
+    for k in range(8):
+        a = k * math.pi / 4
+        for r, inside in ((P.TWIN_PIN_BORE / 2 - 0.05, False), (P.TWIN_PIN_BORE / 2 + 0.5, True)):
+            assert solid.is_inside(Vector(r * math.cos(a), r * math.sin(a), z)) == inside, (r, k)
+    upper = (solid & twin_jaw.box(-FAR, FAR, P.TWIN_HUB_CUT_Y, FAR, -FAR, FAR)).bounding_box()
+    assert (upper.min.Z, upper.max.Z) == approx(twin_jaw.band_mesh_z(), abs=1e-6)
+
+
+@needs_steps
+def test_jaws_mirror_outside_the_hubs():
+    """R5, spec G4: below TWIN_HUB_CUT_Y and outside the gear band, jaw B is jaw A mirrored (twin_jaw.mirror_solid:
+    the mesh x negated): the blade carrier and its mount, 8534.8 mm^3 of jaw A there (measured)."""
+    lo, hi = twin_jaw.band_mesh_z()
+    region = (twin_jaw.box(-FAR, FAR, -FAR, P.TWIN_HUB_CUT_Y, -FAR, FAR)
+              - twin_jaw.box(-FAR, FAR, -FAR, FAR, lo, hi))
+    a = twin_jaw.mirror_solid(gripper_jaw_a.build().solid) & region
+    b = gripper_jaw_b.build().solid & region
+    assert a.volume == approx(8534.8, abs=1.0)
+    assert _vol(a - b) <= 1.0 and _vol(b - a) <= 1.0
 
 
 # --- the blades' mount (R10) ---
@@ -95,7 +155,11 @@ def test_jaw_a_backs_its_sector():
 @needs_finray
 def test_blade_mount_is_measured():
     got = finray_fit.blade_mount("finray_moving_jaw")
-    assert got["slots"] == finray_fit.slots("finray_moving_jaw")
+    # the 3MF's, measured: two 11 mm slots, their roof at mesh y -22.0, and the bores at x -+6, y -25.5
+    assert np.allclose(got["slots"], ((-14.0, -3.0), (3.0, 14.0)), atol=1e-6)
+    assert got["roof"] == approx(-22.0, abs=1e-6)
+    assert np.allclose([at for at, _, _ in got["bores"]], [(-6.0, -25.5), (6.0, -25.5)] * 3, atol=1e-6)
+    assert np.allclose([r for _, r, _ in got["bores"]], [1.2645] * 2 + [1.7] * 4, atol=1e-6)
     want = P.FINRAY_BLADE_MOUNT
     assert set(got) == set(want) == {"slots", "roof", "bores"}
     msg = f"P.FINRAY_BLADE_MOUNT is {want}; measured {got}"
@@ -104,6 +168,18 @@ def test_blade_mount_is_measured():
     assert len(got["bores"]) == len(want["bores"]) == 6, msg
     for (g_at, g_r, g_span), (w_at, w_r, w_span) in zip(got["bores"], want["bores"]):
         assert np.allclose([*g_at, g_r, *g_span], [*w_at, w_r, *w_span], atol=0.01), msg
+
+
+@needs_finray
+def test_slot_roof_names_what_it_cannot_find(monkeypatch):
+    """slot_roof wants one level of roof faces in every slot: a slot with no roof faces (along mesh z 100..110, past
+    the jaw), or one whose faces lie on two levels (z -30..30 takes in the ears' and the rib's ends as well as the
+    roof), is a ValueError naming the levels it found."""
+    roof = finray_fit.slot_roof.__wrapped__                          # past the cache
+    for fake in (((100.0, 110.0), (3.0, 14.0)), ((-30.0, 30.0),)):
+        monkeypatch.setattr(finray_fit, "slots", lambda jaw, fake=fake: fake)
+        with pytest.raises(ValueError, match="finray_moving_jaw: its slots' roofs: want one level in each slot"):
+            roof("finray_moving_jaw")
 
 
 @needs_steps
@@ -136,13 +212,14 @@ def _near(solid, other, margin: float = 1.0):
 
 @needs_all
 @needs_finray
-def test_blades_sit_in_the_jaw():
+@pytest.mark.parametrize("name", twin_jaw.JAWS)
+def test_blades_sit_in_the_jaw(name):
     """Each blade at TWIN_PLATE_POSES stands in its 11 mm slot: it meets nothing of the jaw, stands within 0.51 of it
-    (the slot's walls are 0.5 off its faces) and its two bolt holes run along two of the mount's bore lines."""
-    jaw = gripper_jaw_a.build().solid
+    (the slot's walls are 0.5 off its faces) and its two bolt holes run along two of the mount's bore lines (at x -+6:
+    jaw B's, mirrored, are the same)."""
+    jaw = PARTS[name].build().solid
     lines = [at for at, _, _ in P.FINRAY_BLADE_MOUNT["bores"]]
-    assert P.TWIN_PLATE_POSES[A] == P.FINRAY_PLATE_POSES["finray_moving_jaw"]
-    for pos, quat in P.TWIN_PLATE_POSES[A]:
+    for pos, quat in P.TWIN_PLATE_POSES[name]:
         blade = _placed_blade(pos, quat)
         near = _near(jaw, blade)
         assert _vol(blade & near) <= 1e-3, pos
@@ -161,6 +238,12 @@ def test_blades_sit_in_the_jaw():
 
 # --- the servo (R14, S19, S22, S23) ---
 
+def _travel(step: int) -> list[float]:
+    """TWIN_TRAVEL_DEG's ends and every step-th whole degree between, deg."""
+    lo, hi = P.TWIN_TRAVEL_DEG
+    return sorted({lo, hi, *map(float, range(math.ceil(lo), math.floor(hi) + 1, step))})
+
+
 @needs_steps
 def test_jaw_a_band_clears_the_servo():
     """S23: the jaw in the band, less the stock pivot (HORN_SEAT_MM about the hinge), revolved a full turn about the
@@ -175,7 +258,7 @@ def test_jaw_a_band_clears_the_servo():
 def test_jaw_a_keeps_out_of_the_peg_relief():
     """S19: nothing of jaw A but the stock pivot enters the peg relief's ring: r under TWIN_RELIEF_R about the hinge,
     from the band's servo face (TWIN_GEAR_Y -18.1: mesh z 18.0) to TWIN_RELIEF_Y (-19.8: mesh z 19.7)."""
-    ring = _about_z(P.TWIN_RELIEF_R, 18.0, 19.7) - _about_z(finray_fit.HORN_SEAT_MM, 17.0, 20.7)
+    ring = twin_jaw.about_z(P.TWIN_RELIEF_R, 18.0, 19.7) - twin_jaw.about_z(finray_fit.HORN_SEAT_MM, 17.0, 20.7)
     assert (twin_jaw.mesh_z(P.TWIN_GEAR_Y), twin_jaw.mesh_z(P.TWIN_RELIEF_Y)) == approx((18.0, 19.7), abs=1e-6)
     assert _vol(gripper_jaw_a.build().solid & ring) <= 1e-3
 
@@ -185,9 +268,38 @@ def test_jaw_a_clears_the_servo_outside_its_pivot():
     """Outside the stock pivot (HORN_SEAT_MM about the hinge) jaw A stays SERVO_CLEAR off the gripper servo across
     TWIN_TRAVEL_DEG: at both ends and every 10 deg between (twin_jaw.servo_keepout carves the hub; the carrier
     clears on its own, S24)."""
-    outside = gripper_jaw_a.build().solid - _about_z(finray_fit.HORN_SEAT_MM, -30.0, 30.0)
+    outside = gripper_jaw_a.build().solid - twin_jaw.about_z(finray_fit.HORN_SEAT_MM, -30.0, 30.0)
     servo = twin_jaw.stock_solid(twin_jaw.SERVO)
-    lo, hi = P.TWIN_TRAVEL_DEG
     gaps = {d: outside.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[A])).distance_to(servo)
-            for d in sorted({lo, hi, *map(float, range(math.ceil(lo), math.floor(hi) + 1, 10))})}
+            for d in _travel(10)}
+    assert min(gaps.values()) >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, gaps
+
+
+@needs_steps
+def test_jaw_b_band_clears_the_servo():
+    """S23 for jaw B, with no hub exemption: its part in the gear band stays SERVO_CLEAR off the placed servo over the
+    travel, at every whole degree and both ends.
+
+    G3's one-distance check, the band revolved a full turn (twin_jaw.band_envelope), fails for jaw B (0.0) where every
+    angle of the travel passes (0.5): revolved, the carrier's slab in the band (its +z ear's top, mesh z 18..21, out
+    to r 32 from the pin) sweeps through the six pegs on the servo's -y face, 26.5 mm and more from the pin, which the
+    carrier never comes near over the travel. So, as ruling S23 allows, every whole degree. The band lies at gripper y
+    -24.1..-18.1 at any angle, so of the servo only its part within 1 of that (y up to -17.1: its -y face and pegs)
+    can come within 1 of it; the distance is taken to that part."""
+    lo, hi = twin_jaw.band_mesh_z()
+    band = gripper_jaw_b.build().solid & twin_jaw.about_z(FAR, lo, hi)
+    near = (twin_jaw.stock_solid(twin_jaw.SERVO)
+            & twin_jaw.box(-FAR, FAR, -FAR, twin_jaw.band_y()[1] + 1.0, -FAR, FAR))
+    gaps = {d: band.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[B])).distance_to(near) for d in _travel(1)}
+    assert min(gaps.values()) >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, {d: g for d, g in gaps.items() if g < 0.6}
+
+
+@needs_steps
+def test_jaw_b_clears_the_servo():
+    """The whole of jaw B stays SERVO_CLEAR off the gripper servo across TWIN_TRAVEL_DEG, at both ends and every 10
+    deg between, as jaw A outside its pivot (test_jaw_a_clears_the_servo_outside_its_pivot): its pin is outside the
+    servo, and its carrier, jaw A's mirrored, needs no keep-out (servo_keepout is jaw A's alone)."""
+    servo = twin_jaw.stock_solid(twin_jaw.SERVO)
+    solid = gripper_jaw_b.build().solid
+    gaps = {d: solid.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[B])).distance_to(servo) for d in _travel(10)}
     assert min(gaps.values()) >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, gaps

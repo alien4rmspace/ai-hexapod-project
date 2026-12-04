@@ -1,5 +1,5 @@
-"""The twin-jaw gripper (the 2026-12-03 twin-jaw design): its gears' size, jaw B's pin, and the hold and teeth checks
-(spec G1, G2, G6)."""
+"""The twin-jaw gripper (the 2026-12-03 twin-jaw design): its gears' size, jaw B's pin, the jaws' mirror, and the hold
+and teeth checks (spec G1, G2, G4, G6)."""
 import math
 
 import numpy as np
@@ -185,6 +185,65 @@ def test_band():
     assert twin_jaw.band_mesh_z() == approx((18.0, 24.0), abs=1e-6)
 
 
+def _rot(quat) -> np.ndarray:
+    """A quaternion (w, x, y, z) as a 3x3 rotation (normalised first)."""
+    w, x, y, z = np.asarray(quat, dtype=float) / np.linalg.norm(quat)
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def test_mirror_plate_pose():
+    """A blade's pose on jaw A as jaw B's (spec G1, G4): its position with the mesh x negated (MIRROR), its rotation
+    MIRROR R F, F = diag(1, -1, 1) the blade's flip through its own thickness, so the rotation stays proper.
+
+    The Fin-Ray moving jaw's first plate: R is a quarter turn about x, [[1, 0, 0], [0, 0, -1], [0, 1, 0]], so MIRROR R F
+    is [[-1, 0, 0], [0, 0, -1], [0, -1, 0]] (determinant +1): a half turn about (0, 1, -1) / sqrt 2, the quaternion
+    (0, 0, 0.70710678, -0.70710678) with its first non-zero part positive (ruling S14)."""
+    assert twin_jaw.MIRROR == approx(np.diag([-1.0, 1.0, 1.0]))
+    pos, quat = twin_jaw.mirror_plate_pose((-4.15, -55.99, -8.5), (0.70710678, 0.70710678, 0.0, 0.0))
+    assert pos == approx((4.15, -55.99, -8.5), abs=1e-8)
+    assert quat == approx((0.0, 0.0, 0.70710678, -0.70710678), abs=1e-8)
+    assert np.linalg.det(_rot(quat)) == approx(1.0, abs=1e-8)
+    assert _rot(quat) == approx(np.array([[-1, 0, 0], [0, 0, -1], [0, -1, 0]]), abs=1e-8)
+    # any pose: the rotation is MIRROR R F, and the quaternion's first non-zero part is positive
+    q = np.array([0.3, -0.5, 0.7, 0.4]) / np.linalg.norm([0.3, -0.5, 0.7, 0.4])
+    pos, quat = twin_jaw.mirror_plate_pose((1.0, -2.0, 3.0), tuple(q))
+    assert pos == approx((-1.0, -2.0, 3.0), abs=1e-12)
+    assert _rot(quat) == approx(np.diag([-1.0, 1.0, 1.0]) @ _rot(q) @ np.diag([1.0, -1.0, 1.0]), abs=1e-12)
+    assert next(c for c in quat if abs(c) > 1e-12) > 0
+
+
+def test_mirror_solid_negates_mesh_x():
+    from build123d import Box
+    got = twin_jaw.mirror_solid(Box(2, 4, 6).moved(Location((2.0, 1.0, 3.0))))     # x 1..3, y -1..3, z 0..6
+    assert got.is_valid and got.volume == approx(48.0, abs=1e-9)
+    box = got.bounding_box()
+    assert (box.min.X, box.max.X, box.min.Y, box.max.Y, box.min.Z, box.max.Z) == approx((-3, -1, -1, 3, 0, 6), abs=1e-9)
+
+
+def test_twin_plate_poses_are_measured():
+    """Jaw B's blades sit at jaw A's mirrored (mirror_plate_pose; jaw A's are the Fin-Ray moving jaw's, R10)."""
+    want = P.TWIN_PLATE_POSES["gripper_jaw_b"]
+    got = tuple(twin_jaw.mirror_plate_pose(*p) for p in P.TWIN_PLATE_POSES["gripper_jaw_a"])
+    msg = f"P.TWIN_PLATE_POSES['gripper_jaw_b'] is {want}; measured {got}"
+    assert len(want) == len(got) == 2, msg
+    for (g_pos, g_quat), (w_pos, w_quat) in zip(got, want):
+        assert np.allclose([*g_pos, *g_quat], [*w_pos, *w_quat], atol=1e-8), msg
+
+
+@needs_blade
+def test_blade_is_symmetric_through_its_thickness():
+    """mirror_plate_pose flips each blade through its thickness (F: its local y = 0), so the blade must be the same
+    flipped: every vertex of its STL, reflected through y = 0, lies on one of its vertices (4.8e-7 mm at worst,
+    measured)."""
+    from scipy.spatial import cKDTree
+    v = np.array([(p.X, p.Y, p.Z) for p in arm.mesh_solid(twin_jaw.BLADE).vertices()])
+    assert np.ptp(v[:, 1]) > 1.0                                  # a blade's thickness, not a flat face
+    gap, _ = cKDTree(v).query(v * np.array([1.0, -1.0, 1.0]))
+    assert gap.max() <= 1e-3, gap.max()
+
+
 def test_gear_radii():
     assert (P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_PITCH_R, P.TWIN_PRESSURE_DEG, P.TWIN_GEAR_THIN) == (2.0, 21, 20.7, 20.0,
                                                                                                     0.15)
@@ -202,6 +261,7 @@ def test_gear_radii():
     assert g["rb"] == approx(19.733545, abs=1e-6)
     assert g["x"] == approx(-0.141467, abs=1e-6)
     assert g["rf"] == approx(18.217066, abs=1e-6)
+    assert twin_jaw.sector_inner_r() == approx(14.217066, abs=1e-6)     # the sector's inner edge: rf - 2 m, 2 m = 4
     assert g["ra"] == approx(22.682934, abs=1e-6)
     assert g["s"] == approx(2.785633, abs=1e-6)
     assert g["ra"] <= 2 * P.TWIN_PITCH_R - g["rf"] - 0.25 * P.TWIN_MODULE + 1e-9
@@ -257,7 +317,7 @@ def test_sector_profile_is_the_toothed_rim():
         pts = twin_jaw.sector_profile(jaw)
         assert pts.ndim == 2 and pts.shape[1] == 2
         rho = np.hypot(pts[:, 0], pts[:, 1])
-        assert rho.min() == approx(g["rf"] - 2 * P.TWIN_MODULE, abs=1e-9)
+        assert rho.min() == approx(twin_jaw.sector_inner_r(), abs=1e-9)
         assert rho.max() == approx(g["ra"], abs=1e-9)
         bearings = np.degrees(np.arctan2(pts[:, 1], pts[:, 0]))
         lo, hi = twin_jaw.sector_bearings_deg(jaw)
@@ -309,7 +369,7 @@ def test_peg_relief_is_measured():
 def test_peg_relief_sits_in_the_web():
     """The relief stays in jaw A's web, under the teeth's root, and inside the band (S19)."""
     g = twin_jaw.gear_radii()
-    assert g["rf"] - 2 * P.TWIN_MODULE < P.TWIN_RELIEF_R < g["rf"]
+    assert twin_jaw.sector_inner_r() < P.TWIN_RELIEF_R < g["rf"]
     assert twin_jaw.band_y()[0] < P.TWIN_RELIEF_Y < P.TWIN_GEAR_Y
 
 
@@ -317,7 +377,7 @@ def test_peg_relief_cuts_jaw_a_only():
     """A point in the relief (in jaw A's web, under its servo-side face) is outside jaw A's sector; its mirror is
     inside jaw B's (a plain extrusion, R5). Deeper in the web than the relief, jaw A is solid again."""
     a, b = (twin_jaw.sector_solid(jaw) for jaw in twin_jaw.JAWS)
-    rho = (twin_jaw.gear_radii()["rf"] - 2 * P.TWIN_MODULE + P.TWIN_RELIEF_R) / 2      # mid-web, under the relief
+    rho = (twin_jaw.sector_inner_r() + P.TWIN_RELIEF_R) / 2      # mid-web, under the relief
     z_face, z_far = twin_jaw.band_mesh_z()
     z_relief = twin_jaw.mesh_z(P.TWIN_RELIEF_Y)
     assert z_face < z_relief < z_far
@@ -399,10 +459,6 @@ def test_mount_cuts_are_the_blade_mount():
     assert twin_jaw.mount_cuts().bounding_box().max.Y <= -22.0 + 1e-6
 
 
-def _about(r: float, z0: float, z1: float):
-    return twin_jaw._about_z(r, z0, z1)
-
-
 def test_band_envelope_holds_every_angle():
     """A solid's part in the band (mesh z 18 to 24), outside pivot_r, revolved a full turn: a ring per stretch of z
     the solid's flat faces bound, from its least distance to the hinge there out past its farthest. Here a block at
@@ -411,7 +467,7 @@ def test_band_envelope_holds_every_angle():
     solid = (Box(5, 6, 5).moved(Location((17.5, 0.0, 18.5))) + Box(4, 6, 4.3).moved(Location((-22.0, 0.0, 21.85))))
     env = twin_jaw.band_envelope(solid)
     for deg in (0.0, 37.0, 180.0, 271.0):
-        inside = solid.moved(Location((0, 0, 0), (0, 0, deg))) & _about(40.0, 18.0, 24.0)
+        inside = solid.moved(Location((0, 0, 0), (0, 0, deg))) & twin_jaw.about_z(40.0, 18.0, 24.0)
         assert (inside - env).volume <= 1e-6, deg
     box = env.bounding_box()
     assert (box.min.Z, box.max.Z) == approx((18.0, 24.0), abs=1e-6)
@@ -421,6 +477,46 @@ def test_band_envelope_holds_every_angle():
             assert env.is_inside(Vector(r * math.cos(a), r * math.sin(a), z)) == inside, (r, z, a)
     pivot = twin_jaw.band_envelope(solid, 17.0)                    # the first block from r 17 out
     assert not pivot.is_inside(Vector(16.9, 0, 18.5)) and pivot.is_inside(Vector(17.1, 0, 18.5))
+
+
+def test_band_envelope_names_an_empty_band():
+    """Nothing of the solid in the band (a block at z 8..12, under it), or nothing outside pivot_r there: ValueError."""
+    from build123d import Box
+    below = Box(4, 4, 4).moved(Location((15.0, 0.0, 10.0)))
+    with pytest.raises(ValueError, match="nothing of the solid is in the gear band"):
+        twin_jaw.band_envelope(below)
+    near = Box(4, 4, 4).moved(Location((5.0, 0.0, 21.0)))         # in the band, but within r 7.3 of the hinge
+    assert twin_jaw.band_envelope(near).volume > 0
+    with pytest.raises(ValueError, match="nothing of the solid is in the gear band outside r 8"):
+        twin_jaw.band_envelope(near, 8.0)
+
+
+def test_swept_reach_turns_with_the_jaw():
+    """servo_keepout's sweep (swept_reach) on a known outline: the square of corners (+-1, +-1) about the hinge, the
+    jaw turning over gripper angles 0..30 deg. A ray of the jaw at bearing b meets the square's bearings b .. b + 30
+    when the jaw turns +1 per gripper degree (jaw A, JAW_SIGN), b - 30 .. b when -1 (jaw B); the most the square
+    reaches over that span is at one of its ends or at a corner inside it (45, 135, 225, 315 deg: sqrt 2). Along
+    bearing t the square reaches 1 / max(|cos t|, |sin t|)."""
+    ring = np.array([(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)])      # counter-clockwise
+    bearings = np.radians([20.0, 50.0, 300.0, 170.0, 340.0])
+    travel = (0.0, math.radians(30.0))
+    # +1: 20..50 holds the corner at 45: sqrt 2 = 1.414214; 50..80, its end at 50: 1 / sin 50 = 1.305407;
+    #     300..330 holds 315: 1.414214; 170..200, its end at 200: 1 / cos 20 = 1.064178; 340..370, its end at 340:
+    #     1 / cos 20 = 1.064178
+    assert twin_jaw.swept_reach(ring, bearings, travel, 1) == approx(
+        [1.414214, 1.305407, 1.414214, 1.064178, 1.064178], abs=1e-6)
+    # -1: -10..20, its end at 20: 1.064178; 20..50 holds 45: 1.414214; 270..300, its end at 300: 1 / sin 60 =
+    #     1.154701; 140..170, its end at 140: 1 / cos 40 = 1.305407; 310..340 holds 315: 1.414214
+    assert twin_jaw.swept_reach(ring, bearings, travel, -1) == approx(
+        [1.064178, 1.414214, 1.154701, 1.305407, 1.414214], abs=1e-6)
+
+
+@needs_steps
+def test_servo_keepout_is_the_shaft_jaws():
+    """servo_keepout is for a jaw whose hinge the servo's outline surrounds: jaw A's, on its shaft. Jaw B's pin is
+    outside the servo, so it has none (its carrier clears the servo on its own: test_jaw_b_clears_the_servo)."""
+    with pytest.raises(ValueError, match="does not surround gripper_jaw_b's hinge"):
+        twin_jaw.servo_keepout("gripper_jaw_b")
 
 
 # --- the hold (spec G6, R7) ---

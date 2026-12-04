@@ -24,18 +24,20 @@ The jaws and the gear sectors (spec G1, G2):
   the stock moving jaw's mesh pose in its link. The jaws close no further than where jaw A's blades reach the mirror
   plane, where jaw B's meet them (`closing_bound_deg`, S24): P.TWIN_TRAVEL_DEG starts there.
 - The sectors (`sector_profile`, `sector_solid`): involute teeth (`gear_radii`, `tooth_half_angle`) on the toothed
-  rim of each jaw, over the bearings that cover the travel and two teeth more at each end (`sector_bearings_deg`,
-  R4), in the gear band (`band_y`, `band_mesh_z`). Jaw B's teeth are jaw A's mirrored and turned half a pitch, so a
-  space faces each of jaw A's teeth (R5). `teeth_overlap_mm2` and `teeth_gap_mm` check the pair mesh. Jaw A's web
-  turns over six pegs on the servo's -y face, so it has a relief on that side (`peg_relief`, P.TWIN_RELIEF_R and
-  P.TWIN_RELIEF_Y, ruling S19). `sector_envelope`, a sector revolved a full turn, is what the servo is cleared
-  against (S20).
+  rim of each jaw (out from `sector_inner_r`), over the bearings that cover the travel and two teeth more at each end
+  (`sector_bearings_deg`, R4), in the gear band (`band_y`, `band_mesh_z`). Jaw B's teeth are jaw A's mirrored and
+  turned half a pitch, so a space faces each of jaw A's teeth (R5). `teeth_overlap_mm2` and `teeth_gap_mm` check the
+  pair mesh. Jaw A's web turns over six pegs on the servo's -y face, so it has a relief on that side (`peg_relief`,
+  P.TWIN_RELIEF_R and P.TWIN_RELIEF_Y, ruling S19; `relieved`). `sector_envelope`, a sector revolved a full turn, is
+  what the servo is cleared against (S20).
 
-The jaws' makings (spec G4, R10, R14, S23), which cad.parts.gripper_jaw_a puts together: the stock moving jaw's
-pivot (`stock_hub`), the block that holds the Fin-Ray blades (`carrier_extent`) and its slots and bores
-(`mount_cuts`, P.FINRAY_BLADE_MOUNT), the room the servo sweeps through below the band over the travel
-(`servo_keepout`), and a solid's part in the band revolved a full turn (`band_envelope`), which the servo is cleared
-against (S23).
+The jaws' makings (spec G4, R10, R14, S22, S23), which cad.parts.gripper_jaw_a and cad.parts.gripper_jaw_b put
+together: the stock moving jaw's pivot (`stock_hub`), the block that holds the Fin-Ray blades (`carrier_extent`) and
+its slots and bores (`mount_cuts`, P.FINRAY_BLADE_MOUNT), the web in the band that backs each sector and joins it to
+the carrier (`band_web`), the room the servo sweeps through below the band over the travel (`servo_keepout`, jaw A's
+alone: `swept_reach`), and a solid's part in the band revolved a full turn (`band_envelope`), which the servo is
+cleared against (S23). Jaw B is jaw A mirrored (`mirror_solid`, MIRROR) but at its hub and in its band, and it holds
+its blades at jaw A's poses mirrored (`mirror_plate_pose`: P.TWIN_PLATE_POSES); `box` and `about_z` serve both parts.
 
 The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; jaw B's share when both jaws bear,
 `jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
@@ -87,6 +89,8 @@ MOVING_MESH = "moving_jaw_so101_v1"        # the stock moving jaw's mesh (and ST
 JAWS = ("gripper_jaw_a", "gripper_jaw_b")  # the jaw parts: A on the servo's shaft, B on the pin
 JAW_LINK = {"gripper_jaw_a": MOVING, "gripper_jaw_b": so101.JAW_B}  # the link each jaw part rides on
 JAW_SIGN = {"gripper_jaw_a": 1, "gripper_jaw_b": -1}  # each jaw's turn per gripper angle (jaw B's mimic multiplier, R6)
+MIRROR = np.diag([-1.0, 1.0, 1.0])         # the mirror in the jaws' mesh frames, x negated: a point of jaw A's frame,
+MIRROR.setflags(write=False)               # so mirrored, is its mirror image's in jaw B's (spec G1; jaw_frames)
 ARC_STEP_DEG = 1.0                         # sector_profile samples its arcs at least this often
 FLANK_POINTS = 12                          # sector_profile's points on each involute flank, base (or root) to tip
 CLEAR_TOL = 1e-6                           # mm: a clearance this far under its least still passes (the STEP's noise)
@@ -252,14 +256,14 @@ def gear_inner_y() -> float:
     spans the radii R - 1.25 m to R + m, m the largest of P.TWIN_MODULES (any module's dedendum and addendum), all the
     way round."""
     servo = stock_solid(SERVO)
-    box = servo.bounding_box()
+    bb = servo.bounding_box()
     m = max(P.TWIN_MODULES)
     lo, hi = P.TWIN_PITCH_R - 1.25 * m, P.TWIN_PITCH_R + m
     x, z = hinge_a()
     least = math.inf
     for hx in (x, x - 2 * P.TWIN_PITCH_R):
-        ring = (_along_y(hi, hx, z, box.min.Y - 1, box.max.Y + 1)
-                - _along_y(lo, hx, z, box.min.Y - 1, box.max.Y + 1))
+        ring = (_along_y(hi, hx, z, bb.min.Y - 1, bb.max.Y + 1)
+                - _along_y(lo, hx, z, bb.min.Y - 1, bb.max.Y + 1))
         cut = servo & ring
         if cut.volume > 0:
             least = min(least, cut.bounding_box().min.Y)
@@ -396,6 +400,27 @@ def closing_bound_deg() -> float:
     return (lo + hi) / 2
 
 
+# --- jaw B, jaw A's mirror image (spec G1, G4, R5) ---
+
+def mirror_plate_pose(pos, quat) -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
+    """A blade plate's pose on jaw A ((x, y, z) mm, (w, x, y, z), in its mesh frame) as its mirror image's on jaw B, in
+    jaw B's: the position MIRROR pos, and the rotation MIRROR R F, R the plate's and F = diag(1, -1, 1) the blade's own
+    mirror through its thickness (its local y), which leaves the blade as it is and the rotation proper. MIRROR =
+    -Rx(pi) and F = -Ry(pi), so MIRROR R F = Rx(pi) R Ry(pi): the quaternion (0, 1, 0, 0) q (0, 0, 1, 0) = (z, -y, -x,
+    w) of q = (w, x, y, z), signed as cad.finray_fit's poses are, its first non-zero part positive (ruling S14)."""
+    w, x, y, z = (float(c) for c in quat)
+    q = (z, -y, -x, w)
+    sign = 1.0 if next(c for c in q if abs(c) > 1e-12) > 0 else -1.0
+    return (tuple(float(v) for v in MIRROR @ np.asarray(pos, dtype=float)),
+            tuple(sign * c + 0.0 for c in q))                     # + 0.0: no -0.0
+
+
+def mirror_solid(shape):
+    """shape mirrored in the jaws' mesh frames (MIRROR: its x negated), a new shape: a part of jaw A's as jaw B's."""
+    from build123d import Plane
+    return shape.mirror(Plane.YZ)
+
+
 # --- the gear sectors (spec G2, R4, R5) ---
 
 def band_y() -> tuple[float, float]:
@@ -452,6 +477,12 @@ def gear_radii() -> dict[str, float]:
             "ra": min(r + m * (1 + x), 2 * big_r - rf - 0.25 * m), "x": x, "s": tooth_thickness_mm(m, n, big_r)}
 
 
+def sector_inner_r() -> float:
+    """mm: the sectors' inner edge about each hinge, two modules inside the teeth's root: rf - 2 P.TWIN_MODULE
+    (gear_radii). The toothed rim runs out from it (sector_profile); the jaws' band webs back it (band_web, S22)."""
+    return gear_radii()["rf"] - 2 * P.TWIN_MODULE
+
+
 def tooth_half_angle(rho: float) -> float:
     """rad: half the angle a tooth spans about its gear's centre at radius rho (mm), s / (2 r) + inv a - inv(acos(rb /
     rho)) on the involute (gear_radii). Below the base circle the flank runs radially: the value at rb."""
@@ -486,7 +517,7 @@ def _profile(jaw: str) -> np.ndarray:
     """sector_profile's polygon (read-only)."""
     g = gear_radii()
     rf, rb, ra = g["rf"], g["rb"], g["ra"]
-    inner = rf - 2 * P.TWIN_MODULE
+    inner = sector_inner_r()
     b0, b1 = (math.radians(b) for b in sector_bearings_deg(jaw))
     out: list[tuple[float, float]] = []
 
@@ -524,29 +555,29 @@ def _profile(jaw: str) -> np.ndarray:
 
 def sector_profile(jaw: str) -> np.ndarray:
     """The jaw's gear sector as a closed polygon, (n, 2) mm in its mesh x-y plane (the last point joins the first):
-    the toothed rim from rf - 2 m out to the tips (gear_radii), over sector_bearings_deg(jaw), by increasing bearing.
-    It starts at rf - 2 m on the first bearing and runs out to the root; then, per tooth (_tooth_centres), the root
-    arc to it, the leading flank at bearing centre - tooth_half_angle(rho) for FLANK_POINTS radii rho from the base
-    circle (or the root, if it is outside it) to the tip, the tip arc and the trailing flank back down, at centre +
-    tooth_half_angle(rho); then the root arc to the last bearing, down to rf - 2 m, and the inner arc back. Arcs are
-    sampled every ARC_STEP_DEG at most."""
+    the toothed rim from its inner edge (sector_inner_r, rf - 2 m) out to the tips (gear_radii), over
+    sector_bearings_deg(jaw), by increasing bearing. It starts at rf - 2 m on the first bearing and runs out to the
+    root; then, per tooth (_tooth_centres), the root arc to it, the leading flank at bearing centre -
+    tooth_half_angle(rho) for FLANK_POINTS radii rho from the base circle (or the root, if it is outside it) to the
+    tip, the tip arc and the trailing flank back down, at centre + tooth_half_angle(rho); then the root arc to the last
+    bearing, down to rf - 2 m, and the inner arc back. Arcs are sampled every ARC_STEP_DEG at most."""
     return _profile(jaw).copy()
 
 
-def _about_z(radius: float, z0: float, z1: float):
+def about_z(radius: float, z0: float, z1: float):
     """A solid cylinder of `radius` about a jaw's hinge (its mesh frame's z axis), from z0 to z1, mm."""
     from build123d import Align, Cylinder, Location
     return Cylinder(radius, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
 
 
-def _relieved(jaw: str, solid):
+def relieved(jaw: str, solid):
     """solid, less jaw A's peg relief (S19): the full ring under P.TWIN_RELIEF_R about its hinge, from the band's
     servo face (P.TWIN_GEAR_Y) down to P.TWIN_RELIEF_Y (mesh_z). Jaw B's is solid as it is (R5 lets the webs
     differ)."""
     if _jaw(jaw) != JAWS[0]:
         return solid
     z_face, z_floor = mesh_z(P.TWIN_GEAR_Y), mesh_z(P.TWIN_RELIEF_Y)
-    return solid - _about_z(P.TWIN_RELIEF_R, z_face - 1, z_floor)      # from past the face: no coplanar cut
+    return solid - about_z(P.TWIN_RELIEF_R, z_face - 1, z_floor)      # from past the face: no coplanar cut
 
 
 @functools.cache
@@ -555,12 +586,12 @@ def _sector_solid(jaw: str):
     from build123d import Location, Polyline, extrude, make_face
     z0, z1 = band_mesh_z()
     face = make_face(Polyline(*map(tuple, _profile(jaw)), close=True))
-    return _relieved(jaw, extrude(face, amount=z1 - z0).solid().moved(Location((0, 0, z0)))).solid()
+    return relieved(jaw, extrude(face, amount=z1 - z0).solid().moved(Location((0, 0, z0)))).solid()
 
 
 def sector_solid(jaw: str):
     """The jaw's gear sector, a build123d Solid in its mesh frame (mm): sector_profile extruded over band_mesh_z(),
-    with jaw A's peg relief cut from its web (_relieved). A copy of the cached solid: moving it in place leaves the
+    with jaw A's peg relief cut from its web (relieved). A copy of the cached solid: moving it in place leaves the
     cache be."""
     return copy.copy(_sector_solid(jaw))
 
@@ -573,15 +604,15 @@ def _sector_envelope(jaw: str):
     t = np.clip(-np.einsum("ij,ij->i", p, q) / np.einsum("ij,ij->i", q, q), 0.0, 1.0)
     least = float(np.hypot(*(p + t[:, None] * q).T).min())
     z0, z1 = band_mesh_z()
-    ring = _about_z(float(np.hypot(*p.T).max()), z0, z1) - _about_z(least, z0 - 1, z1 + 1)
-    return _relieved(jaw, ring).solid()
+    ring = about_z(float(np.hypot(*p.T).max()), z0, z1) - about_z(least, z0 - 1, z1 + 1)
+    return relieved(jaw, ring).solid()
 
 
 def sector_envelope(jaw: str):
     """The jaw's gear sector revolved a full turn about its hinge, a build123d Solid in its mesh frame (mm): every
     place it reaches at any angle (S20). The ring from the profile's least distance to the hinge (its inner arc's
     chords, just inside rf - 2 m) to its most (a vertex: the tips), over band_mesh_z(), with jaw A's peg relief cut
-    from it (_relieved). A copy of the cached solid, as sector_solid's."""
+    from it (relieved). A copy of the cached solid, as sector_solid's."""
     return copy.copy(_sector_envelope(jaw))
 
 
@@ -618,9 +649,12 @@ KEEPOUT_SIDES = 64         # servo_keepout grows the servo's outline by a polygo
 KEEPOUT_TESS = (0.01, 0.1)  # servo_keepout's tessellation of the servo: linear (mm, its chords' sag) and angular (rad)
 KEEPOUT_FINE_DEG = 0.1     # servo_keepout finds the outline's reach this often over the bearings
 KEEPOUT_STEP_DEG = 0.5     # and puts a corner of its polygon this often
+WEB_OVERLAP = 0.3          # mm: a band web (band_web) runs this far past the sector's inner edge, under its inner arc's
+                           # chords, so the two fuse
+WEB_ARC_POINTS = 200       # band_web's arcs, as polylines of this many points
 
 
-def _box(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float):
+def box(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float):
     """A box from (x0, y0, z0) to (x1, y1, z1), mm."""
     from build123d import Box, Location
     return Box(x1 - x0, y1 - y0, z1 - z0).moved(Location(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)))
@@ -636,8 +670,8 @@ def _stock_hub():
     """stock_hub's solid (the cache's own: never handed out)."""
     from cad import arm, finray_fit
     stock = arm.step_solid(MOVING_MESH)
-    box = stock.bounding_box()
-    return stock & _about_z(finray_fit.HORN_SEAT_MM, box.min.Z - 1, box.max.Z + 1)
+    bb = stock.bounding_box()
+    return stock & about_z(finray_fit.HORN_SEAT_MM, bb.min.Z - 1, bb.max.Z + 1)
 
 
 def stock_hub():
@@ -663,8 +697,8 @@ def _mount_cuts():
     from build123d import Location
     half, least, _, _ = carrier_extent()
     m, o = P.FINRAY_BLADE_MOUNT, MOUNT_OVER
-    slots = [_box(-half - o, half + o, least - o, m["roof"], lo, hi) for lo, hi in m["slots"]]
-    bores = [_about_z(r, z0 - o, z1 + o).moved(Location((x, y, 0))) for (x, y), r, (z0, z1) in m["bores"]]
+    slots = [box(-half - o, half + o, least - o, m["roof"], lo, hi) for lo, hi in m["slots"]]
+    bores = [about_z(r, z0 - o, z1 + o).moved(Location((x, y, 0))) for (x, y), r, (z0, z1) in m["bores"]]
     return _union(slots + bores)
 
 
@@ -674,6 +708,24 @@ def mount_cuts():
     (the plate stands in it 0.5 clear of each wall, at P.TWIN_PLATE_POSES), and its six bores along z, each MOUNT_OVER
     past its faces. A copy of the cached solid, as sector_solid's."""
     return copy.copy(_mount_cuts())
+
+
+def band_web(jaw: str, r_in: float):
+    """The jaw's web in the gear band, in its mesh frame (spec G4, S22): the annulus from r_in about the hinge out to
+    the sector's inner edge (sector_inner_r) and WEB_OVERLAP past it, over the sector's bearings (sector_bearings_deg),
+    so nothing of the sector's inner rim stands free; and the arm that joins it to the blade carrier, the carrier's
+    width (carrier_extent) from the slots' roof (P.FINRAY_BLADE_MOUNT, where the +z ear's screw heads end) up to the
+    hinge's y. Both over band_mesh_z(). Each jaw's part takes what it needs out of its middle (its hub's holes, its
+    pin's bore)."""
+    from build123d import Location, Polyline, extrude, make_face
+    r_out = sector_inner_r() + WEB_OVERLAP
+    b = np.radians(np.linspace(*sector_bearings_deg(jaw), WEB_ARC_POINTS))
+    web = make_face(Polyline(*zip(r_out * np.cos(b), r_out * np.sin(b)),
+                             *zip(r_in * np.cos(b[::-1]), r_in * np.sin(b[::-1])), close=True))
+    half, roof = carrier_extent()[0], P.FINRAY_BLADE_MOUNT["roof"]
+    arm = make_face(Polyline((-half, roof), (half, roof), (half, 0.0), (-half, 0.0), close=True))
+    z0, z1 = band_mesh_z()
+    return extrude(web + arm, amount=z1 - z0).moved(Location((0, 0, z0)))
 
 
 def _polar_reach(ring: np.ndarray, bearings: np.ndarray) -> np.ndarray:
@@ -689,14 +741,26 @@ def _polar_reach(ring: np.ndarray, bearings: np.ndarray) -> np.ndarray:
     return np.where(hit, s, 0.0).max(axis=1)
 
 
+def swept_reach(ring: np.ndarray, bearings: np.ndarray, travel: tuple[float, float], sign: int) -> np.ndarray:
+    """mm: the most a convex polygon (ring, counter-clockwise, round the origin), fixed in the gripper frame and seen
+    from a jaw at gripper angle 0, reaches along each of the jaw's bearings (rad) as the jaw turns sign x d about the
+    origin for every d in travel (rad, (lo, hi)): a ray of the jaw at bearing b meets the polygon's bearings b + sign
+    d, so the span from b + min(sign lo, sign hi) to b + max(...). Along that span the polygon reaches
+    (_polar_reach) its most at one of the span's ends or at a corner inside it."""
+    lo, hi = sorted(sign * t for t in travel)
+    out = np.maximum(_polar_reach(ring, bearings + lo), _polar_reach(ring, bearings + hi))
+    for at, r in zip(np.arctan2(ring[:, 1], ring[:, 0]), np.hypot(ring[:, 0], ring[:, 1])):
+        out = np.where((at - bearings - lo) % (2 * math.pi) <= hi - lo, np.maximum(out, r), out)
+    return out
+
+
 @functools.cache
-def _servo_keepout():
+def _servo_keepout(jaw: str):
     """servo_keepout's solid (the cache's own: never handed out)."""
     from build123d import Location, Polyline, extrude, make_face
     from scipy.spatial import ConvexHull
 
     from cad import finray_fit
-    jaw = JAWS[0]
     servo = stock_solid(SERVO).moved(location(mesh_frames(0.0)[jaw]).inverse())
     points = np.array([(v.X, v.Y) for v in servo.tessellate(*KEEPOUT_TESS)[0]])
     grow = (P.SERVO_CLEAR + KEEPOUT_TESS[0]) / math.cos(math.pi / KEEPOUT_SIDES)    # the circle's outside polygon
@@ -705,20 +769,10 @@ def _servo_keepout():
     ring = grown[ConvexHull(grown).vertices]                    # counter-clockwise
     edge = np.roll(ring, -1, axis=0) - ring
     if not np.all(edge[:, 1] * ring[:, 0] - edge[:, 0] * ring[:, 1] > 0):     # the hinge left of every edge
-        raise ValueError("the servo's outline does not surround the jaw's hinge")
-    lo, hi = (math.radians(d) for d in P.TWIN_TRAVEL_DEG)
-    corner_at, corner_r = np.arctan2(ring[:, 1], ring[:, 0]), np.hypot(ring[:, 0], ring[:, 1])
-
-    def swept(beta: np.ndarray) -> np.ndarray:
-        # A point at bearing beta turns through bearings beta + lo to beta + hi over the travel: the outline's most
-        # reach over that span is at one of its ends or at a corner inside it.
-        out = np.maximum(_polar_reach(ring, beta + lo), _polar_reach(ring, beta + hi))
-        for at, r in zip(corner_at, corner_r):
-            out = np.where((at - beta - lo) % (2 * math.pi) <= hi - lo, np.maximum(out, r), out)
-        return out
-
+        raise ValueError(f"the servo's outline does not surround {jaw}'s hinge: it has no keep-out")
     fine = np.arange(0.0, 360.0, KEEPOUT_FINE_DEG)
-    reach = swept(np.radians(fine))
+    travel = tuple(math.radians(d) for d in P.TWIN_TRAVEL_DEG)
+    reach = swept_reach(ring, np.radians(fine), travel, JAW_SIGN[jaw])
     step = KEEPOUT_STEP_DEG
     corners = np.arange(0.0, 360.0, step)
     # each corner reaches as far as the most within one step either side, over cos(step): the chords between them
@@ -726,52 +780,57 @@ def _servo_keepout():
     most = np.array([reach[np.abs((fine - c + 180.0) % 360.0 - 180.0) <= step + 1e-9].max() for c in corners])
     r = most / math.cos(math.radians(step))
     c = np.radians(corners)
-    case = servo - _about_z(finray_fit.HORN_SEAT_MM, -100.0, 100.0)
+    case = servo - about_z(finray_fit.HORN_SEAT_MM, -100.0, 100.0)
     z0, z1 = case.bounding_box().min.Z - P.SERVO_CLEAR, band_mesh_z()[0]
     face = make_face(Polyline(*zip(r * np.cos(c), r * np.sin(c)), close=True))
     room = extrude(face, amount=z1 - z0).moved(Location((0, 0, z0)))
-    return room - _about_z(finray_fit.HORN_SEAT_MM, z0 - 1, z1 + 1)
+    return room - about_z(finray_fit.HORN_SEAT_MM, z0 - 1, z1 + 1)
 
 
-def servo_keepout():
-    """Where jaw A's stock hub may not reach below its gear band, in its mesh frame (R14): the room the gripper servo
-    sweeps through over P.TWIN_TRAVEL_DEG, seen from the jaw. cad.parts.gripper_jaw_a cuts it from the hub, whose
-    inner thickenings it takes, and not from the carrier, which clears the servo on its own over the travel (S24).
-    The servo's outline across the hinge (the convex hull of its STEP's tessellation, KEEPOUT_TESS) grown by
-    SERVO_CLEAR and the tessellation's sag, swept round the hinge over the travel and taken as a polygon outside it
-    (KEEPOUT_FINE_DEG, KEEPOUT_STEP_DEG), from SERVO_CLEAR under the servo's case (outside the pivot) up to the band's
-    servo face (band_mesh_z), less the stock pivot (HORN_SEAT_MM about the hinge), which sits on the servo's horn. A
-    copy of the cached solid, as sector_solid's."""
-    return copy.copy(_servo_keepout())
+def servo_keepout(jaw: str):
+    """Where the jaw's stock hub may not reach below its gear band, in its mesh frame (R14): the room the gripper servo
+    sweeps through over P.TWIN_TRAVEL_DEG, seen from the jaw as it turns (JAW_SIGN). cad.parts.gripper_jaw_a cuts it
+    from jaw A's hub, whose inner thickenings it takes, and not from the carrier, which clears the servo on its own
+    over the travel (S24). The servo's outline across the hinge (the convex hull of its STEP's tessellation,
+    KEEPOUT_TESS, placed in the jaw's mesh frame at gripper 0) grown by SERVO_CLEAR and the tessellation's sag, swept
+    round the hinge over the travel (swept_reach) and taken as a polygon outside it (KEEPOUT_FINE_DEG,
+    KEEPOUT_STEP_DEG), from SERVO_CLEAR under the servo's case (outside the pivot) up to the band's servo face
+    (band_mesh_z), less the stock pivot (HORN_SEAT_MM about the hinge), which sits on the servo's horn. A copy of the
+    cached solid, as sector_solid's.
+
+    It is for a jaw on the servo's shaft: ValueError unless the servo's outline surrounds the jaw's hinge. Jaw B's pin
+    is outside the servo, so it has none: its carrier, jaw A's mirrored, clears the servo on its own."""
+    return copy.copy(_servo_keepout(_jaw(jaw)))
 
 
 def band_envelope(solid, pivot_r: float = 0.0):
     """solid's part in the gear band (band_mesh_z), outside pivot_r of the hinge, revolved a full turn about the hinge
     (its mesh frame's z axis): a superset of every place it reaches at any angle (S23), in the same frame. The band is
     cut at the z of solid's flat faces across the hinge; each slab's ring runs from the slab's least distance to the
-    hinge out to its bounding box's farthest corner. ValueError if nothing of solid is in the band."""
+    hinge out to its bounding box's farthest corner. ValueError if nothing of solid is in the band outside pivot_r."""
     from build123d import Edge, GeomType
     z0, z1 = band_mesh_z()
-    box = solid.bounding_box()
-    far = math.hypot(max(abs(box.min.X), abs(box.max.X)), max(abs(box.min.Y), abs(box.max.Y))) + 1
-    part = solid & _about_z(far, z0, z1)
-    if pivot_r > 0:
-        part = part - _about_z(pivot_r, z0 - 1, z1 + 1)
+    bb = solid.bounding_box()
+    far = math.hypot(max(abs(bb.min.X), abs(bb.max.X)), max(abs(bb.min.Y), abs(bb.max.Y))) + 1
+    part = solid & about_z(far, z0, z1)                         # None, or an empty compound, if they don't meet
+    if part is not None and part.solids() and pivot_r > 0:
+        part = part - about_z(pivot_r, z0 - 1, z1 + 1)
+    if part is None or not part.solids():
+        where = f" outside r {pivot_r:g}" if pivot_r > 0 else ""
+        raise ValueError(f"nothing of the solid is in the gear band{where}")
     levels = sorted({z0, z1} | {round(f.center().Z, 9) for f in part.faces()
                                 if f.geom_type == GeomType.PLANE and abs(abs(f.normal_at().Z) - 1) < 1e-9
                                 and z0 < f.center().Z < z1})
     rings = []
     for a, b in zip(levels, levels[1:]):
-        piece = part & _about_z(far, a, b)
+        piece = part & about_z(far, a, b)
         if piece is None or piece.volume <= 0:
             continue
         least = piece.distance_to(Edge.make_line((0, 0, a - 1), (0, 0, b + 1)))
         pb = piece.bounding_box()
         most = max(math.hypot(x, y) for x in (pb.min.X, pb.max.X) for y in (pb.min.Y, pb.max.Y))
-        ring = _about_z(most, a, b)
-        rings.append(ring - _about_z(least, a - 1, b + 1) if least > 0 else ring)
-    if not rings:
-        raise ValueError("nothing of the solid is in the gear band")
+        ring = about_z(most, a, b)
+        rings.append(ring - about_z(least, a - 1, b + 1) if least > 0 else ring)
     return _union(rings)
 
 
