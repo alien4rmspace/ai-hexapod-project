@@ -375,6 +375,31 @@ COXA_TIE_Y = -12.0         # cable line of the clip points on the spine's inner 
                            # spine passage at y -17)
 COXA_TIE_Z = (20.0, 28.0)  # zip-tie slot pairs through the spine above the roof (the clip points), centre z;
                            # slot size and spread from FEMUR_TIE_SLOT (slot width along the cable)
+# The leg redesign's Task 8 (spec s7.3): windows, a rounded outline and crush ribs on the STS3250. Concept level: every
+# window is laid out from the walls round it, and those come from the STS3250 placeholders (STS3250_GEOM, every value
+# UNVERIFIED, through the pocket and pitch_stack they size), so final sizing waits for the STS3250's measurements
+# (coxa_bracket._windows has the layout)
+COXA_WINDOW_FRAME = MIN_WALL  # frame round each window (spec: >= 3 mm), from the walls and features it borders: in the
+                              # spine below the roof the floor's top, the roof's underside, the plate's inner face and
+                              # the bus lead's lay-in slot; above the roof the roof's top, the horn arm's underside, the
+                              # bed face and the coxa lead's tie slots; in the roof the back case-screw pads and the
+                              # buttress's foot, the plate's and the arm's inner faces and the roof's crush rib. Also
+                              # the width of the diagonal strut that splits each spine window into two triangles
+COXA_WINDOW_FILLET = FEMUR_WINDOW_FILLET  # the windows' inside fillets, as the femur's; past PRINT_OVERHANG_DEG
+                                          # toward print-up (coxa -y) each runs on straight to a point or a short flat
+COXA_EDGE_R = FEMUR_EDGE_R  # the long edges (along x) of the print-top face (coxa -y, the arm's outer face): the horn
+                            # arm's top and underside, the roof's top, the floor's underside, the idler arm's top. Not
+                            # the buttress's slope, which the spine's brace keeps full width to within 0.3 mm of its
+                            # faces (test_spine_buttress_spans_the_width)
+COXA_BED_CHAMFER = FEMUR_BED_CHAMFER  # 45 deg, the same edges on the bed face (coxa +y), so the first layer doesn't
+                                      # flare
+COXA_RIB_X = -5.0          # STS3250 servo x (0 on its output axis, + toward its far end) of the crush ribs' centre
+                           # line: at the output end (spec s7.3, R48), coxa x 85, on the placeholder housing's flat
+                           # faces (its end at servo x -10.2, UNVERIFIED) and the roof's and the floor's whole wall,
+                           # past the roof's window (its frame ends COXA_WINDOW_FRAME short of the rib)
+COXA_RIB_L = 5.0           # each rib's length, along coxa -y (print-up, so it prints standing: G1), centred on the
+                           # housing's mid-height (servo z -body[2] / 2). Across the servo's way in (+x): no rib can run
+                           # along it and print standing in this pose, as the bracket prints on its plate face
 
 # --- Tibia (Task 9; the leg redesign's two pieces, spec s7.2) ---
 # Tibia frame = the sim's tibia link at zero angle: origin on the knee axis, y along it, the

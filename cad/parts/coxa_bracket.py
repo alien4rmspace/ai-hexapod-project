@@ -32,28 +32,41 @@ about +z.
   pair through the arm (COXA_KNEE_TIE_X, COXA_KNEE_TIE_Z: the hip slack loop's coxa end) and
   leaves it just past, at COXA_KNEE_EXIT_X; the coxa lead passes the spine and is tied to its inner face (zip-tie slot
   pairs above the roof, where the spine's outer face is free). `tie_slot_cutters` has them all.
+- The leg redesign's Task 8 (spec s7.3, concept level): triangular windows through the spine below the roof and
+  through the spine and buttress above it, a window in the roof between its bosses (`_windows`), each with a
+  COXA_WINDOW_FRAME frame; the outline's long edges rounded like the femur's; crush ribs on the roof and the floor at
+  the STS3250's output end (`sts3250_ribs`, R48), fused on after every cut (`build`, `without_ribs`). All of it is laid
+  out from the STS3250 placeholders (STS3250_GEOM, every value unverified). No check models the windowed bracket's
+  strength: its frames run on unbroken and the load path's corners (spine to arms, spine to roof and floor) stay solid.
 
 Print pose: on the plate's outer face (+y). Every wall is a prism across y except the yaw
 joint's arms: their holes along z get teardrop roofs toward -y (print up) from
 PRINT_TEARDROP_MIN_D, and their round ends rise from the bed through PRINT_OVERHANG_DEG
 chamfers. Left to bridging and short overhangs: the arm spans the STS3250 cavity floor to roof
-(about 26 mm), and the hub and the bearing boss stand 3.15 and 3 mm off their arms.
+(about 26 mm), and the hub and the bearing boss stand 3.15 and 3 mm off their arms. The windows
+through the spine close toward -y to a point or a flat roof of at most 12 mm, the roof's to a
+point; the crush ribs run along -y, so they print standing.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
+from typing import NamedTuple
 
-from build123d import Align, Axis, Box, Cylinder, Location, Part, Polygon, Vector, extrude
+from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Polygon, Vector, extrude
 
+from cad import outline
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, bearing_seat, clearance_hole, counterbore, nut_slot, screw_length
 from cad.part import BuiltPart, Probe, probe_misses, ring
+from cad.parts import crush_rib
 from cad.parts import femur as femur_mod
 from cad.paths import hits, housing_and_horn, path_overlaps, servo_without_centre_screw
-from cad.parts.femur import (_EPS, _OVER, _PROBE_FACE, _PROBE_IN, TiePair, _at, _box, _frame, _hole, _teardrop_roof,
-                             _xz_prism, _y_dir, _ycyl, case_screw_holes, hub_slot, pitch_stack)
+from cad.parts.femur import (_EPS, _OVER, _PROBE_FACE, _PROBE_IN, TiePair, _at, _box, _frame, _hole, _pointed,
+                             _teardrop_roof, _xz_prism, _y_dir, _ycyl, _yz_prism, case_screw_holes, hub_slot,
+                             pitch_stack)
 
 _FAR = 2 * P.COXA_LEN   # keep-out reach, past every bracket point (not a part dimension)
 
@@ -84,13 +97,19 @@ def _zhole(r: float, z0: float, z1: float, up: float, x: float = 0.0, y: float =
     return _hole(r, z0, z1).moved(_zframe(x, y, up))
 
 
+def _arm_foot(half_w: float) -> float:
+    """x where an arm's PRINT_OVERHANG_DEG chamfers (`_arm`) meet its full-width faces, y = +-half_w."""
+    r, a = P.COXA_ARM_END_R, math.radians(P.PRINT_OVERHANG_DEG)
+    return -r * math.cos(a) + (half_w - r * math.sin(a)) * math.tan(a)
+
+
 def _arm(x_end: float, half_w: float, z0: float, z1: float, bed: float) -> Part:
     """Horn or idler arm, z0..z1: full width (+-half_w) from x_end in to where PRINT_OVERHANG_DEG
     chamfers (mirrored about y = 0) run to the COXA_ARM_END_R round end on the yaw axis. bed is
     the sign of y on the print bed."""
     r, a = P.COXA_ARM_END_R, math.radians(P.PRINT_OVERHANG_DEG)
     tx, ty = -r * math.cos(a), r * math.sin(a)                  # chamfer's tangent point on the round end
-    x_foot = tx + (half_w - ty) * math.tan(a)                   # where it meets the bed
+    x_foot = _arm_foot(half_w)                                  # where it meets the bed
     if not x_foot < x_end:
         raise ValueError("the arm is too short for its chamfers")
     pts = [(x_foot, bed * half_w), (x_end, bed * half_w), (x_end, -bed * half_w),
@@ -144,8 +163,159 @@ def tie_slot_cutters() -> list[Part]:
     return [cut for pair in tie_slot_pairs() for cut in pair.slots]
 
 
+# --- the leg redesign's Task 8 (spec s7.3): windows, the outline's edges, crush ribs on the STS3250 ---
+
+class _Window(NamedTuple):
+    """A window: its sharp convex outline in its wall's own (h, v), v along coxa y (`outline.window` rounds it), and
+    where it is cut: the plane its (h, v) lie in, its z_dir into the wall; the cut's depth along z_dir, from _OVER
+    before the wall to _OVER past it; and the wall's mid-plane, as an offset along z_dir from the plane."""
+    pts: list[tuple[float, float]]
+    plane: Plane
+    depth: float
+    mid: float
+
+
+def _split(polys: list[list[tuple[float, float]]], a: tuple[float, float], b: tuple[float, float],
+           half: float) -> list[list[tuple[float, float]]]:
+    """Each convex outline less a strut 2 * half wide along the line a -> b: its parts either side of the strut."""
+    n = outline.unit(-(b[1] - a[1]), b[0] - a[0])
+    k = n[0] * a[0] + n[1] * a[1]
+    return [q for p in polys for q in (outline.clip(p, n, k - half), outline.clip(p, (-n[0], -n[1]), -k - half))
+            if len(q) >= 3]
+
+
+def _windows() -> list[_Window]:
+    """The bracket's windows (spec s7.3), sharp, each COXA_WINDOW_FRAME in from every wall and feature round it:
+    - the spine below the roof: from the floor's top to the roof's underside, from the bus lead's lay-in slot to the
+      plate's inner face, split by one diagonal strut COXA_WINDOW_FRAME wide into two triangles;
+    - the spine and its buttress above the roof: from the roof's top to the horn arm's underside, from the coxa lead's
+      tie slots to the bed face, split the same way;
+    - the roof, between its bosses: from the buttress's foot (past the back case-screw pads) to the roof's crush rib,
+      from the arm's inner face to the plate's, closing toward print-up to a point (`_pointed`). Split by a diagonal
+      instead, one triangle's flat roof would span 17.3 mm, over PRINT_BRIDGE_MAX.
+    In each spine panel one triangle closes to a point toward print-up, the other has a flat roof: about 12 mm below
+    the roof, 8 mm above it. Every wall here is sized from the STS3250 placeholders (STS3250_GEOM, every value
+    unverified), so final sizing waits for its measurements."""
+    if _y_dir(P.FEMUR_SERVO_Z_DIR) != 1.0:
+        raise ValueError("the windows are laid out for a bracket printing on its +y plate face")
+    gf, sf, sc = P.STS3250_GEOM, pitch_stack(P.STS3250_GEOM), pitch_stack(P.STS3215_GEOM)
+    F, brace = P.COXA_WINDOW_FRAME, P.COXA_SPINE_BRACE
+    hip = Location((P.COXA_LEN, 0, 0)) * femur_mod.build().datums["femur_servo"]   # as `_bare` places it
+    yh = lambda s: _at(hip, 0, 0, s).Y           # noqa: E731  hip stack position -> coxa y
+    x_far = P.COXA_LEN - (gf.body[0] - gf.shaft_from_end) - P.SERVO_CLEAR       # the spine's outer face
+    w = gf.body[1] / 2 + P.SERVO_CLEAR                                           # the roof's underside
+    z_roof = w + P.COXA_ROOF_T
+    z_floor_top, z_horn_in = P.COXA_SERVO_Z + sc.idler_cheek_in, P.COXA_SERVO_Z + sc.horn_cheek_in
+    y_plate, y_bed, y_arm = yh(0), yh(sf.plate_out), yh(sf.arm_in)              # plate's inner face, bed, arm's
+    y_slot = yh(sf.arm_in - P.FEMUR_CABLE_GROOVE + P.BUS_CABLE_W)               # the lay-in slot's inner edge
+    y_ties = P.COXA_TIE_Y + P.FEMUR_TIE_SLOT[2] + P.FEMUR_TIE_SLOT[1] / 2       # the tie slots' edge toward +y
+    back_screws = [_at(hip, x, y, z).X for x, y, z in case_screw_holes(gf) if z <= -gf.body[2] / 2]
+    x_pads = max(back_screws) + P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL          # the back pads' near-end face
+    x_rib = _at(hip, P.COXA_RIB_X, 0, 0).X
+
+    def spine(h0, h1, v0, v1):                   # (z, y) panel, split along the diagonal (h0, v1) -> (h1, v0)
+        return _split([[(h0, v0), (h1, v0), (h1, v1), (h0, v1)]], (h0, v1), (h1, v0), F / 2)
+
+    def outside(x):                              # (h, v) = (z, y) on x + _OVER, cutting toward -x
+        return Plane(origin=(x + _OVER, 0, 0), x_dir=(0, 0, 1), z_dir=(-1, 0, 0))
+
+    depth, mid = x_far - P.COXA_SPINE_X + 2 * _OVER, _OVER + P.COXA_SPINE_T / 2
+    out = [_Window(p, outside(x_far), depth, mid) for p in spine(z_floor_top + F, w - F, y_slot + F, y_plate - F)]
+    out += [_Window(p, outside(x_far + brace), depth + brace, mid + brace)
+            for p in spine(z_roof + F, z_horn_in - F, y_ties + F, y_bed - F)]
+    roof = _pointed(max(x_far + brace, x_pads) + F, x_rib - P.CRUSH_RIB_W / 2 - F, y_arm + F, y_plate - F)
+    out.append(_Window(roof, Plane(origin=(0, 0, w - _OVER), x_dir=(1, 0, 0), z_dir=(0, 0, 1)),
+                       P.COXA_ROOF_T + 2 * _OVER, _OVER + P.COXA_ROOF_T / 2))
+    return out
+
+
+def _window_cutter(w: _Window) -> Part:
+    face = outline.window(w.pts, P.COXA_WINDOW_FILLET, -1.0).moved(Location(w.plane))   # print-up: coxa -y
+    return Part(extrude(face, amount=w.depth, dir=tuple(w.plane.z_dir)).wrapped)
+
+
+def windows() -> list[Part]:
+    """Each window's cutter (`_windows`) in the coxa frame: two in the spine below the roof, two through the spine
+    and buttress above it, one in the roof."""
+    return [_window_cutter(w) for w in _windows()]
+
+
+def window_probes() -> list[Probe]:
+    """COXA_WINDOW_FRAME round each window (`_windows`), on its wall's mid-plane: off the middle of each edge of its
+    sharp outline a material probe _PROBE_IN short of the frame's far side, and an open one at its centroid."""
+    out = []
+    for i, w in enumerate(_windows()):
+        pts = w.pts if outline.area(w.pts) > 0 else w.pts[::-1]          # counter-clockwise: outward is to the right
+
+        def at(h, v):
+            return (w.plane.location * Location((h, v, w.mid))).position
+
+        out.append(Probe(f"window {i}", at(*outline.centroid(pts)), False))
+        d = P.COXA_WINDOW_FRAME - _PROBE_IN
+        for k, (a, b) in enumerate(zip(pts, pts[1:] + pts[:1])):
+            n = outline.unit(b[1] - a[1], a[0] - b[0])
+            out.append(Probe(f"window {i} frame {k}", at((a[0] + b[0]) / 2 + n[0] * d, (a[1] + b[1]) / 2 + n[1] * d),
+                             True))
+    return out
+
+
+def _edge_round(x0: float, x1: float, y: float, out_y: float, z: float, out_z: float) -> Part:
+    """Cutter rounding the edge along x, x0..x1, at (y, z) by COXA_EDGE_R; the solid lies toward -out_y and -out_z."""
+    r = P.COXA_EDGE_R
+    corner = _box(x0, x1, y - out_y * r, y + out_y * _OVER, z - out_z * r, z + out_z * _OVER)
+    c = Cylinder(r, x1 - x0 + 2 * _OVER, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return Part((corner - c.moved(_frame((x0 - _OVER, y - out_y * r, z - out_z * r), (1, 0, 0), (0, 1, 0)))).wrapped)
+
+
+def _edge_chamfer(x0: float, x1: float, y: float, out_y: float, z: float, out_z: float) -> Part:
+    """Cutter chamfering the edge along x, x0..x1, at (y, z) by COXA_BED_CHAMFER at 45 deg; the solid lies toward
+    -out_y and -out_z."""
+    c = P.COXA_BED_CHAMFER
+    return _yz_prism([(y + out_y * _OVER, z - out_z * (c + _OVER)), (y + out_y * _OVER, z + out_z * _OVER),
+                      (y - out_y * (c + _OVER), z + out_z * _OVER)], x0, x1)
+
+
+def _ribs(servo: Location) -> list[crush_rib.Rib]:
+    """The STS3250's crush ribs (spec s7.3, R48; cad.parts.crush_rib) for the servo frame `servo`: one on the roof's
+    underside and one on the floor's top, at COXA_RIB_X along the servo (its output end), centred on the housing's
+    mid-height, COXA_RIB_L long. Each plane lies SERVO_CLEAR off the placeholder housing's face (STS3250_GEOM.body[1],
+    UNVERIFIED), so each crushes FIT_CRUSH. Each runs along coxa -y, print-up, from its lead-in at its lower end in
+    print, so it prints standing (G1); that lays it across the servo's way in (+x), and the housing's far end rides
+    over it: no rib can run along +x and print standing, as the bracket prints on its plate face. None on the plate or
+    the arm: on a face square to y a rib would print lying down, and there the case screws pull the housing on."""
+    g, s = P.STS3250_GEOM, Plane(servo)
+    out = []
+    for side, label in ((1.0, "bracket roof"), (-1.0, "bracket floor")):
+        origin = _at(servo, P.COXA_RIB_X, side * (g.body[1] / 2 + P.SERVO_CLEAR), -g.body[2] / 2 + P.COXA_RIB_L / 2)
+        out.append(crush_rib.Rib(label, Plane(origin=origin, x_dir=-s.z_dir, z_dir=-side * s.y_dir), P.COXA_RIB_L))
+    return out
+
+
+def sts3250_ribs() -> list[crush_rib.Rib]:
+    """The STS3250's crush ribs (`_ribs`), from the bracket's own servo datum."""
+    return _ribs(_bare().datums["femur_servo"])
+
+
 @functools.cache
 def build() -> BuiltPart:
+    """The bracket: every cut made (`_bare`), then the STS3250's crush ribs (`sts3250_ribs`) fused on."""
+    bare = _bare()
+    solid = bare.solid
+    for r in sts3250_ribs():
+        solid = solid + crush_rib.solid(r)
+    return dataclasses.replace(bare, solid=Part(solid.wrapped))
+
+
+def without_ribs() -> Part:
+    """The bracket's solid before its crush ribs are fused on: what its fits take (`servo_fit_overlaps`,
+    `servo_path_overlap`, `case_pad_overlap`); the ribs stand into the housing by design, and `rib_problems` checks
+    them."""
+    return _bare().solid
+
+
+@functools.cache
+def _bare() -> BuiltPart:
+    """The bracket with every cut made, before its crush ribs are fused on (`build`)."""
     if P.COXA_SERVO_Z_DIR != (0.0, 0.0, 1.0):
         raise ValueError("the bracket is laid out for a coxa servo standing horn up")
     if P.FEMUR_SERVO_X_DIR != (-1.0, 0.0, 0.0):
@@ -257,6 +427,27 @@ def build() -> BuiltPart:
     body -= _teardrop_roof((P.BRG_OD + P.FIT_PRESS) / 2, seat_z0, seat_z1).moved(_zframe(0, 0, up))
     body -= _zhole(P.PITCH_LIP_D / 2, zc(sc.lip_in + _EPS), zc(sc.idler_cheek_out - _OVER), up)
 
+    # --- the leg redesign's Task 8 (spec s7.3): the windows (`_windows`); the outline's long edges rounded
+    # (COXA_EDGE_R) on the print-top face and chamfered (COXA_BED_CHAMFER) on the bed face, the roof's from past the
+    # case screws' counterbore walls; a seat under a crush rib whose plane stands off its wall (the floor's top is the
+    # yaw stack's idler cheek face, 0.14 below the plane) ---
+    for cut in windows():
+        body -= cut
+    x_foot, x_near = _arm_foot(half_w), x_end + _OVER
+    x_roof_edge = max(x_far + P.COXA_SPINE_BRACE, max(_at(hip, *c).X for c in case_screw_holes(gf)) + r_pad)
+    for x_a, x_b, z, out_z in ((x_foot, x_far, z_horn_out, 1.0),          # the horn arm's top, to the buttress
+                               (x_foot, x_spine, z_horn_in, -1.0),        # its underside, to the spine
+                               (x_roof_edge, x_near, z_roof, 1.0),        # the roof's top
+                               (x_foot, x_near, z_floor, -1.0),           # the floor's underside
+                               (x_foot, x_spine, z_idler_in, 1.0)):       # the idler arm's top, to the spine
+        body -= _edge_round(x_a, x_b, up * half_w, up, z, out_z)
+        body -= _edge_chamfer(x_a, x_b, -up * half_w, -up, z, out_z)
+    for r in _ribs(hip):
+        gap = abs(r.plane.origin.Z - (w if r.plane.origin.Z > 0 else z_idler_in))
+        if gap > _EPS:
+            seat = Box(r.length, P.CRUSH_RIB_W, gap + 2 * _EPS, align=(Align.MIN, Align.CENTER, Align.MAX))
+            body += Part(seat.moved(r.plane.location * Location((0, 0, _EPS))).wrapped)
+
     # --- stay out of the femur's clevis sweep; end the near end square where the prongs beside
     # the hub slot would drop below MIN_WALL inside that sweep ---
     body -= _clevis_keepout(y_lo - _OVER, y_hi + _OVER)
@@ -307,9 +498,24 @@ def counterbore_probes() -> list[Probe]:
     return out
 
 
+def boss_probes() -> list[Probe]:
+    """MIN_WALL round the coxa bearing's seat (at its mid-depth, about the yaw axis) and round the femur axle's bolt
+    hole in the arm, either side of its nut slot (spec s7.3: solid round every bolt and axle boss): rings _PROBE_IN
+    short of MIN_WALL out. Not round the horn screws' counterbores: the horn's bolt circle sets them 1.25 mm off the
+    centre screw's hole, and the hub round them is solid."""
+    b = build()
+    s, hip = pitch_stack(P.STS3250_GEOM), b.datums["femur_servo"]
+    out = ring("coxa bearing seat wall", b.datums["coxa_idler"], (P.BRG_OD + P.FIT_PRESS) / 2 + P.MIN_WALL - _PROBE_IN)
+    for where, z in (("inside", (s.arm_in + s.nut_slot_in) / 2),
+                     ("outside", (s.nut_slot_in - P.M3_NUT_DEPTH + s.arm_out) / 2)):
+        out += ring(f"femur axle wall {where} its nut", _frame(_at(hip, 0, 0, z), hip.z_axis.direction),
+                    P.M3_CLEAR / 2 + P.MIN_WALL - _PROBE_IN)
+    return out
+
+
 def wall_probes() -> list[Probe]:
-    """Every MIN_WALL probe of the bracket."""
-    return counterbore_probes()
+    """Every MIN_WALL probe of the bracket: round the case-screw counterbores, the bosses and the windows."""
+    return counterbore_probes() + boss_probes() + window_probes()
 
 
 # --- fits and assembly paths (the bracket tests and cad.checks.run_all call them) ---
@@ -317,11 +523,12 @@ def wall_probes() -> list[Probe]:
 def servo_fit_overlaps() -> list[tuple[str, float]]:
     """(servo, volume) for each servo overlapping the bracket by more than COLLISION_VOL in the STS3250's seat: the
     STS3250 itself, and the STS3215 STEP standing in for it (horn, rear horn, bottom bump and plugs clear the plate
-    hole and the back gap; its 0.18 mm longer housing still clears the spine)."""
-    b = build()
+    hole and the back gap; its 0.18 mm longer housing still clears the spine). The bracket without its crush ribs
+    (`without_ribs`): they stand into the housing by design, and `rib_problems` checks them."""
+    b, bare = build(), without_ribs()
     out = []
     for name in ("sts3250", "sts3215"):
-        v = hits(b.solid, vendor_parts.load(name).solid.moved(b.datums["femur_servo"]))
+        v = hits(bare, vendor_parts.load(name).solid.moved(b.datums["femur_servo"]))
         if v > P.COLLISION_VOL:
             out.append((name, round(v, 3)))
     return out
@@ -329,11 +536,20 @@ def servo_fit_overlaps() -> list[tuple[str, float]]:
 
 def servo_path_overlap() -> float:
     """mm^3 of the bracket in the STS3250's path out of its seat along +x (it slides in from the near end, far end
-    first, before its horn goes on)."""
+    first, before its horn goes on). The bracket without its crush ribs (`without_ribs`): the housing flattens them
+    on its way in by design."""
     g, b = P.STS3250_GEOM, build()
     far = g.body[0] - g.shaft_from_end                          # servo x of the far end
     box = Box(g.body[0] + 2 * P.PITCH_CLEVIS_R, g.body[1], g.body[2], align=(Align.MAX, Align.CENTER, Align.MAX))
-    return hits(b.solid, box.moved(b.datums["femur_servo"] * Location((far, 0, 0))))
+    return hits(without_ribs(), box.moved(b.datums["femur_servo"] * Location((far, 0, 0))))
+
+
+def rib_problems() -> list[str]:
+    """R48: the STS3250's crush ribs against its placeholder housing, seated (cad.parts.crush_rib.crush_problems): each
+    crushes as designed, and the bracket less its ribs clears the servo. What fails, if anything."""
+    b = build()
+    servo = vendor_parts.load("sts3250").solid.moved(b.datums["femur_servo"])
+    return crush_rib.crush_problems(sts3250_ribs(), servo, b.solid)
 
 
 def nut_slot_problems() -> list[str]:
@@ -435,8 +651,9 @@ def housing_clearance_box() -> Part:
 
 def case_pad_overlap() -> float:
     """mm^3 of the bracket in the STS3250's housing clearance (housing_clearance_box): the back case-screw pads fill
-    the gap behind the housing, never its clearance (under CLEAR_VOL)."""
-    return hits(build().solid, housing_clearance_box())
+    the gap behind the housing, never its clearance (under CLEAR_VOL). The bracket without its crush ribs
+    (`without_ribs`), which stand across that clearance by design."""
+    return hits(without_ribs(), housing_clearance_box())
 
 
 def rear_boss_room() -> tuple[float, float, bool]:

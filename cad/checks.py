@@ -935,14 +935,28 @@ def knee_rib_row() -> CheckResult:
                        f"crush: {_listed(h)}", True)
 
 
+BRACKET_RIB_ROW = "crush ribs: STS3250 in the bracket (R48)"
+
+
+def bracket_rib_row() -> CheckResult:
+    """R48, hard (the leg redesign's Task 8): the STS3250's crush ribs in the coxa bracket (coxa_bracket.rib_problems):
+    each crushes as designed against the servo, and the bracket less its ribs clears it. The STS3250 has no STEP, so
+    the ribs are set against its placeholder housing (STS3250_GEOM), and the row says so."""
+    from cad.parts import coxa_bracket, crush_rib
+    n, h = len(coxa_bracket.sts3250_ribs()), coxa_bracket.rib_problems()
+    return CheckResult(BRACKET_RIB_ROW, not h,
+                       f"{n} ribs, FIT_CRUSH {P.FIT_CRUSH:g} mm, within {crush_rib.CRUSH_TOL:.0%} of their designed "
+                       f"crush, set against the UNVERIFIED STS3250 placeholders (STS3250_GEOM): {_listed(h)}", True)
+
+
 def fit_checks() -> list[CheckResult]:
     """The leg parts' fits (cad.parts): each servo in its seat (and the STEP stand-ins), the axle screws clear of the
     servos, the bracket's case-screw pads out of the housing's clearance, the nut slots (R21), the femur's knee-lead
-    groove (R25, R28), the knee servo's crush ribs (R48, `knee_rib_row`), the cap on the tibia; each rider against its
-    holder over its joint's range (the femur in the bracket, every JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the
-    femur's end, every JOINT_SWEEP_STEP_DEG[1]), the clevis room and the tibia off the femur's flank; the room behind
-    the STS3250 for its rear boss (coxa_bracket.rear_boss_room: idler_boss_h reaches no geometry while the servo is a
-    placeholder box); the arm base's (arm_fit_rows)."""
+    groove (R25, R28), the crush ribs on the knee servo and the STS3250 (R48, `knee_rib_row`, `bracket_rib_row`), the
+    cap on the tibia; each rider against its holder over its joint's range (the femur in the bracket, every
+    JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the clevis room and
+    the tibia off the femur's flank; the room behind the STS3250 for its rear boss (coxa_bracket.rear_boss_room:
+    idler_boss_h reaches no geometry while the servo is a placeholder box); the arm base's (arm_fit_rows)."""
     from cad.part import probe_misses
     from cad.parts import coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
@@ -968,6 +982,7 @@ def fit_checks() -> list[CheckResult]:
     out.append(CheckResult("knee lead groove (R25, R28)", not (h := femur_mod.knee_groove_problems()), _listed(h),
                            True))
     out.append(knee_rib_row())
+    out.append(bracket_rib_row())
     v, h = foot_cap.tibia_overlap(), foot_cap.fit_problems()
     out.append(CheckResult("foot cap on the tibia", v <= P.COLLISION_VOL and not h,
                            f"{v:.3f} mm^3 shared; press fit, bolt head and nut: {_listed(h)}", True))

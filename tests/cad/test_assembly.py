@@ -225,7 +225,7 @@ def test_adjacent_legs_clear_with_their_margins():
     for name in STANCE_NAMES:
         i, ii, iii = (checks.adjacent_stance_report(name), checks.adjacent_extremes_report(name),
                       checks.adjacent_sweep_report(name))
-        assert i.closest.mm == pytest.approx(11.31, abs=0.01), name
+        assert i.closest.mm == pytest.approx(11.95, abs=0.01), name   # 11.31 before Task 8 rounded the bracket's edges
         assert ii.closest.mm == P.CLEARANCE_CAP and not ii.closest.a, name
         assert iii.closest.mm == pytest.approx(ADJACENT_SWEEP_CLOSEST[name], abs=0.01), name
         assert iii.closest.a.startswith(("LM_", "RM_")), iii.closest
@@ -388,7 +388,7 @@ def test_print_and_wall_checks_see_a_broken_part():
 
 LIFTED = ("servo fits: coxa_bracket", "servo fits: femur", "STS3250 slides into the bracket",
           "nut slot captured and reachable (R21): femur", "knee lead groove (R25, R28)", "foot cap on the tibia",
-          "crush ribs: knee STS3215 (R48)",
+          "crush ribs: knee STS3215 (R48)", "crush ribs: STS3250 in the bracket (R48)",
           "femur range vs bracket and STS3250", "knee range: tibia and cap vs femur end and STS3215 (R26)",
           "plugs go on after the servo: hip", "knee lead lays in before the knee servo",
           "leads lay in from outside (R28)",

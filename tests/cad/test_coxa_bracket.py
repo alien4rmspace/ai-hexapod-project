@@ -1,15 +1,18 @@
 import math
 
 import pytest
-from build123d import Align, Cylinder, Location, Vector
+from build123d import Align, Cylinder, GeomType, Location, Vector
 
-from cad import leg
+from cad import leg, mass_report
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import nut_wall_violations, screw_length
-from cad.part import first_layer_area, fits_bed, probe_misses
+from cad.part import first_layer_area, fits_bed, overhangs, probe_misses
+from cad.parts import coxa_bracket
 from cad.parts import coxa_bracket as bracket_mod
+from cad.parts import crush_rib
 from cad.parts import femur as femur_mod
+from cad.paths import hits
 
 
 def _at(loc, x, y, z):
@@ -388,3 +391,103 @@ def test_a_tall_rear_boss_fails_its_row(monkeypatch):
     assert need > room
     row = checks.rear_boss_row()
     assert row.hard and not row.ok and "models no boss" in row.value
+
+
+# --- the leg redesign's Task 8 (spec s7.3): windows, a rounded outline, crush ribs on the STS3250 ---
+
+def test_spine_buttress_and_roof_are_windowed(bracket):
+    cuts = coxa_bracket.windows()
+    assert len(cuts) >= 3 and not any(bracket.solid.is_inside(c.center()) for c in cuts)
+
+
+def test_bosses_stay_solid(bracket):
+    assert probe_misses(bracket, coxa_bracket.wall_probes()) == []    # every bolt and axle boss keeps MIN_WALL
+
+
+def test_sts3250_ribs_grip():
+    assert coxa_bracket.rib_problems() == []
+
+
+def test_bracket_is_lighter():
+    assert mass_report.part_mass_g("coxa_bracket") <= 78.0             # spec 7.3: 85.5 g -> about 73 g
+
+
+def test_windows_print_without_supports(bracket):
+    """Today's bracket already has two faces the scan flags (Step 1); the windows may add none."""
+    back = bracket.print_location.inverse()
+    flagged = [(back * Location(p)).position for _, p in overhangs(bracket, bridge=P.PRINT_BRIDGE_MAX)]
+    assert len(flagged) <= 2
+    assert not [p for p in flagged if min(c.distance_to(p) for c in coxa_bracket.windows()) < 0.5]
+
+
+def test_window_roofs_bridge_short(bracket):
+    """overhangs() passes a flat roof on its smaller plan size, for a window's roof the wall's depth. Each window's
+    flat roof in print (a face toward the bed, coxa +y) spans at most PRINT_BRIDGE_MAX both ways."""
+    cuts = coxa_bracket.windows()
+    roofs = [f for f in bracket.solid.faces() if f.geom_type == GeomType.PLANE and f.normal_at().Y > 0.99
+             and min(c.distance_to(f.center()) for c in cuts) < 0.01]
+    assert roofs                                                       # the spine's windows have flat roofs
+    for f in roofs:
+        bb = f.bounding_box()
+        assert max(bb.size.X, bb.size.Z) <= P.PRINT_BRIDGE_MAX, f.center()
+
+
+def test_windows_keep_their_frames():
+    """Each window keeps COXA_WINDOW_FRAME (MIN_WALL) of frame round it: wall_probes holds a probe just inside the frame
+    off every edge of every window, and the window's middle is open."""
+    labels = [p.label for p in coxa_bracket.wall_probes()]
+    assert P.COXA_WINDOW_FRAME == P.MIN_WALL
+    assert sum(label.startswith("window ") for label in labels) >= 3 * len(coxa_bracket.windows())
+
+
+def test_outline_rounded_like_the_femur(bracket):
+    """R COXA_EDGE_R (FEMUR_EDGE_R) on the long edges of the print-top face (coxa -y), a COXA_BED_CHAMFER
+    (FEMUR_BED_CHAMFER) on the bed face's (+y): the horn arm's top and underside, the roof's top, the floor's
+    underside and the idler arm's top."""
+    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), bracket.datums["femur_servo"]
+    y_top, y_bed = _at(loc, 0, 0, s.arm_out).Y, _at(loc, 0, 0, s.plate_out).Y
+    sc = femur_mod.pitch_stack(P.STS3215_GEOM)
+    z_roof = P.STS3250_GEOM.body[1] / 2 + P.SERVO_CLEAR + P.COXA_ROOF_T
+    z_idler_in = P.COXA_SERVO_Z + sc.idler_cheek_in
+    r, c = P.COXA_EDGE_R, P.COXA_BED_CHAMFER
+    assert (r, c) == (P.FEMUR_EDGE_R, P.FEMUR_BED_CHAMFER)
+    for x, z, inward in ((20.0, P.COXA_SERVO_Z + sc.horn_cheek_out, -1), (20.0, P.COXA_SERVO_Z + sc.horn_cheek_in, 1),
+                         (60.0, z_roof, -1), (60.0, z_idler_in - P.COXA_FLOOR_T, 1), (20.0, z_idler_in, -1)):
+        def inside(y, dz):
+            return bracket.solid.is_inside(Vector(x, y, z + inward * dz))
+        assert not inside(y_top + 0.4, 0.4) and inside(y_top + r + 0.5, 0.4), (x, z)       # the round
+        assert not inside(y_bed - 0.3, 0.3) and inside(y_bed - 0.3, c + 0.5), (x, z)       # the chamfer
+
+
+def test_sts3250_ribs_fused_on_and_left_out_of_the_fits(bracket):
+    """A rib on the roof and one on the floor at COXA_RIB_X along the STS3250 (its output end), each plane SERVO_CLEAR
+    off the placeholder housing's face, from the bracket's own servo datum. Each runs along coxa -y, print-up, so it
+    prints standing; the floor's has a seat across the 0.14 mm between the floor and that plane. Fused on into one
+    solid; without_ribs is the bracket before that fuse."""
+    g, hip = P.STS3250_GEOM, bracket.datums["femur_servo"]
+    bare, extra = bracket_mod.without_ribs(), 0.0
+    ribs = bracket_mod.sts3250_ribs()
+    assert sorted(r.label for r in ribs) == ["bracket floor", "bracket roof"]
+    for r in ribs:
+        rib = crush_rib.solid(r)
+        side = math.copysign(1.0, r.plane.origin.Z)
+        assert tuple(r.plane.x_dir) == pytest.approx((0, -1, 0))                      # print-up
+        assert tuple(r.plane.z_dir) == pytest.approx((0, 0, -side))                   # toward the servo
+        assert abs(r.plane.origin.Z) == pytest.approx(g.body[1] / 2 + P.SERVO_CLEAR)
+        assert r.plane.origin.X == pytest.approx(_at(hip, P.COXA_RIB_X, 0, 0).X)
+        assert r.length == P.COXA_RIB_L
+        assert hits(bracket.solid, rib) == pytest.approx(rib.volume, rel=1e-3)
+        assert hits(bare, rib) < 0.5 * rib.volume
+        extra += rib.volume - hits(bare, rib)
+    assert len(bracket.solid.solids()) == 1                                            # not floating
+    assert extra > 0 and bracket.solid.volume - bare.volume == pytest.approx(extra, rel=1e-3)
+
+
+def test_bracket_rib_row(monkeypatch):
+    from cad import checks
+    row = checks.bracket_rib_row()
+    assert row.name == checks.BRACKET_RIB_ROW == "crush ribs: STS3250 in the bracket (R48)"
+    assert row.hard and row.ok and "UNVERIFIED STS3250 placeholders" in row.value
+    monkeypatch.setattr(bracket_mod, "rib_problems", lambda: ["bracket roof: 0.000 mm^3 in the servo"])
+    row = checks.bracket_rib_row()
+    assert row.hard and not row.ok and "bracket roof" in row.value
