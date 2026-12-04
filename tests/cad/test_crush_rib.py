@@ -1,9 +1,10 @@
 """cad.parts.crush_rib (G1 of the 2026-12-02 grip and STS3250 design): a rib's form and its designed crush (main's rib
 test from tests/cad/test_arm_base.py, needing no arm part), and the leg redesign's Task 7 crush_problems."""
 import pytest
-from build123d import Align, Box, Location, Plane
+from build123d import Align, Box, Location, Plane, Vector
 
 from cad import params as P
+from cad.part import BuiltPart, overhangs
 from cad.parts import crush_rib
 
 SERVO = Box(20, 10, 10)        # a box "servo", centred on the origin: its -z face on z = -5
@@ -25,12 +26,52 @@ def test_rib_shape():
     assert full * (20.0 - P.CRUSH_RIB_LEAD) < crush_rib.designed_crush(r) < full * 20.0
 
 
+
+# --- the skewed section (the leg redesign's Task 8: the coxa bracket's ribs print lying down) ---
+
+def _lying(r):
+    """The rib alone in a print pose laying it down: along print x, its local y up, the wall it stands on vertical."""
+    turn = Location((0, 0, 0), (90, 0, 0))                      # local y -> print +z, local z -> print -y
+    bb = crush_rib.solid(r).moved(turn).bounding_box()
+    return BuiltPart(name="rib", solid=crush_rib.solid(r), material="PETG", print_class="link",
+                     print_location=Location((0, 0, -bb.min.Z)) * turn, datums={}, screws=[], nuts=0, nut_pockets=[])
+
+
+def test_a_skewed_rib_prints_lying_down():
+    """Lying down (running across print-up on a standing wall), a rib whose apex stands CRUSH_RIB_SKEW toward print-up
+    has its down-facing flank at PRINT_OVERHANG_DEG from vertical (it drops CRUSH_RIB_H over CRUSH_RIB_H), and its
+    lead-in's flanks no steeper: the overhang scan finds nothing. Centred, the flank is atan(0.7 / 0.5) = 54.5 deg."""
+    assert P.CRUSH_RIB_SKEW == pytest.approx(0.2)
+    assert P.CRUSH_RIB_SKEW + P.CRUSH_RIB_W / 2 == pytest.approx(P.CRUSH_RIB_H)          # 45 deg
+    skewed = _test_rib()._replace(skew=P.CRUSH_RIB_SKEW)
+    assert overhangs(_lying(skewed), bridge=0.0) == []
+    assert overhangs(_lying(_test_rib()), bridge=0.0)                                     # the centred rib's flank
+    rib, h = crush_rib.solid(skewed), P.CRUSH_RIB_H - 0.02
+    assert rib.is_inside(Vector(10, P.CRUSH_RIB_SKEW, h)) and not rib.is_inside(Vector(10, -P.CRUSH_RIB_SKEW, h))
+
+
+def test_a_skewed_rib_crushes_as_the_centred_one():
+    """A skewed section is as wide at every height as the centred one: the same volume, the same designed crush, and
+    a skewed rib crushes as designed. Unskewed is the default (main's ribs, the femur's)."""
+    centred, skewed = _test_rib(), _test_rib()._replace(skew=P.CRUSH_RIB_SKEW)
+    assert centred.skew == 0.0
+    assert crush_rib.designed_crush(skewed) == pytest.approx(crush_rib.designed_crush(centred), rel=1e-6)
+    assert crush_rib.solid(skewed).volume == pytest.approx(crush_rib.solid(centred).volume, rel=1e-6)
+    rib, holder = _held(P.SERVO_CLEAR, skew=P.CRUSH_RIB_SKEW)
+    assert crush_rib.crush_problems([rib], SERVO, holder) == []
+
+
+def test_a_rib_apex_stays_over_its_root():
+    with pytest.raises(ValueError, match="apex"):
+        crush_rib.solid(_test_rib()._replace(skew=P.CRUSH_RIB_W / 2))
+
 # --- crush_problems (the leg redesign's Task 7) ---
 
-def _held(gap: float, wall_into: float = 0.0):
-    """A 10 mm rib on a wall's face `gap` under SERVO's -z face, along -x from its lead-in at x 8, and its holder: the
-    wall, 3 thick, standing wall_into into the servo, with the rib fused on."""
-    rib = crush_rib.Rib(f"rib {gap:g} off", Plane(origin=(8.0, 0, -5.0 - gap), x_dir=(-1, 0, 0), z_dir=(0, 0, 1)), 10.0)
+def _held(gap: float, wall_into: float = 0.0, skew: float = 0.0):
+    """A 10 mm rib on a wall's face `gap` under SERVO's -z face, along -x from its lead-in at x 8, its apex `skew` off
+    centre, and its holder: the wall, 3 thick, standing wall_into into the servo, with the rib fused on."""
+    rib = crush_rib.Rib(f"rib {gap:g} off", Plane(origin=(8.0, 0, -5.0 - gap), x_dir=(-1, 0, 0), z_dir=(0, 0, 1)), 10.0,
+                        skew)
     wall = Box(30, 20, 3, align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(Location((0, 0, -5.0 - gap + wall_into)))
     return rib, wall + crush_rib.solid(rib)
 

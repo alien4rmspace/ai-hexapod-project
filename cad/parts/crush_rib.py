@@ -2,7 +2,8 @@
 across its SERVO_CLEAR gap and FIT_CRUSH into the housing, that the servo (or a part slid over it) flattens on
 assembly, so it is held with no play. cad.parts.arm_base and arm_base_collar list theirs (ribs(pan_z)) and fuse them
 on. Not a part of its own. A rib is CRUSH_RIB_W across its root: a deliberate MIN_WALL exception (G1), crushed by
-design.
+design. A rib that prints lying down (the coxa bracket's, along the STS3250's slide-in) skews its apex CRUSH_RIB_SKEW
+toward print-up (Rib.skew), so its lower flank is within PRINT_OVERHANG_DEG; unskewed is the default.
 """
 from __future__ import annotations
 
@@ -17,31 +18,37 @@ from cad.paths import hits
 
 class Rib(NamedTuple):
     """One rib. Its plane's origin is on the wall face, on the rib's centre line, at the end the mating part enters
-    (the lead-in's); its x_dir runs along the rib away from that end, its z_dir out of the wall toward the servo."""
+    (the lead-in's); its x_dir runs along the rib away from that end, its z_dir out of the wall toward the servo.
+    skew: the apex's offset from the root's centre along the plane's y_dir (0, centred; CRUSH_RIB_SKEW toward print-up
+    for a rib that prints lying down)."""
     label: str
     plane: Plane
     length: float
+    skew: float = 0.0
 
 
-def _local(length: float) -> Part:
-    """The rib in its plane's frame: root on z = 0, CRUSH_RIB_W across y, apex on y = 0, x from 0 to length."""
+def _local(length: float, skew: float = 0.0) -> Part:
+    """The rib in its plane's frame: root on z = 0, CRUSH_RIB_W across y, apex on y = skew, x from 0 to length."""
     w, h, lead = P.CRUSH_RIB_W / 2, P.CRUSH_RIB_H, P.CRUSH_RIB_LEAD
     if length <= lead:
         raise ValueError(f"a {length:g} mm rib is no longer than its lead-in ({lead:g})")
-    # the lead-in: each flank ruled from the root's half at x = 0 (the apex on the wall) to the full section's side at
+    if abs(skew) >= w:
+        raise ValueError(f"a rib's apex must stand over its root: skew {skew:g}, root half-width {w:g}")
+    # the lead-in: each flank ruled from the root's part at x = 0 (the apex on the wall) to the full section's side at
     # x = lead, so the apex rises linearly while the root keeps its width
-    flanks = [Face.make_surface_from_curves(Edge.make_line((0, s * w, 0), (0, 0, 0)),
-                                            Edge.make_line((lead, s * w, 0), (lead, 0, h))) for s in (-1, 1)]
-    section = Face(Wire.make_polygon([(lead, -w, 0), (lead, w, 0), (lead, 0, h)]))
+    flanks = [Face.make_surface_from_curves(Edge.make_line((0, s * w, 0), (0, skew, 0)),
+                                            Edge.make_line((lead, s * w, 0), (lead, skew, h))) for s in (-1, 1)]
+    section = Face(Wire.make_polygon([(lead, -w, 0), (lead, w, 0), (lead, skew, h)]))
     root = Face(Wire.make_polygon([(0, -w, 0), (lead, -w, 0), (lead, w, 0), (0, w, 0)]))
     return extrude(section, length - lead, dir=(1, 0, 0)) + Solid(Shell(flanks + [section, root]))
 
 
 def solid(r: Rib) -> Part:
     """The rib where its plane puts it: a triangular prism, CRUSH_RIB_W across its root on the wall and its apex
-    CRUSH_RIB_H off it, r.length long. Over CRUSH_RIB_LEAD at the entry end its apex rises from the wall (the section
-    shrinks in height only), so the mating part starts square."""
-    return _local(r.length).moved(r.plane.location)
+    CRUSH_RIB_H off it (r.skew along y from the root's centre), r.length long. Over CRUSH_RIB_LEAD at the entry end its
+    apex rises from the wall (the section shrinks in height only), so the mating part starts square. A skewed section
+    is as wide at every height as the centred one, so it holds the same volume and crush."""
+    return _local(r.length, r.skew).moved(r.plane.location)
 
 
 def designed_crush(r: Rib) -> float:

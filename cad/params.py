@@ -393,13 +393,15 @@ COXA_EDGE_R = FEMUR_EDGE_R  # the long edges (along x) of the print-top face (co
                             # faces (test_spine_buttress_spans_the_width)
 COXA_BED_CHAMFER = FEMUR_BED_CHAMFER  # 45 deg, the same edges on the bed face (coxa +y), so the first layer doesn't
                                       # flare
-COXA_RIB_X = -5.0          # STS3250 servo x (0 on its output axis, + toward its far end) of the crush ribs' centre
-                           # line: at the output end (spec s7.3, R48), coxa x 85, on the placeholder housing's flat
-                           # faces (its end at servo x -10.2, UNVERIFIED) and the roof's and the floor's whole wall,
-                           # past the roof's window (its frame ends COXA_WINDOW_FRAME short of the rib)
-COXA_RIB_L = 5.0           # each rib's length, along coxa -y (print-up, so it prints standing: G1), centred on the
-                           # housing's mid-height (servo z -body[2] / 2). Across the servo's way in (+x): no rib can run
-                           # along it and print standing in this pose, as the bracket prints on its plate face
+COXA_RIB_X = -5.0          # STS3250 servo x (0 on its output axis, + toward its far end) of the crush ribs' centres:
+                           # at the output end (spec s7.3, R48), coxa x 85 (each rib x 82.5 to 87.5), on the
+                           # placeholder housing's flat faces (its end at servo x -10.2, UNVERIFIED) and the roof's and
+                           # the floor's whole wall, past the roof's window (its frame ends COXA_WINDOW_FRAME short of
+                           # the ribs)
+COXA_RIB_L = 5.0           # each rib's length along the STS3250's slide-in (coxa -x, as G1 has it), on the housing's
+                           # mid-height (servo z -body[2] / 2), its lead-in at the +x end, where the housing enters.
+                           # It prints lying down (the bracket prints on its plate face), so its apex is skewed
+                           # CRUSH_RIB_SKEW toward print-up (coxa -y)
 
 # --- Tibia (Task 9; the leg redesign's two pieces, spec s7.2) ---
 # Tibia frame = the sim's tibia link at zero angle: origin on the knee axis, y along it, the
@@ -582,6 +584,12 @@ CRUSH_RIB_LEAD = 2.0       # a rib's lead-in at the end the mating part enters (
                            # CRUSH_RIB_H over this length, so the servo (or the collar over it) starts square. The
                            # collar prints with its lead-ins on the bed: atan(0.7 / 2) = 19 deg off vertical, inside
                            # PRINT_OVERHANG_DEG
+CRUSH_RIB_SKEW = CRUSH_RIB_H * math.tan(math.radians(PRINT_OVERHANG_DEG)) - CRUSH_RIB_W / 2
+                           # = 0.2: how far a rib that prints lying down (running across print-up on a standing wall:
+                           # the coxa bracket's, along the STS3250's slide-in) shifts its apex from its root's centre
+                           # toward print-up (crush_rib.Rib.skew), so its down-facing flank drops CRUSH_RIB_H over
+                           # CRUSH_RIB_H, PRINT_OVERHANG_DEG from vertical; centred, it would be atan(0.7 / 0.5) =
+                           # 54.5 deg. Its width at every height is the centred rib's, so its crush is too
 ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan servo's horns turn with the shoulder:
                            # the sweep leaves its STEP out within this of the axis above ARM_PAN_HORN_UNDER and below
                            # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact

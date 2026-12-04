@@ -1,3 +1,4 @@
+import dataclasses
 import math
 
 import pytest
@@ -460,10 +461,11 @@ def test_outline_rounded_like_the_femur(bracket):
 
 
 def test_sts3250_ribs_fused_on_and_left_out_of_the_fits(bracket):
-    """A rib on the roof and one on the floor at COXA_RIB_X along the STS3250 (its output end), each plane SERVO_CLEAR
-    off the placeholder housing's face, from the bracket's own servo datum. Each runs along coxa -y, print-up, so it
-    prints standing; the floor's has a seat across the 0.14 mm between the floor and that plane. Fused on into one
-    solid; without_ribs is the bracket before that fuse."""
+    """A rib on the roof and one on the floor centred at COXA_RIB_X along the STS3250 (its output end) on the housing's
+    mid-height, each plane SERVO_CLEAR off the placeholder housing's face, from the bracket's own servo datum. Each
+    runs along the slide-in (coxa -x) from its lead-in at its +x end, where the housing enters, its apex
+    CRUSH_RIB_SKEW toward print-up (coxa -y); the floor's has a seat across the 0.14 mm between the floor and that
+    plane. Fused on into one solid; without_ribs is the bracket before that fuse."""
     g, hip = P.STS3250_GEOM, bracket.datums["femur_servo"]
     bare, extra = bracket_mod.without_ribs(), 0.0
     ribs = bracket_mod.sts3250_ribs()
@@ -471,16 +473,32 @@ def test_sts3250_ribs_fused_on_and_left_out_of_the_fits(bracket):
     for r in ribs:
         rib = crush_rib.solid(r)
         side = math.copysign(1.0, r.plane.origin.Z)
-        assert tuple(r.plane.x_dir) == pytest.approx((0, -1, 0))                      # print-up
+        assert tuple(r.plane.x_dir) == pytest.approx((-1, 0, 0))                      # along the slide-in
         assert tuple(r.plane.z_dir) == pytest.approx((0, 0, -side))                   # toward the servo
+        assert r.plane.y_dir.Y * r.skew == pytest.approx(-P.CRUSH_RIB_SKEW)           # apex toward print-up
         assert abs(r.plane.origin.Z) == pytest.approx(g.body[1] / 2 + P.SERVO_CLEAR)
-        assert r.plane.origin.X == pytest.approx(_at(hip, P.COXA_RIB_X, 0, 0).X)
+        assert r.plane.origin.X - r.length / 2 == pytest.approx(_at(hip, P.COXA_RIB_X, 0, 0).X)   # lead-in at +x
+        assert r.plane.origin.Y == pytest.approx(_at(hip, 0, 0, -g.body[2] / 2).Y)
         assert r.length == P.COXA_RIB_L
         assert hits(bracket.solid, rib) == pytest.approx(rib.volume, rel=1e-3)
         assert hits(bare, rib) < 0.5 * rib.volume
         extra += rib.volume - hits(bare, rib)
     assert len(bracket.solid.solids()) == 1                                            # not floating
     assert extra > 0 and bracket.solid.volume - bare.volume == pytest.approx(extra, rel=1e-3)
+
+
+def test_ribs_print_lying_down(bracket):
+    """In the bracket's print pose the ribs lie horizontal (along x, across print-up). Skewed, each rib's own faces are
+    within PRINT_OVERHANG_DEG; centred they would not be. No face the scan flags on the bracket is near a rib or the
+    floor rib's seat."""
+    for r in coxa_bracket.sts3250_ribs():
+        for rib, prints in ((r, True), (r._replace(skew=0.0), False)):
+            alone = dataclasses.replace(bracket, solid=crush_rib.solid(rib))
+            assert (overhangs(alone, bridge=0.0) == []) == prints, (r.label, rib.skew)
+    back = bracket.print_location.inverse()
+    flagged = [(back * Location(p)).position for _, p in overhangs(bracket, bridge=P.PRINT_BRIDGE_MAX)]
+    ribs = [crush_rib.solid(r) for r in coxa_bracket.sts3250_ribs()]
+    assert len(flagged) <= 2 and not [p for p in flagged if min(r.distance_to(p) for r in ribs) < 1.0]
 
 
 def test_bracket_rib_row(monkeypatch):

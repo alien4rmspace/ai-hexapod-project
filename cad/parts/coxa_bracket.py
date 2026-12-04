@@ -45,7 +45,8 @@ PRINT_TEARDROP_MIN_D, and their round ends rise from the bed through PRINT_OVERH
 chamfers. Left to bridging and short overhangs: the arm spans the STS3250 cavity floor to roof
 (about 26 mm), and the hub and the bearing boss stand 3.15 and 3 mm off their arms. The windows
 through the spine close toward -y to a point or a flat roof of at most 12 mm, the roof's to a
-point; the crush ribs run along -y, so they print standing.
+point; the crush ribs lie along x, their apexes skewed toward -y so their lower flanks
+rise at PRINT_OVERHANG_DEG.
 """
 from __future__ import annotations
 
@@ -54,7 +55,7 @@ import functools
 import math
 from typing import NamedTuple
 
-from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Polygon, Vector, extrude
+from build123d import Align, Axis, Box, Cylinder, Face, Location, Part, Plane, Polygon, Vector, Wire, extrude
 
 from cad import outline
 from cad import params as P
@@ -211,7 +212,7 @@ def _windows() -> list[_Window]:
     y_ties = P.COXA_TIE_Y + P.FEMUR_TIE_SLOT[2] + P.FEMUR_TIE_SLOT[1] / 2       # the tie slots' edge toward +y
     back_screws = [_at(hip, x, y, z).X for x, y, z in case_screw_holes(gf) if z <= -gf.body[2] / 2]
     x_pads = max(back_screws) + P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL          # the back pads' near-end face
-    x_rib = _at(hip, P.COXA_RIB_X, 0, 0).X
+    x_ribs = min(_at(r.plane.location, t, 0, 0).X for r in _ribs(hip) for t in (0.0, r.length))   # toward the spine
 
     def spine(h0, h1, v0, v1):                   # (z, y) panel, split along the diagonal (h0, v1) -> (h1, v0)
         return _split([[(h0, v0), (h1, v0), (h1, v1), (h0, v1)]], (h0, v1), (h1, v0), F / 2)
@@ -223,7 +224,7 @@ def _windows() -> list[_Window]:
     out = [_Window(p, outside(x_far), depth, mid) for p in spine(z_floor_top + F, w - F, y_slot + F, y_plate - F)]
     out += [_Window(p, outside(x_far + brace), depth + brace, mid + brace)
             for p in spine(z_roof + F, z_horn_in - F, y_ties + F, y_bed - F)]
-    roof = _pointed(max(x_far + brace, x_pads) + F, x_rib - P.CRUSH_RIB_W / 2 - F, y_arm + F, y_plate - F)
+    roof = _pointed(max(x_far + brace, x_pads) + F, x_ribs - F, y_arm + F, y_plate - F)
     out.append(_Window(roof, Plane(origin=(0, 0, w - _OVER), x_dir=(1, 0, 0), z_dir=(0, 0, 1)),
                        P.COXA_ROOF_T + 2 * _OVER, _OVER + P.COXA_ROOF_T / 2))
     return out
@@ -277,18 +278,36 @@ def _edge_chamfer(x0: float, x1: float, y: float, out_y: float, z: float, out_z:
 
 def _ribs(servo: Location) -> list[crush_rib.Rib]:
     """The STS3250's crush ribs (spec s7.3, R48; cad.parts.crush_rib) for the servo frame `servo`: one on the roof's
-    underside and one on the floor's top, at COXA_RIB_X along the servo (its output end), centred on the housing's
+    underside and one on the floor's top, centred at COXA_RIB_X along the servo (its output end) on the housing's
     mid-height, COXA_RIB_L long. Each plane lies SERVO_CLEAR off the placeholder housing's face (STS3250_GEOM.body[1],
-    UNVERIFIED), so each crushes FIT_CRUSH. Each runs along coxa -y, print-up, from its lead-in at its lower end in
-    print, so it prints standing (G1); that lays it across the servo's way in (+x), and the housing's far end rides
-    over it: no rib can run along +x and print standing, as the bracket prints on its plate face. None on the plate or
-    the arm: on a face square to y a rib would print lying down, and there the case screws pull the housing on."""
+    UNVERIFIED), so each crushes FIT_CRUSH. Each runs along the servo's slide-in (coxa -x), as G1 has it, from its
+    lead-in at its +x end, where the housing enters; the housing then slides along it, not across it. In this print
+    pose (on the plate face) that lays each rib horizontal, running across print-up on a standing wall, so its apex
+    stands CRUSH_RIB_SKEW toward print-up (coxa -y): its down-facing flank is at PRINT_OVERHANG_DEG from vertical, and
+    its lead-in's flanks no steeper. None on the plate or the arm: there the case screws pull the housing on."""
     g, s = P.STS3250_GEOM, Plane(servo)
+    up = Vector(0, -_y_dir(P.FEMUR_SERVO_Z_DIR), 0)            # print-up: the bracket prints on its plate face
     out = []
     for side, label in ((1.0, "bracket roof"), (-1.0, "bracket floor")):
-        origin = _at(servo, P.COXA_RIB_X, side * (g.body[1] / 2 + P.SERVO_CLEAR), -g.body[2] / 2 + P.COXA_RIB_L / 2)
-        out.append(crush_rib.Rib(label, Plane(origin=origin, x_dir=-s.z_dir, z_dir=-side * s.y_dir), P.COXA_RIB_L))
+        origin = _at(servo, P.COXA_RIB_X - P.COXA_RIB_L / 2, side * (g.body[1] / 2 + P.SERVO_CLEAR), -g.body[2] / 2)
+        plane = Plane(origin=origin, x_dir=s.x_dir, z_dir=-side * s.y_dir)
+        skew = math.copysign(P.CRUSH_RIB_SKEW, plane.y_dir.dot(up))
+        out.append(crush_rib.Rib(label, plane, P.COXA_RIB_L, skew))
     return out
+
+
+def _rib_seat(r: crush_rib.Rib, gap: float) -> Part:
+    """The pad under a crush rib whose plane stands `gap` off its wall: the rib's section run on below its root down to
+    the wall (_EPS into it, and _EPS up into the rib), its flanks' planes continued, so its down-facing side prints at
+    the flank's angle."""
+    w, h, s, d = P.CRUSH_RIB_W / 2, P.CRUSH_RIB_H, r.skew, gap + _EPS
+
+    def flank(y0, z):                            # the flank from the root's edge at y0 through the apex (s, h)
+        return y0 + (s - y0) * z / h
+
+    pts = [(flank(-w, -d), -d), (flank(w, -d), -d), (flank(w, _EPS), _EPS), (flank(-w, _EPS), _EPS)]
+    face = Face(Wire.make_polygon([Vector(0, y, z) for y, z in pts]))
+    return Part(extrude(face, amount=r.length, dir=(1, 0, 0)).moved(r.plane.location).wrapped)
 
 
 def sts3250_ribs() -> list[crush_rib.Rib]:
@@ -445,8 +464,7 @@ def _bare() -> BuiltPart:
     for r in _ribs(hip):
         gap = abs(r.plane.origin.Z - (w if r.plane.origin.Z > 0 else z_idler_in))
         if gap > _EPS:
-            seat = Box(r.length, P.CRUSH_RIB_W, gap + 2 * _EPS, align=(Align.MIN, Align.CENTER, Align.MAX))
-            body += Part(seat.moved(r.plane.location * Location((0, 0, _EPS))).wrapped)
+            body += _rib_seat(r, gap)
 
     # --- stay out of the femur's clevis sweep; end the near end square where the prongs beside
     # the hub slot would drop below MIN_WALL inside that sweep ---
