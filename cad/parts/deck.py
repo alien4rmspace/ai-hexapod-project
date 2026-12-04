@@ -1,7 +1,7 @@
 """Electronics deck: a PETG plate on four posts over the top plate, bridging the battery bay.
 
-Body frame (cad.body). DECK_T thick at z DECK_Z (1 mm over the pack's top, plus room for the mast's M3 heads
-under it over the bay), so the pack slides out under it.
+Body frame (cad.body). DECK_T thick at z DECK_Z (1 mm over the pack's top, plus room for the kill cradle's M3
+heads under it over the bay), so the pack slides out under it.
 - Plan: inside the plates' outline (out of every leg's sweep) and behind the arm pad's keep-out (DECK_FRONT_X):
   a front part |y| <= DECK_HALF_W from the web behind the Jetson forward, and a narrower rear part over the bay
   (DECK_REAR_Y) back to BODY_REAR_X. Lightening windows inside DECK_WEB webs (along y = 0, over the posts' lines
@@ -12,8 +12,8 @@ under it over the bay), so the pack slides out under it.
   in a boss under the top plate (cad.parts.body_top).
 - On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the servo buck
   and the servo adapter beside it (the adapter's ports open upward; the reserved twin stacks over it), the
-  Jetson's buck behind it (both bucks in its airflow) and the lidar mast (four M3 up from under the deck into
-  the mast foot's nut pockets). Hanging under it in front of the bay: the ESP32. Boards are strapped down
+  Jetson's buck behind it (both bucks in its airflow) and the kill switch's cradle at its rear edge (four M3 up
+  from under the deck into the cradle foot's nut pockets). Hanging under it in front of the bay: the ESP32. Boards are strapped down
   through DECK_TIE_SLOT pairs either side; the kill switch's strap passes the deck beside its cradle.
 - The bus leads gather under the deck and rise as one bundle through a notch in its front edge
   (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the adapter's ports.
@@ -29,7 +29,7 @@ from cad import body
 from cad import params as P
 from cad.fasteners import clearance_hole, counterbore, screw_length
 from cad.part import BuiltPart
-from cad.parts import lidar_mast
+from cad.parts import kill_cradle
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER
 
@@ -106,23 +106,23 @@ def _bridged(windows: list[Face]) -> list[Face]:
 
 def _windows() -> list[Face]:
     """Lightening windows (plan) inside DECK_WEB of the edges, clear of every fixing's pad (posts, the Jetson's
-    holes, the mast's foot and bolts, the strap slots), split by webs along y = 0, behind the Jetson and over
+    holes, the kill cradle's foot and bolts, the strap slots), split by webs along y = 0, behind the Jetson and over
     the posts' lines."""
     web = P.DECK_WEB
     pad = P.M3_CLEAR / 2 + P.MIN_WALL
     keep = [body._rect(x - P.DECK_POST_D / 2 - web, x + P.DECK_POST_D / 2 + web,
                        y - P.DECK_POST_D / 2 - web, y + P.DECK_POST_D / 2 + web) for x, y in P.DECK_POSTS]
-    keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in jetson_holes() + list(P.MAST_FOOT_BOLTS)]
+    keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in jetson_holes() + list(P.KILL_FOOT_BOLTS)]
     w = P.MIN_WALL
-    for f in tie_slots() + lidar_mast.strap_slots() + [lead_notch()]:
+    for f in tie_slots() + kill_cradle.strap_slots() + [lead_notch()]:
         bb = f.bounding_box()
         keep.append(body._rect(bb.min.X - w, bb.max.X + w, bb.min.Y - w, bb.max.Y + w))
     xs = sorted({x for x, _ in P.DECK_POSTS})
     keep += [body._rect(P.BODY_REAR_X, P.DECK_FRONT_X, -web / 2, web / 2),           # along y = 0
              body._rect(*_rear_web_x(), -P.DECK_HALF_W, P.DECK_HALF_W)]              # behind the Jetson
     keep += [body._rect(x - web / 2, x + web / 2, -P.DECK_HALF_W, P.DECK_HALF_W) for x in xs]   # over the posts
-    x0, x1, half = P.MAST_FOOT
-    keep.append(body._rect(x0, x1, -half, half))                                    # under the mast's foot
+    x0, x1, half = P.KILL_FOOT
+    keep.append(body._rect(x0, x1, -half, half))                                    # under the cradle's foot
     return _bridged(body.windows(_sheet(), web, keep))
 
 
@@ -136,9 +136,9 @@ def build() -> BuiltPart:
     for x, y in P.DECK_POSTS:
         solid -= clearance_hole(z1 - P.BODY_TOP_Z + 2 * _OVER).moved(Location((x, y, P.BODY_TOP_Z - _OVER)))
         solid -= counterbore(P.M3_HEAD_H + _OVER).moved(Location((x, y, z1 - P.M3_HEAD_H)))
-    for x, y in jetson_holes() + list(P.MAST_FOOT_BOLTS):
+    for x, y in jetson_holes() + list(P.KILL_FOOT_BOLTS):
         solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
-    solid -= body.prism(tie_slots() + lidar_mast.strap_slots() + [lead_notch()], z0 - _OVER, z1 + _OVER)
+    solid -= body.prism(tie_slots() + kill_cradle.strap_slots() + [lead_notch()], z0 - _OVER, z1 + _OVER)
     solid = Part(solid.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                       # print pose: on its top face

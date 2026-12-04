@@ -68,8 +68,8 @@ What stays in the tests of Tasks 4-12, and why:
   over the gait and the range corners": test_foot_matches_sim_fk_off_stance.
 - Tests of the checking code, not of the build: test_collisions_are_caught and
   test_collisions_match_a_brute_force_check (cad.leg's collision check against planted and brute-force cases),
-  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait (the measure the
-  lidar checks use), test_lay_in_stations_cover_the_lead_paths, and the
+  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait (the legs' highest
+  point over the gait), test_lay_in_stations_cover_the_lead_paths, and the
   cad.fasteners and vendor-part unit tests.
 - Construction tests, which pin how each part is modelled: its datums, frames and stack faces, registry entry,
   material, print pose and screw lengths, and probes that its own holes, seats, slots, grooves, ribs and chamfers
@@ -98,7 +98,7 @@ What stays in the tests of Tasks 4-12, and why:
   test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_spacer_bolts_line_up,
   test_component_positions, test_heights_match_the_yaw_stack, test_battery_follows_battery_x,
   test_rail_fixing_slots_in_the_floor, test_latch_holds_the_pack_and_releases_from_the_rear,
-  test_deck_on_posts_over_the_top_plate, test_deck_bridges_the_bay, test_lidar_mast_height,
+  test_deck_on_posts_over_the_top_plate, test_deck_bridges_the_bay, test_kill_cradle_on_the_deck,
   test_top_plate_nuts_counted).
 """
 from __future__ import annotations
@@ -1078,24 +1078,9 @@ def knee_floor_row(k: float) -> CheckResult:
                        False)
 
 
-def lidar_scan_z_rule(legs: float) -> float:
-    """LIDAR_SCAN_Z's rule: the legs' highest point plus LIDAR_CLEARANCE, rounded up to 0.1 mm."""
-    return math.ceil((legs + P.LIDAR_CLEARANCE) * 10 - 1e-6) / 10
-
-
-def lidar_row(scan: float, legs: float, hits: Sequence) -> CheckResult:
-    """The hard lidar row: the scan plane (scan) LIDAR_CLEARANCE over the legs (legs, cad.body.leg_max_z) and no body
-    solid above it (hits); when the plane is too low, the LIDAR_SCAN_Z to set."""
-    low = scan < legs + P.LIDAR_CLEARANCE
-    return CheckResult("lidar scan plane clear", not low and not hits,
-                       f"scan plane z {scan:.2f}, legs up to {legs:.2f} (LIDAR_CLEARANCE {P.LIDAR_CLEARANCE:g}); "
-                       f"body above it: {_listed(hits)}" + (
-                           f"; measured: set LIDAR_SCAN_Z = {lidar_scan_z_rule(legs):g}" if low else ""), True)
-
-
 def body_checks() -> list[CheckResult]:
     """The body floor (the body, the coxa brackets, the battery's parts) and Task 12's component checks (cad.body),
-    the battery's way out past the rear legs (Important 6), the lidar's scan plane, and what is reported: the battery's
+    the battery's way out past the rear legs (Important 6), and what is reported: the battery's
     travel against its first target and how far the rear legs may swing for it to slide out (the arm's lidar shadow
     is arm_stow_checks' and arm_pick_checks'). A placement row that fails adds the COMPONENT_POS values its comments
     work out to today
@@ -1162,7 +1147,6 @@ def body_checks() -> list[CheckResult]:
                            True))
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
                            _listed(h) + (hint if h else ""), True))
-    out.append(lidar_row(body.lidar_scan_z(), body.leg_max_z(), body.scan_plane_hits()))
     travel = P.BATT_X_MAX - P.BATT_X_MIN
     out.append(CheckResult("battery travel vs target", travel >= P.BATT_RAIL_TRAVEL_TARGET,
                            f"{travel:g} mm (target {P.BATT_RAIL_TRAVEL_TARGET:g}, R29)", False))

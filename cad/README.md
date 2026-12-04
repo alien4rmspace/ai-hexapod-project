@@ -1,8 +1,8 @@
 # Hexapod CAD
 
 A build123d model of the hexapod's printed parts: six legs (coxa bracket, femur, tibia, TPU foot cap), a body of
-two PETG plates with a battery rail, an electronics deck and a lidar mast, and a two-part base (`arm_base` and
-`arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. Every number lives in
+two PETG plates with a battery rail, an electronics deck and a kill switch cradle, and a two-part base (`arm_base`
+and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. Every number lives in
 [`params.py`](params.py), which the MuJoCo sim in [`hexapod/`](../hexapod) imports too, so the CAD and the sim
 share one geometry. The build checks the design, writes a STEP file per part to print, and writes the masses the sim
 walks on.
@@ -137,11 +137,11 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | battery_latch | 1 | PETG | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.5 | `battery_latch_x1.step` |
 | battery_cap | 2 | PETG | 3 walls, 20% infill | 7.6 x 109.6 x 55.6 | 17.6 | `battery_cap_x2.step` |
 | deck | 1 | PETG | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 56.2 | `deck_x1.step` |
-| lidar_mast | 1 | PETG | 3 walls, 20% infill | 73.0 x 44.0 x 45.7 | 31.5 | `lidar_mast_x1.step` |
+| kill_cradle | 1 | PETG | 3 walls, 20% infill | 73.0 x 44.0 x 18.0 | 17.0 | `kill_cradle_x1.step` |
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.9 | `arm_base_collar_x1.step` |
 
-Filament for one robot, from the mass model: 2232 g of PETG, 35 g of TPU (add some for brims and purging).
+Filament for one robot, from the mass model: 2218 g of PETG, 35 g of TPU (add some for brims and purging).
 
 ### Fasteners
 
@@ -150,10 +150,10 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 | Item | Count | Goes in |
 |---|---|---|
 | M3 x 8 | 12 | body_spacer 12 |
-| M3 x 10 | 46 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_spacer 12, battery_rail 4, lidar_mast 4 |
+| M3 x 10 | 46 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_spacer 12, battery_rail 4, kill_cradle 4 |
 | M3 x 12 | 5 | battery_latch 1, arm_base 4 |
 | M3 x 35 | 6 | deck 4, arm_base 2 |
-| M3 hex nut | 69 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_top 8, body_spacer 24, battery_rail 5, lidar_mast 4, arm_base 2 |
+| M3 hex nut | 69 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_top 8, body_spacer 24, battery_rail 5, kill_cradle 4, arm_base 2 |
 
 Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
 
@@ -173,7 +173,6 @@ Counted as the CAD places them, plus the arm's five servos that it doesn't place
 |---|---|---|---|---|
 | sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
 | sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
-| d500 | 1 | 45 | datasheet box: ldrobot_d500.step isn't in cad/vendor/ | vendor (Waveshare D500 wiki); STEP pending |
 | battery | 1 | 690 | datasheet box: no STEP | brief |
 | jetson | 1 | 175 | datasheet box: jetson_orin_nano_devkit.step isn't in cad/vendor/ | estimate until the NVIDIA STEP and NVIDIA's mass figure |
 | esp32 | 1 | 10 | datasheet box: no STEP | estimate |
@@ -297,17 +296,16 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    each servo's two far-end top case screws.
 7. **Coxa horns** onto their splines through the top plate, servos centred, no centre screws.
 8. **Deck, on the bench.**
-   - The mast: four M3 × 10 up through the deck into the foot's nut pockets (drop the nuts in from above).
+   - The kill switch's cradle: four M3 × 10 up through the deck into its foot's nut pockets (drop the nuts in from
+     above).
    - The kill switch in its cradle; its strap goes over the switch, down outside each wall, through the slots, and
      across under the deck.
-   - The D500 on the mast's seat. The seat has four M3 clearance holes (3.4 mm) on the estimated pattern
-     (`D500_HOLE_PITCH`).
    - Strap the ESP32 under the deck and the boards beside the Jetson (servo adapter, servo buck) before the Jetson
      goes on: their straps pass under its edge. Then the Jetson, and the Jetson's buck. The deck has four M3
      clearance holes (3.4 mm) for the Jetson on the estimated pattern (`JETSON_HOLE_PITCH`).
-   - Screws for the Jetson and the D500: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick,
-     the mast's seat 4 mm), or the board's own standoffs. Their length depends on the board's mounting thickness,
-     which isn't known yet, so they aren't in the BOM. Check both patterns against your boards first.
+   - Screws for the Jetson: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick), or the
+     board's own standoffs. Their length depends on the board's mounting thickness, which isn't known yet, so they
+     aren't in the BOM. Check the pattern against your board first.
 9. **Deck onto the body.** Plug the six body leads into the servo adapter (see [Electronics](#electronics)), lay
    the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 35 from the
    top into the nuts under the top plate.
@@ -413,8 +411,9 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
   stow would not: it needs 0.239 N·m at the elbow, over its 25 % cap of 0.16.
 - **Power:** the XT60 unplugs from below the robot; the fuse sits beside it on the floor; the kill switch is at the
   rear, on the deck's back edge.
-- The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre; the lidar's lead runs
-  down inside the mast.
+- The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre.
+- **No lidar.** It came off on 2026-12-04, with its mast: the camera on the arm's wrist is to be the robot's only
+  sensor, looking ahead while the arm is stowed.
 
 ## The arm
 
@@ -441,12 +440,12 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
     is a locating step between them, not more crush.
 - **Stowed (D5):** `ARM_STOW_DEG` (0, −70, 45, −95, 0, −10)° (`shoulder_pan` to `gripper`), the gripper closed. The
   robot walks with it so.
-  - It clears the body, deck, Jetson, mast and the legs over the walk gait by 8.0 mm (3 required).
+  - It clears the body, deck, Jetson and the legs over the walk gait by 8.0 mm (3 required).
   - Its foremost point is at x 157.5 mm, behind the front feet at 232.9, and it stays within |y| ≤ 35.5 mm (60
     allowed).
   - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
-  - The robot's CoM with it is at (2.12, 0.33, 46.62) mm at the walk stance, and the tripod's stability margin is
-    120.0 mm (113.0 without the arm).
+  - The robot's CoM with it is at (3.08, 0.33, 45.39) mm at the walk stance, and the tripod's stability margin is
+    119.1 mm (113.8 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
     touches nothing.
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
@@ -456,7 +455,7 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 2.45 (0.897 in the sim).
     The heaviest item it can hold at the zone's far corners is 705 g, limited by `elbow_flex` at its STS3215's
     sustained 0.970.
-  - The CoM stays 208 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
+  - The CoM stays 207 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
     (2 required; only the jaws may touch the ground).
   - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 1.05 mm at most and tilts less than 0.1°
     (5 mm and 2° allowed).
@@ -464,7 +463,9 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   arm blocks 18.7° of the lidar's view straight ahead when stowed, and 19.3° at worst while picking. Keeping the scan
   plane clear would take a mast about 36 mm taller with the arm stowed stretched out forward, 340 mm ahead of the front
   feet, or a mast about 500 mm tall. The alternative is the lidar at the front of the body, ahead of the arm base,
-  which moves the blind sector to the rear: a layout change, left for later.
+  which moves the blind sector to the rear: a layout change, left for later. Since 2026-12-04 there is no lidar on
+  the robot; the two "lidar shadow" rows still measure the old scan plane (`LIDAR_SCAN_Z`, `LIDAR_XY`) until the
+  arm's stow work retires them.
 
 ## Strength and stiffness
 
@@ -518,7 +519,6 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   measurements arrive (R11). Every number is marked UNVERIFIED in `params.py`.
 - **Jetson Orin Nano:** a 100 × 79 × 60 mm box; its mass is an estimate; its hole pattern (`JETSON_HOLE_PITCH`) is the
   old Nano dev kit's. Check it before printing the deck.
-- **LDROBOT D500:** a box; its scan height (`D500_SCAN_H`, 24 mm) and hole pattern are estimates.
 - **Buck converters:** no part chosen; their boxes are envelopes.
 - **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): they decide whether the
   pan's ±104° holds with its leads plugged in. Check by hand before powering ([The SO-101](#the-so-101)).
@@ -531,7 +531,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   XT60. The servo adapter's ports, the IMU's holes and the bus plug and lead sizes are estimates too.
 - **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths
   aren't checked.
-- **Not analysed:** the deck's rear overhang (about 89 mm, carrying the mast, the lidar and the kill switch), and
+- **Not analysed:** the deck's rear overhang (about 89 mm, carrying the kill switch in its cradle), and
   the coxa lead's slack loop at the front hips, which nothing holds in (its room is only kept free).
 
 ## MuJoCo
@@ -546,7 +546,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
   they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (5114.4 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (5055.0 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 
@@ -560,7 +560,6 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 
   | Value | Row |
   |---|---|
-  | `LIDAR_SCAN_Z` | "lidar scan plane clear" (hard) |
   | `BATT_REAR_LIMIT_X` (and with it `BATT_RAIL_TRAVEL`) | "battery rail travel and limits (R29)" (hard) |
   | `KNEE_MIN_AT_FEMUR_MIN` | "knee floor at the femur's floor (R27)", "R27 boundary pose vs body" |
   | `COMPONENT_POS` | "components don't overlap", "body parts only touch", "airflow over the Jetson and bucks" and "arm keep-out empty" list the placements whose comments' rules now give other values; "ESP32 near the Jetson" and "IMU near the centre" say where to move them |
