@@ -1,6 +1,7 @@
 """Task 2 of the closed-box body: the body's shell model (cad.body_stiffness), read from today's CAD, and its load
 cases."""
 import dataclasses
+import re
 import time
 
 import numpy as np
@@ -11,6 +12,9 @@ from cad import arm, body, body_stiffness, body_walls, checks, mass_report, stif
 from cad import params as P
 from cad.parts import body_bottom, fuse_panel
 from hexapod.config import LEG_NAMES
+
+GOAL_ROWS = {"body stiffness: twist", "body stiffness: hips", "body stiffness: arm pad", "body stiffness: battery floor"}
+"""The hard rows: the goals the build holds. The structure mass is reported (the user chose twist over mass)."""
 
 
 def _cell(grid, x: float, y: float) -> tuple[int, int]:
@@ -149,7 +153,7 @@ def test_rows_compare_against_the_baseline(monkeypatch):
         3.0 * P.BODY_BASELINE_TWIST_NM_PER_DEG, {"behind": .5, "at": .3, "ahead": .2}))
     rows = _rows()
     assert rows["body stiffness: twist"].ok and "3.00" in rows["body stiffness: twist"].value
-    assert not any(r.hard for r in rows.values())
+    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS
 
 
 def _at_baseline(first_factor: float = 1.0) -> list:
@@ -159,14 +163,29 @@ def _at_baseline(first_factor: float = 1.0) -> list:
 
 
 def test_the_rows_read_the_body_against_its_baseline():
-    """Every row prints; the body's own numbers move as its geometry does, so they aren't asserted here."""
+    """Every row prints; the geometry is final, so the goal rows pass: the twist ratio printed in its row is at least
+    BODY_TWIST_GAIN_MIN, and the hips, the arm pad and the battery floor are no softer than their baselines."""
     rows = _rows()
     for name in ("twist", "hips", "arm pad", "arm pad stowed", "battery floor", "peak stress"):
         assert rows[f"body stiffness: {name}"].value
     assert "x the baseline" in rows["body stiffness: twist"].value and "of its baseline" in rows[
         "body stiffness: hips"].value
     assert rows["body: structure mass"].value
-    assert not any(r.hard for r in rows.values())
+    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS
+    twist = rows["body stiffness: twist"]
+    printed = float(re.search(r"N\*m/deg, ([\d.]+) x the baseline", twist.value).group(1))
+    assert twist.ok and printed >= P.BODY_TWIST_GAIN_MIN
+    for name in ("hips", "arm pad", "battery floor"):
+        assert rows[f"body stiffness: {name}"].ok
+
+
+def test_goal_rows_are_hard():
+    """The twist, hips, arm pad and battery floor are hard. The structure mass stays reported, with the user's
+    2026-12-04 choice of twist over mass in its text; the stowed pad and the peak stress are reported too."""
+    rows = _rows()
+    assert {n for n, r in rows.items() if r.hard} == GOAL_ROWS
+    mass = rows["body: structure mass"]
+    assert not mass.hard and "2026-12-04" in mass.value
 
 
 def test_a_hip_case_at_its_baseline_passes_the_hips_row(monkeypatch):

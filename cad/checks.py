@@ -1431,11 +1431,13 @@ def stiffness_checks() -> list[CheckResult]:
 
 def body_stiffness_checks() -> list[CheckResult]:
     """The closed-box body's goals against today's body (cad.body_stiffness's shell model; the baselines are
-    params.BODY_BASELINE_*, measured on b2d4da5). All reported until the redesign lands. Twist: ok when its stiffness
+    params.BODY_BASELINE_*, measured on b2d4da5). The twist, hips, arm pad and battery floor rows are
+    hard; the stowed pad, the peak stress and the structure mass are reported. Twist: ok when its stiffness
     is at least BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its
     own, reported only: Ruling 14) and battery floor: ok when no case is softer than its baseline (by more than
     BASELINE_RTOL, relative). The rules are body_stiffness.gain_ok and softer, which the searches judge by too.
-    Peak stress under the body material's strength (P.BODY_MATERIAL: ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G.
+    Peak stress under the body material's strength (P.BODY_MATERIAL: ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G
+    (reported, and FAIL: the user chose twist over mass on 2026-12-04).
     The pad rows read "skipped" (ok) without the arm's STEPs."""
     bs = body_stiffness
     tw = body_stiffness.twist()
@@ -1473,21 +1475,22 @@ def body_stiffness_checks() -> list[CheckResult]:
         CheckResult("body stiffness: twist", bs.gain_ok(ratio),
                     f"{tw.nm_per_deg:.2f} N*m/deg, {ratio:.2f} x the baseline {P.BODY_BASELINE_TWIST_NM_PER_DEG:.2f} "
                     f"(goal {P.BODY_TWIST_GAIN_MIN:g} x); shares behind / at / ahead of the middle hips "
-                    + " / ".join(f"{tw.shares[k]:.2f}" for k in ("behind", "at", "ahead")), False),
+                    + " / ".join(f"{tw.shares[k]:.2f}" for k in ("behind", "at", "ahead")), True),
         CheckResult("body stiffness: hips", not bs.softer(hips, P.BODY_BASELINE_HIP_MM_PER_N),
                     f"worst {hip_case} {hip_ratio:.2f} of its baseline (1.00 or less is the goal); the body's "
                     f"largest foot movement {foot.foot_mm:.3f} mm ({foot.leg} {foot.stance}) at {f:.1f} N, next to "
-                    f"DEFLECTION_MAX {P.DEFLECTION_MAX:g} mm", False),
-        CheckResult("body stiffness: arm pad", pad_ok, pad_text, False),
+                    f"DEFLECTION_MAX {P.DEFLECTION_MAX:g} mm", True),
+        CheckResult("body stiffness: arm pad", pad_ok, pad_text, True),
         CheckResult("body stiffness: arm pad stowed", stowed_ok, stowed_text, False),
         CheckResult("body stiffness: battery floor", not bs.softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
-                    f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", False),
+                    f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", True),
         CheckResult("body stiffness: peak stress", mpa < strength,
                     f"{mpa:.1f} MPa in {grid} ({peak_case}) against {P.BODY_MATERIAL}_STRENGTH_MPA {strength:g} "
                     "(an indicator: it sits at the rigid bodies' edges)", False),
         CheckResult("body: structure mass", g <= goal,
                     f"{g:.1f} g, cut {cut:.1%} (goal {P.BODY_MASS_CUT_MIN:.0%}: at most {goal:.1f} g of "
-                    f"{P.BODY_STRUCTURE_BASELINE_G:g} g)", False),
+                    f"{P.BODY_STRUCTURE_BASELINE_G:g} g; reported: the user chose twist over mass, 2026-12-04)",
+                    False),
     ]
 
 

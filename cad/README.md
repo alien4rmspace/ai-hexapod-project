@@ -495,14 +495,37 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
 
 - **The body's shell model** (`cad/body_stiffness.py`, on the FE solver `cad/shell_fe.py`), in the body's material
   (`BODY_MATERIAL`, ASA: `ASA_E`, `ASA_NU`, `ASA_STRENGTH_MPA`; the legs' beam check above stays on PETG). The two plates and the
-  walls between them are flat shells sampled from the built solids, counting the printed skins only. Its load cases are
+  walls between them are flat shells sampled from the built solids, counting the printed skins only. The fuse panel
+  is a grid of its own, joined to the floor by rigid joints at its bolts only. Its load cases are
   the twist, each hip at the walk and low stances, the arm pad (stowed and at the pick corner) and the battery floor.
   The build reports each as a ratio to today's two-plate body, whose numbers are recorded in `params.py`
   (`BODY_BASELINE_*`, measured on b2d4da5, a PETG body: every ratio compares the ASA body against today's PETG one); a value no softer than its baseline (to a relative 1e-9) passes. Also
   reported: the peak stress against `ASA_STRENGTH_MPA` (30 MPa) and the structure's
   mass against `BODY_STRUCTURE_BASELINE_G`.
+- **Which material each check uses:** the body's shell model, ASA (`ASA_E` 1965 MPa, the Z direction's);
+  the baselines, today's PETG body; the legs' beam check (R42), PETG.
+- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 29.09 N*m/deg,
+  3.63 x the baseline 8.00 (goal 3 x); the worst hip 0.43 of its baseline (RM walk), the arm pad 0.15 (pick) and the
+  battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
+  rows: the build fails if any is softer than its goal. The peak stress is 8.4 MPa (body_top, hip RM low) against
+  `ASA_STRENGTH_MPA` 30. The structure is 412.7 g in ASA against the goal of at most 346.5 g (15 % under the PETG
+  baseline of 407.6 g), so the mass row reads FAIL and stays reported. Twist and mass could not both be met, and the
+  user chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
+  Polymaker ASA.
 - **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
-  housings' give. The walls' bolted feet are bonded to the plates and the servo housings are rigid.
+  housings' give. The servo housings are rigid.
+- **Model limits:**
+  - The model bonds each wall to both plates along its whole foot. In the build the walls are printed with the top
+    plate and only bolted at the feet. One named case is W3's +y foot: a stretch of about 28 mm from the floor's XT60
+    opening edge (y about 1) to its first boss is bonded in the model, while only its far end is bolted (Ruling 17).
+  - The tie rule moves the twist ratio (Ruling 28). Strict ties (a wall node ties only where it lies over plate
+    material; the slack fallback only for a wall with no such node): 29.09 N*m/deg, 3.63 x the baseline 8.00. Slack ties
+    on every wall: 29.34 N*m/deg, 2.78 x the baseline's slack-tie 10.55. The baseline gains more from slack ties than
+    this body, so the gain over the baseline reads 3.63 x or 2.78 x by the rule, and the 3 x goal is judged on the
+    strict one.
+  - The main box is no longer a closed cell after the wall trim. W1 stops at x 25, so W3's ends join no wall, and a
+    jog gap leaves W1 and the nose sides unjoined at x 65..68. The twist now rides on the side boxes and the plates.
+    The spec's "at the middle hips: the main box alone" no longer describes the body.
 - **The arm pad's stowed pose is reported only** (Ruling 14): its deg/(N*m) moves 63 % between the mesh and 0.75 of
   it (its tilt is tiny and mostly the force's), while the pick pose holds within 3 %, so only the pick pose is judged.
 
