@@ -22,21 +22,28 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
 - Task 12: the deck's posts stand on it at DECK_POSTS; under each a boss (DECK_NUT_BOSS, DECK_NUT_BOSS_T below
   the plate) holds the post's M3 nut in a NutSlot, its channel out of the boss's outer face. The corner legs'
   bus leads rise through openings their far plugs pass (`lead_openings`); the middle legs' use the windows.
+- The leg redesign's Task 9 (spec s7.4, R48): at each hip a cradle round the coxa servo's output end, so its four case
+  screws no longer carry its sideways load alone: a cheek hanging from the plate's underside beside each of the
+  housing's flat side faces, a crush rib on each (`cradle_ribs`, cad.parts.crush_rib) running along the plate's way
+  down onto the servo, its lead-in at the lower end. The ribs are fused on after every cut (`build`, `without_ribs`).
+  Open toward the output end, where the hub slot runs out; inside the coxa lead's slack loop (COXA_LOOP_R[0]).
 Print pose: on its top face, without supports: the pads, the thickenings and the pad's nut pockets
-open upward; the counterbores' steps are short bridges.
+open upward; the counterbores' steps are short bridges. The cradles' cheeks stand up, their ribs upright with their
+lead-ins on top and their lower ends CRUSH_RIB_H ledges, short bridges (G1).
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 
-from build123d import Location, Part
+from build123d import Location, Part, Plane
 
 from cad import body
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, clearance_hole, counterbore, nut_pocket, nut_slot
 from cad.part import BuiltPart
-from cad.parts import body_spacer, coxa_bracket
+from cad.parts import body_spacer, coxa_bracket, crush_rib
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER, _at, _box, _frame, case_screw_holes, hub_slot, pitch_stack
 
@@ -125,8 +132,60 @@ def _windows():
     return body.windows(_sheet(), web, keep + body.cross_webs(web))
 
 
+# --- the leg redesign's Task 9 (spec s7.4, R48): the coxa servo's cradle ---
+
+def cradle_ribs(leg_name: str) -> list[crush_rib.Rib]:
+    """The coxa STS3215's crush ribs at the hip `leg_name` (spec s7.4, R48; cad.parts.crush_rib), body frame: one on
+    each of the housing's flat side faces (servo +-y) at CRADLE_RIB_X along it (its output end), placed from the frame
+    the plate's pads and cuts at the hip take (body.coxa_servo_location). Each plane lies SERVO_CLEAR off the housing's
+    face as the STS3215 STEP measures it (ARM_PAN_HOUSING[1]), so each crushes FIT_CRUSH. Each runs up the servo
+    (servo +z), CRADLE_RIB_L long to CRADLE_RIB_Z, from its lead-in at the lower end, where the housing enters as the
+    plate is lowered on. In the print pose (on the plate's top face) that stands it upright: no skew."""
+    servo = body.coxa_servo_location(leg_name)
+    s, y = Plane(servo), P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR
+    out = []
+    for side, label in ((1.0, "+y"), (-1.0, "-y")):
+        origin = _at(servo, P.CRADLE_RIB_X, side * y, P.CRADLE_RIB_Z - P.CRADLE_RIB_L)
+        plane = Plane(origin=origin, x_dir=s.z_dir, z_dir=-side * s.y_dir)
+        out.append(crush_rib.Rib(f"{leg_name} cradle servo {label}", plane, P.CRADLE_RIB_L))
+    return out
+
+
+def _cheek(r: crush_rib.Rib) -> Part:
+    """The cheek a cradle rib stands on (body frame): CRADLE_WALL thick behind the rib's plane, CRADLE_CHEEK_W along the
+    servo centred on the rib, from the rib's lower end up _EPS into the plate's underside."""
+    w, h = P.CRADLE_CHEEK_W / 2, body.top_z()[0] - r.plane.origin.Z + _EPS
+    return _box(0.0, h, -w, w, -P.CRADLE_WALL, 0.0).moved(r.plane.location)
+
+
 @functools.cache
 def build() -> BuiltPart:
+    """The plate: every cut made and the cradles' cheeks on (`_bare`), then the coxa servos' crush ribs
+    (`cradle_ribs`) fused on."""
+    bare = _bare()
+    ribs = [crush_rib.solid(r) for n in body.LEG_NAMES for r in cradle_ribs(n)]
+    return dataclasses.replace(bare, solid=Part((bare.solid + ribs).wrapped))
+
+
+def without_ribs() -> Part:
+    """The plate's solid before its crush ribs are fused on: what body.body_solid_overlaps takes (the ribs stand into
+    the coxa servos by design, and `cradle_problems` checks them)."""
+    return _bare().solid
+
+
+def cradle_problems() -> list[str]:
+    """R48: at every hip the coxa servo's cradle ribs against its STEP, seated (crush_rib.crush_problems): each crushes
+    as designed, and the plate less its ribs clears the servo. What fails, if anything."""
+    top, servo = build().solid, vendor_parts.load("sts3215").solid
+    out = []
+    for n in body.LEG_NAMES:
+        out += crush_rib.crush_problems(cradle_ribs(n), servo.moved(body.coxa_servo_location(n)), top)
+    return out
+
+
+@functools.cache
+def _bare() -> BuiltPart:
+    """The plate with every cut made and the cradles' cheeks on, before its crush ribs are fused on (`build`)."""
     zi, zo = body.top_z()
     solid = body.prism(_sheet(), zi, zo)
     a = P.ARM_PAD_HALF
@@ -171,6 +230,8 @@ def build() -> BuiltPart:
         pockets.append(slot)
     # the corner legs' bus leads rise through openings their plugs pass (Task 12)
     solid -= body.prism(lead_openings(), zi - _OVER, zo + _OVER)
+    # the coxa servos' cradles (the leg redesign's Task 9): the cheek behind each crush rib, after every cut
+    solid += [_cheek(r) for n in body.LEG_NAMES for r in cradle_ribs(n)]
     solid = Part(solid.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                 # print pose: on its top face

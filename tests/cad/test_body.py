@@ -1,14 +1,15 @@
+import dataclasses
 import math
 
 import pytest
-from build123d import Align, Box, Location, Vector
+from build123d import Align, Box, Location, Plane, Vector
 
-from cad import body, leg
+from cad import body, checks, leg
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import nut_wall_violations, screw_length
-from cad.part import first_layer_area, fits_bed
-from cad.parts import body_bottom, body_servo_pad, body_spacer, body_top
+from cad.part import first_layer_area, fits_bed, overhangs
+from cad.parts import body_bottom, body_servo_pad, body_spacer, body_top, crush_rib
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from cad.paths import hits
@@ -164,7 +165,8 @@ def test_body_solids_labels(solids):
 def test_plates_at_the_yaw_stack():
     """The plates are flat sheets at the stack's heights: the bottom plate is the holder arm (z -11.85 ..
     -4.85) with the stack's spacer bosses under it (to boss_end), the top plate the holder plate
-    (33.15 .. 37.15); its arm pad thickens it downward only."""
+    (33.15 .. 37.15); its arm pad and the coxa servos' cradles (the leg redesign's Task 9) stand down from it
+    only."""
     bottom = body_bottom.build().solid
     bb = bottom.bounding_box()
     assert (bb.min.Z, bb.max.Z) == pytest.approx((P.COXA_SERVO_Z + S.boss_end, Z_BOT_IN))
@@ -172,7 +174,8 @@ def test_plates_at_the_yaw_stack():
     boss = math.pi * (P.PITCH_SPACER_D ** 2 - P.M3_CLEAR ** 2) / 4 * P.PITCH_AXIAL_GAP
     assert below.volume == pytest.approx(6 * boss, rel=1e-3)                   # only the six bosses
     bb = body_top.build().solid.bounding_box()
-    assert (bb.min.Z, bb.max.Z) == pytest.approx((Z_TOP_OUT - P.ARM_PAD_T, Z_TOP_OUT))
+    low = min(Z_TOP_OUT - P.ARM_PAD_T, Z_TOP_IN + P.CRADLE_RIB_Z - P.CRADLE_RIB_L)     # the pad, the cradles' cheeks
+    assert (bb.min.Z, bb.max.Z) == pytest.approx((low, Z_TOP_OUT))
 
 
 def test_plates_one_piece_each():
@@ -414,3 +417,112 @@ def test_print_poses():
         d = (pl * Location(down)).position - pl.position
         assert tuple(d) == pytest.approx((0, 0, -1)), part.name
         assert first_layer_area(part) > area, part.name
+
+
+# --- the leg redesign's Task 9 (spec s7.4, R48): the coxa STS3215's cradle ---
+
+@needs_servo_step
+def test_cradle_grips_every_coxa_servo():
+    assert body_top.cradle_problems() == []
+    assert all(len(body_top.cradle_ribs(n)) >= 2 for n in LEG_NAMES)   # opposed, on the housing's flat faces
+
+
+@needs_servo_step
+def test_cradle_keeps_the_body_checks():
+    rows = {r.name: r for r in checks.body_checks() + checks.fit_checks()}
+    assert rows[checks.CRADLE_ROW].hard
+    assert all(r.ok for r in rows.values() if r.hard), [r.name for r in rows.values() if r.hard and not r.ok]
+
+
+@pytest.mark.parametrize("leg_name", LEG_NAMES)
+def test_cradle_ribs_from_the_plates_servo_frame(leg_name):
+    """Two opposed ribs at each hip, on the coxa STS3215's flat faces either side (servo +-y) at CRADLE_RIB_X, placed
+    from the frame the plate's pads and cuts at the hip take (body.coxa_servo_location): each plane SERVO_CLEAR off the
+    STEP's measured housing face (ARM_PAN_HOUSING[1]), facing the servo, running up it (servo +z: the plate is lowered
+    onto the servos) from its lead-in at the lower end, where the housing enters, to CRADLE_RIB_Z. Unskewed: they print
+    upright (`test_cradle_prints_upright`)."""
+    servo = body.coxa_servo_location(leg_name)
+    s = Plane(servo)
+    ribs = body_top.cradle_ribs(leg_name)
+    sides = []
+    for r in ribs:
+        o = (servo.inverse() * Location(tuple(r.plane.origin))).position              # in the servo frame
+        side = math.copysign(1.0, o.Y)
+        assert (o.X, abs(o.Y), o.Z) == pytest.approx(
+            (P.CRADLE_RIB_X, P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR, P.CRADLE_RIB_Z - P.CRADLE_RIB_L))
+        assert tuple(r.plane.x_dir) == pytest.approx(tuple(s.z_dir))                   # up the servo, lead-in below
+        assert tuple(r.plane.z_dir) == pytest.approx(tuple(s.y_dir * -side))           # toward the servo
+        assert r.length == P.CRADLE_RIB_L and r.skew == 0.0 and leg_name in r.label
+        sides.append(side)
+    assert sorted(sides) == [-1.0, 1.0]
+
+
+def test_cradle_fused_on_and_left_out_of_the_fits():
+    """Each rib stands on its cheek (CRADLE_WALL behind its plane) and is fused on; without_ribs is the plate before
+    that fuse, which body.body_solid_overlaps takes: the ribs stand into the coxa servos by design."""
+    top, bare, extra = body_top.build().solid, body_top.without_ribs(), 0.0
+    for n in LEG_NAMES:
+        for r in body_top.cradle_ribs(n):
+            rib, mid = crush_rib.solid(r), r.plane.origin + r.plane.x_dir * (r.length / 2)
+            assert hits(top, rib) == pytest.approx(rib.volume, rel=1e-3)
+            assert bare.is_inside(mid - r.plane.z_dir * (P.CRADLE_WALL - 0.3))               # the cheek behind it
+            assert not bare.is_inside(mid + r.plane.z_dir * 0.3)                             # nothing but the rib
+            extra += rib.volume - hits(bare, rib)
+    assert extra > 0 and top.volume - bare.volume == pytest.approx(extra, rel=1e-3)
+
+
+@needs_servo_step
+def test_the_body_overlaps_leave_the_ribs_out():
+    """The fused plate stands into a coxa servo by the ribs' designed crush, the plate less its ribs doesn't: so
+    body.body_solid_overlaps (body parts only touch) takes without_ribs, and cradle_problems checks the ribs."""
+    servo = vendor_parts.load("sts3215").solid.moved(body.coxa_servo_location("LF"))
+    assert hits(body_top.without_ribs(), servo) < P.CLEAR_VOL < hits(body_top.build().solid, servo)
+
+
+@pytest.mark.parametrize("leg_name", LEG_NAMES)
+def test_cradle_inside_the_hip_collar(leg_name):
+    """The cradle stays inside the coxa lead's slack loop (COXA_LOOP_R[0] of the hip axis), so inside the closed-box
+    body's hip collar (r about 22): nothing of the top plate standing further down than the arm pad (ARM_PAD_T) within
+    40 mm of the hip reaches past it."""
+    hip = body.hip_location(leg_name)
+    z_in = Z_TOP_OUT - P.ARM_PAD_T - 0.5
+    near = Box(80, 80, 20, align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(hip * Location((0, 0, z_in)))
+    bb = (body_top.build().solid & near).moved(hip.inverse()).bounding_box()
+    assert bb.min.Z == pytest.approx(Z_TOP_IN + P.CRADLE_RIB_Z - P.CRADLE_RIB_L)            # the cradle is there
+    assert max(math.hypot(x, y) for x in (bb.min.X, bb.max.X) for y in (bb.min.Y, bb.max.Y)) < P.COXA_LOOP_R[0]
+
+
+def test_cradle_prints_upright():
+    """In the plate's print pose (on its top face) each rib runs straight down from its lead-in at the top: its flanks
+    stand vertical, so it needs no skew (crush_rib.Rib.skew), and its lower end is a CRUSH_RIB_H ledge, a short bridge
+    (G1: the arm base's ribs end so). The scan flags nothing on the plate."""
+    top = body_top.build()
+    pl, back = top.print_location, top.print_location.inverse()
+    for n in LEG_NAMES:
+        for r in body_top.cradle_ribs(n):
+            down = (pl * Location(tuple(r.plane.x_dir))).position - pl.position
+            assert tuple(down) == pytest.approx((0, 0, -1))
+            flagged = overhangs(dataclasses.replace(top, solid=crush_rib.solid(r)), bridge=0.0)
+            end = r.plane.origin + r.plane.x_dir * r.length
+            assert len(flagged) == 1 and ((back * Location(flagged[0][1])).position - end).length < 1.0, flagged
+    assert overhangs(top) == []
+
+
+@needs_servo_step
+def test_cradle_row(monkeypatch):
+    row = checks.cradle_row()
+    assert row.name == checks.CRADLE_ROW == "crush ribs: coxa STS3215 cradle (R48)" and row.hard and row.ok
+    monkeypatch.setattr(body_top, "cradle_problems", lambda: ["LF cradle servo +y: 0.000 mm^3 in the servo"])
+    row = checks.cradle_row()
+    assert row.hard and not row.ok and "LF cradle servo +y" in row.value
+
+
+def test_cradle_row_names_a_missing_step(monkeypatch):
+    """The ribs are set against the STS3215 STEP's measured housing (body_top.cradle_ribs): without it, the datasheet
+    box standing in, the row fails naming the file (as knee_rib_row does), before any rib is checked."""
+    load = vendor_parts.load
+    monkeypatch.setattr(vendor_parts, "load", lambda name: dataclasses.replace(load(name), from_step=False))
+    monkeypatch.setattr(body_top, "cradle_problems", lambda: pytest.fail("the ribs were checked without the STEP"))
+    row = checks.cradle_row()
+    assert row.name == checks.CRADLE_ROW and row.hard and not row.ok
+    assert "cad/vendor/STS3215_03a.step" in row.value and "servo +y" not in row.value

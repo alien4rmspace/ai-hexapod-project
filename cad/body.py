@@ -631,8 +631,11 @@ def component_overlaps(battery_x: float | None = None) -> list[tuple[str, str, f
 
 def body_solid_overlaps() -> list[tuple[str, str, float]]:
     """(a, b, volume) for every two body solids sharing CLEAR_VOL or more: the body's parts only touch, never overlap
-    (component_overlaps counts collisions, over COLLISION_VOL, with the keep-outs too)."""
-    items = body_solids()
+    (component_overlaps counts collisions, over COLLISION_VOL, with the keep-outs too). The top plate without its crush
+    ribs (body_top.without_ribs): they stand into the coxa servos by design (R48), and body_top.cradle_problems checks
+    them."""
+    from cad.parts import body_top                       # it imports this module
+    items = [(label, body_top.without_ribs() if label == "body_top" else s, kind) for label, s, kind in body_solids()]
     return [(la, lb, round(v, 3)) for i, (la, sa, _) in enumerate(items) for lb, sb, _ in items[i + 1:]
             if (v := _overlap(sa, sb)) >= P.CLEAR_VOL]
 

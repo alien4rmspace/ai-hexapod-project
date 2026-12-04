@@ -679,6 +679,26 @@ COXA_LOOP_DEG = (-75.0, 35.0)  # its span from the leg's direction: from past th
                                # range stays inside it
 BODY_LEAD_EXIT_X = -42.0   # the body bus lead (plug 1) runs inward in a groove under the coxa servo to here (leg
                            # frame, past the far end and its pads), where it rises into the body (Task 12 routes it)
+# The leg redesign's Task 9 (spec s7.4, R48): a cradle round each coxa STS3215's output end under the top plate
+# (cad.parts.body_top.cradle_ribs): a cheek hanging from the plate's underside beside each of the housing's flat side
+# faces (servo +-y), a crush rib on each (cad.parts.crush_rib, G1). Each rib's plane lies SERVO_CLEAR off the housing's
+# face as the STS3215 STEP measures it (ARM_PAN_HOUSING[1] = 12.4, as the femur's knee ribs), so each crushes FIT_CRUSH.
+# Each runs along the plate's way down onto the servos (the README lowers the plate onto the servo tops), so it prints
+# upright, its lead-in on top. Open toward the output end: the plate's hub slot (plate_hole_d 25 wide) runs out over it,
+# so a wall across that end would start in mid-air in the print, a 25 mm bridge, over PRINT_BRIDGE_MAX
+CRADLE_RIB_X = -3.0        # servo x (0 on the output axis, + toward the far end) of the ribs' centre lines: at the
+                           # output end, on the flat faces (STEP: flat from x -7.25, past the output end's 45 deg corner
+                           # chamfers, to the far end), the cheeks (CRADLE_CHEEK_W) inside the coxa lead's slack loop
+                           # (COXA_LOOP_R[0]; their outer corners at r 17.4 on the loop's side, servo +y)
+CRADLE_RIB_Z = -3.0        # servo z of each rib's upper end, toward the plate: 0.4 below the housing's top face at the
+                           # output end (STEP: z -2.6 out to the side faces from the chamfers to x 5; the top cover, z
+                           # -1.1 to 0, starts at x 6), so the whole rib bears on the flat
+CRADLE_RIB_L = 5.0         # each rib's length along the servo (servo z), as KNEE_RIB_L and COXA_RIB_L, its lead-in at
+                           # the lower end, where the housing enters. Its cheek hangs CRADLE_RIB_L - CRADLE_RIB_Z = 8
+                           # below the plate's underside
+CRADLE_CHEEK_W = 8.0       # each cheek's length along the servo (servo x), centred on its rib: x -7 to 1, from the
+                           # chamfers' end past the output axis, its outer corner inside COXA_LOOP_R[0]
+CRADLE_WALL = MIN_WALL     # each cheek's thickness behind its rib's plane, away from the servo
 
 # --- Battery, electronics and lidar (Task 12) ---
 # Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face
