@@ -576,18 +576,33 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
 # with it, walls up) and bolted from below into the bottom plate, M3s up into nut slots in bosses at their feet (R21,
 # R24); the deck posts' M3s and W4's spare bolts come down into bosses under the top plate
 BODY_WALL_T = MIN_WALL     # = 3: every wall's thickness
-BODY_WALLS = (("W1", -12, 68, 48, 51, True, True), ("W2", 65, 68, 36.5, 51, True, True),
+BODY_WALLS = (("W1", 25.0, 50.2, 48, 51, True, True), ("W1", 50.2, 68, 48, 51, True, True),
               ("W2", 65, 118, 36.5, 39.5, True, True), ("W2", 115, 118, -39.5, 39.5, False, True),
-              ("W3", -12, -9, -51, 51, False, True), ("W4", -90, -16, 56, 59, True, True),
+              ("W3", -12, -9, -51, 51, False, True), ("W4", -90, -50.2, 56, 59, True, True),
+              ("W4", -50.2, -25.0, 56, 59, True, True),
               ("W5", -50.2, -25.0, 79, 82, True, True), ("W6", 25.0, 50.2, 79, 82, True, True),
               ("W7", 25.0, 28.0, 51, 79, True, True), ("W7", -28.0, -25.0, 59, 79, True, True))
                            # (name, x0, x1, y0, y1, mirrored, lattice): each wall's footprint, body frame (the spec's §1
-                           # table); a mirrored one stands at -y too. lattice: its web is a lattice (BODY_LATTICE_*),
-                           # False where it stays solid (spec §2's fallback). W1 the main box's sides; W2 its nose round
-                           # the arm pad (a jog, sides along the front tab's edges, the front wall); W3 its rear
-                           # diaphragm, with the door; W4 the bay walls, from -90 (where the trimmed outline still carries them); W5, W6
-                           # the side boxes' outer walls; W7 their end walls at the middle hips, at x +-(25..28) so one
-                           # boss at each W5/W6 corner clears the middle legs' coxa leads (Ruling 23)
+                           # table), in segments; a mirrored one stands at -y too. lattice: its web is a lattice
+                           # (BODY_LATTICE_*), False where it stays solid (spec §2's fallback). W1 the main box's sides
+                           # from the front side box on; W2 its nose round the arm pad (sides along the front tab's
+                           # edges, the front wall); W3 its rear diaphragm, with the door; W4 the bay walls, from -90
+                           # (where the trimmed outline still carries them) to the rear side box's front; W5, W6 the
+                           # side boxes' outer walls; W7 their end walls at the middle hips, at x +-(25..28) so one boss
+                           # at each W5/W6 corner clears the middle legs' coxa leads (Ruling 23). W1 and W4 are split at
+                           # the side boxes' bounds (W6's and W5's x), so each segment outside the side boxes is a row
+                           # the wall search may cut; a wall's collinear segments that meet are one wall
+                           # (cad.body_walls.walls). Task 9c's wall search (python -m cad.body_stiffness --search-walls,
+                           # 2026-12-04) cut W1 behind the front side box (x -12..25, 6.3 g), W4 ahead of the rear one
+                           # (x -25..-16, 1.8 g) and W2's jog (x 65..68, y 36.5..51); it cut W1 ahead of the side box
+                           # (x 50.2..68) too, put back: that left W1's front end with no foot bolt (Ruling 18)
+BODY_MAIN_BOX_REAR_X = next(x0 for name, x0, *_ in BODY_WALLS if name == "W3")
+                           # = -12: W3's rear face, the main box's rear end. The W1/W3 corners' bolts and the window
+                           # zones (cad.body.window_zones) stand on it, so they stay where they are if W3 is cut
+BODY_MAIN_BOX_NOSE_X = 65.0  # where the main box steps in to its nose round the arm pad; the window zones stand on it.
+                           # Pinned: it was W2's jog's rear face (next(x0 for name, x0, x1, y0, y1, *_ in BODY_WALLS
+                           # if name == "W2" and x1 - x0 < y1 - y0 and y0 > 0), the jog x 65..68 y 36.5..51), which
+                           # the wall search cut (Task 9c)
 ARM_PAD_RIB_Y = next((y0 + y1) / 2 for name, x0, x1, y0, y1, *_ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
                            # = 38: the arm pad's ribs, W2's nose sides' centre lines (y +-)
 BODY_FRONT_TAB_Y = next(y1 for name, x0, x1, y0, y1, *_ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
@@ -614,12 +629,14 @@ BODY_WALL_BOSS_H = (PITCH_ARM_T - M3_NUT_DEPTH) / 2 + M3_NUT_DEPTH + M3_NUT_WALL
                            # Under the top plate the slot sits the other way up: M3_NUT_WALL under it, the 2.1 mm face
                            # over it, then the plate
 BODY_WALL_FOOT_BOLTS = (
-    ("W1", 26.5, 49.5, True, (0, -1), BODY_WALL_BOSS),     # W7a's foot (a T junction): centred; its channel inboard,
-                                                           # W7a stands outboard
-    ("W1", 66.5, 49.5, True, (0, 1), BODY_WALL_BOSS),      # the W1/jog corner, centred; its channel outboard, the jog's
-                                                           # boss is inboard
-    ("W2", 66.5, 38.0, True, (-1, 0), BODY_WALL_BOSS),     # the jog/nose corner, centred on the jog (the first W2
-                                                           # listed); its channel inboard, the nose side runs forward
+    ("W1", 26.5, 49.5, True, (0, -1), BODY_WALL_BOSS),     # W7a's foot and W1's rear end (a T junction before Task 9c
+                                                           # cut W1 behind it): centred; its channel inboard, W7a stands
+                                                           # outboard
+    ("W1", 66.5, 49.5, True, (0, 1), BODY_WALL_BOSS),      # W1's front end (the W1/jog corner before Task 9c cut the
+                                                           # jog), centred; its channel outboard
+    ("W2", 66.5, 38.0, True, (-1, 0), BODY_WALL_BOSS),     # the nose side's rear end (the jog/nose corner before Task 9c
+                                                           # cut the jog), on the jog's old line; its channel inboard, the
+                                                           # nose side runs forward
     ("W2", 112.0, 33.5, True, (-1, 0), BODY_WALL_BOSS),    # the nose/front wall corner, flush with the plates' front
                                                            # edge and the tab's edge; its channel inboard
     ("W2", 112.0, 0.0, False, (-1, 0), BODY_WALL_BOSS),    # the front wall's middle, flush with the plates' front edge

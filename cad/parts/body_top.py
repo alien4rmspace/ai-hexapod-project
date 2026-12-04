@@ -18,7 +18,9 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
   it, W3's door and the arches cut. Their M3s, each into a NutSlot in a boss (`wall_nut_slot`, R21 with R24's
   2.1 mm faces), its channel the way the bolt point says:
   - each foot bolt comes up through the bottom plate (cad.parts.body_bottom owns the screw) into its foot
-    boss, its hole up the boss past the screw's end; the nut is this part's;
+    boss, its hole up the boss past the screw's end; the nut is this part's. Where the wall search (Task 9c) cut
+    a bolt's wall and the bolt holds another part, its boss is a post from the plate to the bottom plate's top
+    face, the hole and slot as in a foot boss;
   - each deck post's M3 (Task 12) comes down through the plate into its column's boss in W5 or W6 under
     it (Ruling 24), its hole past the M3 x 40's end;
   - each spare point (approach B) has a clearance hole through the plate into its slot

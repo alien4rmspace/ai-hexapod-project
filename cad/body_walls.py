@@ -3,7 +3,10 @@ solid in the body frame. They stand from the bottom plate's top face to the top 
 plate's (cad.parts.body_top fuses them to its sheet and cuts their holes and nut slots); it prints on its top face with
 the walls up.
 
-- `walls()`: each BODY_WALLS footprint, and its mirror at -y where the entry says so.
+- `rows()`: each BODY_WALLS footprint, and its mirror at -y where the entry says so: the segments the stiffness check's
+  wall search may cut (Task 9c). `walls()`: the walls they make, a wall's collinear segments that meet end to end
+  joined into one (W1 and W4 are listed split at the side boxes' bounds), so the uncut box is one solid, lattice row and
+  shell-model line per wall, as it was before the split.
 - `door()`: W3's full-height door. The XT60 pair passes it with the pack, and the fingers that unplug the pair reach up
   through it.
 - `arches()`: an opening at a wall's foot wherever the wall's footprint meets a lead laid before the top plate (a body
@@ -22,6 +25,11 @@ the walls up.
   - "deck", "spare": the deck posts' M3s (W5 and W6, each column also bolted from below) and W4's spare bolts (approach
     B, over its foot bolts) come down into bosses BODY_WALL_BOSS_H deep under the top plate, a spare's boss and channel
     as its foot bolt's.
+  - A cut segment (Task 9c) takes its foot bolts, but a bolt whose boss still stands on a wall left there stays (a
+    junction's bolt is the other wall's too), and one that holds another part (`_holds`: a deck post's column, the arm
+    pad, the fuse panel) stays as a post: a free-standing boss from the bottom plate's top face to the top plate, with
+    its foot bolt, like the old spacer columns. The W1/W3 corners stand on BODY_MAIN_BOX_REAR_X; W4's rear-end bolt only
+    where no foot bolt already bolts its rear end. W4's spare points follow its feet (BODY_SPARE_BOLTS, `spare_room`).
 - `lattice_openings()`: a wall's lattice web (BODY_LATTICE_*, spec §2), a row of diamond openings at its mid-height, each
   BODY_LATTICE_KEEP clear of its ends, its junctions, its bosses (their shoulders and nut channels' way out included),
   its arches and W3's door, BODY_LATTICE_STRUT struts between them. None in a wall whose lattice flag is off.
@@ -85,13 +93,41 @@ class Wall(NamedTuple):
         return (self.y0 + self.y1) / 2 if self.along_x else (self.x0 + self.x1) / 2
 
 
-def walls() -> list[Wall]:
-    """BODY_WALLS, a mirrored one listed again at -y right after it."""
+def rows() -> list[Wall]:
+    """BODY_WALLS's segments, a mirrored one listed again at -y right after it."""
     out = []
     for name, x0, x1, y0, y1, mirrored, lattice in P.BODY_WALLS:
         out.append(Wall(name, x0, x1, y0, y1, lattice))
         if mirrored:
             out.append(Wall(name, x0, x1, -y1, -y0, lattice))
+    return out
+
+
+def _joins(a: Wall, b: Wall) -> bool:
+    """Whether two segments are one wall: the same name and lattice, on the same line and faces, meeting end to end."""
+    if (a.name, a.lattice) != (b.name, b.lattice):
+        return False
+    meet = lambda a0, a1, b0, b1: abs(a1 - b0) < 1e-9 or abs(b1 - a0) < 1e-9
+    return (((a.y0, a.y1) == (b.y0, b.y1) and meet(a.x0, a.x1, b.x0, b.x1))
+            or ((a.x0, a.x1) == (b.x0, b.x1) and meet(a.y0, a.y1, b.y0, b.y1)))
+
+
+def walls() -> list[Wall]:
+    """The walls: rows() with a wall's collinear segments that meet end to end joined into one, each in the place of
+    its first segment."""
+    out: list[Wall] = []
+    for r in rows():
+        out.append(r)
+        joined = True
+        while joined:
+            joined = False
+            for i, j in ((i, j) for i in range(len(out)) for j in range(i + 1, len(out))):
+                if _joins(out[i], out[j]):
+                    a, b = out[i], out.pop(j)
+                    out[i] = a._replace(x0=min(a.x0, b.x0), x1=max(a.x1, b.x1), y0=min(a.y0, b.y0),
+                                        y1=max(a.y1, b.y1))
+                    joined = True
+                    break
     return out
 
 
@@ -193,12 +229,14 @@ def _wall_solid(w: Wall) -> Part:
 class BoltPoint(NamedTuple):
     """An M3's axis (body x, y) in a wall's boss. kind: "foot" (up through the bottom plate), "deck" (a deck post's,
     down through the top plate) or "spare" (approach B's, down through the top plate). channel: the way its nut slot's
-    channel runs out of the boss (plan, a unit step along x or y)."""
+    channel runs out of the boss (plan, a unit step along x or y). post: its wall's segment is cut and it holds another
+    part, so its boss stands free from the foot to the top plate (Task 9c)."""
     wall: str
     x: float
     y: float
     kind: str
     channel: tuple[int, int]
+    post: bool = False
 
 
 class Boss(NamedTuple):
@@ -210,66 +248,130 @@ class Boss(NamedTuple):
     y1: float
 
 
-def _owner(p: BoltPoint) -> Wall:
+def _owner(p: BoltPoint) -> Wall | None:
     """The wall a bolt point's boss runs along. Of the walls with its name whose span (+- BODY_WALL_T) reaches it,
-    the one whose centre line is nearest. On a tie, the first listed."""
+    the one whose centre line is nearest. On a tie, the first listed. None if none reaches it (its segment is cut)."""
     def off(w: Wall) -> float:
         s, t = (p.x, p.y) if w.along_x else (p.y, p.x)
         s0, s1 = w.span
         return abs(t - w.line) if s0 - P.BODY_WALL_T <= s <= s1 + P.BODY_WALL_T else math.inf
-    return min((w for w in walls() if w.name == p.wall), key=off)
+    best = min((w for w in walls() if w.name == p.wall), key=off, default=None)
+    return best if best is not None and off(best) < math.inf else None
 
 
 def _boss(p: BoltPoint, size: tuple[float, float]) -> Boss:
-    """The boss round a bolt point, size (along x across) its wall."""
+    """The boss round a bolt point, size (along x across) its wall. Where no wall of its name reaches it (a cut
+    segment's), the long way along its channel, as a BODY_WALL_BOSS_MIN boss's runs along its wall."""
     a, c = size
-    hx, hy = (a / 2, c / 2) if _owner(p).along_x else (c / 2, a / 2)
+    w = _owner(p)
+    along_x = w.along_x if w is not None else p.channel[0] != 0
+    hx, hy = (a / 2, c / 2) if along_x else (c / 2, a / 2)
     return Boss(p, p.x - hx, p.x + hx, p.y - hy, p.y + hy)
+
+
+def _holds(p: BoltPoint) -> bool:
+    """Whether a foot bolt holds another part, so it stays as a post where its wall's segment is cut: a deck post's
+    column, a bolt under the arm pad's footprint (the arm's loads come down through it) or under the fuse panel's lap
+    (cad.parts.fuse_panel.lap)."""
+    from cad.parts import fuse_panel                                   # it imports body_bottom, which imports this
+    a = P.ARM_PAD_HALF
+    if (p.x, p.y) in P.DECK_POSTS or (abs(p.x - P.ARM_PAD_X) <= a and abs(p.y) <= a):
+        return True
+    bb = fuse_panel.lap().bounding_box()
+    return bb.min.X <= p.x <= bb.max.X and bb.min.Y <= p.y <= bb.max.Y
+
+
+def _stands(b: Boss, standing: list[Wall]) -> bool:
+    """Whether a boss stands on a wall: its plan meets a wall's footprint over some area."""
+    return any(min(b.x1, w.x1) - max(b.x0, w.x0) > _AREA_TOL and min(b.y1, w.y1) - max(b.y0, w.y0) > _AREA_TOL
+               for w in standing)
+
+
+@functools.cache
+def _feet() -> tuple[Boss, ...]:
+    """Every foot bolt's boss.
+    - The W1/W3 corners: BODY_WALL_BOSS_MIN, flush with the main box's rear end (BODY_MAIN_BOX_REAR_X: W3's rear face),
+      the channel along W3 and out across W1. The -y corner's centre is BODY_WALL_BOSS[0] from the door's edge, so it
+      bolts both ends of W3's -y stretch; the +y corner mirrors it. W3's while W3 stands, else W1's.
+    - Each W4's rear end: BODY_WALL_BOSS_MIN flush with the end and the bay's edge, the channel out of the end. The
+      channel isn't beside W4: M3_NUT_AF wide on the boss's centre, BODY_WALL_BOSS_MIN[1] / 2 off the bay's edge, it
+      cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin (which passes the nut-wall check). A BODY_WALL_BOSS
+      there would reach the rear coxa servo or, set further back, lie under its idler arm (Ruling 22). None where a
+      W4 foot bolt in BODY_WALL_FOOT_BOLTS is already within BODY_WALL_BOSS[0] of the end (W4 cut behind its side box).
+    - BODY_WALL_FOOT_BOLTS, mirrored with their channels.
+    - Each deck post's column on W5 or W6, bolted from below, its channel outboard.
+    Of those, a boss that stands on no wall left (a cut segment's: `_stands`) goes, with its bolt, unless the bolt holds
+    another part (`_holds`): then it stays as a post."""
+    standing = walls()
+    small = P.BODY_WALL_BOSS_MIN
+    corner = "W3" if any(w.name == "W3" for w in standing) else "W1"
+    x, y = P.BODY_MAIN_BOX_REAR_X + small[1] / 2, P.BODY_WALL_BOSS[0] - door()[0]
+    out = [Boss(BoltPoint(corner, x, sy * y, "foot", (0, sy)), x - small[1] / 2, x + small[1] / 2,
+                sy * y - small[0] / 2, sy * y + small[0] / 2) for sy in (1, -1)]
+    table = [(name, bx, sy * by) for name, bx, by, mirrored, _, _ in P.BODY_WALL_FOOT_BOLTS
+             for sy in ((1, -1) if mirrored else (1,))]
+    for w in standing:
+        if w.name != "W4":
+            continue
+        sy = 1 if w.line > 0 else -1
+        if any(n == "W4" and by * sy > 0 and -P.BODY_WALL_T <= bx - w.x0 <= P.BODY_WALL_BOSS[0]
+               for n, bx, by in table):
+            continue
+        bay = w.y0 if sy > 0 else w.y1          # its channel cuts 1.0 into W4 (a 2.0 bay-side skin), see above
+        out.append(_boss(BoltPoint("W4", w.x0 + small[0] / 2, bay + sy * small[1] / 2, "foot", (-1, 0)), small))
+    for name, bx, by, mirrored, (cx, cy), size in P.BODY_WALL_FOOT_BOLTS:
+        out += [_boss(BoltPoint(name, bx, sy * by, "foot", (cx, sy * cy)), size)
+                for sy in ((1, -1) if mirrored else (1,))]
+    for bx, by in P.DECK_POSTS:
+        w = next((w for w in standing if w.x0 <= bx <= w.x1 and w.y0 <= by <= w.y1), None)
+        if w is None:
+            raise ValueError(f"the deck post at ({bx:g}, {by:g}) stands on no wall")
+        out.append(_boss(BoltPoint(w.name, bx, by, "foot", (0, 1 if by > 0 else -1)), P.BODY_WALL_BOSS))
+    kept = []
+    for b in out:
+        if _stands(b, standing):
+            kept.append(b)
+        elif _holds(b.point):
+            kept.append(b._replace(point=b.point._replace(post=True)))
+    return tuple(kept)
+
+
+def _w4_feet(sy: int) -> list[Boss]:
+    """W4's foot bolts on the +y side (sy -1: the -y side), along x."""
+    return sorted((b for b in _feet() if b.point.wall == "W4" and not b.point.post and b.point.y * sy > 0),
+                  key=lambda b: b.point.x)
+
+
+def spare_room() -> int:
+    """The most spare points each W4 has room for: the fewer foot bolts of the two (BODY_SPARE_BOLTS may be no more)."""
+    return min(len(_w4_feet(sy)) for sy in (1, -1))
 
 
 @functools.cache
 def _layout() -> tuple[Boss, ...]:
-    """Every bolt point's boss.
-    - The W1/W3 corners: BODY_WALL_BOSS_MIN, flush with W3's rear face, the channel along W3 and out across W1. The -y
-      corner's centre is BODY_WALL_BOSS[0] from the door's edge, so it bolts both ends of W3's -y stretch; the +y
-      corner mirrors it.
-    - Each W4's rear end: BODY_WALL_BOSS_MIN flush with the end and the bay's edge, the channel out of the end. The
-      channel isn't beside W4: M3_NUT_AF wide on the boss's centre, BODY_WALL_BOSS_MIN[1] / 2 off the bay's edge, it
-      cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin (which passes the nut-wall check). A BODY_WALL_BOSS
-      there would reach the rear coxa servo or, set further back, lie under its idler arm (Ruling 22).
-    - BODY_WALL_FOOT_BOLTS, mirrored with their channels.
-    - Each deck post: its column on W5 or W6 is bolted from below and from the deck, its channels outboard.
-    - Each W4: BODY_SPARE_BOLTS spare points over its foot bolts, spread along it, each boss and channel as the foot
-      bolt's under it."""
-    w3 = next(w for w in walls() if w.name == "W3")
-    small = P.BODY_WALL_BOSS_MIN
-    x, y = w3.x0 + small[1] / 2, P.BODY_WALL_BOSS[0] - door()[0]
-    out = [_boss(BoltPoint("W3", x, sy * y, "foot", (0, sy)), small) for sy in (1, -1)]
-    for w in walls():
-        if w.name == "W4":
-            sy = 1 if w.line > 0 else -1
-            bay = w.y0 if sy > 0 else w.y1      # its channel cuts 1.0 into W4 (a 2.0 bay-side skin), see above
-            out.append(_boss(BoltPoint("W4", w.x0 + small[0] / 2, bay + sy * small[1] / 2, "foot", (-1, 0)), small))
-    for name, x, y, mirrored, (cx, cy), size in P.BODY_WALL_FOOT_BOLTS:
-        out += [_boss(BoltPoint(name, x, sy * y, "foot", (cx, sy * cy)), size)
-                for sy in ((1, -1) if mirrored else (1,))]
-    for x, y in P.DECK_POSTS:
-        w = next((w for w in walls() if w.x0 <= x <= w.x1 and w.y0 <= y <= w.y1), None)
-        if w is None:
-            raise ValueError(f"the deck post at ({x:g}, {y:g}) stands on no wall")
-        out += [_boss(BoltPoint(w.name, x, y, kind, (0, 1 if y > 0 else -1)), P.BODY_WALL_BOSS)
-                for kind in ("foot", "deck")]
+    """Every bolt point's boss: the foot bolts' (`_feet`), each deck post's column bolted from the deck too, its
+    channel outboard, and on each W4 BODY_SPARE_BOLTS spare points over its foot bolts, spread along it, each boss and
+    channel as the foot bolt's under it."""
+    out = []
+    for b in _feet():
+        out.append(b)
+        if (b.point.x, b.point.y) in P.DECK_POSTS:
+            out.append(b._replace(point=b.point._replace(kind="deck", post=False)))
     n = P.BODY_SPARE_BOLTS
-    for w in walls():
-        if w.name != "W4":
-            continue
-        feet = sorted((b for b in out if b.point.kind == "foot" and b.point.wall == "W4" and _owner(b.point) == w),
-                      key=lambda b: b.point.x)
+    for sy in (1, -1):
+        feet = _w4_feet(sy)
         if len(feet) < n:
-            raise ValueError(f"W4 at y {w.line:g} has {len(feet)} foot bolts, under BODY_SPARE_BOLTS ({n})")
+            raise ValueError(f"W4 at {'+' if sy > 0 else '-'}y has {len(feet)} foot bolts, under BODY_SPARE_BOLTS ({n})")
         picks = [feet[round(i * (len(feet) - 1) / (n - 1))] for i in range(n)] if n > 1 else feet[:n]
         out += [b._replace(point=b.point._replace(kind="spare")) for b in picks]
     return tuple(out)
+
+
+def cache_clear() -> None:
+    """Forget the layout built from BODY_WALLS, the bolts and the lattice params (the wall search changes them). The
+    caches keyed by a wall's footprint (its arches and solid) stay good."""
+    for f in (_feet, _layout, _boss_solid, _centres, _pieces, solid):
+        f.cache_clear()
 
 
 def bolt_points() -> list[BoltPoint]:
@@ -292,11 +394,14 @@ def _frustum(w: Wall, g: float, z: float) -> Solid:
 
 @functools.cache
 def _boss_solid(b: Boss) -> Part:
-    """A top boss: BODY_WALL_BOSS_H deep under the top plate. It stands on the plate in print, so it needs no shoulder.
+    """A post: its plan from the foot to the top plate, standing on the plate in print.
+    A top boss: BODY_WALL_BOSS_H deep under the top plate. It stands on the plate in print, so it needs no shoulder.
     A foot boss: BODY_WALL_BOSS_H tall from the foot, then a shoulder. The shoulder narrows at PRINT_OVERHANG_DEG back
     to the walls the boss stands against, its reach the farthest any of the boss lies from them."""
     z0, z1 = _z()
     h = P.BODY_WALL_BOSS_H
+    if b.point.post:
+        return _box(b.x0, b.x1, b.y0, b.y1, z0, z1)
     if b.point.kind != "foot":
         return _box(b.x0, b.x1, b.y0, b.y1, z1 - h, z1)
     base = _box(b.x0, b.x1, b.y0, b.y1, z0, z0 + h)
@@ -429,7 +534,7 @@ def _label(item: Wall | Boss) -> str:
     if isinstance(item, Wall):
         return f"{item.name} x {item.x0:g}..{item.x1:g} y {item.y0:g}..{item.y1:g}"
     p = item.point
-    return f"{p.wall} {p.kind} boss at ({p.x:g}, {p.y:g})"
+    return f"{p.wall} {p.kind} {'post' if p.post else 'boss'} at ({p.x:g}, {p.y:g})"
 
 
 @functools.cache

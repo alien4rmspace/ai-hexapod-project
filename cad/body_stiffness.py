@@ -6,6 +6,8 @@ numbers as the baseline (`baseline_params`).
     python -m cad.body_stiffness --baseline COMMIT DATE   prints the params.py block of the baseline
     python -m cad.body_stiffness --search-windows         runs the window search (`window_search`, Task 9): a line per
                                                           try, then the zone params it keeps
+    python -m cad.body_stiffness --search-walls           runs the wall search (`wall_search`, Task 9c): a line per try,
+                                                          then the walls, lattice and zone params it keeps
 
 The model (`model`; fixed before the baseline: changing it means re-measuring the old body from its commit):
 - Plates: a grid each on the plate's nominal mid-plane (bottom z -8.35, top 35.15), square cells MESH on a side on a
@@ -87,7 +89,7 @@ from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, body, mass_report, shell_fe, stiffness
+from cad import arm, body, body_walls, mass_report, shell_fe, stiffness
 from cad import params as P
 from cad.part import effective_density
 from cad.parts import battery_rail, body_bottom, body_servo_pad, body_top, fuse_panel
@@ -504,6 +506,25 @@ def _named_runs(bm: BodyModel) -> Iterator[tuple[str, shell_fe.Solution]]:
         yield f"floor {' '.join(c.tripod)}", s
 
 
+# --- the rows' pass rules (one definition: cad.checks' rows and the searches' `_judge` both use them) ---
+
+def gain_ok(gain: float) -> bool:
+    """The twist row's rule: its stiffness at least BODY_TWIST_GAIN_MIN x the baseline's, within BASELINE_RTOL."""
+    return gain >= P.BODY_TWIST_GAIN_MIN * (1 - BASELINE_RTOL)
+
+
+def softer(now: dict[str, float], baseline: dict[str, float]) -> bool:
+    """The hips', arm pad's and battery floor's rows' rule, failed: some case is softer than its baseline beyond
+    BASELINE_RTOL (a larger value is softer)."""
+    return any(v > baseline[k] * (1 + BASELINE_RTOL) for k, v in now.items())
+
+
+def worst_ratio(now: dict[str, float], baseline: dict[str, float]) -> tuple[str, float]:
+    """The case whose value is the largest multiple of its baseline, and the multiple."""
+    case = max(now, key=lambda k: now[k] / baseline[k])
+    return case, now[case] / baseline[case]
+
+
 # --- the baseline and the report ---
 
 def _table(name: str, rows: Sequence[tuple[str, float]], per_line: int) -> list[str]:
@@ -561,18 +582,20 @@ def _plates_g() -> float:
 
 
 def _judge() -> WindowTry:
-    """The body as it now is against the goals the search keeps (the pad's stowed pose is reported only: Ruling 14)."""
+    """The body as it now is against the goals the searches keep, by the rows' own rules (`gain_ok`, `softer`): the
+    twist, the hips, the arm pad's pick pose (its stowed pose is reported only: Ruling 14) and the battery floor."""
     tw = twist().nm_per_deg
     gain = tw / P.BODY_BASELINE_TWIST_NM_PER_DEG
-    ratios = {f"hip {c.leg} {c.stance}": c.mm_per_n / P.BODY_BASELINE_HIP_MM_PER_N[f"{c.leg} {c.stance}"]
-              for c in hip_cases()}
-    ratios.update({f"arm pad {c.pose}": c.deg_per_nm / P.BODY_BASELINE_PAD_DEG_PER_NM[c.pose]
-                   for c in pad_cases() if c.pose == "pick"})
-    ratios.update({f"floor {' '.join(c.tripod)}": c.mm_per_n / P.BODY_BASELINE_FLOOR_MM_PER_N[" ".join(c.tripod)]
-                   for c in floor_cases()})
-    worst = max(ratios, key=ratios.get)
-    ok = gain >= P.BODY_TWIST_GAIN_MIN * (1 - BASELINE_RTOL) and ratios[worst] <= 1 + BASELINE_RTOL
-    return WindowTry(tw, gain, worst, ratios[worst], ok)
+    groups = [({f"hip {c.leg} {c.stance}": c.mm_per_n for c in hip_cases()},
+               {f"hip {k}": v for k, v in P.BODY_BASELINE_HIP_MM_PER_N.items()}),
+              ({f"arm pad {c.pose}": c.deg_per_nm for c in pad_cases() if c.pose == "pick"},
+               {f"arm pad {k}": v for k, v in P.BODY_BASELINE_PAD_DEG_PER_NM.items()}),
+              ({f"floor {' '.join(c.tripod)}": c.mm_per_n for c in floor_cases()},
+               {f"floor {k}": v for k, v in P.BODY_BASELINE_FLOOR_MM_PER_N.items()})]
+    groups = [(now, base) for now, base in groups if now]            # the pad's are none without the arm's STEPs
+    worst, ratio = max((worst_ratio(now, base) for now, base in groups), key=lambda r: r[1])
+    ok = gain_ok(gain) and not any(softer(now, base) for now, base in groups)
+    return WindowTry(tw, gain, worst, ratio, ok)
 
 
 def _line(head: str, grams: float, t: WindowTry, verdict: str) -> str:
@@ -581,13 +604,18 @@ def _line(head: str, grams: float, t: WindowTry, verdict: str) -> str:
 
 
 def window_search(log=print) -> list[tuple[str, str, float, bool]]:
+    """`_window_search`'s tries."""
+    return _window_search(log)[0]
+
+
+def _window_search(log) -> tuple[list[tuple[str, str, float, bool]], dict[str, tuple[str, ...]]]:
     """The skins' windows (spec 2026-12-02 section 4, Task 9): from no windows, try each plate's zones in the spec's
     order (cad.body.window_zones: "bay floor", "noses", "tab", "side boxes", "main box"; each zone on the bottom plate,
     then the top), each on top of the zones kept so far. A try sets the zone params and clears the caches; it keeps the
     zone only if every row still passes (`_judge`). A zone that adds no window is "nothing to cut", with no model run.
     Then one more line: every zone on at once, kept if it passes (Ruling 37: a point past the kept set for Task 10).
     Each line goes to `log`. Returns (plate, zone, grams saved, kept), the last ("both", "all zones", grams saved
-    against no windows, kept). The zone params are put back as they were. ValueError if the start (no windows) is under
+    against no windows, kept), and the zones kept by plate. The zone params are put back as they were. ValueError if the start (no windows) is under
     BODY_TWIST_GAIN_MIN: Ruling 27 then turns lattice families off first, which this doesn't do."""
     before = {plate: getattr(P, name) for plate, name in _ZONE_PARAMS.items()}
     kept: dict[str, tuple[str, ...]] = {plate: () for plate in _ZONE_PARAMS}
@@ -630,6 +658,162 @@ def window_search(log=print) -> list[tuple[str, str, float, bool]]:
             f"{_ZONE_PARAMS['body_bottom']} = {kept['body_bottom']!r}")
     finally:
         _set_zones(before)
+    return out, kept
+
+
+# --- the wall search (Task 9c; the build never runs it) ---
+
+_LATTICE_CELLS = (25.0, 30.0)   # mm: the BODY_LATTICE_CELL sizes the wall search tries (not a part dimension)
+
+
+class WallTry(NamedTuple):
+    stage: str              # "alone" (on the start) or "apply" (on top of what is kept so far)
+    candidate: str          # "BODY_LATTICE_CELL 25", "lattice on W3 x ...", "cut W1 x -12..25 y 48..51"
+    grams: float            # the structure's grams saved against the body it was tried on
+    nm_per_deg: float       # the twist case after the try
+    gain: float             # its stiffness over the baseline's
+    worst: str              # the case softest against its baseline
+    worst_ratio: float      # its per-unit-load number over its baseline's
+    ok: bool                # every row passes (`_judge`)
+
+
+class _WallState(NamedTuple):
+    cell: float             # BODY_LATTICE_CELL
+    cut: frozenset          # the BODY_WALLS rows cut
+    lattice: bool           # every row's lattice flag on
+
+
+def _structure_g() -> float:
+    """Grams: the structure as the body's rows count it (mass_report.structure_mass_g)."""
+    return mass_report.structure_mass_g()
+
+
+def _clear_wall_caches() -> None:
+    """Forget everything built from the walls, their bolts and the lattice: the layout, the plates (the walls are the
+    top plate's, the foot bolts' cuts the bottom's), the fuse panel (its lap's notches round the foot bolts), the
+    model and its grids."""
+    body_walls.cache_clear()
+    for f in (body_top.build, body_bottom.build, body_bottom.wall_bolt_cutter, fuse_panel.outline, fuse_panel.build,
+              model, grids):
+        f.cache_clear()
+
+
+def _row_label(r: tuple) -> str:
+    return f"{r[0]} x {r[1]:g}..{r[2]:g} y {r[3]:g}..{r[4]:g}"
+
+
+def _never_cut(r: tuple, rows: Sequence[tuple]) -> bool:
+    """The side boxes stay whole: W5, W6 and W7, and a row along x within a W5 or W6 row's x (W1 over the front side
+    box, W4 over the rear one)."""
+    name, x0, x1, y0, y1 = r[:5]
+    if name in ("W5", "W6", "W7"):
+        return True
+    return x1 - x0 >= y1 - y0 and any(b[1] <= x0 and x1 <= b[2] for b in rows if b[0] in ("W5", "W6"))
+
+
+def wall_search(log=print) -> list[WallTry]:
+    """Trim the walls for weight (Task 9c), the side boxes kept, every row passing (`_judge`: twist at least
+    BODY_TWIST_GAIN_MIN x). From the start (the params as they are, today's windows):
+    - Alone: each candidate on the start: each of _LATTICE_CELLS for BODY_LATTICE_CELL (one that can't be laid is
+      logged "can't", not tried); the lattice on every row whose lattice is off ("nothing to cut" if none is); each
+      BODY_WALLS row cut but the side boxes' (`_never_cut`). Cutting a row takes its wall, arches, door, lattice and
+      foot bolts (cad.body_walls: a bolt that holds a part stays as a post); BODY_SPARE_BOLTS follows W4's feet
+      (the start's, or body_walls.spare_room's if fewer). Each: grams saved, twist, worst ratio, passes or fails.
+    - Rank: by grams saved per N*m/deg of twist lost; one losing none first, by grams saved.
+    - Apply in that order, each on top of those kept so far, kept only if every row passes (one model run each). One
+      that failed alone isn't re-tried, one that saves no mass isn't applied, and at most one cell size is kept.
+    - If a segment is kept cut: the window search (`_window_search`) once on the kept body, its zones kept.
+    Each line goes to `log`; the last two give the params kept. Returns the tries. The params are put back as they
+    were and the caches cleared, however it ends. ValueError if the start fails a row."""
+    names = ("BODY_WALLS", "BODY_LATTICE_CELL", "BODY_SPARE_BOLTS", *_ZONE_PARAMS.values())
+    before = {n: getattr(P, n) for n in names}
+    rows, spares = tuple(P.BODY_WALLS), P.BODY_SPARE_BOLTS
+    out: list[WallTry] = []
+
+    def put(state: _WallState) -> None:
+        P.BODY_LATTICE_CELL = state.cell
+        P.BODY_WALLS = tuple(r[:6] + (True,) if state.lattice else r for r in rows if r not in state.cut)
+        _clear_wall_caches()
+        P.BODY_SPARE_BOLTS = min(spares, body_walls.spare_room())   # spare_room reads the feet only, which don't
+                                                                    # hang on BODY_SPARE_BOLTS: the layout comes later
+
+    def run(stage: str, label: str, state: _WallState, base_g: float) -> tuple[WallTry, float]:
+        put(state)
+        g = _structure_g()                       # builds the plates first: a lattice that can't be laid raises here
+        t = _judge()
+        return WallTry(stage, label, base_g - g, t.nm_per_deg, t.gain, t.worst, t.worst_ratio, t.ok), g
+
+    try:
+        start = _WallState(P.BODY_LATTICE_CELL, frozenset(), False)
+        put(start)
+        start_g = _structure_g()
+        st = _judge()
+        log(f"start: {start_g:.1f} g of structure; twist {st.nm_per_deg:.2f} N*m/deg ({st.gain:.2f} x); worst "
+            f"{st.worst} {st.worst_ratio:.2f}; {'passes' if st.ok else 'fails'}")
+        if not st.ok:
+            raise ValueError("the start fails a row: the wall search starts from a body that passes")
+        solid = [r for r in rows if not r[6]]
+        changes = [(f"BODY_LATTICE_CELL {c:g}", lambda s, c=c: s._replace(cell=c), "cell") for c in _LATTICE_CELLS]
+        changes.append(("lattice on " + ", ".join(_row_label(r) for r in solid) if solid
+                        else "lattice on the solid walls", (lambda s: s._replace(lattice=True)) if solid else None,
+                        "lattice"))
+        changes += [(f"cut {_row_label(r)}", lambda s, r=r: s._replace(cut=s.cut | {r}), "cut")
+                    for r in rows if not _never_cut(r, rows)]
+        alone = []
+        for label, change, kind in changes:
+            if change is None:
+                log(f"alone: {label}: nothing to cut: every wall's lattice is on")
+                continue
+            try:
+                t, _ = run("alone", label, change(start), start_g)
+            except ValueError as e:
+                log(f"alone: {label}: can't: {e}")
+                continue
+            log(_line(f"alone: {label}", t.grams, t, "passes" if t.ok else "fails"))
+            out.append(t)
+            alone.append((t, change, kind))
+
+        def rank(item) -> tuple:
+            t = item[0]
+            lost = st.nm_per_deg - t.nm_per_deg
+            return (0, -t.grams) if lost <= 0 else (1, -t.grams / lost)
+
+        alone.sort(key=rank)
+        log("rank: " + ", ".join(t.candidate for t, _, _ in alone))
+        kept, kept_g, cell_kept = start, start_g, False
+        for t0, change, kind in alone:
+            label = t0.candidate
+            if not t0.ok:
+                log(f"apply: {label}: skipped: failed alone")
+                continue
+            if t0.grams <= 0:
+                log(f"apply: {label}: skipped: {'adds mass' if t0.grams < 0 else 'saves nothing'}")
+                continue
+            if kind == "cell" and cell_kept:
+                log(f"apply: {label}: skipped: a cell size is kept")
+                continue
+            trial = change(kept)
+            try:
+                t, g = run("apply", label, trial, kept_g)
+            except ValueError as e:
+                log(f"apply: {label}: can't: {e}")
+                continue
+            log(_line(f"apply: {label}", t.grams, t, "kept" if t.ok else "dropped"))
+            out.append(t)
+            if t.ok:
+                kept, kept_g, cell_kept = trial, g, cell_kept or kind == "cell"
+        put(kept)
+        zones = {plate: getattr(P, name) for plate, name in _ZONE_PARAMS.items()}
+        if kept.cut:
+            zones = _window_search(log)[1]
+        log(f"kept: BODY_LATTICE_CELL = {P.BODY_LATTICE_CELL!r}; BODY_SPARE_BOLTS = {P.BODY_SPARE_BOLTS}; "
+            f"{_ZONE_PARAMS['body_top']} = {tuple(zones['body_top'])!r}; "
+            f"{_ZONE_PARAMS['body_bottom']} = {tuple(zones['body_bottom'])!r}")
+        log(f"kept: BODY_WALLS = {P.BODY_WALLS!r}")
+    finally:
+        for n, v in before.items():
+            setattr(P, n, v)
+        _clear_wall_caches()
     return out
 
 
@@ -637,12 +821,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m cad.body_stiffness", description="The body's shell model's cases.")
     ap.add_argument("--baseline", nargs=2, metavar=("COMMIT", "DATE"), help="print the params.py block of the baseline")
     ap.add_argument("--search-windows", action="store_true", help="run the window search (Task 9), a line per try")
+    ap.add_argument("--search-walls", action="store_true", help="run the wall search (Task 9c), a line per try")
     args = ap.parse_args(argv)
     if args.baseline:
         print(baseline_params(*args.baseline))
         return 0
     if args.search_windows:
         window_search(lambda line: print(line, flush=True))
+        return 0
+    if args.search_walls:
+        wall_search(lambda line: print(line, flush=True))
         return 0
     f = stiffness.governing_force()
     print(f"the body's shell model, mesh {MESH:g} mm; F {f.newtons:.2f} N ({f.source})")

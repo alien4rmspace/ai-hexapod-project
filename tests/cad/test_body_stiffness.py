@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from build123d import Plane, Vector
 
-from cad import arm, body, body_stiffness, body_walls, checks, mass_report
+from cad import arm, body, body_stiffness, body_walls, checks, mass_report, stiffness
 from cad import params as P
 from cad.parts import body_bottom, fuse_panel
 from hexapod.config import LEG_NAMES
@@ -337,4 +337,164 @@ def test_window_search_stops_under_the_twist_goal(monkeypatch):
 def test_cli_runs_the_window_search(monkeypatch, capsys):
     monkeypatch.setattr(body_stiffness, "window_search", lambda log: log("a line") or [])
     assert body_stiffness.main(["--search-windows"]) == 0
+    assert capsys.readouterr().out == "a line\n"
+
+
+# --- one definition of the pass rules (Task 9c; Task 9 (b)'s deferred minor) ---
+
+def _fake_cases(monkeypatch, gain: float, hip_factor: float) -> None:
+    """Every case at its baseline but the twist (gain x its baseline) and the first hip case (hip_factor x), with the
+    rows' other inputs (peak stress, mass, foot force) faked, so the rows and _judge read no model."""
+    tw = gain * P.BODY_BASELINE_TWIST_NM_PER_DEG
+    monkeypatch.setattr(body_stiffness, "twist", lambda mesh=None: body_stiffness.Twist(tw, {"behind": .3, "at": .3,
+                                                                                             "ahead": .4}))
+    hips = [body_stiffness.HipCase(*k.split(), 0.0, 0.0, 1.0, v * (hip_factor if i == 0 else 1.0))
+            for i, (k, v) in enumerate(P.BODY_BASELINE_HIP_MM_PER_N.items())]
+    monkeypatch.setattr(body_stiffness, "hip_cases", lambda: hips)
+    monkeypatch.setattr(body_stiffness, "pad_cases", lambda: [body_stiffness.PadCase(k, 0.1, 0.1, v)
+                                                              for k, v in P.BODY_BASELINE_PAD_DEG_PER_NM.items()])
+    monkeypatch.setattr(body_stiffness, "floor_cases", lambda: [body_stiffness.FloorCase(tuple(k.split()), 0.1, v)
+                                                                for k, v in P.BODY_BASELINE_FLOOR_MM_PER_N.items()])
+    monkeypatch.setattr(body_stiffness, "peak_stresses", lambda: {"twist": (1.0, "body_top")})
+    monkeypatch.setattr(mass_report, "structure_mass_g", lambda: 400.0)
+    monkeypatch.setattr(stiffness, "governing_force", lambda: stiffness.FootForce(100.0, "fake"))
+
+
+def test_the_searches_judge_by_the_rows_rules(monkeypatch):
+    """_judge (what the window and wall searches keep a try by) and the build's rows share one definition of the pass
+    rules (body_stiffness.gain_ok and softer): a hair either side of each goal they agree, and a change to a rule
+    moves both."""
+    g, tol = P.BODY_TWIST_GAIN_MIN, body_stiffness.BASELINE_RTOL
+    for gain, hip, ok in ((g * (1 - tol / 2), 1 + tol / 2, True), (g * (1 - 2 * tol), 1.0, False),
+                          (g, 1 + 2 * tol, False)):
+        _fake_cases(monkeypatch, gain, hip)
+        rows = _rows()
+        assert body_stiffness._judge().ok is ok
+        assert (rows["body stiffness: twist"].ok and rows["body stiffness: hips"].ok) is ok
+    _fake_cases(monkeypatch, g, 1.0)
+    monkeypatch.setattr(body_stiffness, "gain_ok", lambda gain: False)
+    assert not body_stiffness._judge().ok and not _rows()["body stiffness: twist"].ok
+    monkeypatch.setattr(body_stiffness, "softer", lambda now, baseline: True)
+    rows = _rows()
+    assert not any(rows[f"body stiffness: {n}"].ok for n in ("hips", "arm pad", "battery floor"))
+
+
+# --- the wall search (Task 9c): its bookkeeping, on a fake body ---
+
+_SEGMENTS = (("W1", -12, 25.0, 48, 51, True, True), ("W1", 25.0, 50.2, 48, 51, True, True),
+             ("W1", 50.2, 68, 48, 51, True, True), ("W2", 115, 118, -39.5, 39.5, False, True),
+             ("W3", -12, -9, -51, 51, False, False), ("W4", -90, -50.2, 56, 59, True, True),
+             ("W4", -50.2, -25.0, 56, 59, True, True), ("W5", -50.2, -25.0, 79, 82, True, True),
+             ("W6", 25.0, 50.2, 79, 82, True, True), ("W7", 25.0, 28.0, 51, 79, True, True))
+_NEVER = [r for r in _SEGMENTS if r[0] in ("W5", "W6", "W7") or (r[1], r[2]) in ((25.0, 50.2), (-50.2, -25.0))]
+_CUT = {("W1", -12): (5.0, 1.25), ("W1", 50.2): (2.0, 0.1), ("W2", 115): (3.0, 0.0), ("W3", -12): (6.0, 0.2),
+        ("W4", -90): (4.0, 0.1)}       # each segment's cut on the fake body: grams saved, twist lost (x the baseline)
+
+
+def _fake_body() -> tuple[float, float]:
+    """The fake body's grams and twist (x the baseline) as the params are: 1000 g and 3.25 x, each cut segment less its
+    _CUT, W3's lattice on 0.5 g and 0.1 x less, BODY_LATTICE_CELL 25 2 g more and 0.05 x more; a cell over 26 can't
+    be laid."""
+    if P.BODY_LATTICE_CELL > 26:
+        raise ValueError(f"BODY_LATTICE_CELL {P.BODY_LATTICE_CELL:g} leaves under BODY_LATTICE_RIM")
+    here = {(r[0], r[1]) for r in P.BODY_WALLS}
+    grams = 1000.0 - sum(s for k, (s, _) in _CUT.items() if k not in here)
+    gain = 3.25 - sum(x for k, (_, x) in _CUT.items() if k not in here)
+    if any(r[0] == "W3" and r[6] for r in P.BODY_WALLS):
+        grams, gain = grams - 0.5, gain - 0.1
+    if P.BODY_LATTICE_CELL == 25:
+        grams, gain = grams + 2.0, gain + 0.05
+    return grams, gain
+
+
+def _fake_wall_search(monkeypatch, fail_at: int = 0):
+    """wall_search on the fake body, a judge passing a twist of at least BODY_TWIST_GAIN_MIN x (raising at its
+    fail_at-th call, if given), and a fake window search; returns the log, the judge's calls (BODY_WALLS as each saw
+    it), the cache clears (BODY_WALLS then), the window searches (BODY_WALLS, BODY_SPARE_BOLTS) and the search."""
+    log, calls, clears, windows = [], [], [], []
+
+    def judge():
+        calls.append(P.BODY_WALLS)
+        if len(calls) == fail_at:
+            raise RuntimeError("the model broke")
+        gain = _fake_body()[1]
+        ok = gain >= P.BODY_TWIST_GAIN_MIN
+        return body_stiffness.WindowTry(gain * P.BODY_BASELINE_TWIST_NM_PER_DEG, gain, "floor LF LR RM",
+                                        0.5 if ok else 0.9, ok)
+
+    def window_search(log_):
+        windows.append((P.BODY_WALLS, P.BODY_SPARE_BOLTS))
+        log_("the window search")
+        return [], {"body_top": ("main box",), "body_bottom": ("bay floor",)}
+
+    monkeypatch.setattr(body_stiffness, "_judge", judge)
+    monkeypatch.setattr(body_stiffness, "_structure_g", lambda: _fake_body()[0])
+    monkeypatch.setattr(body_stiffness, "_clear_wall_caches", lambda: clears.append(P.BODY_WALLS))
+    monkeypatch.setattr(body_stiffness, "_window_search", window_search)
+    monkeypatch.setattr(body_walls, "spare_room", lambda: 3 if any(r[:2] == ("W4", -90) for r in P.BODY_WALLS) else 2)
+    monkeypatch.setattr(P, "BODY_WALLS", _SEGMENTS)
+    monkeypatch.setattr(P, "BODY_LATTICE_CELL", 20.0)
+    monkeypatch.setattr(P, "BODY_SPARE_BOLTS", 3)
+    monkeypatch.setattr(P, "BODY_TOP_WINDOW_ZONES", ("sentinel",))
+    monkeypatch.setattr(P, "BODY_BOTTOM_WINDOW_ZONES", ("sentinel", "too"))
+    return log, calls, clears, windows, (lambda: body_stiffness.wall_search(log.append))
+
+
+def _restored() -> bool:
+    return (P.BODY_WALLS == _SEGMENTS and P.BODY_LATTICE_CELL == 20.0 and P.BODY_SPARE_BOLTS == 3
+            and P.BODY_TOP_WINDOW_ZONES == ("sentinel",) and P.BODY_BOTTOM_WINDOW_ZONES == ("sentinel", "too"))
+
+
+def test_wall_search_ranks_then_applies(monkeypatch):
+    """Each candidate alone from the start (cell 30 can't be laid: logged, not tried), ranked by grams saved per
+    N*m/deg of twist lost (none lost first), then applied in that order, each kept only if the judge passes it on top
+    of those kept so far; one that failed alone isn't re-tried and one that adds mass isn't applied. A segment kept cut
+    reruns the window search once, on the kept walls, BODY_SPARE_BOLTS following W4's feet. The "kept:" lines give the
+    params; the params and caches are put back."""
+    log, calls, clears, windows, search = _fake_wall_search(monkeypatch)
+    out = search()
+    cut = {k: f"cut {r[0]} x {r[1]:g}..{r[2]:g} y {r[3]:g}..{r[4]:g}" for r in _SEGMENTS for k in [(r[0], r[1])]}
+    lattice = "lattice on W3 x -12..-9 y -51..51"
+    assert [(t.stage, t.candidate, round(t.grams, 6), t.ok) for t in out] == [
+        ("alone", "BODY_LATTICE_CELL 25", -2.0, True), ("alone", lattice, 0.5, True),
+        ("alone", cut["W1", -12], 5.0, False), ("alone", cut["W1", 50.2], 2.0, True),
+        ("alone", cut["W2", 115], 3.0, True), ("alone", cut["W3", -12], 6.0, True), ("alone", cut["W4", -90], 4.0, True),
+        ("apply", cut["W2", 115], 3.0, True), ("apply", cut["W4", -90], 4.0, True),
+        ("apply", cut["W3", -12], 6.0, False), ("apply", cut["W1", 50.2], 2.0, True), ("apply", lattice, 0.5, False)]
+    assert len(calls) == 1 + 7 + 5                                         # the start, seven alone, five applied
+    assert "alone: BODY_LATTICE_CELL 30: can't: BODY_LATTICE_CELL 30 leaves under BODY_LATTICE_RIM" in log
+    assert (f"rank: {cut['W2', 115]}, BODY_LATTICE_CELL 25, {cut['W4', -90]}, {cut['W3', -12]}, {cut['W1', 50.2]}, "
+            f"{lattice}, {cut['W1', -12]}") in log
+    assert "apply: BODY_LATTICE_CELL 25: skipped: adds mass" in log
+    assert f"apply: {cut['W1', -12]}: skipped: failed alone" in log
+    kept = tuple(r for r in _SEGMENTS if (r[0], r[1]) not in (("W2", 115), ("W4", -90), ("W1", 50.2)))
+    assert windows == [(kept, 2)]
+    assert log[-2] == ("kept: BODY_LATTICE_CELL = 20.0; BODY_SPARE_BOLTS = 2; BODY_TOP_WINDOW_ZONES = ('main box',); "
+                       "BODY_BOTTOM_WINDOW_ZONES = ('bay floor',)")
+    assert log[-1] == f"kept: BODY_WALLS = {kept!r}"
+    assert _restored() and clears[-1] == _SEGMENTS
+
+
+def test_wall_search_never_cuts_the_side_boxes(monkeypatch):
+    """The side boxes stay whole: W5, W6, W7, and W1 and W4 over the side boxes, are never tried, alone or applied;
+    with every wall's lattice already on, the lattice candidate has nothing to cut."""
+    log, calls, _, _, search = _fake_wall_search(monkeypatch)
+    monkeypatch.setattr(P, "BODY_WALLS", tuple(r[:6] + (True,) for r in _SEGMENTS))
+    search()
+    assert all(r[:6] + (True,) in table for table in calls for r in _NEVER)
+    labels = [f"{r[0]} x {r[1]:g}..{r[2]:g}" for r in _NEVER]
+    assert not any(label in line for line in log for label in labels)
+    assert "alone: lattice on the solid walls: nothing to cut: every wall's lattice is on" in log
+
+
+def test_wall_search_restores_on_error(monkeypatch):
+    log, calls, clears, _, search = _fake_wall_search(monkeypatch, fail_at=5)
+    with pytest.raises(RuntimeError, match="the model broke"):
+        search()
+    assert len(calls) == 5 and _restored() and clears[-1] == _SEGMENTS
+
+
+def test_cli_runs_the_wall_search(monkeypatch, capsys):
+    monkeypatch.setattr(body_stiffness, "wall_search", lambda log: log("a line") or [])
+    assert body_stiffness.main(["--search-walls"]) == 0
     assert capsys.readouterr().out == "a line\n"

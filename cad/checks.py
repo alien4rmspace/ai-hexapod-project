@@ -1429,35 +1429,25 @@ def stiffness_checks() -> list[CheckResult]:
     ]
 
 
-def _worst_ratio(now: dict[str, float], baseline: dict[str, float]) -> tuple[str, float]:
-    """The case whose value is the largest multiple of its baseline, and the multiple."""
-    case = max(now, key=lambda k: now[k] / baseline[k])
-    return case, now[case] / baseline[case]
-
-
-def _softer(now: dict[str, float], baseline: dict[str, float]) -> bool:
-    """Some case is softer than its baseline beyond body_stiffness.BASELINE_RTOL (a larger value is softer)."""
-    return any(v > baseline[k] * (1 + body_stiffness.BASELINE_RTOL) for k, v in now.items())
-
-
 def body_stiffness_checks() -> list[CheckResult]:
     """The closed-box body's goals against today's body (cad.body_stiffness's shell model; the baselines are
     params.BODY_BASELINE_*, measured on b2d4da5). All reported until the redesign lands. Twist: ok when its stiffness
     is at least BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its
     own, reported only: Ruling 14) and battery floor: ok when no case is softer than its baseline (by more than
-    BASELINE_RTOL, relative). Peak stress under PETG_STRENGTH_MPA. Structure mass at least BODY_MASS_CUT_MIN under
-    BODY_STRUCTURE_BASELINE_G. The pad rows read "skipped" (ok) without the arm's STEPs."""
-    tol = body_stiffness.BASELINE_RTOL
+    BASELINE_RTOL, relative). The rules are body_stiffness.gain_ok and softer, which the searches judge by too.
+    Peak stress under PETG_STRENGTH_MPA. Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G.
+    The pad rows read "skipped" (ok) without the arm's STEPs."""
+    bs = body_stiffness
     tw = body_stiffness.twist()
     ratio = tw.nm_per_deg / P.BODY_BASELINE_TWIST_NM_PER_DEG
     hip_rows = body_stiffness.hip_cases()
     hips = {f"{c.leg} {c.stance}": c.mm_per_n for c in hip_rows}
-    hip_case, hip_ratio = _worst_ratio(hips, P.BODY_BASELINE_HIP_MM_PER_N)
+    hip_case, hip_ratio = bs.worst_ratio(hips, P.BODY_BASELINE_HIP_MM_PER_N)
     foot = max(hip_rows, key=lambda c: c.foot_mm)
     f = stiffness.governing_force().newtons
     pads = {c.pose: c.deg_per_nm for c in body_stiffness.pad_cases()}
     floor = {" ".join(c.tripod): c.mm_per_n for c in body_stiffness.floor_cases()}
-    floor_case, floor_ratio = _worst_ratio(floor, P.BODY_BASELINE_FLOOR_MM_PER_N)
+    floor_case, floor_ratio = bs.worst_ratio(floor, P.BODY_BASELINE_FLOOR_MM_PER_N)
     peaks = body_stiffness.peak_stresses()
     peak_case = max(peaks, key=lambda k: peaks[k][0])
     mpa, grid = peaks[peak_case]
@@ -1467,11 +1457,11 @@ def body_stiffness_checks() -> list[CheckResult]:
     skipped = "skipped: the arm's STEP files are missing"
     if pads:
         pick = pads["pick"]
-        pad_ok = pick <= P.BODY_BASELINE_PAD_DEG_PER_NM["pick"] * (1 + tol)
+        pad_ok = not bs.softer({"pick": pick}, P.BODY_BASELINE_PAD_DEG_PER_NM)
         pad_text = (f"pick {pick:.4f} deg/(N*m), {pick / P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.2f} of its baseline "
                     f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f}")
         stowed = pads["stowed"]
-        stowed_ok = stowed <= P.BODY_BASELINE_PAD_DEG_PER_NM["stowed"] * (1 + tol)
+        stowed_ok = not bs.softer({"stowed": stowed}, P.BODY_BASELINE_PAD_DEG_PER_NM)
         stowed_text = (f"reported only: mesh-sensitive (Ruling 14): {stowed:.4f} deg/(N*m), "
                        f"{stowed / P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.2f} of its baseline "
                        f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f}")
@@ -1479,17 +1469,17 @@ def body_stiffness_checks() -> list[CheckResult]:
         pad_ok = stowed_ok = True
         pad_text = stowed_text = skipped
     return [
-        CheckResult("body stiffness: twist", ratio >= P.BODY_TWIST_GAIN_MIN * (1 - tol),
+        CheckResult("body stiffness: twist", bs.gain_ok(ratio),
                     f"{tw.nm_per_deg:.2f} N*m/deg, {ratio:.2f} x the baseline {P.BODY_BASELINE_TWIST_NM_PER_DEG:.2f} "
                     f"(goal {P.BODY_TWIST_GAIN_MIN:g} x); shares behind / at / ahead of the middle hips "
                     + " / ".join(f"{tw.shares[k]:.2f}" for k in ("behind", "at", "ahead")), False),
-        CheckResult("body stiffness: hips", not _softer(hips, P.BODY_BASELINE_HIP_MM_PER_N),
+        CheckResult("body stiffness: hips", not bs.softer(hips, P.BODY_BASELINE_HIP_MM_PER_N),
                     f"worst {hip_case} {hip_ratio:.2f} of its baseline (1.00 or less is the goal); the body's "
                     f"largest foot movement {foot.foot_mm:.3f} mm ({foot.leg} {foot.stance}) at {f:.1f} N, next to "
                     f"DEFLECTION_MAX {P.DEFLECTION_MAX:g} mm", False),
         CheckResult("body stiffness: arm pad", pad_ok, pad_text, False),
         CheckResult("body stiffness: arm pad stowed", stowed_ok, stowed_text, False),
-        CheckResult("body stiffness: battery floor", not _softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
+        CheckResult("body stiffness: battery floor", not bs.softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
                     f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", False),
         CheckResult("body stiffness: peak stress", mpa < P.PETG_STRENGTH_MPA,
                     f"{mpa:.1f} MPa in {grid} ({peak_case}) against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "

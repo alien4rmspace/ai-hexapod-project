@@ -7,13 +7,14 @@ from cad import body, body_walls, leg
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
-from cad.part import first_layer_area, fits_bed
+from cad.part import first_layer_area, fits_bed, overhangs
 from cad.parts import body_bottom, body_servo_pad, body_top, fuse_panel
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from cad.paths import hits
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES
+from tests.cad.conftest import FRONT, W3
 
 needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
                                       reason="cad/vendor/STS3215_03a.step isn't here")
@@ -701,3 +702,47 @@ def test_windows_keep_off_walls_fixings_and_w4(monkeypatch):
 
 def test_openings_kept():
     assert body.xt60_reach_hits(P.BATT_X_MIN) == [] and body.xt60_reach_hits(P.BATT_X_MAX) == []
+
+
+# --- the walls trimmed by the stiffness check (Task 9c) ---
+
+def _zone_areas() -> dict:
+    return {p: {k: round(sum(f.area for f in v), 3) for k, v in body.window_zones(p).items()}
+            for p in ("body_top", "body_bottom")}
+
+
+def test_window_zones_find_their_walls_by_name(monkeypatch):
+    """Task 9 (a)'s deferred minor: window_zones finds each wall by its name, not by its place in BODY_WALLS, and draws
+    the main box's rear and nose on BODY_MAIN_BOX_REAR_X and BODY_MAIN_BOX_NOSE_X (W3's and the jog's rear faces, where
+    they stay if the wall search cuts those walls). A row added (a new wall) or taken out (W3 and every piece of W2)
+    leaves every zone where it was."""
+    before = _zone_areas()
+    assert before["body_top"]["main box"] > 0 and before["body_bottom"]["bay floor"] > 0
+    added = P.BODY_WALLS + (("W8", -100.0, -97.0, -10.0, 10.0, False, True),)
+    taken = tuple(r for r in P.BODY_WALLS if r[0] not in ("W2", "W3"))
+    for rows in (added, taken):
+        monkeypatch.setattr(P, "BODY_WALLS", rows)
+        assert _zone_areas() == before, rows
+
+
+def test_cut_segments_leave_the_plates_and_the_bom(cut_walls):
+    """Task 9c: W3 and W2's front wall cut. W3's own foot bolt leaves the bottom plate (no hole), the top plate's nut
+    slots and the BOM (an M3 x 10 and a nut fewer). The front wall's middle bolt holds the arm pad, so it stays as a
+    post: a column from plate to plate round its bolt, its nut walled in its slot. Nothing of the walls meets a part,
+    a keep-out or the XT60's reach, and the top plate still prints without supports."""
+    cut_walls()
+    n_screws, n_nuts = len(body_bottom.build().screws), body_top.build().nuts
+    cut_walls(W3, FRONT)
+    top, bottom = body_top.build(), body_bottom.build()
+    holes = body_bottom.wall_bolt_holes()
+    assert (-6.0, 32.0) not in holes and (112.0, 0.0) in holes
+    assert len(bottom.screws) == n_screws - 1 and top.nuts == len(top.nut_pockets) == n_nuts - 1
+    assert not any((p.position.X, p.position.Y) == pytest.approx((-6.0, 32.0)) for p in top.nut_pockets)
+    assert bottom.solid.is_inside(Vector(-6.0, 32.0, Z_BOT_IN - 1.0))                     # no hole
+    post = body_top.wall_nut_slot(next(b for b in body_walls.bolt_points() if b.post))
+    assert any((p.position - post.position).length < 1e-6 for p in top.nut_pockets)
+    assert nut_wall_violations(top.solid, [post]) == []
+    for z in (Z_BOT_IN + 1.0, (Z_BOT_IN + Z_TOP_IN) / 2, Z_TOP_IN - 1.0):                # the post, plate to plate
+        assert top.solid.is_inside(Vector(112.0 + P.M3_CLEAR, 0.0, z)), z
+    assert body_walls.layout_problems() == []
+    assert overhangs(top) == []

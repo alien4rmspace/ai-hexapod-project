@@ -456,13 +456,22 @@ def window_zones(plate: str) -> dict[str, list[Face]]:
     rail's bolt lines), "noses" (outboard of every cell, round the hips), "tab" (ahead of W2's jog, outside its nose
     sides), "side boxes" (between their walls) and "main box" (body_top only: the bottom plate's keeps its openings and
     the fuse panel). Each is a list of faces drawn from the walls' footprints, out to the plates' bounding square (the
-    sheet clips them: `window_region`, with the plate's own rules in its _windows)."""
+    sheet clips them: `window_region`, with the plate's own rules in its _windows).
+    The walls are found by name: W1's and W4's faces (their side box segments are never cut), W5, W6 and W7 (the side
+    boxes, never cut). The main box's lines stand on params that keep the uncut box's: BODY_MAIN_BOX_REAR_X (W3's rear
+    face), BODY_MAIN_BOX_NOSE_X (the jog's), BODY_FRONT_TAB_Y (the nose sides' outer faces) and BODY_FRONT_X (the front
+    wall's), so a wall the search cuts (Task 9c) moves no zone: its windows change only by what they keep off."""
     if plate not in ("body_top", "body_bottom"):
         raise ValueError(f"no window zones for {plate}")
     w: dict[str, list] = {}
     for name, x0, x1, y0, y1, *_ in P.BODY_WALLS:                      # the +y footprints, in BODY_WALLS order
         w.setdefault(name, []).append((x0, x1, y0, y1))
-    (w1,), (jog, side, front), (w3,), (w4,), (w5,), (w6,), (w7f, w7r) = (w[k] for k in sorted(w))
+    (_, _, w1y0, w1y1), (_, _, w4y0, w4y1) = w["W1"][0], w["W4"][0]
+    (w5x0, _, w5y0, w5y1), (_, w6x1, w6y0, w6y1) = w["W5"][0], w["W6"][0]
+    w7f = next(r for r in w["W7"] if r[0] > 0)
+    w7r = next(r for r in w["W7"] if r[0] < 0)
+    t, rear, nose = P.BODY_WALL_T, P.BODY_MAIN_BOX_REAR_X, P.BODY_MAIN_BOX_NOSE_X
+    side0, side1, front = P.BODY_FRONT_TAB_Y - t, P.BODY_FRONT_TAB_Y, P.BODY_FRONT_X - t
 
     def both(*rects) -> list[Face]:
         return [f for x0, x1, y0, y1 in rects for f in (_rect(x0, x1, y0, y1), _rect(x0, x1, -y1, -y0))]
@@ -473,14 +482,14 @@ def window_zones(plate: str) -> dict[str, list[Face]]:
             out = out.fuse(f)
         return out
 
-    main = [_one(_rect(w3[1], jog[0], -w1[2], w1[2]).fuse(_rect(jog[0], front[0], -side[2], side[2])))]
-    tab = both((jog[1], P.BODY_FRONT_X, side[3], P.BODY_HALF_W))
-    cells = union([_rect(w3[0], jog[1], -w1[3], w1[3]), _rect(jog[0], P.BODY_FRONT_X, -side[3], side[3]),
-                   _rect(P.BODY_REAR_X, w3[0], -w4[3], w4[3])]
-                  + both((w7f[0], w6[1], w1[2], w6[3]), (w5[0], w7r[1], w4[2], w5[3])) + tab)   # the cells, their walls
+    main = [_one(_rect(rear + t, nose, -w1y0, w1y0).fuse(_rect(nose, front, -side0, side0)))]
+    tab = both((nose + t, P.BODY_FRONT_X, side1, P.BODY_HALF_W))
+    cells = union([_rect(rear, nose + t, -w1y1, w1y1), _rect(nose, P.BODY_FRONT_X, -side1, side1),
+                   _rect(P.BODY_REAR_X, rear, -w4y1, w4y1)]
+                  + both((w7f[0], w6x1, w1y0, w6y1), (w5x0, w7r[1], w4y0, w5y1)) + tab)   # the cells, their walls
     square = _rect(P.BODY_REAR_X, P.BODY_FRONT_X, -P.BODY_HALF_W, P.BODY_HALF_W)
-    zones = {"bay floor": [_rect(P.BODY_REAR_X, w3[0], -w4[2], w4[2])], "noses": faces(square.cut(cells)), "tab": tab,
-             "side boxes": both((w7f[1], w6[1], w1[3], w6[2]), (w5[0], w7r[0], w4[3], w5[2])), "main box": main}
+    zones = {"bay floor": [_rect(P.BODY_REAR_X, rear, -w4y0, w4y0)], "noses": faces(square.cut(cells)), "tab": tab,
+             "side boxes": both((w7f[1], w6x1, w1y1, w6y0), (w5x0, w7r[0], w4y1, w5y0)), "main box": main}
     drop = "main box" if plate == "body_bottom" else "bay floor"
     return {k: z for k, z in zones.items() if k != drop}
 

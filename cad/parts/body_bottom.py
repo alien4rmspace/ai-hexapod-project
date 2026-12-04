@@ -17,7 +17,9 @@ Body frame (cad.body). One flat PETG sheet on `cad.body.plate_outline`, z -11.85
   the underside (the bracket's idler arm passes 1.15 mm below). Plug 1's lead (the body's bus) runs
   inward in a groove (FEMUR_CABLE_GROOVE x BUS_CABLE_W) under the servo and its pad to BODY_LEAD_EXIT_X.
 - The walls (the top plate's, cad.body_walls) stand on it, an M3 up from below into each foot boss's nut slot
-  through a clearance hole (`wall_bolt_holes`), its head counterbored flush (spec 2026-12-02 §2). No keys or
+  through a clearance hole (`wall_bolt_holes`), its head counterbored flush (spec 2026-12-02 §2); a post's (a bolt
+  the wall search cut the wall from, kept for the part it holds: Task 9c) alike. A cut segment's other foot bolts
+  go with it, holes, counterbores, screws and their nuts. No keys or
   grooves: the holes let the plate settle on the six coxa axles before the bolts are tightened (README Body
   step 11). The plate owns the screws, the top plate the nuts.
 - The battery bay (BATT_W + 2 BATT_CLEAR wide, from BATT_BAY_FRONT_X back to the rear edge) carries the

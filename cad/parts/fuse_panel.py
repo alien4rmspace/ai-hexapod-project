@@ -53,15 +53,20 @@ def tie_slots() -> list[Face]:
             for sy in (-1, 1)]
 
 
-@functools.cache
-def outline() -> Face:
-    """The panel's plan under the floor: FUSE_PANEL_LIP past the opening's long sides; from the XT60's opening's front
-    edge (the floor between the two openings) to the arm pad's footprint (kept whole); M3_HEAD_D / 2 + MIN_WALL clear
-    of every wall foot bolt's head (W2's at (66.5, -38))."""
+def lap() -> Face:
+    """The panel's lap's rectangle under the floor: FUSE_PANEL_LIP past the opening's long sides; from the XT60's
+    opening's front edge (the floor between the two openings) to the arm pad's footprint (kept whole)."""
     fx, fy, *_ = P.COMPONENT_POS["fuse"]
     half = P.VENDOR["fuse"].size[1] / 2 + P.FIT_SLIP + P.FUSE_PANEL_LIP
     x0 = body_bottom.xt60_opening().bounding_box().max.X
-    face = body._rect(x0, P.ARM_PAD_X - P.ARM_PAD_HALF, fy - half, fy + half)
+    return body._rect(x0, P.ARM_PAD_X - P.ARM_PAD_HALF, fy - half, fy + half)
+
+
+@functools.cache
+def outline() -> Face:
+    """The panel's plan under the floor: its lap (`lap`), M3_HEAD_D / 2 + MIN_WALL clear of every wall foot bolt's head
+    (W2's at (66.5, -38))."""
+    face = lap()
     r = P.M3_HEAD_D / 2 + P.MIN_WALL
     for x, y in body_bottom.wall_bolt_holes():
         if face.distance_to(Vector(x, y, 0)) < r:
