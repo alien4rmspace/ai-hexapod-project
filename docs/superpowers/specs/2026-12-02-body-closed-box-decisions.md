@@ -36,7 +36,9 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
     every corner, or a full organic restyle. They chose neither: "just continue with what we have."
   - Asked about the notches in the lobes, the user was shown three ways to round them (A, B, C). They chose "Keep as
     is".
-- **The tie rule (BR28):** the user's confirmation: pending (asked 2026-12-04).
+- **2026-12-04, the tie rule (BR28) kept.** The user was shown the twist under both tie rules: 3.63 × with strict
+  ties (about 3.33 × from the geometry alone, the rest ASA's stiffer modulus) and 2.78 × with slack ties on every
+  wall. They chose "Keep current rule": the 3 × goal is judged on strict ties.
 
 ---
 
@@ -134,7 +136,7 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
   wall is reported beside it (the README's model limits give both ratios). Re-tying would re-baseline the approved
   goal on another joint assumption, and neither rule is clearly nearer the truth: the old spacers were bolted
   columns, and the new walls are printed with the top plate and bolted at their feet. If wrong: the twist verdict
-  may flatter the box by up to about 30 %. The user's confirmation: pending (section 1).
+  may flatter the box by up to about 30 %. The user kept the rule on 2026-12-04 (section 1).
 - **BR29:** the lattice keeps cell 20, strut 3, rim 6 and keep 3, and its test asks for more than 2.5 % of body_top's
   volume: the plan's 15 % was out of reach, as one row of diamonds removes at most about 12 %. The lattice is the
   body's cheapest twist per gram, so it stays though small. If wrong: 4.9 g, and a feature that could have gone.

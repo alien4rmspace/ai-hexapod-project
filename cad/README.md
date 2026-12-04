@@ -556,7 +556,7 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
     material; the slack fallback only for a wall with no such node): 29.09 N*m/deg, 3.63 x the baseline 8.00. Slack ties
     on every wall: 29.34 N*m/deg, 2.78 x the baseline's slack-tie 10.55. The baseline gains more from slack ties than
     this body, so the gain over the baseline reads 3.63 x or 2.78 x by the rule, and the 3 x goal is judged on the
-    strict one.
+    strict one (the user kept it on 2026-12-04, seeing both).
   - The main box is no longer a closed cell after the wall trim. W1 stops at x 25, so W3's ends join no wall, and a
     jog gap leaves W1 and the nose sides unjoined at x 65..68. The twist now rides on the side boxes and the plates.
     The spec's "at the middle hips: the main box alone" no longer describes the body.
