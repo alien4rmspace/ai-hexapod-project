@@ -1,6 +1,8 @@
 # Wrist camera: the Orbbec Gemini 336 on the Fin-Ray gripper
 
 Status: approved by the user (2026-12-03); builder check done, its questions answered below.
+Changed by: `2026-12-03-arm-twin-jaw-gripper-design.md`, its section "The wrist camera": both jaws now move,
+the gripper body is our part (the palm), and the bracket bolts to the palm. Where the two differ, that section wins.
 Builds on: `2026-12-02-arm-finray-gripper-design.md` (the Fin-Ray gripper, branch `arm-finray`). That spec also
 lists "the arm camera" as a non-goal; this spec takes it on.
 
