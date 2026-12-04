@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from cad import so101, vendor_fetch
+from cad import params as P, so101, vendor_fetch
+from hexapod.cad_props import Inertial
 
 REPO = Path(__file__).resolve().parents[2]
 WAVESHARE = "waveshare_mounting_plate_so101_v2"
@@ -22,6 +23,24 @@ def test_joints_match_the_official_model():
     assert pan.range_rad == pytest.approx((-1.9198621771937616, 1.9198621771937634))
 
 
+def test_arm_mass_above_the_base():
+    assert sum(l.inertial.mass for l in so101.official_links() if l.name != "base") == pytest.approx(0.485006, abs=1e-6)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.485006 + 0.0195, abs=1e-6)
+
+
+def test_shoulder_carries_the_sts3250():
+    from cad import mass_report
+    off = {l.name: l for l in so101.official_links()}
+    fit = {l.name: l for l in so101.links()}
+    assert P.ARM_LIFT_SERVO_AT == pytest.approx((-30.4, 0.0, -41.7))
+    want = mass_report.combine([off["shoulder"].inertial,
+                                Inertial(0.0195, tuple(v / 1000 for v in P.ARM_LIFT_SERVO_AT), (0.0,) * 6)])
+    got = fit["shoulder"].inertial
+    assert got.mass == pytest.approx(want.mass, abs=1e-12)
+    assert got.com == pytest.approx(want.com, abs=1e-12) and got.inertia == pytest.approx(want.inertia, abs=1e-12)
+    assert all(fit[n] == off[n] for n in off if n != "shoulder")
+
+
 def test_links_in_official_order_base_first():
     ls = so101.links()
     assert [l.name for l in ls] == ["base", "shoulder", "upper_arm", "lower_arm", "wrist", "gripper",
@@ -29,10 +48,6 @@ def test_links_in_official_order_base_first():
     assert ls[0].parent is None and ls[0].joint is None and ls[0].axis is None
     assert [l.parent for l in ls[1:]] == [l.name for l in ls[:-1]]
     assert all(l.axis == (0.0, 0.0, 1.0) for l in ls[1:])
-
-
-def test_arm_mass_above_the_base():
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.485006, abs=1e-6)
 
 
 def test_tool_site():

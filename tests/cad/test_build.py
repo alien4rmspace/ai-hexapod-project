@@ -154,7 +154,7 @@ def test_bearing_seats_counted_from_the_solid():
 def test_bom_from_the_cad():
     """The BOM: screws by length and the nuts (the arm base's among them; the arm mount's named on a line of their
     own, with the collar's through-bolts), one 623 per joint, the bought parts as the robot places them (the arm's pan
-    STS3215 among them, labelled: the SO-101 kit brings the arm's servos) and the SO-101 kit, and every printed part
+    STS3215 among them, and the arm's other five servos, bought as 12 V parts) and the SO-101 arm's links, and every printed part
     with its count, material, print settings and STEP."""
     parts = build_all()
     text = build.bom_markdown(parts)
@@ -175,12 +175,19 @@ def test_bom_from_the_cad():
     placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
     assert placed["sts3215"] == 13 and placed["sts3250"] == 6                # 12 in the legs, the arm's pan servo
     for name, k in placed.items():
-        if name != "sts3215":
+        if name not in ("sts3215", "sts3250"):
             assert f"| {name} | {k} |" in text
-    assert ("| sts3215 | 13 (12 + the arm's pan servo, in `arm_base`; the SO-101 kit supplies all six of the arm's "
-            "servos) |") in text
+    assert build.arm_servo_parts() == Counter({"sts3215": 4, "sts3250": 1})
+    assert ("| sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, "
+            "wrist_roll, gripper) |") in text
+    assert "| sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) |" in text
+    assert "kit supplies" not in text
     links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) * 1000
     assert f"| so101 | 1 | {links_g:.0f} | {build.so101_status()} |" in text
+    so101_row = next(line for line in text.splitlines() if line.startswith("| so101 |"))
+    # No double count, and no undercount: the links' mass holds five servos; the pan servo's is the STS3215 row's.
+    assert "with their five servos" in so101_row and "don't add their mass again" in so101_row
+    assert "pan servo" in so101_row and "six" not in so101_row
     for name, part in parts.items():
         walls, infill = P.PRINT_SETTINGS[part.print_class]
         assert (f"| {name} | {PART_COUNTS[name]} | {part.material} | {walls} walls, {infill:.0%} infill |"

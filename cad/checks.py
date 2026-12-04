@@ -128,7 +128,7 @@ from OCP.TopoDS import TopoDS
 from cad import arm, assembly, body, body_stiffness, leg, mass_report, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
-from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
+from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
 from hexapod.kinematics import leg_ik
 
 _TOUCH = 1e-6        # mm: a distance this small is contact (not a part dimension)
@@ -834,6 +834,10 @@ def _each(found: dict, text: Callable[[Sequence], str] = _listed) -> tuple[bool,
 _SHIFTS = (-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2)    # a rider anywhere in its axial play (R22)
 BATT_PAST_LEGS_ROW = "battery slides out past the rear legs"
 ARM_FIT_ROW = "servo fits: arm_base"
+ARM_RIB_ROW = "pan servo crush ribs (G1)"
+ARM_GRIP_ROW = "pan servo grip: rib stress at 2x the worst pick (G1)"
+ARM_SLIP_ROW = "pan servo grip: collar slip (G1)"
+ARM_TWIST_ROW = "pan servo grip: rib stress at the pan's stall twist (G1)"
 ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
 ARM_RANGE_ROW = "arm pan range (D2)"
 ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
@@ -847,7 +851,7 @@ PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_SHADOW_ROW = "lidar shadow: arm picking (D4)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
-ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
+ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
 """The hard rows that fail without the arm's STEPs, naming them (arm.steps_missing)."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
@@ -910,12 +914,43 @@ def rear_boss_row() -> CheckResult:
 
 def arm_fit_rows() -> list[CheckResult]:
     """Spec D2, hard: the pan STS3215 in the arm base (cad.arm.servo_fit_overlaps: seated on the tower, SERVO_CLEAR
-    inside the walls and the collar; it needs the STS3215 STEP, so without the arm's STEPs the row fails naming them)
-    and the base on the pad, the collar on the base (cad.arm.base_fit_problems)."""
+    inside the walls and the collar but for the crush ribs), every crush rib crushing it as designed (G1,
+    cad.arm.rib_crush_problems), and the base on the pad, the collar on the base (cad.arm.base_fit_problems). The first
+    two need the STS3215 STEP, so without the arm's STEPs they fail naming them. The pan servo's grip (G1): hard, the
+    ribs' bearing stress at SHOCK_FACTOR times the worst pick's tipping within PETG_YIELD_MPA (cad.arm.grip_stresses:
+    the ribs stand upright and are pushed along their layers; a printed part that could fail, so hard); reported, the
+    side ribs' bearing stress at the pan servo's own stall twist (cad.arm.twist_stresses, an upper bound) and the
+    collar's side load against its bolts' clamp friction (cad.arm.collar_slip, estimates)."""
     missing = arm.steps_missing()
     fit = (False, missing) if missing else (not (h := arm.servo_fit_overlaps()), _listed(h))
-    return [CheckResult(ARM_FIT_ROW, *fit, True),
-            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True)]
+    if missing:
+        ribs = (False, missing)
+    elif bad := arm.rib_crush_problems():
+        ribs = (False, f"{len(bad)} off their designed crush by more than {arm.RIB_CRUSH_TOL:.0%}: " + ", ".join(
+            f"{label} {v:.3f} mm^3 (designed {want:.3f})" for label, v, want in bad[:4]))
+    else:
+        ribs = (True, f"each within {arm.RIB_CRUSH_TOL:.0%} of its designed crush (FIT_CRUSH {P.FIT_CRUSH:g} into the "
+                      "housing's flat faces)")
+    s, (mx, my) = arm.grip_stresses(), arm.pan_tipping_moments()
+    worst = max(s, key=s.get)
+    t, (torque, lever, side) = arm.twist_stresses(), arm.pan_twist_couple()
+    twist = max(t, key=t.get)
+    f, cap = arm.collar_slip()
+    return [CheckResult(ARM_FIT_ROW, *fit, True), CheckResult(ARM_RIB_ROW, *ribs, True),
+            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True),
+            CheckResult(ARM_GRIP_ROW, s[worst] <= P.PETG_YIELD_MPA,
+                        f"worst {s[worst]:.1f} MPa on the {worst} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at "
+                        f"{P.SHOCK_FACTOR:g}x the worst pick's tipping ({my:.2f} N*m pitch, {mx:.2f} roll): "
+                        + ", ".join(f"{g} {v:.1f}" for g, v in s.items()) + " MPa", True),
+            CheckResult(ARM_TWIST_ROW, t[twist] <= P.PETG_YIELD_MPA,
+                        f"worst {t[twist]:.1f} MPa on the {twist} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at the "
+                        f"pan servo's stall, {torque:g} N*m: {side:.0f} N a side over the {lever:g} mm between the "
+                        "collar's side ribs and the tower's; an upper bound, as the end ribs and the case screws share "
+                        "it", False),
+            CheckResult(ARM_SLIP_ROW, f <= cap,
+                        f"{f:.0f} N on the collar at worst against its bolts' clamp friction {cap:.0f} N (M3_CLAMP_N "
+                        f"{P.M3_CLAMP_N:g} a bolt, PETG_FRICTION {P.PETG_FRICTION:g}: estimates); if it slips, a "
+                        "locating step between the collar and the tower is the fix", False)]
 
 
 def fit_checks() -> list[CheckResult]:
@@ -1253,14 +1288,15 @@ def arm_stow_checks() -> list[CheckResult]:
     """Spec D5 at ARM_STOW_DEG (measured: cad.arm.stow_search). Hard: the stowed arm clears the robot (cad.arm.
     stow_report: the body's solids and keep-outs, the arm base but for the shoulder, the legs over the walk gait at
     every coxa angle, itself) by ARM_STOW_CLEAR; its solids stay above the top plate, behind the front feet and
-    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of the sustained torque.
+    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque.
     Reported: its lidar shadow (spec D4). The rows that need the STEPs fail without them, naming them."""
-    q, limit = P.ARM_STOW_DEG, arm.stow_torque_limit()
-    tau, joint = arm.stow_torque(q)
+    q = P.ARM_STOW_DEG
+    tau, limit, joint = arm.stow_torque(q)
     pose = f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
     torque = CheckResult(ARM_STOW_TORQUE_ROW, tau <= limit,
-                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of the sustained "
-                         f"{arm.sustained_torque():.3f}: {limit:.3f}) at {pose}", True)
+                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of its "
+                         f"{arm_servo(joint).name}'s sustained {limit / P.ARM_STOW_TORQUE_FRAC:.3f}: {limit:.3f}) at "
+                         f"{pose}", True)
     missing = arm.steps_missing()
     if missing:
         return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),
@@ -1287,12 +1323,12 @@ def arm_pick_checks() -> list[CheckResult]:
     scripted pick holds an item in; the robot at the walk stance). Hard: every target reached (the held item's centre
     within ARM_IK_TOL, the gripper within ARM_PICK_TILT_MAX_DEG of straight down,
     inside the joint ranges); every pose clears the robot and itself by ARM_SWEEP_CLEAR, only the jaws near the ground
-    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's sustained torque; the
+    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's own servo's sustained torque; the
     CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
     largest lidar shadow over the poses (spec D4), and the heaviest item the arm holds at the zone's far corners, at
     the tool point and at the held item's centre (cad.arm.held_item_point). The rows that need the STEPs fail without
     them, naming them."""
-    poses, sustained, kg = arm.pick_poses(), arm.sustained_torque(), arm.item_kg()
+    poses, kg = arm.pick_poses(), arm.item_kg()
     err = max(poses, key=lambda p: p[1].error)
     tilt = max(poses, key=lambda p: p[1].tilt_deg)
     bad = [arm._target_text(t) for t, r in poses if not r.ok]
@@ -1314,10 +1350,10 @@ def arm_pick_checks() -> list[CheckResult]:
                                f"{_sweep_text(r)} (ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}; the jaws may meet the "
                                "ground)", True))
     held = [(arm.held_torque(r.q, kg), t) for t, r in poses]
-    (tau, joint), at = max(held, key=lambda h: h[0][0])
+    (tau, sustained, joint), at = max(held, key=lambda h: h[0][0] / h[0][1])
     out.append(CheckResult(PICK_TORQUE_ROW, tau <= sustained,
                            f"worst {tau:.3f} N*m at {joint}, {arm._target_text(at)}, with {P.ARM_ITEM_MASS_G:g} g at "
-                           f"the tool point (the STS3215's sustained {sustained:.3f})", True))
+                           f"the tool point (its {arm_servo(joint).name}'s sustained {sustained:.3f})", True))
     m, at = arm.pick_com_margin()
     out.append(CheckResult(PICK_COM_ROW, m >= P.ARM_PICK_MARGIN,
                            f"{m:.1f} mm inside the six feet's polygon at worst, {arm._target_text(at)}, with "
@@ -1330,11 +1366,12 @@ def arm_pick_checks() -> list[CheckResult]:
                                f"{deg:.2f} deg of azimuth at worst, {arm._target_text(at)} (the stow's "
                                f"{arm.lidar_shadow_deg(P.ARM_STOW_DEG):.2f})", False))
     tool, centre = arm.heaviest_item(False), arm.heaviest_item(True)
-    worst = max(((arm.held_torque(r.q, kg, at_centre=True), t) for t, r in poses), key=lambda h: h[0][0])
-    (c_tau, c_joint), c_at = worst
-    out.append(CheckResult(PICK_HEAVIEST_ROW, c_tau <= sustained,
+    worst = max(((arm.held_torque(r.q, kg, at_centre=True), t) for t, r in poses), key=lambda h: h[0][0] / h[0][1])
+    (c_tau, c_sustained, c_joint), c_at = worst
+    tool_sustained = arm.sustained_torques()[arm.shared.ARM_JOINTS.index(tool[2])]
+    out.append(CheckResult(PICK_HEAVIEST_ROW, c_tau <= c_sustained,
                            f"{tool[0] * arm.G_PER_KG:.0f} g at the tool point ({tool[2]} at its sustained "
-                           f"{sustained:.3f} N*m, {arm._target_text(tool[1])}); "
+                           f"{tool_sustained:.3f} N*m, {arm._target_text(tool[1])}); "
                            f"{centre[0] * arm.G_PER_KG:.0f} g at the "
                            f"held item's centre, ARM_ITEM_SIZE[1] / 2 = {P.ARM_ITEM_SIZE[1] / 2:g} mm across the jaws "
                            f"({centre[2]}, {arm._target_text(centre[1])}); {P.ARM_ITEM_MASS_G:g} g at the held item's "

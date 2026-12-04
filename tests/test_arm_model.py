@@ -11,7 +11,7 @@ import pytest
 from cad import params as P
 from cad import so101
 from hexapod import arm as harm
-from hexapod.config import STS3215, STS3250, RobotConfig
+from hexapod.config import RobotConfig, arm_servo, arm_servos
 from hexapod.model_builder import load_model
 from hexapod.sim import Simulation
 from hexapod.telemetry import TorqueMonitor
@@ -111,11 +111,11 @@ def test_arm_joints_use_the_servo_model():
     cfg = RobotConfig()
     m = load_model(cfg)
     for joint, (lo, hi) in zip(harm.ARM_JOINTS, harm.joint_limits()):
-        a, j = m.actuator(f"arm_{joint}"), m.joint(f"arm_{joint}")
+        a, j, s = m.actuator(f"arm_{joint}"), m.joint(f"arm_{joint}"), arm_servo(joint)
         assert a.ctrlrange == pytest.approx([lo, hi]) and j.range == pytest.approx([lo, hi])
-        assert a.forcerange == pytest.approx([-STS3215.stall_torque, STS3215.stall_torque])
-        assert a.gainprm[0] == pytest.approx(STS3215.stall_torque / math.radians(cfg.servo_stall_error_deg))
-        assert m.dof_damping[j.dofadr[0]] == pytest.approx(STS3215.stall_torque / STS3215.no_load_speed)
+        assert a.forcerange == pytest.approx([-s.stall_torque, s.stall_torque])
+        assert a.gainprm[0] == pytest.approx(s.stall_torque / math.radians(cfg.servo_stall_error_deg))
+        assert m.dof_damping[j.dofadr[0]] == pytest.approx(s.stall_torque / s.no_load_speed)
         assert m.dof_armature[j.dofadr[0]] == pytest.approx(cfg.servo_armature)
         for kind in ("pos", "vel", "load"):
             assert m.sensor(f"arm_{joint}_{kind}").id >= 0
@@ -371,9 +371,9 @@ def test_contacts_name_the_touching_bodies():
 # --- telemetry and logs ---
 
 def test_monitor_takes_each_servo_by_name():
-    cfg = RobotConfig(arm_servo=STS3250)
+    cfg = RobotConfig()
     mon = TorqueMonitor.from_model(load_model(cfg), cfg)
-    servos = [*cfg.servos()] * 6 + [STS3250] * 6
+    servos = [*cfg.servos()] * 6 + list(arm_servos())
     assert mon.stall == pytest.approx([s.stall_torque for s in servos])
     assert mon.sustained == pytest.approx([s.sustained_fraction for s in servos])
     labels, values = mon.columns()
@@ -381,7 +381,22 @@ def test_monitor_takes_each_servo_by_name():
     assert "shoulder_pan" in labels.splitlines()[7] and "gripper" in labels.splitlines()[8]
 
 
-def test_log_has_arm_columns(tmp_path, monkeypatch):
+@pytest.fixture
+def panel_counts(monkeypatch):
+    """plot_log's panel count per call: plt.subplots' first argument, with the real call passed through."""
+    import plot_log
+
+    counts, real = [], plot_log.plt.subplots
+
+    def spy(nrows, *args, **kwargs):
+        counts.append(nrows)
+        return real(nrows, *args, **kwargs)
+
+    monkeypatch.setattr(plot_log.plt, "subplots", spy)
+    return counts
+
+
+def test_log_has_arm_columns(tmp_path, monkeypatch, panel_counts):
     path = tmp_path / "run.csv"
     sim = Simulation(log_path=path)
     _run(sim, 0.1)
@@ -395,3 +410,16 @@ def test_log_has_arm_columns(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["plot_log.py", str(path)])
     plot_log.main()
     assert path.with_suffix(".png").exists()
+    assert panel_counts == [5]       # 3 leg servos, and the arm's STS3215s and its STS3250 each in a panel (spec S1)
+
+
+def test_plot_log_bare_robot(tmp_path, monkeypatch, panel_counts):
+    path = tmp_path / "bare.csv"
+    sim = Simulation(RobotConfig(arm=False), log_path=path)
+    _run(sim, 0.1)
+    sim.close()
+    import plot_log
+
+    monkeypatch.setattr(sys, "argv", ["plot_log.py", str(path)])
+    plot_log.main()
+    assert path.with_suffix(".png").exists() and panel_counts == [3]
