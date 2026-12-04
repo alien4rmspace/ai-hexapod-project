@@ -202,6 +202,14 @@ def test_a_softer_hip_case_fails_the_hips_row(monkeypatch):
     assert not row.ok and f"{soft[0].leg} {soft[0].stance}" in row.value
 
 
+def test_a_nan_hip_case_fails_the_hips_row(monkeypatch):
+    """A case the model couldn't measure (NaN) is no proof of stiffness: it fails the row, as a softer one does."""
+    bad = _at_baseline(float("nan"))
+    monkeypatch.setattr(body_stiffness, "hip_cases", lambda: bad)
+    assert not _rows()["body stiffness: hips"].ok
+    assert body_stiffness.softer({"case": float("nan")}, {"case": 1.0})     # the searches' rule too
+
+
 def test_recomputation_noise_is_not_softer(monkeypatch):
     noisy = [c._replace(mm_per_n=c.mm_per_n * (1 + body_stiffness.BASELINE_RTOL / 10)) for c in _at_baseline()]
     monkeypatch.setattr(body_stiffness, "hip_cases", lambda: noisy)

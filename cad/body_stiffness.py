@@ -515,8 +515,8 @@ def gain_ok(gain: float) -> bool:
 
 def softer(now: dict[str, float], baseline: dict[str, float]) -> bool:
     """The hips', arm pad's and battery floor's rows' rule, failed: some case is softer than its baseline beyond
-    BASELINE_RTOL (a larger value is softer)."""
-    return any(v > baseline[k] * (1 + BASELINE_RTOL) for k, v in now.items())
+    BASELINE_RTOL (a larger value is softer), or isn't a number (NaN: not measured, so not shown to be stiff)."""
+    return any(not v <= baseline[k] * (1 + BASELINE_RTOL) for k, v in now.items())
 
 
 def worst_ratio(now: dict[str, float], baseline: dict[str, float]) -> tuple[str, float]:
