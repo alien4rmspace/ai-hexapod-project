@@ -1033,6 +1033,200 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+# --- the range, the finger gaps and the pick opening (spec G5, R14) ---
+
+@functools.cache
+def _built() -> dict:
+    """parts(), built once: the solids whose tessellations gripper_tris keeps."""
+    return parts()
+
+
+@functools.cache
+def _meshes() -> dict:
+    """The tessellations (n, 3, 3), mm, each in its own frame, cached: "servo" (gripper frame), "palm" (gripper frame,
+    the palm's solid placed at palm_location), "gripper_jaw_a" and "gripper_jaw_b" (mesh frames), "blade" (the
+    Fin-Ray blade's own frame)."""
+    from cad import arm
+    from cad.finray_fit import _mesh_of
+    out = {"servo": _mesh_of(_stock_solid(SERVO)), "palm": _mesh_of(_built()["gripper_palm"].solid, palm_location()),
+           "blade": _mesh_of(arm.mesh_solid(BLADE))}
+    out.update({jaw: _mesh_of(_built()[jaw].solid) for jaw in JAWS})
+    return out
+
+
+def _moved(tris: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Triangles (n, 3, 3) moved by the 4x4 transform t."""
+    return tris @ t[:3, :3].T + t[:3, 3]
+
+
+def _blade_frames(deg: float) -> dict[str, list[np.ndarray]]:
+    """Jaw part -> its two blades' frames in the gripper frame (4x4, mm) at gripper angle deg: the jaw's mesh frame
+    (mesh_frames) composed with the blade's pose on it (P.TWIN_PLATE_POSES)."""
+    frames = mesh_frames(deg)
+    return {jaw: [frames[jaw] @ shared._pose(np.asarray(pos, dtype=float), quat) for pos, quat in P.TWIN_PLATE_POSES[jaw]]
+            for jaw in JAWS}
+
+
+def gripper_tris(deg: float) -> dict[str, list[np.ndarray]]:
+    """The gripper's meshes at gripper angle deg, triangles (n, 3, 3) in the gripper frame, mm: "palm" is the gripper
+    STS3215 then the palm; "gripper_jaw_a" and "gripper_jaw_b" are the jaw, then its two blades. The tessellations are
+    cached (0.05 mm, as cad.finray_fit's); only the placement changes."""
+    mesh = _meshes()
+    frames, blades = mesh_frames(deg), _blade_frames(deg)
+    out = {"palm": [mesh["servo"], mesh["palm"]]}
+    for jaw in JAWS:
+        out[jaw] = [_moved(mesh[jaw], frames[jaw])] + [_moved(mesh["blade"], t) for t in blades[jaw]]
+    return out
+
+
+def _fingers(deg: float) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """(jaw A's blades, jaw B's) at deg: the gripper_tris lists without the jaw."""
+    t = gripper_tris(deg)
+    return t[JAWS[0]][1:], t[JAWS[1]][1:]
+
+
+def _touch(a: np.ndarray, b: np.ndarray) -> bool:
+    """Whether two triangle meshes (n, 3, 3) touch or cross: cad.finray_fit.mesh_distance(a, b) == 0, but quicker on the
+    servo's and palm's tens of thousands of facets. Facets touching lie inside the overlap of the meshes' boxes, so each
+    mesh is cut to the facets whose boxes meet the other's (a few rounds, the boxes shrinking), and False if nothing is
+    left."""
+    from cad.finray_fit import mesh_distance
+    for _ in range(4):
+        lo_a, hi_a, lo_b, hi_b = a.min(1), a.max(1), b.min(1), b.max(1)
+        a = a[((lo_a <= hi_b.max(0)) & (hi_a >= lo_b.min(0))).all(1)]
+        b = b[((lo_b <= hi_a.max(0)) & (hi_b >= lo_a.min(0))).all(1)] if len(a) else b[:0]
+        if not len(a) or not len(b):
+            return False
+    return mesh_distance(a, b) == 0.0
+
+
+def finger_gap_mm(deg: float) -> float:
+    """mm: the least mesh_distance (cad.finray_fit) from jaw A's blades to jaw B's at gripper angle deg: 0 where they
+    touch or cross."""
+    from cad.finray_fit import mesh_distance
+    a, b = _fingers(deg)
+    return min(mesh_distance(x, y) for x in a for y in b)
+
+
+def _outside_band(tris: np.ndarray) -> np.ndarray:
+    """The triangles (gripper frame) cut to the parts outside the gear band (band_y()): the two slabs either side."""
+    from cad.finray_fit import _clip_z
+    low, high = band_y()
+    swap = tris[:, :, [0, 2, 1]]          # y as z, for _clip_z
+    pieces = [_clip_z(swap, -1e9, low), _clip_z(swap, high, 1e9)]
+    return np.vstack(pieces)[:, :, [0, 2, 1]]
+
+
+@functools.cache
+def jaw_clash(deg: float) -> str:
+    """What touches at gripper angle deg (mesh_distance 0, R14): '' when clear. Either jaw with its blades against the
+    "palm" (the STS3215 and the palm): jaw A's facets within finray_fit.HORN_SEAT_MM of its hinge sit on the servo's
+    horn at every angle and are left out of the pair against the servo; and jaw A, with its blades, against jaw B outside
+    the gear band (the teeth are G2's: teeth_overlap_mm2). Names the first pair found, 'jaw A/palm' style."""
+    from cad.finray_fit import HORN_SEAT_MM
+    tris = gripper_tris(deg)
+    jaw_a = _meshes()[JAWS[0]]
+    seat = np.linalg.norm(jaw_a[:, :, :2], axis=2).min(axis=1) >= HORN_SEAT_MM      # in the mesh frame: hinge on z
+    names = {JAWS[0]: "jaw A", JAWS[1]: "jaw B"}
+    for jaw in JAWS:
+        for k, mine in enumerate(tris[jaw]):
+            for part, theirs in zip(("servo", "palm"), tris["palm"]):
+                use = mine[seat] if jaw == JAWS[0] and k == 0 and part == "servo" else mine
+                if len(use) and _touch(use, theirs):
+                    return f"{names[jaw]}{'' if k == 0 else ' blade'} against the {part}"
+    a, b = (_outside_band(np.vstack(tris[jaw])) for jaw in JAWS)
+    if len(a) and len(b) and _touch(a, b):
+        return "jaw A against jaw B"
+    return ""
+
+
+def gripper_range_deg() -> tuple[float, float]:
+    """The gripper joint's (closed, open) range in degrees, measured as cad.finray_fit.gripper_range_deg does, on the
+    twin jaws. Closed: the angle where the finger_gap_mm first reaches 0, bisected on the finray_fit.RANGE_STEP_DEG grid,
+    the first angle on the clear side. Open: finray_fit.OPEN_DEG, unless jaw_clash finds something touching at a whole
+    degree from 0 to OPEN_DEG: then the last clear whole degree before the first."""
+    from cad import finray_fit as ff
+    lo, hi = ff.SEARCH_DEG
+    k_touch, k_clear = round(lo / ff.RANGE_STEP_DEG), round(hi / ff.RANGE_STEP_DEG)
+    if finger_gap_mm(k_touch * ff.RANGE_STEP_DEG) > 0 or finger_gap_mm(k_clear * ff.RANGE_STEP_DEG) == 0:
+        raise ValueError(f"the blades don't first touch between {lo} and {hi} deg")
+    while k_clear - k_touch > 1:
+        mid = (k_touch + k_clear) // 2
+        if finger_gap_mm(mid * ff.RANGE_STEP_DEG) == 0:
+            k_touch = mid
+        else:
+            k_clear = mid
+    closed = round(k_clear * ff.RANGE_STEP_DEG, 1)
+    open_ = ff.OPEN_DEG
+    for whole in range(0, int(ff.OPEN_DEG) + 1):     # whole degrees up from 0 (not assumed monotonic): the first clash
+        if jaw_clash(float(whole)):
+            open_ = float(whole - 1)
+            break
+    return closed, open_
+
+
+def tip_z_mm() -> float:
+    """mm: the blades' lowest z in the gripper frame at gripper 0 (both jaws' two each; they are mirror images)."""
+    return min(float(t[:, :, 2].min()) for jaw_blades in _fingers(0.0) for t in jaw_blades)
+
+
+def _tip_point(deg: float, jaw: str) -> np.ndarray:
+    """The jaw's finger's tip point in the gripper frame: the midpoint of its two blades' furthest points along their
+    own +z (the blade's tip direction, its local z), placed."""
+    verts = _meshes()["blade"].reshape(-1, 3)
+    far = np.append(verts[np.argmax(verts[:, 2])], 1.0)
+    return np.mean([(t @ far)[:3] for t in _blade_frames(deg)[jaw]], axis=0)
+
+
+def jaw_gaps_mm(deg: float, back: float) -> tuple[float, float]:
+    """(the tip gap, the slab gap) at gripper angle deg, mm. The tip gap: the distance between the fingers' tip points
+    (_tip_point). The slab gap: the shortest distance between jaw A's blades and jaw B's within SLAB_HALF_MM either side
+    of `back` mm up (+z) from tip_z_mm(), the blades' facets clipped to that slab (finray_fit._clip_z) then
+    mesh_distance; math.inf where a finger has nothing in the slab (the opened finger has swung out of it)."""
+    from cad.finray_fit import SLAB_HALF_MM, _clip_z, mesh_distance
+    tip_gap = float(np.linalg.norm(_tip_point(deg, JAWS[0]) - _tip_point(deg, JAWS[1])))
+    z = tip_z_mm() + back
+    cut = [[c for c in (_clip_z(t, z - SLAB_HALF_MM, z + SLAB_HALF_MM) for t in group) if len(c)]
+           for group in _fingers(deg)]
+    return tip_gap, (math.inf if not all(cut) else min(mesh_distance(x, y) for x in cut[0] for y in cut[1]))
+
+
+def pick_open_deg() -> float:
+    """The scripted pick's opening (hexapod.arm.PICK_OPEN; spec F8, R24, G5), deg: cad.finray_fit.pick_open_deg's rule on
+    the twin jaws: the smallest whole degree, up from the closed end of P.TWIN_GRIPPER_RANGE_DEG, at which jaw_gaps_mm's
+    slab gap, sampled every finray_fit.PICK_DEPTH_STEP_MM from P.FINRAY_GRIP_DEPTH back from the tip and at the item's
+    top level, is at least E + 2 PICK_JAW_MARGIN at every sample (E the item's largest extent along the closing axis over
+    hexapod.arm.pick_targets()). ValueError if a target has no IK, if the first such degree qualifies only because
+    a finger has left the whole span (every gap inf), or if none does up to the open end."""
+    from cad.finray_fit import PICK_DEPTH_STEP_MM
+    extents, tops = [], []
+    for target in shared.pick_targets():
+        ik = shared.grasp_ik(target)
+        if not ik.ok:
+            raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm")
+        extents.append(shared.item_extent_along_closing(ik.q))
+        rise = -float(shared.tool_transform(ik.q)[2, 0])        # mm up per mm back along the approach axis
+        tops.append(P.ARM_ITEM_SIZE[2] / 2 / rise)
+    need = (max(extents) + 2 * shared.PICK_JAW_MARGIN) * 1000
+    top = P.FINRAY_GRIP_DEPTH + max(tops)
+    depths = np.append(np.arange(P.FINRAY_GRIP_DEPTH, top, PICK_DEPTH_STEP_MM), top)
+    closed, open_ = P.TWIN_GRIPPER_RANGE_DEG
+    for deg in range(math.ceil(closed), math.floor(open_) + 1):
+        gaps = []
+        for depth in depths[::-1]:            # the deepest first: the gap narrows toward the fingers' roots
+            gaps.append(jaw_gaps_mm(float(deg), float(depth))[1])
+            if gaps[-1] < need:
+                break
+        else:
+            if math.isinf(min(gaps)):
+                raise ValueError(f"at {deg} deg a finger has left the span from the tool point's level up to the item's "
+                                 f"top ({P.FINRAY_GRIP_DEPTH:g} to {top:.2f} mm back from the tip) before its gap "
+                                 f"reached {need:.2f} mm")
+            return float(deg)
+    raise ValueError(f"the fingers never open {need:.2f} mm apart from the tool point's level up to the item's top "
+                     f"by the open end, {open_:g} deg")
+
+
 # --- the hold (spec G6, R7) ---
 
 @functools.cache

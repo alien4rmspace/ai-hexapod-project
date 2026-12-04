@@ -722,3 +722,69 @@ def test_hold_margin_at_least_two(monkeypatch):
     monkeypatch.setattr(P, "TWIN_HOLD_LEVER", 100.0)
     # mu tau / (L m g) = 0.5 * 2.0 N m / (0.100 m * 0.150 kg * 9.81 m/s^2) = 1.0 / 0.14715 = 6.7958
     assert hold_margin() == approx(6.7958, abs=1e-4)
+
+
+# --- the range, the finger gaps and the pick opening (spec G5) ---
+
+needs_all = pytest.mark.skipif(not (so101.official_steps_present() and so101.finray_present()),
+                               reason=f"{arm.official_steps_missing()} / {finray.FETCH}")
+
+
+@needs_all
+def test_gripper_range_is_measured():
+    got = twin_jaw.gripper_range_deg()
+    assert got == approx(P.TWIN_GRIPPER_RANGE_DEG, abs=0.1), \
+        f"P.TWIN_GRIPPER_RANGE_DEG is {P.TWIN_GRIPPER_RANGE_DEG}, gripper_range_deg() measures {got}"
+    assert P.TWIN_TRAVEL_DEG[0] <= got[0] < got[1] <= P.TWIN_TRAVEL_DEG[1]
+    assert got == (-4.8, 96.0)        # the palm's top plate stops jaw B at 97 (96.63 deg, G5's measure)
+    assert twin_jaw.jaw_clash(97.0) == "jaw B against the palm"
+
+
+@needs_all
+def test_closed_end_is_the_blades_touching():
+    c = P.TWIN_GRIPPER_RANGE_DEG[0]
+    assert twin_jaw.finger_gap_mm(c - 0.1) == approx(0, abs=1e-6)
+    assert 0 < twin_jaw.finger_gap_mm(c) <= 0.2
+    assert twin_jaw.finger_gap_mm(c) == approx(0.0195, abs=0.002)
+    assert twin_jaw.finger_gap_mm(c) < twin_jaw.finger_gap_mm(c + 1) < twin_jaw.finger_gap_mm(c + 10)
+
+
+@needs_all
+def test_jaws_stay_clear_over_the_range():
+    closed, open_ = P.TWIN_GRIPPER_RANGE_DEG
+    for deg in sorted({closed, open_, *range(math.ceil(closed), math.floor(open_) + 1)}):
+        assert twin_jaw.jaw_clash(float(deg)) == "", f"at {deg} deg: {twin_jaw.jaw_clash(float(deg))}"
+
+
+@needs_all
+def test_open_end_is_100_or_the_first_clash():
+    open_ = P.TWIN_GRIPPER_RANGE_DEG[1]
+    assert open_ == 100.0 or twin_jaw.jaw_clash(open_ + 1) != ""
+    if open_ < 100.0:
+        assert open_ == float(int(open_))        # the last clear whole degree
+
+
+@needs_all
+def test_fingers_mirror_at_every_angle():
+    from scipy.spatial import cKDTree
+    closed, open_ = P.TWIN_GRIPPER_RANGE_DEG
+    x0 = twin_jaw.mirror_x()
+    for deg in (closed, 0.0, 37.5, open_):
+        a, b = (np.vstack(twin_jaw.gripper_tris(deg)[j][1:]).reshape(-1, 3) for j in twin_jaw.JAWS)
+        a_mirrored = a * (-1, 1, 1) + (2 * x0, 0, 0)
+        assert cKDTree(a_mirrored).query(b)[0].max() < 0.1, deg          # every vertex of B is near one of A's image
+        assert cKDTree(b).query(a_mirrored)[0].max() < 0.1, deg          # and the other way round
+
+
+@needs_all
+def test_jaw_gaps_open_with_the_gripper():
+    c = P.TWIN_GRIPPER_RANGE_DEG[0]
+    assert twin_jaw.jaw_gaps_mm(c, 5.6)[1] < twin_jaw.jaw_gaps_mm(10, 5.6)[1] < twin_jaw.jaw_gaps_mm(30, 5.6)[1]
+
+
+@needs_all
+def test_tip_height_and_gaps_are_the_measured():
+    """The blades' lowest z at gripper 0, and at 10 deg the tip gap and the slab gap 5.6 mm back (a hand-checked run)."""
+    assert twin_jaw.tip_z_mm() == approx(-113.375, abs=0.01)
+    tip, slab = twin_jaw.jaw_gaps_mm(10.0, 5.6)
+    assert (tip, slab) == approx((58.013, 48.015), abs=0.01)

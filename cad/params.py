@@ -705,6 +705,12 @@ TWIN_TRAVEL_DEG = (-5.0, 100.0)  # measured (cad.twin_jaw.closing_bound_deg; S24
                            # jaw A's blades (at TWIN_PLATE_POSES) reach the mirror plane at -4.820, where jaw B's, their
                            # mirror image, meet them, so the jaws close no further; rounded down to the whole degree.
                            # Open: the official 100. test_travel_starts_where_the_blades_meet re-measures
+TWIN_GRIPPER_RANGE_DEG = (-4.8, 96.0)  # measured (cad.twin_jaw.gripper_range_deg; spec G5): deg, the twin gripper's
+                           # joint range, (closed, open), inside TWIN_TRAVEL_DEG. Closed: jaw A's blades and jaw B's
+                           # touch (their gap is 0.019 mm here, 0 at -4.9), the first clear 0.1 deg, as the Fin-Ray
+                           # range's. Open: the palm's top plate stops jaw B's blade carrier at its -x edge (S26): jaw B
+                           # touches the palm at 97 deg (96.63), so 96 is the last clear whole degree, short of the 100
+                           # travel. test_gripper_range_is_measured re-measures
 TWIN_HOLD_MARGIN = 2.0     # the hold check's least margin: the squeeze's friction over the item's weight (spec G6)
 TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7): mm, the farthest point of jaw A's two blades
                            # (at FINRAY_PLATE_POSES["finray_moving_jaw"], R10) from its hinge axis, 90.33 rounded up to
