@@ -253,8 +253,8 @@ def test_stiffness_rows_in_run_all():
                 "stiffness: peak bending stress", "stiffness: LC2 sideways foot deflection"]
     strength = ["strength: LC2 fatigue", "strength: LC3 stall envelope", "strength: lattice buckling (LC3 x 1.5)",
                 "strength: shank joint (LC3)"]
-    assert sorted(by) == sorted(reported + strength + [hard.name])
-    assert not any(by[n].hard for n in reported) and all(by[n].hard for n in strength)
+    assert sorted(by) == sorted(reported + strength + [hard.name, checks.PLATE_ROW])
+    assert not any(by[n].hard for n in reported + [checks.PLATE_ROW]) and all(by[n].hard for n in strength)
     assert (checks.LC2_SIDEWAYS_ROW, checks.LC2_STRENGTH_ROW, checks.LC3_STRENGTH_ROW, checks.BUCKLING_ROW,
             checks.JOINT_ROW) == (reported[-1], *strength)
     brief = by["stiffness: under the brief's force"]
@@ -644,5 +644,13 @@ def test_housing_j_is_bredt_on_its_walls():
 
 def test_femur_is_cut_without_its_ribs():
     """The stiffness sections cut the femur before its crush ribs are fused on: they're crushed by design and carry
-    nothing, and their slanted lead-ins stay away from the section samples."""
-    assert stiffness._link_solid("femur") is femur_mod.without_ribs()
+    nothing, and their slanted lead-ins stay away from the section samples. The belly plate is fused on where it is
+    anchored, without its ribs either (femur.link_solid, the leg redesign's Task 10)."""
+    from cad.parts import belly_plate, crush_rib
+    from cad.paths import hits
+    solid = stiffness._link_solid("femur")
+    assert solid is femur_mod.link_solid()
+    assert solid.volume == pytest.approx(femur_mod.without_ribs().volume + belly_plate.anchored_solid().volume)
+    for r in femur_mod.knee_ribs() + belly_plate.ribs():
+        rib = crush_rib.solid(r)
+        assert hits(solid, rib) < 0.5 * rib.volume                      # at most its root

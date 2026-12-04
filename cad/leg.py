@@ -9,8 +9,8 @@ are the sim's (coxa, femur, tibia) in degrees; the knee (brief convention) is 90
 - femur = coxa * T(bracket femur_axis) * R(-y, femur), the femur's femur_axis datum on it;
 - tibia = femur * T(femur knee_axis) * R(-y, tibia), the tibia's knee_axis datum on it.
 
-Links: "coxa" = coxa bracket + STS3250, "femur" = femur + knee STS3215, "tibia" = the tibia's yoke + its
-lattice shank + the foot cap.
+Links: "coxa" = coxa bracket + STS3250, "femur" = femur + knee STS3215 + the belly plate (the leg redesign's Task
+10: it rides in the fold and knee-range sweeps), "tibia" = the tibia's yoke + its lattice shank + the foot cap.
 The coxa STS3215 is body-fixed (Task 11). Solid labels are part names (cad.parts) or VENDOR keys.
 
 Bus cable (R25). The chain runs body -> coxa STS3215 -> STS3250 -> knee STS3215, so one lead
@@ -58,7 +58,7 @@ from build123d import Align, Axis, Box, Compound, Cylinder, Location, Part, Plan
 
 from cad import params as P
 from cad import vendor_parts
-from cad.parts import coxa_bracket, foot_cap, tibia_shank
+from cad.parts import belly_plate, coxa_bracket, foot_cap, tibia_shank
 from cad.parts import femur as femur_mod
 from cad.parts import tibia as tibia_mod
 from cad.parts.femur import _at, _box, pitch_stack
@@ -85,7 +85,8 @@ def _link_solids() -> dict[str, tuple[tuple[str, Shape], ...]]:
         "coxa": (("coxa_bracket", bracket.solid),
                  ("sts3250", vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"]))),
         "femur": (("femur", femur.solid),
-                  ("sts3215", vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"]))),
+                  ("sts3215", vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])),
+                  ("belly_plate", belly_plate.build().solid)),
         "tibia": (("tibia", tibia.solid), ("tibia_shank", tibia_shank.build().solid), ("foot_cap", cap.solid)),
     }
 

@@ -27,6 +27,7 @@ class BuiltPart:
     nuts: int
     nut_pockets: list[Location]     # origin at the opening, +z into the pocket
     washers: int = 0                # M3 washers (ISO 7089) under its screws' heads
+    inserts: int = 0                # M3 heat-set inserts melted into it (HEAT_SET_INSERT_*)
 
 
 def effective_density(part: BuiltPart) -> float:

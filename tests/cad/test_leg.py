@@ -49,9 +49,9 @@ def test_link_frames_sit_on_the_part_datums():
 
 def test_link_solids():
     labels = {link: [label for label, _ in items] for link, items in leg.link_solids().items()}
-    assert labels == {"coxa": ["coxa_bracket", "sts3250"], "femur": ["femur", "sts3215"],
+    assert labels == {"coxa": ["coxa_bracket", "sts3250"], "femur": ["femur", "sts3215", "belly_plate"],
                       "tibia": ["tibia", "tibia_shank", "foot_cap"]}
-    assert len(leg.posed(WALK.sim_angles_deg())) == 7
+    assert len(leg.posed(WALK.sim_angles_deg())) == 8
 
 
 # --- self-collision ---

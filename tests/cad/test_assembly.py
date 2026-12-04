@@ -75,7 +75,7 @@ def test_robot_parts_and_labels():
             assert [p.label for p in got] == [f"{n}_{label}" for label, _ in items]
             for p, (label, _) in zip(got, items):
                 assert p.kind == (f"printed:{label}" if label in PART_COUNTS else f"vendor:{label}")
-    assert len(parts) == len(torso) + len(LEG_NAMES) * 7                  # the tibia link: yoke, shank and foot cap
+    assert len(parts) == len(torso) + len(LEG_NAMES) * 8    # the femur link's belly plate, the tibia's yoke, shank, cap
 
 
 def test_arm_parts_at_the_stow():

@@ -60,7 +60,9 @@ M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fi
 M3_HEAD_H = 3.0            # screw head height
 M3_PROTRUDE = 0.5          # thread past the nut
 M3_WASHER_OD, M3_WASHER_T = 7.0, 0.5  # ISO 7089 M3 washer: under each tibia joint bolt's head (the leg redesign)
-M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
+M3_LENGTHS = (5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths. 5: the belly plate's screw into its
+                                                        # 4 mm heat-set insert (the leg redesign's Task 10); an M3 x 6
+                                                        # would reach past the insert's hole (no other part's changes)
 FIT_PRESS = 0.2            # press-fit diametral allowance
 FIT_SLIP = 0.3             # slip-fit diametral allowance
 FIT_CRUSH = 0.2            # crush ribs' interference, per side: each rib stands this far into the housing it holds and
@@ -300,10 +302,10 @@ FEMUR_FRAME_W = 3.0        # ring ribs' and hip-box frames' frame round their wi
 FEMUR_EDGE_R = 3.0         # the bottom flange's long edges, print-top (the hip box's end to the far-end wall: past
                            # it the knee box's walls hold the case-screw counterbores, MIN_WALL off its underside)
 FEMUR_BED_CHAMFER = 1.0    # 45 deg, the flat top's outer edges, so the first layer doesn't flare
-FEMUR_NECK_X = (104.0, 114.0)  # x the edge treatments leave whole until the leg redesign's Task 10's belly plate
-                               # closes the neck (spec s7.1, R42/R43: the knee plate's hub slot meets the arm's plug
-                               # window, x 107.5 to 110.45). Its LC3 row passes by 0.35 % (s 110.25); the bed chamfer
-                               # over it tipped it (31.38 MPa against 31.33)
+FEMUR_NECK_X = (104.0, 114.0)  # x the edge treatments leave whole: the neck (spec s7.1, R42/R43: the knee plate's hub
+                               # slot meets the arm's plug window, x 107.5 to 110.45), which the leg redesign's Task
+                               # 10's belly plate can't anchor (BELLY_GROOVE_END_X). Its LC3 row passes by 0.35 % (s
+                               # 110.25); the bed chamfer over it tipped it (31.38 MPa against 31.33)
 FEMUR_KNEE_CORNER_R = 12.0  # the knee box's lower front corner, side view (spec: >= 8): from the underside (z
                             # -FEMUR_KNEE_UNDER) into the round end (FEMUR_HALF_H about the knee axis), meeting it 44 deg
                             # below the axis. The round starts 3.6 mm past the axis, so the axle nut channel (M3_NUT_AF
@@ -326,6 +328,48 @@ KNEE_ARM_RIB_X = ()         # femur x of the arm side's y ribs: none (the spec p
 KNEE_RIB_L = 5.0            # each rib's length along x; the servo enters from +x, so each rib's lead-in faces +x
 STS3215_HOUSING_G = 1000.0  # MPa, the knee servo housing's shear modulus for its torsion: an estimate (spec s7.1)
 STS3215_HOUSING_WALL = 2.0  # mm, its walls' thickness for its torsion: an estimate (spec s7.1)
+# The leg redesign's Task 10 (spec s7.1, R48's locating floor): the belly plate (cad.parts.belly_plate) closes the knee
+# box under the knee STS3215. The user's choice (a) (2026-12-04), as ruled: one M3 heat-set insert in the arm, and a
+# hinge lip in a groove along the plate wall's inner face; the plate is locked along x by its ear's ends in the arm's
+# rebate and its lip's ends in the stopped groove (femur.belly_seat)
+BELLY_PLATE_T = 3.0         # the plate's thickness (spec s7.1)
+BELLY_PLATE_Z = -15.9       # femur z of its outer face (spec s7.1): 0.4 below the knee box's underside, inside the
+                            # flank strip the tibia keeps out of (FEMUR_HALF_H + PITCH_CLEVIS_CLEAR); its top then
+                            # lies SERVO_CLEAR under the STS3215's housing as its STEP measures it (ARM_PAN_HOUSING[1])
+BELLY_PLATE_X = (81.0, 116.0)  # the spec's span (s7.1): the plate stops at 116, short of the knee axle's nut channel
+                               # (x 117.1 to 122.9) and of the knee-end probe at x 120; it starts at the far-end wall's
+                               # servo-side face (x 84.5) plus FIT_SLIP / 2, inside the spec's 81 (which counted the
+                               # wall)
+BELLY_GROOVE_END_X = 106.0  # the hinge groove's +x end, stopped 1.5 mm short of the plate's hub slot (x 107.5); the
+                            # groove runs from the far-end wall's servo-side face (its -x stop). The plate is anchored
+                            # to the walls over that span (the stiffness sections take it there only): past it, at the
+                            # neck (to the plug window's end, x 110.45), the hub slot and the window leave no wall to
+                            # fix it to
+BELLY_GROOVE_D = 1.0        # the hinge groove's depth into the plate wall's inner face (spec s7.1: 1 mm)
+BELLY_LIP_TOP = 2.25        # the lip's top above the plate's outer face (z -13.65): its end then bears 0.75 mm^2 (the
+                            # lip's lower face is the 45 deg hinge line, so its tip keeps a 0.25 flat), and the groove
+                            # over it (BELLY_LIP_PLAY) stops 1.9 under the plate-side case screw's through-hole and 1.2
+                            # off its counterbore (named thin-wall exceptions, femur.py)
+BELLY_LIP_PLAY = 0.3        # the groove's room over the lip, so the plate swings up into its seat about the lip's lower
+                            # edge: the lip's top corner rises 0.29 at most (at 38 deg)
+BELLY_EAR_HALF = 3.7        # the arm's rebate the plate's ear fills, half its length either side of the insert: its
+                            # -x end MIN_WALL (3.02) off the arm-side lower case-screw counterbore at the plate's top,
+                            # its +x end 2.3 mm of arm short of the plug window (a named thin-wall exception, femur.py)
+HEAT_SET_INSERT_L = 4.0     # a typical short M3 heat-set insert (M3 x 4): check yours. Short, so MIN_WALL of arm stays
+                            # between its hole and the knee lead groove's ceiling (3.4)
+HEAT_SET_INSERT_D = 4.0     # the hole it melts into, typical for an M3 insert: check yours. 1.5 mm of arm either side
+                            # in y (a named thin-wall exception, femur.py)
+HEAT_SET_INSERT_DEPTH = 4.5  # the hole's depth: the insert and 0.5 past it, for the plastic it pushes ahead and the
+                             # screw's tip
+BELLY_SCREW_CBORE = 1.9     # the screw head's counterbore into the plate (M3_HEAD_D + FIT_SLIP across): the head stands
+                            # M3_HEAD_H - 1.9 under it, to z -17, where the folded tibia passes 10.9 mm under it (x 95)
+BELLY_SCREW_PRELOAD_N = 100.0  # N, the plate screw's clamp, for its friction (PLATE_ROW): about what the head's annulus
+                               # (M3_HEAD_D less M3_CLEAR, 14.7 mm^2) holds on PETG across the layers at half of
+                               # PETG_STRENGTH_MPA, so the 1.1 mm of ear under it doesn't creep away: an estimate
+BELLY_FRICTION = 0.2        # PETG on PETG, the ear on the rebate's ceiling, for that friction: a low, conservative
+                            # figure (the head's own face adds more, not counted)
+BELLY_SWING_DEG = 10.0      # the plate goes on lip first, tilted this far (its +y side down, clear of the arm and the
+                            # pad from about 5 deg), and swings up into its seat: belly_plate.swing_overlaps checks it
 
 # --- Print pose (Task 7, R14) ---
 PRINT_OVERHANG_DEG = 45.0  # steepest unsupported overhang, from vertical

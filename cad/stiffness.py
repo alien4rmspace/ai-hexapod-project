@@ -333,9 +333,10 @@ def _section_plane(link: str, s: float) -> Plane:
 
 
 def _link_solid(link: str) -> Shape:
-    """The link's printed parts, in its link frame: the femur without its crush ribs (femur.without_ribs: crushed by
-    design, they carry nothing); the tibia's yoke and shank fused (tibia.link_solid)."""
-    return femur_mod.without_ribs() if link == "femur" else tibia_mod.link_solid()
+    """The link's printed parts, in its link frame: the femur without its crush ribs (crushed by design, they carry
+    nothing) and the belly plate fused on where it is anchored (femur.link_solid, the leg redesign's Task 10); the
+    tibia's yoke and shank fused (tibia.link_solid)."""
+    return femur_mod.link_solid() if link == "femur" else tibia_mod.link_solid()
 
 
 def _lattice_span() -> tuple[float, float]:

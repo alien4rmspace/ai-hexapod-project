@@ -853,10 +853,11 @@ STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 def part_checks() -> list[CheckResult]:
     """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
-    cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap; the arm base's round its screws, bolts and the servo pocket)
-    and the bottom plate's tie slots MIN_WALL off its edge; the support-free scan for the parts printed without
-    supports or long bridges (the tibia's yoke and its cap, the arm base and its collar; the tibia's shank, its idler
-    face's bridges up to PRINT_BRIDGE_MAX; the other parts carry short bridges the part tests accept); reported (R47),
+    cheeks' lips, round the belly plate's heat-set insert in the femur, FOOT_CAP_WALL_MIN round the foot cap; the arm
+    base's round its screws, bolts and the servo pocket) and the bottom plate's tie slots MIN_WALL off its edge; the
+    support-free scan for the parts printed without supports or long bridges (the tibia's yoke and its cap, the arm
+    base and its collar, the belly plate; the tibia's shank, its idler face's bridges up to PRINT_BRIDGE_MAX; the
+    other parts carry short bridges the part tests accept); reported (R47),
     whether the parts trimmed to a vendor STEP's solid (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its
     datasheet box because the STEP isn't in cad/vendor/."""
     from cad.fasteners import nut_wall_violations
@@ -885,7 +886,7 @@ def part_checks() -> list[CheckResult]:
                            f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
     for name, bridge in (("tibia", P.PRINT_TEARDROP_MIN_D), ("tibia_shank", P.PRINT_BRIDGE_MAX),
                          ("foot_cap", P.PRINT_TEARDROP_MIN_D), ("arm_base", P.PRINT_TEARDROP_MIN_D),
-                         ("arm_base_collar", P.PRINT_TEARDROP_MIN_D)):
+                         ("arm_base_collar", P.PRINT_TEARDROP_MIN_D), ("belly_plate", P.PRINT_TEARDROP_MIN_D)):
         bad = overhangs(parts[name], bridge=bridge)
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
     out.append(CheckResult(STEP_SHAPED_ROW, not vendor_parts.step_shaped_prints_missing(),
@@ -967,11 +968,29 @@ def cradle_row() -> CheckResult:
                        f"{crush_rib.CRUSH_TOL:.0%} of their designed crush: {_listed(h)}", True)
 
 
+BELLY_FIT_ROW = "belly plate: seat, swing, ribs and screw (R48)"
+
+
+def belly_fit_row() -> CheckResult:
+    """R48, hard (the leg redesign's Task 10): the belly plate in the femur (belly_plate.fit_problems). Seated, it
+    clears the femur; it goes on lip first and swings up clear of it; its crush ribs crush as designed against the knee
+    servo's STEP; its screw is reached from below with the tibia on. Its ribs are set against the STEP's measured
+    housing, so without it the row fails naming the file, as knee_rib_row does."""
+    from cad.parts import belly_plate
+    if not vendor_parts.load("sts3215").from_step:
+        return CheckResult(BELLY_FIT_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
+                           "(cad/vendor/MANIFEST.md): the plate's ribs are set against its measured housing", True)
+    n, h = len(belly_plate.ribs()), belly_plate.fit_problems()
+    return CheckResult(BELLY_FIT_ROW, not h,
+                       f"{n} ribs, FIT_CRUSH {P.FIT_CRUSH:g} mm; lip first, tilted {P.BELLY_SWING_DEG:g} deg; one M3 x "
+                       f"{belly_plate.screw_length()} into a heat-set insert: {_listed(h)}", True)
+
+
 def fit_checks() -> list[CheckResult]:
     """The leg parts' fits (cad.parts): each servo in its seat (and the STEP stand-ins), the axle screws clear of the
     servos, the bracket's case-screw pads out of the housing's clearance, the nut slots (R21), the femur's knee-lead
     groove (R25, R28), the crush ribs on the knee servo and the STS3250 and, in the top plate's cradles, on the coxa
-    servos (R48, `knee_rib_row`, `bracket_rib_row`, `cradle_row`), the
+    servos (R48, `knee_rib_row`, `bracket_rib_row`, `cradle_row`), the belly plate in the femur (`belly_fit_row`), the
     cap on the tibia; each rider against its holder over its joint's range (the femur in the bracket, every
     JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the clevis room and
     the tibia off the femur's flank; the room behind the STS3250 for its rear boss (coxa_bracket.rear_boss_room:
@@ -1003,6 +1022,7 @@ def fit_checks() -> list[CheckResult]:
     out.append(knee_rib_row())
     out.append(bracket_rib_row())
     out.append(cradle_row())
+    out.append(belly_fit_row())
     v, h = foot_cap.tibia_overlap(), foot_cap.fit_problems()
     out.append(CheckResult("foot cap on the tibia", v <= P.COLLISION_VOL and not h,
                            f"{v:.3f} mm^3 shared; press fit, bolt head and nut: {_listed(h)}", True))
@@ -1496,6 +1516,27 @@ def joint_row() -> CheckResult:
                        f"{j.head_bearing_mpa:.1f} MPa (allowable {allowable:.1f}, along the layers)", True)
 
 
+PLATE_ROW = "belly plate: retention at LC3"
+
+
+def plate_row() -> CheckResult:
+    """Reported (the leg redesign's Task 10, ruling 5): the box's shear flow at LC3 along each of the belly plate's
+    edges over the span where it is anchored (belly_plate.retention), against the bearing on its ear's and its lip's
+    ends (along the layers in both parts) and the screw's clamp friction alone. ok: the bearing carries it."""
+    from cad.parts import belly_plate
+    r = belly_plate.retention()
+    return CheckResult(PLATE_ROW, max(r.ear_mpa, r.lip_mpa) <= r.allowable,
+                       f"{r.edge_n:.1f} N along each edge over x {r.span[0]:g} to {r.span[1]:g} ({r.case}: torque "
+                       f"{r.torque:.0f} N.mm, Bredt q = T / 2 A_m = {r.shear_flow:.2f} N/mm, A_m {r.area:.0f} mm^2). "
+                       f"Bearing: the ear's end {r.ear_mpa:.1f} MPa on {r.ear_mm2:.1f} mm^2, the lip's end "
+                       f"{r.lip_mpa:.1f} MPa on {r.lip_mm2:.2f} mm^2 (allowable {r.allowable:.1f}, along the layers in "
+                       f"both parts). The screw's clamp friction alone: {r.friction_n:.0f} N (BELLY_SCREW_PRELOAD_N "
+                       f"{P.BELLY_SCREW_PRELOAD_N:g} x BELLY_FRICTION {P.BELLY_FRICTION:g}). The neck (x "
+                       f"{r.span[1]:g} to the plug window's end) isn't anchored: the hub slot and the window leave no "
+                       "wall to fix the plate to, so its margin is unchanged (spec s7.1's 105 N was four screws' share "
+                       "over x 81 to 116)", False)
+
+
 def stiffness_checks() -> list[CheckResult]:
     """Task 15 (cad.stiffness: beam theory on the printed links' skins, not FEA). Hard: the foot's deflection under
     the governing force (R41: the larger of the brief's force and the worst static foot force with the arm on, x
@@ -1508,7 +1549,7 @@ def stiffness_checks() -> list[CheckResult]:
     servo's housing in torsion (its grip depends on how its crush ribs print); reported, the LC2 sideways deflection
     with the housing and without, judged with it against LATERAL_DEFLECTION_TARGET (spec s8: without it is the
     fallback). Hard too, the tibia shank's lattice buckling and its joint's bearing under LC3 (`buckling_row`,
-    `joint_row`)."""
+    `joint_row`). Reported, the belly plate's retention at LC3 (`plate_row`)."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
     b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
@@ -1555,6 +1596,7 @@ def stiffness_checks() -> list[CheckResult]:
                     f"{_peaks_text(lc, 'LC3')}", True),
         buckling_row(),
         joint_row(),
+        plate_row(),
     ]
 
 
