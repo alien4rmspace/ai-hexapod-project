@@ -1495,6 +1495,19 @@ the bending-only sum no longer equals the foot's LC1 deflection:
      (Task 11).
   4. Don't start Step 2 without the user's answer.
 
+  **The user's decision (2026-12-04): (a), heat-set inserts plus a hinge lip.** Step 1's numbers, on e02e05a:
+  - LC2 sideways: 7.41 / 6.81 mm without the housing, 1.61 / 1.71 with it.
+  - The femur's peak is at the neck (s 110.2) in every case, with or without the housing: LC2 12.59 / 13.96 MPa of
+    15.67 (×1.24 / ×1.12), LC3 31.22 / 30.55 MPa of 31.33 (×1.00 / ×1.03).
+  - No fixing can anchor the plate past x 110.5, so the neck's margin is unchanged under every option. It is raised
+    with the user separately.
+  - Without a plate nothing opposes Task 7's top ribs from below. So (b)'s 1.61 / 1.71 counts a grip that only a
+    plate gives.
+
+  Steps 2 to 6 build (a): two M3 heat-set inserts in the arm at x ≈ 92–100 and a hinge lip in a 1 mm groove along the
+  plate wall's inner face (x 84–106). The thin wall round each insert is a new named exception. The BOM gains 2
+  inserts and 2 screws per leg.
+
 - [ ] **Step 2: Write the failing tests.** These hold for (a) and (c). For (b) there is no plate to test. Task 7's
   `test_lc2_with_the_housing_beats_today` already pins the gain, and the LC2 sideways row stays a reported miss
   (spec §11: about 4 mm without the plate). Go straight to Task 11.
