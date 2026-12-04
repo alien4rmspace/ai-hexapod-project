@@ -135,10 +135,10 @@ def test_bosses_at_the_foot_and_under_the_plate():
     """Foot bolts have foot bosses; the deck posts' and W4's spare bolts have bosses under the top plate. Each nut
     slot's channel runs along x or y on its boss's free side (Rulings 21, 22), and its boss keeps the slot's walled hex
     round it: BODY_WALL_BOSS (12 x 12) where the channel runs across the wall, BODY_WALL_BOSS_MIN (11.32 along the
-    channel, 9.8 across it) where it runs along it, as BODY_WALL_BOSS has no room there. Those are the two W1/W3
-    corners (Ruling 17: along W3, out across W1, each straddling both walls) and on each W4 its rear end's bolt (the
-    rear servo ahead of it, the idler arm outboard) and its middle one (the rear servo's pad behind it, the corner
-    leg's riser outboard), with the spare bolts over them."""
+    channel, 9.8 across it) where it runs along it, as BODY_WALL_BOSS has no room there. Those are W3's two ends
+    (Ruling 17: along W3 and out of its end; each would straddle W1 too, but the wall search cut W1 at x -12..25) and
+    on each W4 its rear end's bolt (the rear servo ahead of it, the idler arm outboard) and its middle one (the rear
+    servo's pad behind it, the corner leg's riser outboard), with the spare bolts over them."""
     bosses = body_walls.bosses()
     assert {b.point.kind for b in bosses} == {"foot", "deck", "spare"}
     assert sum(b.point.kind == "spare" for b in bosses) == 2 * P.BODY_SPARE_BOLTS

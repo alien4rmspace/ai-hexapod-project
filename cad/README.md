@@ -116,8 +116,9 @@ ignored for the box; the build warns, naming the file.
 - **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 245.5 × 249 ×
   42 mm. The walls stiffen its sheet against curl, but the enclosed printer matters most here: ASA warps
   more than PETG, and this plate stands about 42 mm tall, walls up. The brim advice still applies. It takes about
-  198 g of ASA against the old flat plate's 113 g of PETG, and 42 mm of layers instead of 8: expect roughly twice that plate's print
-  time, or more (your slicer gives the real figure). The bottom plate prints on its top face, as before.
+  198 g of ASA (the BOM's body_top row) against the old flat top plate's 129.7 g of PETG, and 42 mm of layers instead
+  of 8: expect roughly twice that plate's print time, or more (your slicer gives the real figure). The bottom plate
+  prints on its top face, as before.
 - **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
   are short bridges.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
@@ -314,10 +315,10 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      for a later deck bolted down onto the plate and take no nuts now.
 6. **Top plate.** Turn it walls down and lower it square over the laid leads, onto the six servo tops and the
    bottom plate, its hub holes over the horn splines and the walls' feet onto the plate.
-   - Keep it level as it goes down: the gaps are tight by design. The bay walls (W4) arch 0.5 mm over the rear
-     legs' servo pads, and the side boxes' outer walls (W5, W6) pass 0.42 mm beside the corner legs' pads. If a
-     wall rubs at a pad, most likely at the rear pads, lift the plate off and dress that wall with a file rather
-     than force it.
+   - Keep it level as it goes down: the gaps are tight by design. The bay walls (W4) pass 0.25 mm beside the rear
+     legs' servo pads, the tightest gap here, and arch 0.5 mm over them; the side boxes' outer walls (W5, W6) pass
+     0.42 mm beside the corner legs' pads. ASA shrinks as it cools, so a rub at the rear pads is likely. If a wall
+     rubs at a pad, lift the plate off and dress that wall with a file rather than force it.
    - Thread each body lead's free plug up through its opening as it goes: the middle legs' through their risers in
      the main box, the corner legs' through the openings in the side boxes. The fuse's lead to the kill switch and
      the bucks' leads go up through the battery leads' pass beside the fuse.

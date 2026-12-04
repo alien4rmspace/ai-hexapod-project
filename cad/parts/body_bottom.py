@@ -36,9 +36,9 @@ Body frame (cad.body). One flat ASA sheet on `cad.body.plate_outline`, z -11.85 
   bolt's and rail slot's counterbore, under the BNO085, over the fuse panel's lap, and along its BODY_BOTTOM_RIM rim
   and webs (y = 0, across the middle, the rail's bolt lines); elsewhere (`_thin`) its underside steps up to leave
   BODY_BOTTOM_THIN. Isogrid lightening windows (`_windows`) go only in the zones BODY_BOTTOM_WINDOW_ZONES names (the
-  stiffness check's window search keeps them; none yet), BODY_BOTTOM_RIM clear of the full-thickness zones, the
-  webs, the hips' keep zones (`cad.body.hip_keep`), the walls and the openings. Nothing but the bosses stands below
-  the underside, and nothing stands on the top face.
+  stiffness check's window search kept every zone), BODY_BOTTOM_RIM in from the plate's edge and between windows,
+  MIN_WALL off the full-thickness zones, the rail's bolt lines, the hips' keep zones (`cad.body.hip_keep`), the walls
+  and the openings. Nothing but the bosses stands below the underside, and nothing stands on the top face.
 Print pose: on its flat top face, without supports: the bosses, the counterbores, the strap channels
 and the thinned areas open upward; the nut slots, the lead groove and the counterbore steps are short
 bridges.

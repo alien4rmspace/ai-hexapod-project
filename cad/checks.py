@@ -52,9 +52,11 @@ the pan servo's lead among its obstacles, and its plugs reported, spec D2; it us
 (the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks (the pick zone, spec D6: reach, clearance, the
 item's torque, the CoM, the shadow while picking and the heaviest item), mass_checks
 (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness: the foot's
-deflection), body_stiffness_checks (cad.body_stiffness: the body's shell model against today's body, all
-reported) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
-cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift apart.
+deflection), body_stiffness_checks (cad.body_stiffness: the body's shell model against today's body; the twist,
+hips, arm pad and battery floor rows are hard, the rest reported) and urdf_checks (cad.urdf: the URDF and MJCF
+compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm,
+cad.mass_report, cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift
+apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the

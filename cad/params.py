@@ -61,7 +61,8 @@ BODY_STRUCTURE_BASELINE_G = 407.6   # the structure's mass today, g (mass_report
 BODY_TWIST_GAIN_MIN = 3.0           # the redesign's goal: the twist stiffness at least this many times the baseline
 BODY_MASS_CUT_MIN = 0.15            # the redesign's goal: the structure's mass cut by at least this fraction
 PETG_E = 1800.0            # PETG Young's modulus, MPa
-PETG_NU = 0.38             # PETG Poisson's ratio (typical datasheet value; the body's shell check)
+PETG_NU = 0.38             # PETG Poisson's ratio (typical datasheet value). The body's baselines (BODY_BASELINE_*,
+                           # today's PETG body) were measured with it; the body's shell model now reads ASA_NU
 PETG_STRENGTH_MPA = 14.0   # printed PETG's layer-to-layer strength, MPa, conservative: the Prusament PETG
                            # technical datasheet v1.1 (Prusa Polymers, 16-02-2022) gives interlayer adhesion 18 +- 4
                            # MPa, taken at its low end (printed tensile yield 47 +- 2 horizontal, 50 +- 1 vertical xz).
@@ -657,8 +658,9 @@ BODY_WALLS = (("W1", 25.0, 50.2, 48, 51, True, True), ("W1", 50.2, 68, 48, 51, T
                            # (x -25..-16, 1.8 g) and W2's jog (x 65..68, y 36.5..51); it cut W1 ahead of the side box
                            # (x 50.2..68) too, put back: that left W1's front end with no foot bolt (Ruling 18)
 BODY_MAIN_BOX_REAR_X = next(x0 for name, x0, *_ in BODY_WALLS if name == "W3")
-                           # = -12: W3's rear face, the main box's rear end. The W1/W3 corners' bolts and the window
-                           # zones (cad.body.window_zones) stand on it, so they stay where they are if W3 is cut
+                           # = -12: W3's rear face, the main box's rear end. W3's two end bolts (BODY_WALL_BOSS_MIN,
+                           # flush with it; W1 no longer reaches them: the wall search cut it at x -12..25) and the
+                           # window zones (cad.body.window_zones) stand on it, so they stay where they are if W3 is cut
 BODY_MAIN_BOX_NOSE_X = 65.0  # where the main box steps in to its nose round the arm pad; the window zones stand on it.
                            # Pinned: it was W2's jog's rear face (next(x0 for name, x0, x1, y0, y1, *_ in BODY_WALLS
                            # if name == "W2" and x1 - x0 < y1 - y0 and y0 > 0), the jog x 65..68 y 36.5..51), which
@@ -677,9 +679,9 @@ BODY_WALL_BOSS = (12.0, 12.0)  # a wall bolt's boss in plan, along x across its 
 BODY_WALL_BOSS_MIN = (2 * (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3), M3_NUT_AF + 2 * M3_NUT_WALL)
                            # = 11.32 x 9.8: the least boss that keeps M3_NUT_WALL round a nut (its walled hex across
                            # corners x across flats), the long way along its slot's channel, so the channel runs along
-                           # its wall. Only where BODY_WALL_BOSS has no room: the two W1/W3 corners (the battery rail's
-                           # front stop is 0.5 behind W3, the middle servo pads and the middle legs' leads are beside
-                           # it; Ruling 17) and each W4's rear end and middle bolts (Ruling 22: the rear servo, its pad,
+                           # its wall. Only where BODY_WALL_BOSS has no room: W3's two ends (the battery rail's front
+                           # stop is 0.5 behind W3, the middle servo pads and the middle legs' leads are beside it;
+                           # Ruling 17) and each W4's rear end and middle bolts (Ruling 22: the rear servo, its pad,
                            # the idler arm and the corner leg's riser leave no room for 12 across)
 BODY_WALL_BOSS_H = (PITCH_ARM_T - M3_NUT_DEPTH) / 2 + M3_NUT_DEPTH + M3_NUT_WALL
                            # = 6.9: a boss's height, up from a wall's foot or down from the top plate's underside: the
@@ -717,7 +719,7 @@ BODY_WALL_FOOT_BOLTS = (
     ("W5", -31.0, 80.5, True, (0, 1), BODY_WALL_BOSS),     # the W5/W7b corner, centred; its channel outboard
     ("W6", 31.0, 80.5, True, (0, 1), BODY_WALL_BOSS))      # the W6/W7a corner, centred; its channel outboard
                            # (wall, x, y, mirrored, channel, boss): the foot bolts at each wall's ends and junctions and
-                           # at most BODY_WALL_BOLT_PITCH apart (cad.body_walls adds the W1/W3 corners', each W4's rear
+                           # at most BODY_WALL_BOLT_PITCH apart (cad.body_walls adds W3's two ends', each W4's rear
                            # end's and the deck posts' columns). channel: the way the nut slot's channel runs (plan, at
                            # +y), across the wall on the boss's free side where the boss is BODY_WALL_BOSS (Rulings 21,
                            # 22), along it where it is BODY_WALL_BOSS_MIN. boss: its size round the point, along x
@@ -928,8 +930,8 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # deck if that already clears the legs (no mast)
 }
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,
-# Ruling 4): a PETG doubler under the bottom plate with a plug up into the floor's opening under the fuse, which rides
-# on it, strapped down; the panel drops out with the fuse on it.
+# Ruling 4): a doubler under the bottom plate, printed in BODY_MATERIAL (ASA), with a plug up into the floor's opening
+# under the fuse, which rides on it, strapped down; the panel drops out with the fuse on it.
 FUSE_PANEL_T = M3_HEAD_H + MIN_WALL   # = 6: the panel under the floor: a flush-counterbored M3 head with MIN_WALL over
                                       # it (underside 2.15 above BODY_FLOOR)
 FUSE_PANEL_LIP = 12.0      # the panel past the opening's long sides: its bolts on the lip's middle line (6 off the

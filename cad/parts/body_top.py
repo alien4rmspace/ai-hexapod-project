@@ -29,8 +29,9 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
   boxes and the middle legs' in the main box, each passing its far plug; and the battery leads' pass
   (BATT_LEAD_PASS) beside the fuse.
 - Isogrid lightening windows (Task 9, `_windows`) only in the zones BODY_TOP_WINDOW_ZONES names (the stiffness
-  check's window search keeps them; none yet), BODY_TOP_WEB clear of the sheet's edges, the hips, the walls and every
-  bolt point's boss (so the plate stays whole over W4), the pad and the openings. Nothing stands on its top face.
+  check's window search kept every zone), BODY_TOP_WEB in from the sheet's edges and between windows, MIN_WALL off
+  every fixing (the walls' footprints, every bolt point's boss, the arm pad), the openings and each hip's keep zone,
+  and BODY_TOP_WEB off W4 (so the plate stays whole over it). Nothing stands on its top face.
 Print pose: on its top face, walls up, without supports: the pads, the walls and their bosses and the
 pad's nut pockets open upward; the arches' roofs and the foot bosses' shoulders slope at
 PRINT_OVERHANG_DEG, and the nut slots' roofs and the counterbores' steps are short bridges.
@@ -118,7 +119,7 @@ def reserved_nut_slots() -> list[NutSlot]:
 
 def _reach(boss: body_walls.Boss) -> float:
     """How far a bolt point's nut channel runs from its axis: out of its boss's face, on through any wall its line
-    meets there (the W1/W3 corners' run along W3 and out across W1), and _OVER past."""
+    meets there (W3's end bolts' run along W3 and out of its end), and _OVER past."""
     p = boss.point
     step = p.channel
 

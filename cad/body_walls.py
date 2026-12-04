@@ -17,18 +17,19 @@ the walls up.
     (BODY_WALL_FOOT_BOLTS), each into a foot boss. The boss is BODY_WALL_BOSS in plan and BODY_WALL_BOSS_H tall, with a
     shoulder above that tapers back to its walls at PRINT_OVERHANG_DEG (the foot is the walls' free end in print).
   - Each point carries the way its nut slot's channel runs (plan): across its wall on the boss's free side (Rulings 21,
-    22), or along it where the boss is BODY_WALL_BOSS_MIN, the long way along the channel. That is at the two W1/W3
-    corners (Ruling 17: flush with W3's rear face, the channel along W3 and out across W1; the battery rail's front stop
-    is behind them, and the middle legs' leads are 0.1 beside them), at each W4's rear end (flush with it and the bay's
-    edge, the channel out of the end: not beside W4, it cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin)
-    and at W4's middle bolt.
+    22), or along it where the boss is BODY_WALL_BOSS_MIN, the long way along the channel. That is at W3's two ends
+    (Ruling 17: flush with W3's rear face, the channel along W3 and out of its end; the battery rail's front stop is
+    behind them, and the middle legs' leads are 0.1 beside them. They were the W1/W3 corners until the wall search cut
+    W1 at x -12..25, so they stand on W3 alone), at each W4's rear end (flush with it and the bay's edge, the channel
+    out of the end: not beside W4, it cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin) and at W4's middle
+    bolt.
   - "deck", "spare": the deck posts' M3s (W5 and W6, each column also bolted from below) and W4's spare bolts (approach
     B, over its foot bolts) come down into bosses BODY_WALL_BOSS_H deep under the top plate, a spare's boss and channel
     as its foot bolt's.
   - A cut segment (Task 9c) takes its foot bolts, but a bolt whose boss still stands on a wall left there stays (a
     junction's bolt is the other wall's too), and one that holds another part (`_holds`: a deck post's column, the arm
     pad, the fuse panel) stays as a post: a free-standing boss from the bottom plate's top face to the top plate, with
-    its foot bolt, like the old spacer columns. The W1/W3 corners stand on BODY_MAIN_BOX_REAR_X; W4's rear-end bolt only
+    its foot bolt, like the old spacer columns. W3's end bolts stand on BODY_MAIN_BOX_REAR_X; W4's rear-end bolt only
     where no foot bolt already bolts its rear end. W4's spare points follow its feet (BODY_SPARE_BOLTS, `spare_room`).
 - `lattice_openings()`: a wall's lattice web (BODY_LATTICE_*, spec §2), a row of diamond openings at its mid-height, each
   BODY_LATTICE_KEEP clear of its ends, its junctions, its bosses (their shoulders and nut channels' way out included),
@@ -290,9 +291,10 @@ def _stands(b: Boss, standing: list[Wall]) -> bool:
 @functools.cache
 def _feet() -> tuple[Boss, ...]:
     """Every foot bolt's boss.
-    - The W1/W3 corners: BODY_WALL_BOSS_MIN, flush with the main box's rear end (BODY_MAIN_BOX_REAR_X: W3's rear face),
-      the channel along W3 and out across W1. The -y corner's centre is BODY_WALL_BOSS[0] from the door's edge, so it
-      bolts both ends of W3's -y stretch; the +y corner mirrors it. W3's while W3 stands, else W1's.
+    - W3's two ends (the W1/W3 corners until the wall search cut W1 at x -12..25; they stand on W3 alone):
+      BODY_WALL_BOSS_MIN, flush with the main box's rear end (BODY_MAIN_BOX_REAR_X: W3's rear face), the channel along
+      W3 and out of its end. The -y end's centre is BODY_WALL_BOSS[0] from the door's edge, so it bolts both ends of
+      W3's -y stretch; the +y end mirrors it. W3's while W3 stands, else W1's.
     - Each W4's rear end: BODY_WALL_BOSS_MIN flush with the end and the bay's edge, the channel out of the end. The
       channel isn't beside W4: M3_NUT_AF wide on the boss's centre, BODY_WALL_BOSS_MIN[1] / 2 off the bay's edge, it
       cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin (which passes the nut-wall check). A BODY_WALL_BOSS
