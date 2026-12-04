@@ -218,6 +218,8 @@ def leg_sweep() -> Face:
 
 def faces(shapes) -> list[Face]:
     """The faces of a 2D boolean's result (it returns a Face or a list of them), slivers dropped."""
+    if shapes is None:                                                 # nothing left
+        return []
     return [f for f in ([shapes] if isinstance(shapes, Face) else shapes.faces()) if f.area > 1e-6]
 
 
@@ -348,6 +350,124 @@ def windows(sheet: Face, web: float, keep: list[Face]) -> list[Face]:
     for k in keep:
         out = [piece for f in out for piece in faces(f.cut(k))]
     return [f for f in out if f.area >= _MIN_WINDOW]
+
+
+@functools.cache
+def hip_core() -> tuple[Face, ...]:
+    """Where the bottom plate keeps its full thickness at a hip (leg frame, plan; spec 2026-12-02 section 4): the yaw
+    stack's features in it, each grown by BODY_HIP_CORE_MARGIN: the axle's boss and its nut slot (the hex's
+    circumcircle) with the channel out along the leg to the plate's edge; the coxa lead's tie slots and the strap's
+    channel between them; the plug window; the body lead's groove; the bottom case screws' counterbores. The rest of
+    hip_keep is thinned. Its pieces: the case screws' pads stand apart from the rest."""
+    from cad.parts import body_servo_pad                               # it imports this module
+    g = P.STS3215_GEOM
+    servo = coxa_bracket.build().datums["coxa_servo"]
+    xc = _at(servo, *g.cable_exit).X
+    wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
+    c = P.BUS_CABLE_W / 2
+    slot_w, slot_h, off = P.FEMUR_TIE_SLOT
+    x, y = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y
+    a = P.M3_NUT_AF / 2
+    out = tuple(-k for k in P.COXA_INSERT_DIR)                           # the nut slot's channel, along the leg
+    if out != (1.0, 0.0, 0.0):
+        raise ValueError("the axle nut's channel is laid out along the leg's +x")
+    features = [_disc(max(P.PITCH_SPACER_D / 2, P.M3_NUT_AF / math.sqrt(3))),
+                _rect(0.0, P.COXA_SPINE_X + P.BODY_LEG_CLEAR, -a, a),
+                _rect(x - slot_w / 2, x + slot_w / 2, y - off - slot_h / 2, y + off + slot_h / 2),
+                _rect(xc - wx, xc + wx, P.COXA_LEAD_Y - c, wy),
+                _rect(P.BODY_LEAD_EXIT_X - P.BUS_LEAD[1], xc - wx, -c, c)]
+    features += [_disc(P.SERVO_SCREW_CBORE_D / 2, p.X, p.Y)
+                 for p in (_at(servo, *h) for h in body_servo_pad.screw_holes())]
+    core = None
+    for f in features:
+        grown = _one(offset(f, amount=P.BODY_HIP_CORE_MARGIN, kind=Kind.ARC))
+        core = grown if core is None else core.fuse(grown)
+    return tuple(faces(core.clean()))
+
+
+def isogrid_windows(region: Face, pitch: float, rib: float, fillet: float) -> list[Face]:
+    """Isogrid lightening windows (plan) in the region: the equilateral triangles of a lattice fixed in the body frame
+    (its vertices at ((i + j / 2) pitch, j pitch sqrt 3 / 2), its own mirror image in y = 0), each `rib` / 2 in from
+    its sides (the ribs `rib` wide on the lattice's lines) with its corners rounded to `fillet`, clipped to the region.
+    Each clipped piece is opened by `fillet` (offset in, then out), so every corner the clip leaves is rounded too and
+    the ribs only grow; a piece under _MIN_WINDOW, or one round an island of the region (it would cut it free), is
+    dropped."""
+    h = pitch * math.sqrt(3) / 2
+    shrink = rib / 2 + fillet                                          # the sharp triangle's inset, before rounding
+    if shrink >= h / 3:
+        raise ValueError(f"isogrid: rib {rib:g} and fillet {fillet:g} leave no window in a {pitch:g} triangle")
+    bb = region.bounding_box()
+    out = []
+    for j in range(math.floor(bb.min.Y / h), math.ceil(bb.max.Y / h)):
+        for i in range(math.floor(bb.min.X / pitch - j / 2) - 1, math.ceil(bb.max.X / pitch - j / 2) + 1):
+            a, b = ((i + j / 2) * pitch, j * h), ((i + 1 + j / 2) * pitch, j * h)
+            c, d = ((i + (j + 1) / 2) * pitch, (j + 1) * h), ((i + 1 + (j + 1) / 2) * pitch, (j + 1) * h)
+            for tri in ((a, b, c), (b, d, c)):
+                cx, cy = sum(p[0] for p in tri) / 3, sum(p[1] for p in tri) / 3
+                k = 1 - shrink / (h / 3)                               # the inset triangle, about the centroid
+                sharp = _polygon([(cx + k * (px - cx), cy + k * (py - cy)) for px, py in tri])
+                cell = _one(offset(sharp, amount=fillet, kind=Kind.ARC))
+                for piece in faces(cell.intersect(region)):
+                    out += _opened(piece, fillet)
+    return [f for f in out if f.area >= _MIN_WINDOW and not f.inner_wires()]
+
+
+def _opened(face: Face, r: float) -> list[Face]:
+    """The face opened by r (offset in by r, then out): its convex corners rounded to r; [] if nothing is left."""
+    try:
+        inner = faces(offset(face, amount=-r, kind=Kind.ARC))
+    except (ValueError, RuntimeError):                                 # OCCT: nothing left of it
+        return []
+    return [g for f in inner if f.area > 1e-3 for g in faces(offset(f, amount=r, kind=Kind.ARC))]
+
+
+def window_zones(plate: str) -> dict[str, list[Face]]:
+    """The candidate zones for a plate's windows (plan, body frame, both sides; spec 2026-12-02 section 4), in the order
+    the stiffness check tries them: "bay floor" (body_bottom only: the bay between the W4s, round and between the
+    rail's bolt lines), "noses" (outboard of every cell, round the hips), "tab" (ahead of W2's jog, outside its nose
+    sides), "side boxes" (between their walls) and "main box" (body_top only: the bottom plate's keeps its openings and
+    the fuse panel). Each is a list of faces drawn from the walls' footprints, out to the plates' bounding square (the
+    sheet clips them: `window_region`, with the plate's own rules in its _windows)."""
+    if plate not in ("body_top", "body_bottom"):
+        raise ValueError(f"no window zones for {plate}")
+    w: dict[str, list] = {}
+    for name, x0, x1, y0, y1, *_ in P.BODY_WALLS:                      # the +y footprints, in BODY_WALLS order
+        w.setdefault(name, []).append((x0, x1, y0, y1))
+    (w1,), (jog, side, front), (w3,), (w4,), (w5,), (w6,), (w7f, w7r) = (w[k] for k in sorted(w))
+
+    def both(*rects) -> list[Face]:
+        return [f for x0, x1, y0, y1 in rects for f in (_rect(x0, x1, y0, y1), _rect(x0, x1, -y1, -y0))]
+
+    def union(pieces: list[Face]):
+        out = pieces[0]
+        for f in pieces[1:]:
+            out = out.fuse(f)
+        return out
+
+    main = [_one(_rect(w3[1], jog[0], -w1[2], w1[2]).fuse(_rect(jog[0], front[0], -side[2], side[2])))]
+    tab = both((jog[1], P.BODY_FRONT_X, side[3], P.BODY_HALF_W))
+    cells = union([_rect(w3[0], jog[1], -w1[3], w1[3]), _rect(jog[0], P.BODY_FRONT_X, -side[3], side[3]),
+                   _rect(P.BODY_REAR_X, w3[0], -w4[3], w4[3])]
+                  + both((w7f[0], w6[1], w1[2], w6[3]), (w5[0], w7r[1], w4[2], w5[3])) + tab)   # the cells, their walls
+    square = _rect(P.BODY_REAR_X, P.BODY_FRONT_X, -P.BODY_HALF_W, P.BODY_HALF_W)
+    zones = {"bay floor": [_rect(P.BODY_REAR_X, w3[0], -w4[2], w4[2])], "noses": faces(square.cut(cells)), "tab": tab,
+             "side boxes": both((w7f[1], w6[1], w1[3], w6[2]), (w5[0], w7r[0], w4[3], w5[2])), "main box": main}
+    drop = "main box" if plate == "body_bottom" else "bay floor"
+    return {k: z for k, z in zones.items() if k != drop}
+
+
+def window_region(zone: list[Face], sheet: Face, margin: float, keep: list[Face]) -> list[Face]:
+    """Where a zone's faces may be windowed in a plate's sheet (plan): `margin` in from the zone's and the sheet's edges
+    and `margin` off every keep face (grown round, so the region's inside corners are rounded to at least `margin`)."""
+    inner = faces(offset(sheet, amount=-margin, kind=Kind.ARC))
+    out = []
+    for z in zone:
+        for zi in faces(offset(z, amount=-margin, kind=Kind.ARC)):
+            out += [piece for s in inner for piece in faces(zi.intersect(s))]
+    for k in keep:
+        grown = _one(offset(k, amount=margin, kind=Kind.ARC))
+        out = [piece for f in out for piece in faces(f.cut(grown))]
+    return out
 
 
 def under_horn_arm(p, margin: float = 0.0) -> bool:

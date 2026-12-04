@@ -1,14 +1,14 @@
 import math
 
 import pytest
-from build123d import Align, Box, Kind, Location, Vector, offset
+from build123d import Align, Box, GeomType, Kind, Location, Vector, offset
 
 from cad import body, body_walls, leg
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed
-from cad.parts import body_bottom, body_servo_pad, body_top
+from cad.parts import body_bottom, body_servo_pad, body_top, fuse_panel
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from cad.paths import hits
@@ -556,3 +556,107 @@ def test_lobe_corners_rounded():
 def test_plate_holes_keep_min_wall_to_the_edge():
     for part in (body_bottom.build(), body_top.build()):
         assert body.edge_wall_problems(part) == [], part.name
+
+
+# --- the skins: thinning, hip cores, isogrid (Task 9) ---
+
+def test_thin_is_not_the_windows():
+    assert sum(f.area for f in body_bottom._thin()) > 1.5 * sum(f.area for f in body_bottom._windows())
+
+
+def _material(solid, x, y, z) -> bool:
+    return solid.is_inside(Vector(x, y, z))
+
+
+def test_floor_is_thin_off_the_cores():
+    """Spec section 4: the floor is BODY_BOTTOM_THIN, its underside stepped up, except round each hip's yaw stack
+    features, under the wall bolts' and the rail's counterbores, under the IMU's nut pockets and over the fuse panel's
+    lap, which stay full thickness. Each full-thickness probe stands 1.5 off its cut (inside the zone's margin)."""
+    plate = body_bottom.build().solid
+    z0, z1 = body.bottom_z()
+    x, y = -60.0, 20.0                                   # the bay floor, between the y = 0 web and the rail's line
+    assert any(f.is_inside(Vector(x, y, 0)) for f in body_bottom._thin())
+    assert not _material(plate, x, y, z0 + 1) and _material(plate, x, y, z1 - P.BODY_BOTTOM_THIN + 0.5)
+    off = (P.M3_HEAD_D + P.FIT_SLIP) / 2 + 1.5           # past a counterbore's edge
+    probes = {f"hip {n}": tuple(_at(body.hip_location(n), 20.0, P.M3_NUT_AF / 2 + 1.5, 0))[:2] for n in LEG_NAMES}
+    for x, y in body_bottom.wall_bolt_holes():
+        d = math.hypot(x, y)
+        probes[f"wall bolt {x:g}, {y:g}"] = (x - off * x / d, y - off * y / d)        # toward the body's centre
+    probes |= {f"rail slot {y:g}": (x0 - off, y) for x0, _, y in body_bottom.rail_slots()}
+    probes |= {f"imu {x:g}": (x + off, y) for x, y in body_bottom.imu_holes()}
+    probes["panel rim"] = (fuse_panel.outline().bounding_box().min.X + 2.0, P.COMPONENT_POS["fuse"][1])
+    for name, (x, y) in probes.items():
+        assert _material(plate, x, y, z0 + 0.5), name
+
+
+def _corners(face) -> list[str]:
+    """Where two straight edges of the face's outline meet at an angle (over 2 deg: polygon arcs meet at 1)."""
+    edges = list(face.outer_wire().order_edges())
+    return [f"{e @ 1}" for e, f in zip(edges, edges[1:] + edges[:1])
+            if e.geom_type == GeomType.LINE and f.geom_type == GeomType.LINE
+            and e.tangent_at(1).get_angle(f.tangent_at(0)) > 2.0]
+
+
+def _all_zones(monkeypatch):
+    """Every candidate zone windowed on both plates, as the stiffness check's search would try them."""
+    monkeypatch.setattr(P, "BODY_TOP_WINDOW_ZONES", tuple(body.window_zones("body_top")))
+    monkeypatch.setattr(P, "BODY_BOTTOM_WINDOW_ZONES", tuple(body.window_zones("body_bottom")))
+
+
+def _round(windows):
+    for f in windows:
+        arcs = [e for e in f.edges() if e.geom_type == GeomType.CIRCLE]
+        assert arcs and min(e.radius for e in arcs) >= P.BODY_WINDOW_FILLET_R - 1e-6, f.center()
+        assert _corners(f) == [], f.center()
+
+
+def test_windows_have_round_corners(monkeypatch):
+    """Ruling 5: every window's corners rounded to BODY_WINDOW_FILLET_R, after clipping too: no corner where two
+    straight edges meet. The build's windows (none until the search keeps a zone), and every zone's as the search would
+    try them."""
+    _round(body_bottom._windows() + body_top._windows())
+    _all_zones(monkeypatch)
+    windows = body_bottom._windows() + body_top._windows()
+    assert windows
+    _round(windows)
+
+
+def test_isogrid_windows_on_a_sample_region():
+    """Ruling 5's isogrid on a 100 x 60 rectangle: corners rounded, at least BODY_ISOGRID_RIB between windows, all
+    inside the region, pieces under _MIN_WINDOW dropped (a strip too narrow for one is left whole)."""
+    region = body._rect(0, 100, 0, 60)
+    args = P.BODY_ISOGRID_PITCH, P.BODY_ISOGRID_RIB, P.BODY_WINDOW_FILLET_R
+    windows = body.isogrid_windows(region, *args)
+    assert len(windows) >= 2 and all(f.area >= body._MIN_WINDOW for f in windows)
+    _round(windows)
+    for f in windows:
+        assert sum(g.area for g in body.faces(region.intersect(f))) == pytest.approx(f.area, rel=1e-6)
+    for i, f in enumerate(windows):
+        for g in windows[i + 1:]:
+            assert f.distance_to(g) >= P.BODY_ISOGRID_RIB - 1e-6
+    assert body.isogrid_windows(body._rect(0, 100, 0, 12), *args) == []
+
+
+def test_windows_keep_off_walls_fixings_and_w4(monkeypatch):
+    """Every zone windowed: no window within its plate's margin (the brief's clip rule: BODY_TOP_WEB on the top plate,
+    BODY_BOTTOM_RIM on the bottom) of a wall's footprint (W4 included), a bolt point, a hip's keep zone, the arm pad and
+    the lead openings (top), the floor's full-thickness zones and its two openings (bottom)."""
+    _all_zones(monkeypatch)
+    walls = [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()]
+    bolts = [Vector(b.x, b.y, 0) for b in body_walls.bolt_points()]
+    a = P.ARM_PAD_HALF
+    top_keep = walls + [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)] + body_top.lead_openings()
+    bottom_keep = walls + body_bottom._solid_zones() + [body_bottom.xt60_opening(), body_bottom.fuse_opening()]
+    for windows, keep, m, leads in ((body_top._windows(), top_keep, P.BODY_TOP_WEB, False),
+                                    (body_bottom._windows(), bottom_keep, P.BODY_BOTTOM_RIM, True)):
+        assert windows
+        keep = keep + [body.hip_keep(P.BODY_HIP_MARGIN, leads).moved(body.hip_location(n)) for n in LEG_NAMES]
+        for f in windows:
+            for k in keep:
+                assert f.distance_to(k) >= m - 1e-3, (f.center(), k.center())
+            for p in bolts:
+                assert f.distance_to(p) >= m - 1e-3, (f.center(), p)
+
+
+def test_openings_kept():
+    assert body.xt60_reach_hits(P.BATT_X_MIN) == [] and body.xt60_reach_hits(P.BATT_X_MAX) == []

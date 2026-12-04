@@ -28,7 +28,8 @@ The model (`model`; fixed before the baseline: changing it means re-measuring th
   case screws and the bottom plate's round its bottom case screws and the axle's boss: the servo block and the rigid
   coxa bracket, the spec's load path. The arm pad (the top plate's nodes round its bolts, the master on the pad's top
   face) and the battery rail (the bottom plate's nodes round its bolts at BATT_X, the master at the pack's underside)
-  are rigid bodies too. Each rigid body joins at least _RIGID_MIN_NODES nodes, or it could turn about a plate's normal.
+  are rigid bodies too. Each rigid body joins at least _RIGID_MIN_NODES nodes, or it could turn about a plate's normal;
+  each hip's spots do, spot by spot (`hip_spot_nodes`), so a spot the plates' cut-outs empty raises instead of dropping.
 - The fuse panel (cad.parts.fuse_panel, Task 8): its own grid on the body's lattice, on its lap's mid-plane (z -14.85),
   its cells' thickness sampled over the panel's whole height (the lap and the plug up to the floor's top face). It is
   joined to the floor at its bolts only (spec section 4a: the cautious case; the plug's bearing on the opening's edge is
@@ -252,8 +253,8 @@ class BodyModel(NamedTuple):
 @functools.cache
 def model(mesh: float = MESH) -> BodyModel:
     """The body's shell model at the mesh (see the module's docstring). ValueError if a wall ties to no node of a plate,
-    even under its own footprint (it would float), a rigid body joins under _RIGID_MIN_NODES nodes, or a fuse panel
-    bolt's spot on the panel or on the floor does."""
+    even under its own footprint (it would float), a rigid body joins under _RIGID_MIN_NODES nodes, or a hip's spot or a
+    fuse panel bolt's spot on the panel or on the floor does."""
     return _build(grids(mesh))
 
 
@@ -289,15 +290,9 @@ def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
         return fe.rigid(name, tuple(master), spots)
 
     z_bottom, z_top = _mid(body.bottom_z()), _mid(body.top_z())
-    r_screw, r_bolt = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL, P.M3_HEAD_D / 2 + P.MIN_WALL
-    hips = {}
-    for n in LEG_NAMES:
-        hip, servo = body.hip_location(n).position, body.coxa_servo_location(n)
-        screws = [("body_top", (servo * Location(h)).position, z_top) for h in body_top._top_holes()]
-        screws += [("body_bottom", (servo * Location(h)).position, z_bottom) for h in body_servo_pad.screw_holes()]
-        spots = [(g, (p.X, p.Y, z), r_screw) for g, p, z in screws]
-        spots.append(("body_bottom", (hip.X, hip.Y, z_bottom), P.PITCH_SPACER_D / 2 + P.MIN_WALL))
-        hips[n] = rigid(f"hip_{n}", tuple(hip), spots)
+    r_bolt = P.M3_HEAD_D / 2 + P.MIN_WALL
+    hips = {n: rigid(f"hip_{n}", tuple(body.hip_location(n).position), _hip_spots(n), each_spot=True)
+            for n in LEG_NAMES}
     pad = rigid("arm_pad", tuple(body_top.build().datums["arm_pad"].position),
                 [("body_top", (x, y, z_top), r_bolt) for x, y in body_top.arm_holes()])
     batt = body.battery_location()
@@ -310,6 +305,25 @@ def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
             rigid(f"fuse_panel_bolt_{k}", (x, y, body.bottom_z()[0]),
                   [("fuse_panel", (x, y, z_panel), r_bolt), ("body_bottom", (x, y, z_bottom), r_bolt)], each_spot=True)
     return BodyModel(fe, hips, pad, rail, gs["body_bottom"].h)
+
+
+def _hip_spots(leg: str) -> list[tuple[str, tuple[float, float, float], float]]:
+    """The hip's rigid body's spots (grid, centre, radius): round the coxa servo's two top case screws on the top plate,
+    its two bottom case screws and the axle's boss on the bottom plate."""
+    z_bottom, z_top = _mid(body.bottom_z()), _mid(body.top_z())
+    r_screw = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL
+    hip, servo = body.hip_location(leg).position, body.coxa_servo_location(leg)
+    screws = [("body_top", (servo * Location(h)).position, z_top) for h in body_top._top_holes()]
+    screws += [("body_bottom", (servo * Location(h)).position, z_bottom) for h in body_servo_pad.screw_holes()]
+    spots = [(g, (p.X, p.Y, z), r_screw) for g, p, z in screws]
+    return spots + [("body_bottom", (hip.X, hip.Y, z_bottom), P.PITCH_SPACER_D / 2 + P.MIN_WALL)]
+
+
+def hip_spot_nodes(mesh: float = MESH) -> dict[str, list[int]]:
+    """Each leg's hip spots' node counts, in _hip_spots order (top case screws, bottom case screws, the axle's boss)."""
+    fe = model(mesh).fe
+    return {n: [len(fe.nodes(g, lambda p, c=c, r=r: math.dist(p, c) <= r)) for g, c, r in _hip_spots(n)]
+            for n in LEG_NAMES}
 
 
 def panel_spot_nodes(mesh: float = MESH) -> list[tuple[int, int]]:

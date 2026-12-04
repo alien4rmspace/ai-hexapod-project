@@ -26,9 +26,9 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
 - The openings it keeps (`lead_openings`, spec §4): each body bus lead's riser, the corner legs' in the side
   boxes and the middle legs' in the main box, each passing its far plug; and the battery leads' pass
   (BATT_LEAD_PASS) beside the fuse.
-- Lightening windows inside BODY_TOP_WEB webs, clear of the hips, the walls and the bosses under the plate
-  (each by BODY_TOP_WEB, so the plate stays whole over W4), the pad and the openings, split by webs along
-  y = 0 and across the middle. Nothing stands on its top face.
+- Isogrid lightening windows (Task 9, `_windows`) only in the zones BODY_TOP_WINDOW_ZONES names (the stiffness
+  check's window search keeps them; none yet), BODY_TOP_WEB clear of the sheet's edges, the hips, the walls and every
+  bolt point's boss (so the plate stays whole over W4), the pad and the openings. Nothing stands on its top face.
 Print pose: on its top face, walls up, without supports: the pads, the walls and their bosses and the
 pad's nut pockets open upward; the arches' roofs and the foot bosses' shoulders slope at
 PRINT_OVERHANG_DEG, and the nut slots' roofs and the counterbores' steps are short bridges.
@@ -144,22 +144,22 @@ def lead_openings() -> list[Face]:
     return out + [body._rect(cx - px / 2, cx + px / 2, cy - py / 2, cy + py / 2)]
 
 
-def _windows():
-    """Lightening windows (plan) inside BODY_TOP_WEB of the edges, clear of the hips, the walls and the bosses under
-    the plate (BODY_TOP_WEB round each), the arm pad and the openings (MIN_WALL round each), split by webs along
-    y = 0 and across the middle of the free span."""
-    web = P.BODY_TOP_WEB
+def _windows() -> list[Face]:
+    """Isogrid lightening windows (plan, cad.body.isogrid_windows) in the zones BODY_TOP_WINDOW_ZONES names
+    (cad.body.window_zones): BODY_TOP_WEB in from the zones' and the sheet's edges and off each hip's keep zone, the
+    walls' footprints (so the plate stays whole over W4), every bolt point's boss, the arm pad and the openings."""
+    if not P.BODY_TOP_WINDOW_ZONES:
+        return []
+    zones = body.window_zones("body_top")
     keep = [body.hip_keep(P.BODY_HIP_MARGIN, leads=False).moved(body.hip_location(n)) for n in body.LEG_NAMES]
-    keep += [body._rect(w.x0 - web, w.x1 + web, w.y0 - web, w.y1 + web) for w in body_walls.walls()]
-    keep += [body._rect(b.x0 - web, b.x1 + web, b.y0 - web, b.y1 + web)
-             for b in body_walls.bosses() if b.point.kind != "foot"]
-    a = P.ARM_PAD_HALF + web
-    keep.append(body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a))
-    for f in lead_openings():
-        bb = f.bounding_box()
-        w = P.MIN_WALL
-        keep.append(body._rect(bb.min.X - w, bb.max.X + w, bb.min.Y - w, bb.max.Y + w))
-    return body.windows(_sheet(), web, keep + body.cross_webs(web))
+    keep += [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()]
+    keep += [body._rect(b.x0, b.x1, b.y0, b.y1) for b in body_walls.bosses()]
+    a = P.ARM_PAD_HALF
+    keep += [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)] + lead_openings()
+    regions = [r for name in P.BODY_TOP_WINDOW_ZONES
+               for r in body.window_region(zones[name], _sheet(), P.BODY_TOP_WEB, keep)]
+    return [w for r in regions
+            for w in body.isogrid_windows(r, P.BODY_ISOGRID_PITCH, P.BODY_ISOGRID_RIB, P.BODY_WINDOW_FILLET_R)]
 
 
 @functools.cache

@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 import pytest
-from build123d import Plane
+from build123d import Plane, Vector
 
 from cad import arm, body, body_stiffness, body_walls, checks, mass_report
 from cad import params as P
@@ -31,24 +31,28 @@ def test_wall_lines_are_the_walls():
 
 
 def test_plate_grids_read_the_cad():
-    """The bottom plate's grid: its material area is the plate's top face's within 6 % (5 % before the hip lobes were
-    trimmed: the grid reads a band of cells along the legs' sweeps that the section at mid-thickness doesn't, and the
-    trimmed outline has more edge along them), a lightening window's centre is empty, and round each hip axis it
-    reads the yaw stack's 7 mm holder arm (the axis's own cell lies in the axle's hole, so the 3 x 3 cells on it are
-    judged by their median)."""
+    """The bottom plate's grid: its material area is the plate's top face's within 6 % (the grid reads a band of
+    cells along every edge, the legs' sweeps' and the windows' included; measured 2026-12-03: 5.7 % with the old
+    windows on the trimmed outline (Task 4), 3.6 % with none (Task 9 (a)); 6 % leaves room for the isogrid's edges), a
+    thinned spot reads BODY_BOTTOM_THIN, and within 12 mm of each hip axis it reads the yaw stack's 7 mm holder arm in
+    the hip's core (at least 4 cells; the core is its features MIN_WALL round, too narrow for the 4 mm cells to read
+    whole, and half of it is the features' own cuts) and no more than BODY_BOTTOM_THIN where the floor is thinned."""
+    hip_r = 12.0                                                               # mm, round each hip axis
     grid = body_stiffness.grids(body_stiffness.MESH)["body_bottom"]
     z_top = body.bottom_z()[1]
     top_face = sum(f.area for f in body_bottom.build().solid.faces()
                    if abs(f.center().Z - z_top) < 1e-6 and f.normal_at().Z > 0.99)
     assert (grid.t > 0).sum() * body_stiffness.MESH ** 2 == pytest.approx(top_face, rel=0.06)
-    windows = body_bottom._windows()
-    if windows:
-        c = windows[0].center()
-        assert grid.t[_cell(grid, c.X, c.Y)] == 0
+    assert grid.t[_cell(grid, -60.0, 20.0)] == pytest.approx(P.BODY_BOTTOM_THIN)    # the thinned bay floor
+    nx, ny = grid.t.shape
+    xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
+    thin = body_bottom._thin()
     for n in LEG_NAMES:
         p = body.hip_location(n).position
-        i, j = _cell(grid, p.X, p.Y)
-        assert np.median(grid.t[i - 1:i + 2, j - 1:j + 2]) == pytest.approx(7, abs=0.5), n
+        near = [(i, j) for i in range(nx) for j in range(ny) if np.hypot(xs[i] - p.X, ys[j] - p.Y) <= hip_r]
+        assert sum(abs(grid.t[c] - 7) < 0.5 for c in near) >= 4, n
+        assert all(grid.t[i, j] <= P.BODY_BOTTOM_THIN + 1e-9 for i, j in near
+                   if any(f.is_inside(Vector(xs[i], ys[j], 0)) for f in thin)), n
 
 
 def test_mirror_edges_read_alike():
@@ -74,23 +78,25 @@ def test_cases_are_finite_and_positive():
     assert all(c.deg_per_nm > 0 for c in pads)
 
 
-def _windows_filled(grid):
-    """The bottom plate's grid with the cells whose centres lie in its lightening windows at the plate's nominal
-    thickness: a stiffer body the model must rank the same at every mesh."""
+def _thin_filled(grid):
+    """The bottom plate's grid with the material cells whose centres lie in its thinned floor (body_bottom._thin) back
+    at the plate's full thickness: a stiffer body the model must rank the same at every mesh (Ruling 35: a change both
+    Task 9's parts have, with or without windows)."""
     nx, ny = grid.t.shape
     xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
-    segments = np.concatenate([body_stiffness._segments(w.wrapped, Plane.XY.offset(w.center().Z))
-                               for w in body_bottom._windows()])
+    segments = np.concatenate([body_stiffness._segments(f.wrapped, Plane.XY.offset(f.center().Z))
+                               for f in body_bottom._thin()])
     z0, z1 = body.bottom_z()
-    return dataclasses.replace(grid, t=np.where(body_stiffness._inside(segments, xs, ys), z1 - z0, grid.t))
+    thin = body_stiffness._inside(segments, xs, ys) & (grid.t > 0)
+    return dataclasses.replace(grid, t=np.where(thin, z1 - z0, grid.t))
 
 
 def _measure(mesh: float) -> dict[str, float]:
     """At the mesh, today's body: the twist's N*m/deg and the arm pad's deg/(N*m) ("pad stowed", "pad pick"; none
-    without the arm's STEPs), and the windows-filled body's over today's for the twist and the LF walk hip."""
+    without the arm's STEPs), and the thin-filled body's over today's for the twist and the LF walk hip."""
     today = body_stiffness.grids(mesh)
     out = []
-    for filled, gs in enumerate((today, {**today, "body_bottom": _windows_filled(today["body_bottom"])})):
+    for filled, gs in enumerate((today, {**today, "body_bottom": _thin_filled(today["body_bottom"])})):
         bm = body_stiffness._build(gs)
         hip = next(c.mm_per_n for c, _ in body_stiffness._hip_runs(bm) if (c.leg, c.stance) == ("LF", "walk"))
         out.append((body_stiffness._twist(bm)[0].nm_per_deg, hip))
@@ -102,10 +108,11 @@ def _measure(mesh: float) -> dict[str, float]:
 
 
 def test_twist_converges_with_the_mesh():                # Review Focus 4
-    """The model ranks bodies the same at MESH and 0.75 MESH: a change's ratio (here the bottom plate's windows
-    filled) agrees within 5 % for the twist and the LF walk hip. The absolute twist and the pick pad's deg/(N*m)
-    agree within 15 %: the grids' alignment with the CAD moves them more than the mesh does (the module's
-    docstring). The stowed pad's isn't asserted: it hangs on the alignment (the docstring), and pick governs the pad."""
+    """The model ranks bodies the same at MESH and 0.75 MESH: a change's ratio (here the bottom plate's thinned floor
+    filled back to full thickness) agrees within 5 % for the twist and the LF walk hip. The absolute twist and the pick
+    pad's deg/(N*m) agree within 15 %: the grids' alignment with the CAD moves them more than the mesh does (the
+    module's docstring). The stowed pad's isn't asserted: it hangs on the alignment (the docstring), and pick governs
+    the pad."""
     coarse, fine = _measure(body_stiffness.MESH), _measure(0.75 * body_stiffness.MESH)
     assert coarse["twist ratio"] == pytest.approx(fine["twist ratio"], rel=0.05)
     assert coarse["hip ratio"] == pytest.approx(fine["hip ratio"], rel=0.05)
@@ -226,3 +233,19 @@ def test_a_panel_spot_that_catches_no_nodes_is_an_error():
     near = np.hypot(xs[:, None] - x, ys[None, :] - y) <= P.M3_HEAD_D / 2 + P.MIN_WALL + 2 * grid.h
     with pytest.raises(ValueError, match="spot on fuse_panel"):
         body_stiffness._build({**gs, "fuse_panel": dataclasses.replace(grid, t=np.where(near, 0.0, grid.t))})
+
+
+def test_hip_spots_catch_their_nodes():
+    """Task 9 (Task 2's deferred note): the hips' spots are checked spot by spot. Each catches at least _RIGID_MIN_NODES
+    nodes on today's plates, and a spot whose plate is emptied round it raises instead of dropping out of its hip."""
+    counts = body_stiffness.hip_spot_nodes()
+    assert set(counts) == set(LEG_NAMES)
+    assert all(min(c) >= body_stiffness._RIGID_MIN_NODES for c in counts.values()), counts
+    gs = body_stiffness.grids(body_stiffness.MESH)
+    grid = gs["body_bottom"]
+    nx, ny = grid.t.shape
+    xs, ys = grid.origin[0] + grid.h * (np.arange(nx) + 0.5), grid.origin[1] + grid.h * (np.arange(ny) + 0.5)
+    g, (x, y, _), r = body_stiffness._hip_spots("LF")[-1]                       # the axle's boss
+    near = np.hypot(xs[:, None] - x, ys[None, :] - y) <= r + 2 * grid.h
+    with pytest.raises(ValueError, match="hip_LF's spot on body_bottom"):
+        body_stiffness._build({**gs, g: dataclasses.replace(grid, t=np.where(near, 0.0, grid.t))})

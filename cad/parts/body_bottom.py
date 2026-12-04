@@ -29,13 +29,14 @@ Body frame (cad.body). One flat PETG sheet on `cad.body.plate_outline`, z -11.85
   (`fuse_opening`: its footprint and the panel's tie tabs, FIT_SLIP each side), BODY_BOTTOM_RIM and more ahead of the
   XT60's finger opening (`xt60_opening`); both are cut through explicitly. The panel's four bolts come up through the
   plate into nut pockets opening on its top face; the plate is full thickness over the panel.
-- Lightening windows inside a BODY_BOTTOM_RIM rim keep clear of the hips (`cad.body.hip_keep`), the walls'
-  feet and foot bosses (W3's door left open for the XT60's reach), the arm pad's footprint, the rail's slots,
-  the BNO085 and webs along y = 0 and across the middle; the bay is windowed round the rail's slots. The plate
-  is full thickness only at the hips, under the walls' feet and foot bosses (the bolts' counterbores), the arm
-  pad, round the rail's slots and under the BNO085, along its rim and webs; elsewhere its underside steps up to
-  leave BODY_BOTTOM_THIN. Nothing but the bosses stands below the underside, and nothing stands on the top
-  face.
+- The skin (spec 2026-12-02 section 4, Task 9): full thickness only in each hip's core (`cad.body.hip_core`: the
+  yaw stack's features, BODY_HIP_CORE_MARGIN round each), under the arm pad's footprint, in a pad round each wall
+  bolt's and rail slot's counterbore, under the BNO085, over the fuse panel's lap, and along its BODY_BOTTOM_RIM rim
+  and webs (y = 0, across the middle, the rail's bolt lines); elsewhere (`_thin`) its underside steps up to leave
+  BODY_BOTTOM_THIN. Isogrid lightening windows (`_windows`) go only in the zones BODY_BOTTOM_WINDOW_ZONES names (the
+  stiffness check's window search keeps them; none yet), BODY_BOTTOM_RIM clear of the full-thickness zones, the
+  webs, the hips' keep zones (`cad.body.hip_keep`), the walls and the openings. Nothing but the bosses stands below
+  the underside, and nothing stands on the top face.
 Print pose: on its flat top face, without supports: the bosses, the counterbores, the strap channels
 and the thinned areas open upward; the nut slots, the lead groove and the counterbore steps are short
 bridges.
@@ -186,22 +187,19 @@ def _slot(x0: float, x1: float, y: float, d: float, z0: float, z1: float) -> Par
 
 
 def _solid_zones() -> list[Face]:
-    """Where the plate keeps its full thickness inside its rim (plan): the hips; the walls' feet and their foot
-    bosses, BODY_BOTTOM_RIM round each (so the foot bolts' counterbores sit in full plate), W3's door left open for the
-    XT60's reach from below; the arm pad's footprint (the arm's loads reach it through the pad's walls); (Task 12)
-    round the battery rail's slots and under the BNO085; and over the fuse panel (its lap and its bolts' nuts)."""
+    """Where the plate keeps its full thickness inside its rim (plan; spec 2026-12-02 section 4): each hip's core
+    (cad.body.hip_core); the arm pad's footprint (brief section 6, cad.body.arm_pad_problems: the arm's loads reach
+    it through the pad's walls); a pad round each wall bolt and along each of the battery rail's slots, its
+    counterbore (M3_HEAD_D + FIT_SLIP) and BODY_BOTTOM_RIM round it; under the BNO085 and BODY_BOTTOM_RIM round it (its
+    nut pockets); and over the fuse panel's lap (cad.parts.fuse_panel.outline: the floor round its opening, its bolts'
+    nut pockets)."""
     from cad.parts import fuse_panel                                   # it imports this module
     rim = P.BODY_BOTTOM_RIM
-    keep = [body.hip_keep(P.BODY_HIP_MARGIN, leads=True).moved(body.hip_location(n)) for n in body.LEG_NAMES]
-    d0, d1 = body_walls.door()
-    for w in body_walls.walls():
-        spans = [(w.y0 - rim, d0), (d1, w.y1 + rim)] if w.name == "W3" else [(w.y0 - rim, w.y1 + rim)]
-        keep += [body._rect(w.x0 - rim, w.x1 + rim, y0, y1) for y0, y1 in spans]
-    keep += [body._rect(b.x0 - rim, b.x1 + rim, b.y0 - rim, b.y1 + rim)
-             for b in body_walls.bosses() if b.point.kind == "foot"]
-    a = P.ARM_PAD_HALF + rim
+    keep = [f.moved(body.hip_location(n)) for n in body.LEG_NAMES for f in body.hip_core()]
+    a = P.ARM_PAD_HALF
     keep.append(body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a))
     c = (P.M3_HEAD_D + P.FIT_SLIP) / 2 + rim
+    keep += [body._rect(x - c, x + c, y - c, y + c) for x, y in wall_bolt_holes()]
     keep += [body._rect(sx0 - c, sx1 + c, y - c, y + c) for sx0, sx1, y in rail_slots()]
     keep.append(fuse_panel.outline())
     ix, iy, _ = P.VENDOR["bno085"].size
@@ -220,15 +218,25 @@ def _webs() -> list[Face]:
 
 
 def _windows() -> list[Face]:
-    """Lightening windows (plan) inside the rim, clear of the full-thickness zones and the webs. The battery
-    bay is windowed too (Task 12): the pack rides on its rail, which bears on the floor round its slots."""
-    return body.windows(body.plate_outline(), P.BODY_BOTTOM_RIM, _solid_zones() + _webs())
+    """Isogrid lightening windows (plan, cad.body.isogrid_windows) in the zones BODY_BOTTOM_WINDOW_ZONES names
+    (cad.body.window_zones): BODY_BOTTOM_RIM in from the zones' and the plate's edges and off the full-thickness zones,
+    the webs, each hip's keep zone (the coxa lead's loop stays covered), the walls' footprints and the two openings."""
+    if not P.BODY_BOTTOM_WINDOW_ZONES:
+        return []
+    zones = body.window_zones("body_bottom")
+    keep = _solid_zones() + _webs() + [xt60_opening(), fuse_opening()]
+    keep += [body.hip_keep(P.BODY_HIP_MARGIN, leads=True).moved(body.hip_location(n)) for n in body.LEG_NAMES]
+    keep += [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()]
+    regions = [r for name in P.BODY_BOTTOM_WINDOW_ZONES
+               for r in body.window_region(zones[name], body.plate_outline(), P.BODY_BOTTOM_RIM, keep)]
+    return [w for r in regions
+            for w in body.isogrid_windows(r, P.BODY_ISOGRID_PITCH, P.BODY_ISOGRID_RIB, P.BODY_WINDOW_FILLET_R)]
 
 
 def _thin() -> list[Face]:
-    """Where the plate's underside steps up to leave BODY_BOTTOM_THIN (plan): inside the rim, off the
-    hips, the walls' feet and the webs (the windows are cut anyway)."""
-    return body.windows(body.plate_outline(), P.BODY_BOTTOM_RIM, _solid_zones() + _webs())
+    """Where the plate's underside steps up to leave BODY_BOTTOM_THIN (plan): inside the rim, off the full-thickness
+    zones and the webs, and off the XT60's finger opening (cut through). The windows are cut through it anyway."""
+    return body.windows(body.plate_outline(), P.BODY_BOTTOM_RIM, _solid_zones() + _webs() + [xt60_opening()])
 
 
 @functools.cache
@@ -237,7 +245,8 @@ def build() -> BuiltPart:
     z0, z1 = body.bottom_z()
     s = pitch_stack(P.STS3215_GEOM)
     solid = body.prism(body.plate_outline(), z0, z1)
-    solid -= body.prism(_windows(), z0 - _OVER, z1 + _OVER)
+    if (windows := _windows()):
+        solid -= body.prism(windows, z0 - _OVER, z1 + _OVER)
     solid -= body.prism(_thin(), z0 - _OVER, z1 - P.BODY_BOTTOM_THIN)
     boss = _zcyl(P.PITCH_SPACER_D / 2, P.COXA_SERVO_Z + s.boss_end, z0 + _EPS)   # the yaw stack's spacer boss
     cuts = _hip_cuts()

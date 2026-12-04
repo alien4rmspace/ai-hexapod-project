@@ -425,13 +425,29 @@ BODY_FRONT_X, BODY_REAR_X = 118.0, -131.0  # the plates' x extent (bed fit: 249 
                                            # the battery bay's floor; the legs' sweeps trim the corners
 BODY_HALF_W = 124.5        # the plates' y extent (bed fit: 249 mm): it trims the middle hips' noses
 BODY_BOTTOM_RIM = 6.0      # bottom plate webs and rim round its lightening windows (2 MIN_WALL)
-BODY_BOTTOM_THIN = 4.0     # bottom plate thickness (MIN_WALL + 1) away from the hips, the walls' feet, its rim and
-                           # webs: its underside steps up there, the top face stays flat
+BODY_BOTTOM_THIN = 4.0     # bottom plate thickness (MIN_WALL + 1) away from the hip cores, the wall bolts' and the
+                           # rail's pads, the IMU, the fuse panel's lap, its rim and webs: its underside steps up
+                           # there, the top face stays flat
 BODY_TOP_WEB = 8.0         # top plate webs and rim round its lightening windows
 BODY_HIP_MARGIN = MIN_WALL  # both plates stay whole this far round each hip's keep zone (cad.body.hip_keep: the
                             # nose ahead of the hip axis, the coxa servo's footprint and case-screw pads, and on
                             # the bottom plate the coxa lead and the body lead's groove), so their lightening
                             # windows keep clear of the yaw joint
+BODY_HIP_CORE_MARGIN = MIN_WALL  # the bottom plate stays full thickness this far round each yaw-stack feature at a hip
+                            # (cad.body.hip_core: the axle's boss and nut slot with its channel, the coxa lead's tie
+                            # and strap channel, the plug window, the lead groove, the case screws' counterbores);
+                            # elsewhere it is thinned to BODY_BOTTOM_THIN (spec 2026-12-02 section 4)
+# Isogrid lightening windows (spec 2026-12-02 section 4, cad.body.isogrid_windows), placed zone by zone by the body
+# stiffness check (window_search; the build never runs it)
+BODY_ISOGRID_PITCH = 50.0  # the triangles' side between rib centre lines. A whole window (rib and fillet off its sides)
+                           # is about 660 mm^2, so a clipped piece in a narrow zone still clears the 400 mm^2 a window
+                           # needs (cad.body._MIN_WINDOW); under about 42 not even a whole window would
+BODY_ISOGRID_RIB = 6.0     # the ribs between windows, across: 2 MIN_WALL, the plates' own rim rule (BODY_BOTTOM_RIM),
+                           # and over MESH sqrt 2 (5.7), so the body's shell model (cad.body_stiffness, MESH 4) reads
+                           # every rib as an unbroken chain of cells at any angle
+BODY_WINDOW_FILLET_R = 3.0  # every window's corners rounded to at least this, after clipping too (Ruling 5)
+BODY_TOP_WINDOW_ZONES = ()     # the top plate's windowed zones (cad.body.window_zones names), window_search's result
+BODY_BOTTOM_WINDOW_ZONES = ()  # the bottom plate's
 # Arm pad (brief section 6): ARM_MOUNT_HOLES x M3_CLEAR on the ARM_MOUNT_PITCH square, on the top plate
 ARM_PAD_X = 90.0           # pad centre x (y = 0), level with the front hips
 ARM_PAD_T = 8.0            # top plate thickness under the pad: an M3 nut pocket from its underside under each hole
