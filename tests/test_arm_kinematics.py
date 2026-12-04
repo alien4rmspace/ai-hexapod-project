@@ -33,6 +33,13 @@ def _reference_model() -> mujoco.MjModel:
                      lambda s: f'<site{s[1]} name="{arm.TOOL_SITE}" pos="{" ".join(map(repr, site_pos))}" '
                                f'quat="{" ".join(map(repr, site_quat))}"/>', xml)
     assert n == 1
+    for link in so101.links():
+        if link.name in P.FINRAY_INERTIALS:      # the Fin-Ray gripper's two bodies' inertials (spec F5)
+            i = link.inertial
+            xml, n = re.subn(rf'(<body name="{link.name}"[^>]*>.*?)<inertial[^>]*/>',
+                             lambda s: s[1] + f'<inertial pos="{" ".join(map(repr, i.com))}" mass="{i.mass!r}" '
+                                       f'fullinertia="{" ".join(map(repr, i.inertia))}"/>', xml, count=1, flags=re.S)
+            assert n == 1
     m = mujoco.MjModel.from_xml_string(xml)
     assert m.ngeom == 0 and tuple(m.joint(i).name for i in range(m.njnt)) == arm.ARM_JOINTS
     mount, quat = arm.mount_transform(), np.zeros(4)

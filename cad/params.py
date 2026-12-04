@@ -80,11 +80,14 @@ BED_MARGIN = 3.0              # keep-out from the bed edge
 PETG_DENSITY = 1.27           # g/cm^3
 TPU_DENSITY = 1.21            # g/cm^3
 PRINT_LINE_W = 0.42           # extrusion line width
-PRINT_SETTINGS = {"link": (5, 0.40), "frame": (3, 0.20), "foot": (3, 0.15)}  # (walls, infill)
+PRINT_SETTINGS = {"link": (5, 0.40), "frame": (3, 0.20), "foot": (3, 0.15),
+                  "finray": (6, 0.25)}  # (walls, infill); finray: the Fin-Ray gripper's designer's profile (spec F5)
 
 # --- Servo masses, g ---
 STS3215_MASS_G = 55.0      # datasheet
 STS3250_MASS_G = 74.5      # retailer listing
+M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; the Fin-Ray gripper's bolts (spec F5)
+FINRAY_BOLTS = 8           # the Fin-Ray gripper's M3x20 screws: two per blade plate, four plates
 
 # --- Arm mount (brief section 6) ---
 ARM_MOUNT_PITCH = 40.0     # square bolt pattern side
@@ -595,6 +598,26 @@ FINRAY_PLATE_POSES = {     # measured (cad.finray_fit.plate_poses, from the Fin-
                          ((-21.05, 7.98, 75.34), (0.0, 0.0, 0.0, 1.0))),
     "finray_moving_jaw": (((-4.15, -55.99, -8.5), (0.70710678, 0.70710678, 0.0, 0.0)),
                           ((-4.15, -55.99, 8.5), (0.70710678, 0.70710678, 0.0, 0.0))),
+}
+FINRAY_PART_MASSES_G = {   # measured (cad.finray_fit.part_masses_g, from the Fin-Ray gripper's 3MF; spec F5 of the 2026-12-02
+                           # Fin-Ray design): g, to 0.1, each printed part at the designer's profile (PRINT_SETTINGS["finray"],
+                           # PRINT_LINE_W), the jaws PETG and the plate TPU. The README's BOM reads these;
+                           # test_part_masses re-measures them to 0.05 g
+    "finray_fixed_jaw": 55.5,
+    "finray_moving_jaw": 14.7,
+    "finray_blade": 7.9}
+FINRAY_INERTIALS = {       # measured (cad.finray_fit.link_inertials; spec F5): the two gripper links' inertials from their
+                           # parts, {link: (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz))}, in the
+                           # link's body frame. SI, the units cad.so101 uses, unlike the rest of this file. `gripper`: the
+                           # STS3215 (STS3215_MASS_G spread through its STEP), the Fixed Jaw, 2 plates and 4 screws
+                           # (M3X20_MASS_G each, point masses at the plates' holes); `moving_jaw_so101_v1`: the Moving Jaw,
+                           # 2 plates and 4 screws. test_link_inertials_are_params re-measures them
+    "gripper": (0.132719681,
+            (-0.00623135281, 0.000323195384, -0.0278401612),
+            (5.85876979e-05, 8.4681224e-05, 6.00299164e-05, -3.87045665e-07, -1.53476126e-05, 2.03895364e-07)),
+    "moving_jaw_so101_v1": (0.0369306246,
+            (-0.00216081692, -0.029310238, 0.0191882239),
+            (1.8845854e-05, 7.3285645e-06, 1.48373219e-05, -1.42207245e-06, -1.66717006e-08, -2.44681691e-07)),
 }
 FINRAY_GRIP_DEPTH = 5.6    # measured (cad.finray_fit.tip_clearance_mm; spec F4 of the Fin-Ray design): mm, the tool
                            # point back from the fixed finger's tip along the approach axis, to 0.1, so that the lower

@@ -13,6 +13,7 @@ from cad import finray, so101
 from cad import params as P
 
 REPO = Path(__file__).resolve().parents[2]
+needs_steps = pytest.mark.skipif(not so101.steps_present(), reason="the SO-101 STEPs or the Fin-Ray STLs aren't here")
 needs_finray = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF: {finray.FETCH}")
 STOCK_FIXED = so101.ASSETS_DIR / "wrist_roll_follower_so101_v1.stl"
 STOCK_MOVING = so101.ASSETS_DIR / "moving_jaw_so101_v1.stl"
@@ -333,3 +334,32 @@ def test_collision_fit_is_params():
             for a, b in ((h[1], f[1]), (h[2], f[2])):
                 assert tuple(a) == approx(tuple(b), abs=0.1), msg
             assert tuple(h[3]) == approx(tuple(f[3]), abs=1e-6), msg
+
+
+# --- masses (spec F5) ---
+
+@needs_steps
+def test_part_masses():
+    """The Fin-Ray parts at the designer's profile: the spec's figures, and P.FINRAY_PART_MASSES_G (what the README's
+    BOM reads) to 0.05 g."""
+    from cad import finray_fit
+    got = finray_fit.part_masses_g()
+    assert got["finray_fixed_jaw"] == approx(55.5, abs=0.5)
+    assert got["finray_moving_jaw"] == approx(14.7, abs=0.3)
+    assert got["finray_blade"] == approx(7.9, abs=0.2)
+    for name, g in got.items():
+        assert g == approx(P.FINRAY_PART_MASSES_G[name], abs=0.05), (
+            f"{name}: part_masses_g() is {g:.3f} g; P.FINRAY_PART_MASSES_G has {P.FINRAY_PART_MASSES_G[name]}: re-measure it")
+
+
+@needs_steps
+def test_link_inertials_are_params():
+    from cad import finray_fit
+    got = finray_fit.link_inertials()
+    assert set(got) == set(P.FINRAY_INERTIALS)
+    for link, (mass, com, inertia) in P.FINRAY_INERTIALS.items():
+        i = got[link]
+        msg = f"{link}: link_inertials() is {i}; P.FINRAY_INERTIALS has {(mass, com, inertia)}: re-measure it"
+        assert i.mass == approx(mass, abs=1e-6), msg
+        assert i.com == approx(com, abs=1e-6), msg
+        assert i.inertia == approx(inertia, abs=1e-9), msg

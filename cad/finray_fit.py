@@ -693,3 +693,63 @@ def tip_clearance_mm() -> float:
         for link, pts in fingers.items():
             low = min(low, float((pts @ frames[link][2, :3]).min() + frames[link][2, 3]))
     return low * 1000 + P.WALK_HEIGHT
+
+
+# --- masses (spec F5) ---
+
+_MATERIAL = {"finray_fixed_jaw": "PETG", "finray_moving_jaw": "PETG", PLATE: "TPU"}
+_LINK_PARTS = {FIXED: ("finray_fixed_jaw", PLATE, PLATE), MOVING: ("finray_moving_jaw", PLATE, PLATE)}
+
+
+def _density_kg_m3(mesh: str, solid) -> float:
+    """cad.part.effective_density's rule at P.PRINT_SETTINGS["finray"]: the shell's walls solid, the rest at infill."""
+    from cad import params as P
+    walls, infill = P.PRINT_SETTINGS["finray"]
+    rho = {"PETG": P.PETG_DENSITY, "TPU": P.TPU_DENSITY}[_MATERIAL[mesh]] * 1000.0
+    f = min(1.0, solid.area * walls * P.PRINT_LINE_W / solid.volume)
+    return rho * (f + (1.0 - f) * infill)
+
+
+def part_masses_g() -> dict[str, float]:
+    """Each Fin-Ray mesh's printed mass, g: its material (the jaws PETG, the plate TPU) at the designer's profile."""
+    from cad import arm, so101
+    return {m: _density_kg_m3(m, s := arm.mesh_solid(m)) * s.volume * 1e-6 for m in so101.FINRAY_MESHES}
+
+
+def _screw_points(jaw: str, poses) -> list[np.ndarray]:
+    """The jaw's four bolts (mm, the jaw's stock mesh frame): each plate's two holes, at the plate's mid-thickness."""
+    holes = plate_holes()
+    mid = sum(holes[0].span) / 2
+    r = plate_rotation(jaw)
+    return [r @ (h.centre + (mid - h.centre @ h.axis) * h.axis) + np.array(p)
+            for p, _ in poses for h in holes]
+
+
+def link_inertials() -> dict:
+    """The gripper's two links' inertials from their parts (combine; link frame, SI): `gripper` the STS3215 (its mass
+    spread through its STEP's solid), the Fixed Jaw and its plates (printed, at the designer's profile) and four bolts
+    (P.M3X20_MASS_G, point masses at the plates' holes); `moving_jaw_so101_v1` the Moving Jaw, its plates and four
+    bolts."""
+    from cad import arm, so101
+    from cad import params as P
+    from cad.mass_report import combine, solid_inertial
+    from hexapod.cad_props import Inertial
+    solids, out = arm.link_solids(), {}
+    if solids is None:
+        raise RuntimeError(f"the SO-101 STEPs or the Fin-Ray STLs aren't here: {arm.FETCH}")
+    links = {l.name: l for l in so101.links()}
+    for link in (FIXED, MOVING):
+        items = []
+        for label, solid in solids[link]:
+            mesh = arm.label_mesh(link, label)
+            if mesh in _MATERIAL:
+                items.append(solid_inertial(solid, _density_kg_m3(mesh, solid)))
+            elif mesh == "sts3215_03a_v1":
+                items.append(solid_inertial(solid, P.STS3215_MASS_G * 1e-3 / (solid.volume * 1e-9)))
+        jaw = _LINK_PARTS[link][0]
+        at = next(m for m in links[link].meshes if m.name == jaw)        # the jaw's pose in the link (m, quat)
+        for p in _screw_points(jaw, P.FINRAY_PLATE_POSES[jaw]):
+            q = so101._qrot(at.quat, tuple(p / 1000))
+            items.append(Inertial(P.M3X20_MASS_G * 1e-3, tuple(float(a + b) for a, b in zip(at.pos, q)), (0.0,) * 6))
+        out[link] = combine(items)
+    return out

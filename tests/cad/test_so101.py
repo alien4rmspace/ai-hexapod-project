@@ -28,7 +28,9 @@ def test_joints_match_the_official_model():
 
 def test_arm_mass_above_the_base():
     assert sum(l.inertial.mass for l in so101.official_links() if l.name != "base") == pytest.approx(0.485006, abs=1e-6)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.485006 + 0.0195, abs=1e-6)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(
+        0.485006 + 0.0195 + sum(P.FINRAY_INERTIALS[n][0] for n in P.FINRAY_INERTIALS) - 0.087 - 0.012, abs=1e-6)
+    # + the STS3250's extra 19.5 g, and the Fin-Ray gripper's two links for the official 87 g and 12 g
 
 
 def test_shoulder_carries_the_sts3250():
@@ -42,9 +44,10 @@ def test_shoulder_carries_the_sts3250():
     assert got.mass == pytest.approx(want.mass, abs=1e-12)
     assert got.com == pytest.approx(want.com, abs=1e-12) and got.inertia == pytest.approx(want.inertia, abs=1e-12)
     # every other link is the XML's but for the gripper links' meshes (test_gripper_meshes_are_finray) and the
-    # gripper's range (P.FINRAY_GRIPPER_RANGE_DEG)
-    assert all(replace(fit[n], meshes=off[n].meshes, range_rad=off[n].range_rad) == off[n]
+    # gripper's range (P.FINRAY_GRIPPER_RANGE_DEG) and inertials (P.FINRAY_INERTIALS)
+    assert all(replace(fit[n], meshes=off[n].meshes, range_rad=off[n].range_rad, inertial=off[n].inertial) == off[n]
                for n in off if n != "shoulder")
+    assert all(fit[n].inertial == off[n].inertial for n in off if n != "shoulder" and n not in P.FINRAY_INERTIALS)
     assert fit["moving_jaw_so101_v1"].range_rad == pytest.approx(tuple(math.radians(d) for d in P.FINRAY_GRIPPER_RANGE_DEG))
 
 
@@ -209,6 +212,14 @@ def test_plate_mesh_poses_compose():
         jaws = [m for m in next(l for l in so101.links() if l.name == link).meshes if m.name == jaw]
         assert [(m.pos, m.quat, m.collision) for m in jaws] == [(m.pos, m.quat, m.collision)
                                                               for m in off[link].meshes if m.name == stock]
+
+
+def test_gripper_links_carry_the_finray_mass():
+    by = {l.name: l for l in so101.links()}
+    assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0555 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
+    assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0147 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
+    for name in ("gripper", "moving_jaw_so101_v1"):
+        assert by[name].inertial == Inertial(*P.FINRAY_INERTIALS[name])
 
 
 def test_so101_is_stdlib_only():

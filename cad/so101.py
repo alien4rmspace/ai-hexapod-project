@@ -190,6 +190,7 @@ def links() -> tuple[Link, ...]:
       STS3250 design) added to the shoulder link as a point mass at the servo's box centre;
     - the Fin-Ray gripper (spec F2 of the 2026-12-02 Fin-Ray design): on `gripper` and `moving_jaw_so101_v1`, the
       Fin-Ray jaws' meshes where the stock jaws' were, each with its two blade plates (_finray_meshes).
+    - the two gripper links' inertials from their Fin-Ray parts (P.FINRAY_INERTIALS; spec F5), not the XML's;
     - the gripper joint's range, the Fin-Ray jaws' measured one (P.FINRAY_GRIPPER_RANGE_DEG; spec F3).
     Everything else is the XML's."""
     extra = (P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G) / 1000
@@ -200,6 +201,8 @@ def links() -> tuple[Link, ...]:
             l = replace(l, inertial=_plus_point_mass(l.inertial, extra, at))
         if any(m.name in _FINRAY_FOR_STOCK for m in l.meshes):
             l = replace(l, meshes=_finray_meshes(l.meshes))
+        if l.name in P.FINRAY_INERTIALS:
+            l = replace(l, inertial=Inertial(*P.FINRAY_INERTIALS[l.name]))
         if l.name == _GRIPPER_LINK:
             l = replace(l, range_rad=tuple(math.radians(d) for d in P.FINRAY_GRIPPER_RANGE_DEG))
         out.append(l)
