@@ -1,5 +1,11 @@
 # Hexapod CAD Design Brief
 
+> **Update 2026-12-04: no lidar.** The user dropped the LDROBOT D500 ("we're not using lidar anymore, we're just
+> using the camera on the arm now"): the camera on the SO-101's wrist is to be the robot's only sensor. The lidar,
+> its mast and the body's scan-plane check are off the CAD; what this page says about them stands as history. The
+> kill switch keeps its place at the deck's rear edge, in a printed cradle (`cad/parts/kill_cradle.py`) that is the
+> mast's old foot.
+
 Design a 3D-printable hexapod chassis and legs in **build123d** for a trash-picking robot. **Scope: body and six legs only.** Do not design the arm, gripper, or arm camera mount; just reserve a mounting point for the arm (section 6). Work incrementally: build one part, render it, measure it, then move on. Import manufacturer STEP files for every bought part instead of modeling them from guesses.
 
 ## 1. Deliverables
