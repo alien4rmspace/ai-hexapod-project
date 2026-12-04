@@ -2,6 +2,7 @@
 (spec G1, G2, G6)."""
 import math
 
+import numpy as np
 import pytest
 from build123d import Vector
 from pytest import approx
@@ -122,6 +123,199 @@ def test_pitch_radius_is_the_search_result():
     if P.TWIN_PITCH_R > twin_jaw.hinge_a()[0]:          # grown past the search's start: the step before fails
         servo, bore = pin_clearance_mm(P.TWIN_PITCH_R - P.TWIN_R_STEP)
         assert servo < P.SERVO_CLEAR or bore < P.MIN_WALL, (servo, bore)
+
+
+# --- the jaws' frames and the gear sectors (spec G1, G2, R5, R6) ---
+
+def _travel_degrees() -> list[float]:
+    """Every whole degree in P.TWIN_TRAVEL_DEG, and both its ends."""
+    lo, hi = P.TWIN_TRAVEL_DEG
+    return sorted({lo, hi, *map(float, range(math.ceil(lo), math.floor(hi) + 1))})
+
+
+def _turn_z(deg: float) -> np.ndarray:
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+
+
+def test_jaw_names():
+    assert twin_jaw.JAWS == ("gripper_jaw_a", "gripper_jaw_b")
+    assert twin_jaw.JAW_LINK == {"gripper_jaw_a": "moving_jaw_so101_v1", "gripper_jaw_b": so101.JAW_B}
+    assert twin_jaw.JAW_SIGN == {"gripper_jaw_a": 1, "gripper_jaw_b": -1}
+
+
+def test_jaw_frames_mirror():
+    """Jaw B's link frame is jaw A's mirrored in the plane x = mirror_x() (M), its x axis turned back (D) so the frame
+    stays right-handed, at every gripper angle (spec G1, R6)."""
+    # mirror_x: the moving jaw's x, 20.2, less TWIN_PITCH_R 20.7: -0.5
+    assert twin_jaw.mirror_x() == approx(-0.5, abs=1e-9)
+    mirror = np.eye(4)
+    mirror[0, 0], mirror[0, 3] = -1.0, 2 * twin_jaw.mirror_x()
+    flip = np.diag([-1.0, 1.0, 1.0, 1.0])
+    mj = next(l for l in so101.official_links() if l.name == twin_jaw.MOVING)
+    w, x, y, z = np.asarray(mj.quat) / np.linalg.norm(mj.quat)
+    official = np.eye(4)
+    official[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+    official[:3, 3] = np.asarray(mj.pos) * 1000
+    assert twin_jaw.jaw_frames(0.0)[twin_jaw.MOVING] == approx(official, abs=1e-12)
+    for deg in (-20.0, 0.0, 35.5, 100.0):
+        frames = twin_jaw.jaw_frames(deg)
+        assert set(frames) == {twin_jaw.MOVING, so101.JAW_B}
+        assert frames[twin_jaw.MOVING] == approx(official @ _turn_z(deg), abs=1e-12)    # the joint's axis is z
+        assert frames[so101.JAW_B] == approx(mirror @ frames[twin_jaw.MOVING] @ flip, abs=1e-6), deg
+
+
+def test_mesh_frames_carry_the_stock_jaws_mesh_pose():
+    """Each jaw part sits in its link as the stock moving jaw's mesh does: (0, 0, 18.9) mm, unturned."""
+    for deg in (-20.0, 35.5):
+        links, meshes = twin_jaw.jaw_frames(deg), twin_jaw.mesh_frames(deg)
+        assert set(meshes) == set(twin_jaw.JAWS)
+        for jaw in twin_jaw.JAWS:
+            want = links[twin_jaw.JAW_LINK[jaw]] @ np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 18.9],
+                                                            [0, 0, 0, 1.0]])
+            assert meshes[jaw] == approx(want, abs=1e-9), jaw
+
+
+def test_band():
+    # TWIN_GEAR_Y -18.1 less TWIN_FACE 6: y -24.1 to -18.1. The jaws' mesh z runs along gripper -y from the mesh
+    # origin's y, 18.8 - 18.9 = -0.1: z = -0.1 - y, so 18.0 to 24.0.
+    assert twin_jaw.band_y() == approx((-24.1, -18.1), abs=1e-9)
+    assert twin_jaw.band_mesh_z() == approx((18.0, 24.0), abs=1e-6)
+
+
+def test_gear_radii():
+    assert (P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_PITCH_R, P.TWIN_PRESSURE_DEG, P.TWIN_GEAR_THIN) == (2.0, 21, 20.7, 20.0,
+                                                                                                    0.15)
+    g = twin_jaw.gear_radii()
+    assert set(g) == {"r", "rb", "rf", "ra", "x", "s"}
+    # m 2, N 21, R 20.7, a 20 deg:
+    # r = 2 * 21 / 2 = 21.0; rb = 21 cos 20 = 21 * 0.9396926 = 19.733545
+    # x: cos a' = 2 * 21 * cos 20 / (2 * 20.7) = 39.467090 / 41.4 = 0.9533114, a' = 17.5771 deg, inv a' = 0.0100006,
+    #    inv 20 = 0.0149044: x = 21 * (0.0100006 - 0.0149044) / (2 tan 20) = 21 * -0.0049038 / 0.7279405 = -0.141467
+    # rf = 21 - 2 * (1.25 + 0.141467) = 21 - 2.782934 = 18.217066
+    # ra = min(21 + 2 * (1 - 0.141467), 41.4 - 18.217066 - 0.25 * 2) = min(22.717066, 22.682934) = 22.682934
+    # s = 2 * (pi / 2 - 2 * 0.141467 * tan 20) - 0.15 = 2 * (1.5707963 - 0.1029797) - 0.15 = 2.9356332 - 0.15
+    #   = 2.785633
+    assert g["r"] == 21.0
+    assert g["rb"] == approx(19.733545, abs=1e-6)
+    assert g["x"] == approx(-0.141467, abs=1e-6)
+    assert g["rf"] == approx(18.217066, abs=1e-6)
+    assert g["ra"] == approx(22.682934, abs=1e-6)
+    assert g["s"] == approx(2.785633, abs=1e-6)
+    assert g["ra"] <= 2 * P.TWIN_PITCH_R - g["rf"] - 0.25 * P.TWIN_MODULE + 1e-9
+    assert 2 * twin_jaw.tooth_half_angle(g["r"]) * g["r"] == approx(g["s"])      # the drawn tooth is G6's (S18)
+    assert twin_jaw.tooth_half_angle(g["rf"]) == twin_jaw.tooth_half_angle(g["rb"])     # radial below the base circle
+    assert twin_jaw.tooth_half_angle(g["ra"]) > 0                                       # not pointed
+
+
+def test_sector_covers_the_travel():
+    """At both ends of the travel, widened by the extra teeth, the mesh point lies on each jaw's sector: at its ends.
+    To 1e-5 deg, not 1e-6 (as S2 for the frames): the official quaternion's +-1.85362e-08 terms turn the mesh frame in
+    its own x-y plane by 4 * 0.707107 * 1.85362e-08 = 5.24e-08 rad = 3.0e-06 deg."""
+    tol = 1e-5
+    extra = P.TWIN_SECTOR_EXTRA_TEETH * 360 / P.TWIN_TEETH
+    point = np.array([twin_jaw.mirror_x(), 0.0, twin_jaw.hinge_a()[1], 1.0])
+    for jaw in twin_jaw.JAWS:
+        lo, hi = twin_jaw.sector_bearings_deg(jaw)
+        assert lo < hi
+        got = []
+        for theta in (P.TWIN_TRAVEL_DEG[0] - extra, P.TWIN_TRAVEL_DEG[1] + extra):
+            local = np.linalg.inv(twin_jaw.mesh_frames(theta)[jaw]) @ point
+            bearing = math.degrees(math.atan2(local[1], local[0]))
+            mid = (lo + hi) / 2
+            bearing = mid + (bearing - mid + 180) % 360 - 180         # the turn of it nearest the sector's middle
+            assert lo - tol <= bearing <= hi + tol, (jaw, theta, bearing, lo, hi)
+            got.append(bearing)
+        assert sorted(got) == approx([lo, hi], abs=tol), jaw
+
+
+def test_sector_profile_is_the_toothed_rim():
+    g = twin_jaw.gear_radii()
+    for jaw in twin_jaw.JAWS:
+        pts = twin_jaw.sector_profile(jaw)
+        assert pts.ndim == 2 and pts.shape[1] == 2
+        rho = np.hypot(pts[:, 0], pts[:, 1])
+        assert rho.min() == approx(g["rf"] - 2 * P.TWIN_MODULE, abs=1e-9)
+        assert rho.max() == approx(g["ra"], abs=1e-9)
+        bearings = np.degrees(np.arctan2(pts[:, 1], pts[:, 0]))
+        lo, hi = twin_jaw.sector_bearings_deg(jaw)
+        mid = (lo + hi) / 2
+        bearings = mid + (bearings - mid + 180) % 360 - 180
+        assert bearings.min() == approx(lo, abs=1e-9) and bearings.max() == approx(hi, abs=1e-9)
+        tips = np.isclose(rho, g["ra"], atol=1e-9)
+        teeth = np.count_nonzero(tips[1:] & ~tips[:-1]) + int(tips[0])
+        assert teeth == 11, jaw       # 21 teeth over 198.6 deg (130 of travel + 4 teeth), whole teeth only
+
+
+def test_teeth_mesh_without_interference():
+    bad = []
+    for d in _travel_degrees():
+        overlap, gap = twin_jaw.teeth_overlap_mm2(d), twin_jaw.teeth_gap_mm(d)
+        if not (overlap <= 1e-6 and 0 < gap <= 2 * P.TWIN_GEAR_THIN):
+            bad.append((d, overlap, gap))
+    assert not bad
+
+
+def test_sector_solid_spans_the_band():
+    for jaw in twin_jaw.JAWS:
+        solid = twin_jaw.sector_solid(jaw)
+        assert solid.is_valid
+        box = solid.bounding_box()
+        assert (box.min.Z, box.max.Z) == approx(twin_jaw.band_mesh_z(), abs=1e-6), jaw
+        placed = solid.moved(twin_jaw.location(twin_jaw.mesh_frames(0.0)[jaw])).bounding_box()
+        assert (placed.min.Y, placed.max.Y) == approx(twin_jaw.band_y(), abs=1e-5), jaw
+
+
+@needs_steps
+def test_peg_relief_is_measured():
+    got = twin_jaw.peg_relief()
+    want = (P.TWIN_RELIEF_R, P.TWIN_RELIEF_Y)
+    assert got == approx(want, abs=1e-9), f"P.TWIN_RELIEF_R, P.TWIN_RELIEF_Y are {want}; measured {got}"
+
+
+def test_peg_relief_sits_in_the_web():
+    """The relief stays in jaw A's web, under the teeth's root, and inside the band (S19)."""
+    g = twin_jaw.gear_radii()
+    assert g["rf"] - 2 * P.TWIN_MODULE < P.TWIN_RELIEF_R < g["rf"]
+    assert twin_jaw.band_y()[0] < P.TWIN_RELIEF_Y < P.TWIN_GEAR_Y
+
+
+def test_peg_relief_cuts_jaw_a_only():
+    """A point in the relief (in jaw A's web, under its servo-side face) is outside jaw A's sector; its mirror is
+    inside jaw B's (a plain extrusion, R5). Deeper in the web than the relief, jaw A is solid again."""
+    a, b = (twin_jaw.sector_solid(jaw) for jaw in twin_jaw.JAWS)
+    rho = (twin_jaw.gear_radii()["rf"] - 2 * P.TWIN_MODULE + P.TWIN_RELIEF_R) / 2      # mid-web, under the relief
+    z_face, z_far = twin_jaw.band_mesh_z()
+    z_relief = twin_jaw.mesh_z(P.TWIN_RELIEF_Y)
+    assert z_face < z_relief < z_far
+    for bearing in (60.0, 180.0, 240.0):                     # inside jaw A's sector (45.7 to 244.3)
+        x, y = rho * math.cos(math.radians(bearing)), rho * math.sin(math.radians(bearing))
+        assert not a.is_inside(Vector(x, y, (z_face + z_relief) / 2)), bearing
+        assert b.is_inside(Vector(-x, y, (z_face + z_relief) / 2)), bearing
+        assert a.is_inside(Vector(x, y, (z_relief + z_far) / 2)), bearing
+
+
+def test_sector_envelope_holds_every_angle():
+    """sector_envelope is the sector revolved a full turn about its hinge: it holds the sector at every angle."""
+    for jaw in twin_jaw.JAWS:
+        solid, envelope = twin_jaw.sector_solid(jaw), twin_jaw.sector_envelope(jaw)
+        assert envelope.is_valid
+        assert (solid - envelope).volume < 1e-3, jaw
+        box = envelope.bounding_box()
+        assert (box.min.Z, box.max.Z) == approx(twin_jaw.band_mesh_z(), abs=1e-6), jaw
+        assert box.max.X == approx(twin_jaw.gear_radii()["ra"], abs=1e-6), jaw
+
+
+@needs_steps
+def test_sectors_clear_the_servo():
+    """R14, S20: the sectors in the band stay SERVO_CLEAR from the gripper servo over the whole travel: each sector
+    revolved a full turn about its hinge (sector_envelope, every angle it can reach) against the placed servo."""
+    servo = twin_jaw.stock_solid(twin_jaw.SERVO)
+    gaps = {jaw: twin_jaw.sector_envelope(jaw).moved(twin_jaw.location(frame)).distance_to(servo)
+            for jaw, frame in twin_jaw.mesh_frames(0.0).items()}
+    assert all(gap >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL for gap in gaps.values()), gaps
 
 
 # --- the hold (spec G6, R7) ---

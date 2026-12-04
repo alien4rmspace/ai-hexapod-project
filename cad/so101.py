@@ -58,6 +58,7 @@ _FINRAY_PLATE = "finray_blade"
 _GRIPPER_LINK = "moving_jaw_so101_v1"   # the link that carries the gripper joint
 _FINRAY_FOR_STOCK = {"wrist_roll_follower_so101_v1": "finray_fixed_jaw", "moving_jaw_so101_v1": "finray_moving_jaw"}
 _TOOL_SITE = "gripperframe"  # the tool point's site, on the gripper body: site() moves it for the Fin-Ray gripper (F4)
+JAW_B = "jaw_b"         # the twin-jaw gripper's second moving jaw's link (spec G1 of the 2026-12-03 twin-jaw design)
 
 
 @dataclass(frozen=True)
@@ -209,6 +210,15 @@ def links() -> tuple[Link, ...]:
             l = replace(l, range_rad=tuple(math.radians(d) for d in P.FINRAY_GRIPPER_RANGE_DEG))
         out.append(l)
     return tuple(out)
+
+
+def jaw_b_pose() -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
+    """(pos m, quat) of the twin-jaw gripper's JAW_B link in the gripper's frame, at joint angle 0 (spec G1 of the
+    2026-12-03 twin-jaw design): jaw B turns on a pin 2 P.TWIN_PITCH_R along -x from the gripper joint's shaft, so its
+    frame is the official moving jaw's moved that far along x and turned as it is (its axis the link's z, as the
+    moving jaw's: ruling R6)."""
+    mj = next(l for l in official_links() if l.name == _GRIPPER_LINK)
+    return (mj.pos[0] - 2 * P.TWIN_PITCH_R / 1000, mj.pos[1], mj.pos[2]), mj.quat
 
 
 def joint_names() -> tuple[str, ...]:

@@ -17,6 +17,19 @@ The gears and the pin (spec G2):
   equal profile shift that makes the centre distance exactly 2R (`profile_shift`, R2). The stress is Lewis's for the
   tooth as cut, thinned (R3) and shifted (`tooth_stress_mpa`, ruling S17).
 
+The jaws and the gear sectors (spec G1, G2):
+- The frames (`jaw_frames`, `mesh_frames`): jaw A rides on the official moving-jaw link (MOVING), jaw B on
+  so101.JAW_B, whose frame is the moving jaw's moved 2R along -x (so101.jaw_b_pose) and which turns the other way
+  (JAW_SIGN, R6). The two mirror each other about x = `mirror_x()`. Each jaw part (JAWS) is built in its mesh frame,
+  the stock moving jaw's mesh pose in its link.
+- The sectors (`sector_profile`, `sector_solid`): involute teeth (`gear_radii`, `tooth_half_angle`) on the toothed
+  rim of each jaw, over the bearings that cover the travel and two teeth more at each end (`sector_bearings_deg`,
+  R4), in the gear band (`band_y`, `band_mesh_z`). Jaw B's teeth are jaw A's mirrored and turned half a pitch, so a
+  space faces each of jaw A's teeth (R5). `teeth_overlap_mm2` and `teeth_gap_mm` check the pair mesh. Jaw A's web
+  turns over six pegs on the servo's -y face, so it has a relief on that side (`peg_relief`, P.TWIN_RELIEF_R and
+  P.TWIN_RELIEF_Y, ruling S19). `sector_envelope`, a sector revolved a full turn, is what the servo is cleared
+  against (S20).
+
 The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; jaw B's share when both jaws bear,
 `jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
 the 150 g item, the lever the farthest blade point from the hinge, R7).
@@ -35,6 +48,8 @@ from __future__ import annotations
 
 import functools
 import math
+
+import numpy as np
 
 from cad import params as P
 from cad import so101
@@ -60,6 +75,13 @@ GRIPPER_JOINT = "gripper"                  # the official joint name of the grip
 SIM_PREFIX = "arm_"                        # the sim's names for the arm's bodies and actuators (hexapod.model_builder)
 SIM_ITEM_AT = (0.3, 0.0)                   # m: where the sim model's item rests (any spot: only its friction is read)
 FACE_TOL = 1e-6                            # mm: a face width this far over max_face_mm() still fits (float noise)
+MOVING_MESH = "moving_jaw_so101_v1"        # the stock moving jaw's mesh (and STEP) on MOVING: each jaw part's frame
+JAWS = ("gripper_jaw_a", "gripper_jaw_b")  # the jaw parts: A on the servo's shaft, B on the pin
+JAW_LINK = {"gripper_jaw_a": MOVING, "gripper_jaw_b": so101.JAW_B}  # the link each jaw part rides on
+JAW_SIGN = {"gripper_jaw_a": 1, "gripper_jaw_b": -1}  # each jaw's turn per gripper angle (jaw B's mimic multiplier, R6)
+ARC_STEP_DEG = 1.0                         # sector_profile samples its arcs at least this often
+FLANK_POINTS = 12                          # sector_profile's points on each involute flank, base (or root) to tip
+CLEAR_TOL = 1e-6                           # mm: a clearance this far under its least still passes (the STEP's noise)
 
 
 # --- the gears' sums (spec G2, G6) ---
@@ -93,6 +115,15 @@ def lewis_y(teeth: int) -> float:
     return LEWIS_Y[lo] + (teeth - lo) / (hi - lo) * (LEWIS_Y[hi] - LEWIS_Y[lo])
 
 
+def tooth_thickness_mm(module: float, teeth: int, radius: float) -> float:
+    """The tooth's thickness at its reference radius m N / 2, mm, as cut: m (pi / 2 + 2 x tan a) for the profile
+    shift x that sets two such gears 2 radius apart (profile_shift; a = P.TWIN_PRESSURE_DEG), less P.TWIN_GEAR_THIN
+    (R3: per tooth, half of it off each flank). The tooth tooth_stress_mpa checks, and the one sector_profile draws
+    (ruling S18)."""
+    alpha = math.radians(P.TWIN_PRESSURE_DEG)
+    return module * (math.pi / 2 + 2 * profile_shift(module, teeth, radius) * math.tan(alpha)) - P.TWIN_GEAR_THIN
+
+
 def tooth_stress_mpa(module: float, teeth: int, face: float, torque_nm: float, radius: float | None = None) -> float:
     """The bending stress, MPa, in a tooth of the gear pair carrying the torque (N m) at the pitch radius (mm, default
     P.TWIN_PITCH_R): Lewis's, F_t = torque / radius and F_t / (face module Y), face and module in mm, scaled by
@@ -102,13 +133,12 @@ def tooth_stress_mpa(module: float, teeth: int, face: float, torque_nm: float, r
     profile shift that makes the centre distance 2 radius (profile_shift, x) is negative wherever m N > 2 radius,
     which narrows the tooth. Lewis's stress goes as one over the square of the tooth's thickness, so it is scaled by
     the square of the full tooth's pitch-line thickness, s0 = pi m / 2, over this one's,
-    s = m (pi / 2 + 2 x tan a) - P.TWIN_GEAR_THIN (a = P.TWIN_PRESSURE_DEG). The pitch line's ratio is conservative:
+    s = m (pi / 2 + 2 x tan a) - P.TWIN_GEAR_THIN (tooth_thickness_mm). The pitch line's ratio is conservative:
     Lewis's section is at the root, which is thicker than the pitch line, so the same loss is a smaller fraction of
     it (the root loses less than the pitch line)."""
     r = P.TWIN_PITCH_R if radius is None else radius
-    alpha = math.radians(P.TWIN_PRESSURE_DEG)
     s0 = math.pi * module / 2
-    s = module * (math.pi / 2 + 2 * profile_shift(module, teeth, r) * math.tan(alpha)) - P.TWIN_GEAR_THIN
+    s = tooth_thickness_mm(module, teeth, r)
     if s <= 0:
         raise ValueError(f"module {module:g}, {teeth} teeth at r {r:g}: no tooth left ({s:.3f} mm at the pitch line)")
     return torque_nm / (r / 1000) / (face * module * lewis_y(teeth)) * (s0 / s) ** 2
@@ -271,6 +301,260 @@ def pitch_radius() -> float:
         k += 1
     raise ValueError(f"no pitch radius up to TWIN_PITCH_R_MAX {P.TWIN_PITCH_R_MAX:g} mm clears the servo by "
                      f"{P.SERVO_CLEAR:g} and the bore by {P.MIN_WALL:g}: " + "; ".join(tried))
+
+
+# --- the jaws' frames (spec G1, R6) ---
+
+def mirror_x() -> float:
+    """The plane the jaws mirror each other about, x = mirror_x(), mm in the gripper frame: halfway between the
+    hinges, the moving jaw link's x less P.TWIN_PITCH_R (-0.5)."""
+    return hinge_a()[0] - P.TWIN_PITCH_R
+
+
+def _jaw(jaw: str) -> str:
+    if jaw not in JAWS:
+        raise ValueError(f"no jaw {jaw!r}: the jaws are {JAWS}")
+    return jaw
+
+
+def jaw_frames(deg: float) -> dict[str, np.ndarray]:
+    """Link name -> its frame in the gripper frame (4x4, mm) at gripper angle deg: the moving jaw's (MOVING, at the
+    official link's pose) turned deg about its joint's axis, and jaw B's (so101.JAW_B, at so101.jaw_b_pose()) turned
+    -deg about the same axis of its own (JAW_SIGN, R6). The two mirror each other about x = mirror_x()."""
+    mj = _official(MOVING)
+    poses = {MOVING: (mj.pos, mj.quat), so101.JAW_B: so101.jaw_b_pose()}
+    out = {}
+    for jaw in JAWS:
+        link = JAW_LINK[jaw]
+        pos, quat = poses[link]
+        turn = shared._turn(mj.axis, JAW_SIGN[jaw] * math.radians(deg))
+        out[link] = shared._pose(np.asarray(pos) * 1000, quat) @ turn
+    return out
+
+
+def _jaw_mesh_pose() -> np.ndarray:
+    """The stock moving jaw's mesh pose in its link (4x4, mm; the official model's: (0, 0, 18.9), unturned)."""
+    m = next((m for m in _official(MOVING).meshes if m.name == MOVING_MESH), None)
+    if m is None:
+        raise ValueError(f"the official {MOVING} link has no mesh {MOVING_MESH!r}")
+    return shared._pose(np.asarray(m.pos) * 1000, m.quat)
+
+
+def mesh_frames(deg: float) -> dict[str, np.ndarray]:
+    """Jaw part (JAWS) -> its mesh frame in the gripper frame (4x4, mm) at gripper angle deg: its link's frame
+    (jaw_frames) composed with the stock moving jaw's mesh pose in its link. The hinge is that frame's z axis."""
+    links, pose = jaw_frames(deg), _jaw_mesh_pose()
+    return {jaw: links[JAW_LINK[jaw]] @ pose for jaw in JAWS}
+
+
+def location(t: np.ndarray):
+    """A 4x4 transform in mm (jaw_frames', mesh_frames') as a build123d Location."""
+    from build123d import Location, Plane
+    return Location(Plane(origin=tuple(t[:3, 3]), x_dir=tuple(t[:3, 0]), z_dir=tuple(t[:3, 2])))
+
+
+# --- the gear sectors (spec G2, R4, R5) ---
+
+def band_y() -> tuple[float, float]:
+    """(low, high), mm: the gear band in the gripper's y (R1), the gear face (P.TWIN_FACE) out from the servo's side
+    (P.TWIN_GEAR_Y)."""
+    return P.TWIN_GEAR_Y - P.TWIN_FACE, P.TWIN_GEAR_Y
+
+
+def mesh_z(y: float) -> float:
+    """mm: the jaws' mesh z of the gripper's y, where each hinge axis (its mesh frame's z axis) crosses the plane at y.
+    Both jaws' mesh frames share their y and their z axis, at every angle; z runs along gripper -y."""
+    f = mesh_frames(0.0)[JAWS[0]]
+    return float((y - f[1, 3]) / f[1, 2])
+
+
+def band_mesh_z() -> tuple[float, float]:
+    """(low, high), mm: band_y() in the jaws' mesh z (mesh_z). The low end is the servo's side."""
+    low, high = sorted(mesh_z(y) for y in band_y())
+    return low, high
+
+
+def peg_relief() -> tuple[float, float]:
+    """(radius, y), mm, of the relief in jaw A's sector web on the servo's side (ruling S19): the servo's material
+    inside the band's y-range (band_y) within rf (gear_radii) of jaw A's hinge, the STS3215's six 2 mm pegs that
+    stand proud of its -y face. Its largest radius about the hinge (rf less its distance to a tube from rf out) plus
+    SERVO_CLEAR, rounded up to 0.1, and its least y less SERVO_CLEAR, rounded down to 0.1. ValueError if there is no
+    such material."""
+    x, z = hinge_a()
+    y0, y1 = band_y()
+    rf = gear_radii()["rf"]
+    cut = stock_solid(SERVO) & _along_y(rf, x, z, y0, y1)
+    if cut.volume <= 0:
+        raise ValueError("no servo material in the gear band under the teeth's root: jaw A's web needs no relief")
+    tube = _along_y(rf + 1, x, z, y0 - 1, y1 + 1) - _along_y(rf, x, z, y0 - 1, y1 + 1)
+    radius = rf - cut.distance_to(tube) + P.SERVO_CLEAR
+    least_y = cut.bounding_box().min.Y - P.SERVO_CLEAR
+    return (math.ceil(round(radius * 10, 6)) / 10,              # round(): the STEP's float noise
+            math.floor(round(least_y * 10, 6)) / 10)
+
+
+def gear_radii() -> dict[str, float]:
+    """The sectors' radii and teeth, mm (both gears alike: P.TWIN_MODULE m, P.TWIN_TEETH N, a = P.TWIN_PRESSURE_DEG,
+    2 P.TWIN_PITCH_R apart):
+    - "r", the reference radius m N / 2, and "rb", the base circle's, r cos a;
+    - "x", the profile shift (profile_shift, R2);
+    - "rf", the root: r - m (1.25 - x), the standard dedendum less the shift;
+    - "ra", the tip: r + m (1 + x), or 0.25 m short of the other gear's root, 2R - rf - 0.25 m, if that is less (the
+      shifted gears sit closer than their reference radii);
+    - "s", the tooth's thickness at r, as cut and thinned (tooth_thickness_mm): the tooth G6's check assumed (S18)."""
+    m, n, big_r = P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_PITCH_R
+    r, x = m * n / 2, profile_shift(m, n, big_r)
+    rf = r - m * (1.25 - x)
+    return {"r": r, "rb": r * math.cos(math.radians(P.TWIN_PRESSURE_DEG)), "rf": rf,
+            "ra": min(r + m * (1 + x), 2 * big_r - rf - 0.25 * m), "x": x, "s": tooth_thickness_mm(m, n, big_r)}
+
+
+def tooth_half_angle(rho: float) -> float:
+    """rad: half the angle a tooth spans about its gear's centre at radius rho (mm), s / (2 r) + inv a - inv(acos(rb /
+    rho)) on the involute (gear_radii). Below the base circle the flank runs radially: the value at rb."""
+    g = gear_radii()
+    return (g["s"] / (2 * g["r"]) + involute(math.radians(P.TWIN_PRESSURE_DEG))
+            - involute(math.acos(g["rb"] / max(rho, g["rb"]))))
+
+
+def sector_bearings_deg(jaw: str) -> tuple[float, float]:
+    """(from, to) deg, from +x in the jaw's mesh x-y plane, increasing: the bearings the jaw's sector spans. The mesh
+    point (where the pitch circles touch, on the hinges' line at x = mirror_x()) sits at bearing 180 - theta in jaw
+    A's frame at gripper angle theta, and at theta in jaw B's. Each sector covers theta over P.TWIN_TRAVEL_DEG, widened
+    by P.TWIN_SECTOR_EXTRA_TEETH teeth (360 / N deg each) at each end (R4)."""
+    extra = P.TWIN_SECTOR_EXTRA_TEETH * 360 / P.TWIN_TEETH
+    lo, hi = P.TWIN_TRAVEL_DEG[0] - extra, P.TWIN_TRAVEL_DEG[1] + extra
+    return (180.0 - hi, 180.0 - lo) if _jaw(jaw) == JAWS[0] else (lo, hi)
+
+
+def _tooth_centres(jaw: str) -> list[float]:
+    """rad, increasing: the bearings of the jaw's teeth's centre lines, every 2 pi / N. Jaw A has a tooth on the
+    hinges' line at gripper 0 (bearing pi); jaw B's are jaw A's mirrored, turned half a pitch, so a space faces it
+    (R5). Only the whole teeth: those whose root (centre +- tooth_half_angle(rf)) lies inside sector_bearings_deg."""
+    pitch, half = 2 * math.pi / P.TWIN_TEETH, tooth_half_angle(gear_radii()["rf"])
+    first = math.pi if _jaw(jaw) == JAWS[0] else pitch / 2
+    b0, b1 = (math.radians(b) for b in sector_bearings_deg(jaw))
+    ks = range(math.floor((b0 - first) / pitch) - 1, math.ceil((b1 - first) / pitch) + 2)
+    return [c for c in (first + k * pitch for k in ks) if b0 <= c - half and c + half <= b1]
+
+
+@functools.cache
+def _profile(jaw: str) -> np.ndarray:
+    """sector_profile's polygon (read-only)."""
+    g = gear_radii()
+    rf, rb, ra = g["rf"], g["rb"], g["ra"]
+    inner = rf - 2 * P.TWIN_MODULE
+    b0, b1 = (math.radians(b) for b in sector_bearings_deg(jaw))
+    out: list[tuple[float, float]] = []
+
+    def at(rho: float, bearing: float) -> None:
+        p = (rho * math.cos(bearing), rho * math.sin(bearing))
+        if not out or math.dist(out[-1], p) > 1e-9:
+            out.append(p)
+
+    def arc(rho: float, a0: float, a1: float) -> None:
+        n = max(1, math.ceil(abs(a1 - a0) / math.radians(ARC_STEP_DEG) - 1e-9))
+        for i in range(n + 1):
+            at(rho, a0 + (a1 - a0) * i / n)
+
+    flank = np.linspace(max(rf, rb), ra, FLANK_POINTS)
+    root = tooth_half_angle(rf)
+    at(inner, b0)
+    at(rf, b0)
+    here = b0
+    for c in _tooth_centres(jaw):
+        arc(rf, here, c - root)
+        for rho in flank:                      # the leading flank (from rf radially to rb first, if rf < rb)
+            at(rho, c - tooth_half_angle(rho))
+        arc(ra, c - tooth_half_angle(ra), c + tooth_half_angle(ra))
+        for rho in flank[::-1]:                # the trailing flank, back down
+            at(rho, c + tooth_half_angle(rho))
+        at(rf, c + root)
+        here = c + root
+    arc(rf, here, b1)
+    at(inner, b1)
+    arc(inner, b1, b0)
+    pts = np.array(out[:-1] if math.dist(out[-1], out[0]) <= 1e-9 else out)
+    pts.setflags(write=False)
+    return pts
+
+
+def sector_profile(jaw: str) -> np.ndarray:
+    """The jaw's gear sector as a closed polygon, (n, 2) mm in its mesh x-y plane (the last point joins the first):
+    the toothed rim from rf - 2 m out to the tips (gear_radii), over sector_bearings_deg(jaw), by increasing bearing.
+    It starts at rf - 2 m on the first bearing and runs out to the root; then, per tooth (_tooth_centres), the root
+    arc to it, the leading flank at bearing centre - tooth_half_angle(rho) for FLANK_POINTS radii rho from the base
+    circle (or the root, if it is outside it) to the tip, the tip arc and the trailing flank back down, at centre +
+    tooth_half_angle(rho); then the root arc to the last bearing, down to rf - 2 m, and the inner arc back. Arcs are
+    sampled every ARC_STEP_DEG at most."""
+    return _profile(jaw).copy()
+
+
+def _about_z(radius: float, z0: float, z1: float):
+    """A solid cylinder of `radius` about a jaw's hinge (its mesh frame's z axis), from z0 to z1, mm."""
+    from build123d import Align, Cylinder, Location
+    return Cylinder(radius, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
+
+
+def _relieved(jaw: str, solid):
+    """solid, less jaw A's peg relief (S19): the full ring under P.TWIN_RELIEF_R about its hinge, from the band's
+    servo face (P.TWIN_GEAR_Y) down to P.TWIN_RELIEF_Y (mesh_z). Jaw B's is solid as it is (R5 lets the webs
+    differ)."""
+    if _jaw(jaw) != JAWS[0]:
+        return solid
+    z_face, z_floor = mesh_z(P.TWIN_GEAR_Y), mesh_z(P.TWIN_RELIEF_Y)
+    return solid - _about_z(P.TWIN_RELIEF_R, z_face - 1, z_floor)      # from past the face: no coplanar cut
+
+
+@functools.cache
+def sector_solid(jaw: str):
+    """The jaw's gear sector, a build123d Solid in its mesh frame (mm): sector_profile extruded over band_mesh_z(),
+    with jaw A's peg relief cut from its web (_relieved)."""
+    from build123d import Location, Polyline, extrude, make_face
+    z0, z1 = band_mesh_z()
+    face = make_face(Polyline(*map(tuple, _profile(jaw)), close=True))
+    return _relieved(jaw, extrude(face, amount=z1 - z0).solid().moved(Location((0, 0, z0)))).solid()
+
+
+@functools.cache
+def sector_envelope(jaw: str):
+    """The jaw's gear sector revolved a full turn about its hinge, a build123d Solid in its mesh frame (mm): every
+    place it reaches at any angle (S20). The ring from the profile's least distance to the hinge (its inner arc's
+    chords, just inside rf - 2 m) to its most (a vertex: the tips), over band_mesh_z(), with jaw A's peg relief cut
+    from it (_relieved)."""
+    p = _profile(jaw)
+    q = np.roll(p, -1, axis=0) - p                              # each edge, from its point to the next
+    t = np.clip(-np.einsum("ij,ij->i", p, q) / np.einsum("ij,ij->i", q, q), 0.0, 1.0)
+    least = float(np.hypot(*(p + t[:, None] * q).T).min())
+    z0, z1 = band_mesh_z()
+    ring = _about_z(float(np.hypot(*p.T).max()), z0, z1) - _about_z(least, z0 - 1, z1 + 1)
+    return _relieved(jaw, ring).solid()
+
+
+@functools.lru_cache(maxsize=4)
+def _placed_faces(deg: float) -> tuple:
+    """Both jaws' sector profiles as build123d faces in the gripper's x-z plane at gripper angle deg: each profile
+    taken into the gripper frame by its mesh frame (mesh_frames), its (x, z)."""
+    from build123d import Polyline, make_face
+    faces = []
+    for jaw, f in mesh_frames(deg).items():
+        pts = _profile(jaw) @ f[:3, :2].T + f[:3, 3]
+        faces.append(make_face(Polyline(*map(tuple, pts[:, [0, 2]]), close=True)))
+    return tuple(faces)
+
+
+def teeth_overlap_mm2(deg: float) -> float:
+    """mm^2: the area the two sectors' profiles share at gripper angle deg (_placed_faces). 0 where the teeth mesh
+    without interfering."""
+    a, b = _placed_faces(deg)
+    return (a & b).area
+
+
+def teeth_gap_mm(deg: float) -> float:
+    """mm: the least distance between the two sectors' profiles at gripper angle deg (_placed_faces): the backlash's
+    share on each side, where nothing else comes closer. 0 where they touch or overlap."""
+    a, b = _placed_faces(deg)
+    return a.distance_to(b)
 
 
 # --- the hold (spec G6, R7) ---

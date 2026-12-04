@@ -230,6 +230,18 @@ def test_gripper_links_carry_the_finray_mass():
         assert by[name].inertial == Inertial(*P.FINRAY_INERTIALS[name])
 
 
+def test_jaw_b_pose_mirrors_the_moving_jaw():
+    """jaw_b's link (the twin-jaw gripper's jaw B, its spec G1, R6) sits 2 TWIN_PITCH_R along -x from the official
+    moving jaw's, turned as it is."""
+    assert so101.JAW_B == "jaw_b" and P.TWIN_PITCH_R == 20.7
+    mj = next(l for l in so101.official_links() if l.name == "moving_jaw_so101_v1")
+    # The official moving jaw: pos (0.0202, 0.0188, -0.0234) m, quat (0.707107, 0.707107, -1.85362e-08, 1.85362e-08).
+    # jaw B's x: 0.0202 - 2 * 20.7 / 1000 = 0.0202 - 0.0414 = -0.0212; y, z and the quat are the moving jaw's.
+    pos, quat = so101.jaw_b_pose()
+    assert pos == pytest.approx((-0.0212, 0.0188, -0.0234), abs=1e-12)
+    assert quat == mj.quat == (0.707107, 0.707107, -1.85362e-08, 1.85362e-08)
+
+
 def test_so101_is_stdlib_only():
     code = ("import cad.so101, sys; "
             "bad = [m for m in ('numpy', 'build123d', 'OCP') if m in sys.modules]; assert not bad, bad")

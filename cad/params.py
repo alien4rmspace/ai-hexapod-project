@@ -679,6 +679,16 @@ TWIN_GEAR_Y = -18.1        # measured (cad.twin_jaw.gear_inner_y; R1): mm, the g
                            # test_gear_band_clears_the_servo re-measures
 TWIN_HOUSING_MIN_Y = -28.0  # measured (cad.twin_jaw.housing_min_y): mm, the stock follower's -y outline, where the
                            # band ends. test_housing_width_is_measured re-measures
+TWIN_RELIEF_R = 17.5       # measured (cad.twin_jaw.peg_relief; ruling S19): mm, the radius about jaw A's hinge of the
+                           # relief in its gear sector's web, on the servo's side. The STS3215 has six 2 mm pegs on its
+                           # -y face (at x 6.15, from y -17.6 to -19.3) that stand 1.2 mm into the gear band, 13.3 to
+                           # 16.97 mm from the shaft: inside the web (from rf - 2 m, 14.2, to the root, rf 18.2), which
+                           # turns over them at every gripper angle. 16.97 + SERVO_CLEAR = 17.47, rounded up to 0.1.
+                           # The teeth and the root ring (17.5 to 18.2) keep the full face; jaw B, whose hinge is
+                           # 26.5 mm and more from the pegs, has none. test_peg_relief_is_measured re-measures
+TWIN_RELIEF_Y = -19.8      # measured (cad.twin_jaw.peg_relief; S19): mm, the relief's floor in the gripper's y: the
+                           # pegs' least y, -19.3, less SERVO_CLEAR, rounded down to 0.1. The relief runs from
+                           # TWIN_GEAR_Y down to it, 1.7 of the face's 6 mm. test_peg_relief_is_measured re-measures
 TWIN_PIN_BORE = 3.2        # mm: jaw B's hub bore, turning on the M3 pin bolt (spec G4)
 TWIN_PIN_BOSS_R = max(M3_CLEAR / 2 + MIN_WALL, (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3))  # mm, 5.66: the palm's
                            # round bosses that carry jaw B's pin. The inner boss must contain the grown hex that
