@@ -337,6 +337,70 @@ def test_sectors_clear_the_servo():
     assert all(gap >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL for gap in gaps.values()), gaps
 
 
+# --- jaw A's makings: the stock hub, the blade carrier and its mount, the band envelope (spec G4, R10, S23) ---
+
+@needs_steps
+def test_stock_hub_is_the_pivot():
+    """The stock moving jaw's STEP within HORN_SEAT_MM (11) of the hinge: its horn seat, horn screws' holes and back
+    pivot, 2804.2 mm^3 (measured), all within 11 of the mesh z axis."""
+    hub = twin_jaw.stock_hub()
+    assert hub.is_valid
+    assert hub.volume == approx(2804.2, abs=1.0)
+    assert max(math.hypot(v.X, v.Y) for v in hub.vertices()) <= 11.0 + 1e-6
+    hub.move(Location((50.0, 0.0, 0.0)))                          # a copy: the cache stays put
+    assert twin_jaw.stock_hub().bounding_box().max.X <= 11.0 + 1e-6
+
+
+def test_carrier_extent():
+    """MIN_WALL (3) round the ears' clearance holes (r 1.7 at x -+6, y -25.5) across x and below them: x -+10.7,
+    y down to -25.5 - 1.7 - 3 = -30.2; z between the ears' outer faces, -+21."""
+    assert P.MIN_WALL == 3.0
+    assert twin_jaw.carrier_extent() == approx((10.7, -30.2, -21.0, 21.0), abs=1e-9)
+
+
+def test_mount_cuts_are_the_blade_mount():
+    """The six bores along mesh z and the two slots, open through the carrier's -y face and its sides, up to the roof
+    (y -22, where each plate's base seats)."""
+    cuts = twin_jaw.mount_cuts()
+    for (x, y), r, (z0, z1) in P.FINRAY_BLADE_MOUNT["bores"]:
+        mid = (z0 + z1) / 2
+        assert cuts.is_inside(Vector(x + r - 0.05, y, mid)), (x, y, z0)
+        if abs(mid) > 14.0:                                       # an ear's hole: the ear is all round it
+            assert not cuts.is_inside(Vector(x + r + 0.05, y, mid)), (x, y, z0)
+    for lo, hi in P.FINRAY_BLADE_MOUNT["slots"]:
+        mid = (lo + hi) / 2
+        assert cuts.is_inside(Vector(0.0, -22.1, mid)) and not cuts.is_inside(Vector(0.0, -21.9, mid))
+        assert cuts.is_inside(Vector(0.0, -30.5, mid))           # open through the -y face (y -30.2)
+        assert cuts.is_inside(Vector(-10.9, -26.0, mid)) and cuts.is_inside(Vector(10.9, -26.0, mid))  # and the sides
+        assert not cuts.is_inside(Vector(0.0, -26.0, lo - 0.1)) and not cuts.is_inside(Vector(0.0, -26.0, hi + 0.1))
+    cuts.move(Location((0.0, 40.0, 0.0)))                        # a copy: the cache stays put
+    assert twin_jaw.mount_cuts().bounding_box().max.Y <= -22.0 + 1e-6
+
+
+def _about(r: float, z0: float, z1: float):
+    return twin_jaw._about_z(r, z0, z1)
+
+
+def test_band_envelope_holds_every_angle():
+    """A solid's part in the band (mesh z 18 to 24), outside pivot_r, revolved a full turn: a ring per stretch of z
+    the solid's flat faces bound, from its least distance to the hinge there out past its farthest. Here a block at
+    x 15..20, y -3..3, z 16..21 (half of it below the band) and a block at r 20 and more, z 19.7..24."""
+    from build123d import Box
+    solid = (Box(5, 6, 5).moved(Location((17.5, 0.0, 18.5))) + Box(4, 6, 4.3).moved(Location((-22.0, 0.0, 21.85))))
+    env = twin_jaw.band_envelope(solid)
+    for deg in (0.0, 37.0, 180.0, 271.0):
+        inside = solid.moved(Location((0, 0, 0), (0, 0, deg))) & _about(40.0, 18.0, 24.0)
+        assert (inside - env).volume <= 1e-6, deg
+    box = env.bounding_box()
+    assert (box.min.Z, box.max.Z) == approx((18.0, 24.0), abs=1e-6)
+    for r, z, inside in ((14.9, 18.5, False), (15.1, 18.5, True), (14.9, 20.5, False), (15.1, 20.5, True),
+                         (19.9, 22.5, False), (20.1, 22.5, True), (15.1, 17.5, False)):
+        for a in (0.0, 2.0):                                       # any bearing: it is revolved
+            assert env.is_inside(Vector(r * math.cos(a), r * math.sin(a), z)) == inside, (r, z, a)
+    pivot = twin_jaw.band_envelope(solid, 17.0)                    # the first block from r 17 out
+    assert not pivot.is_inside(Vector(16.9, 0, 18.5)) and pivot.is_inside(Vector(17.1, 0, 18.5))
+
+
 # --- the hold (spec G6, R7) ---
 
 def test_item_friction_is_the_sims():

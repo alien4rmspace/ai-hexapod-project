@@ -30,6 +30,12 @@ The jaws and the gear sectors (spec G1, G2):
   P.TWIN_RELIEF_Y, ruling S19). `sector_envelope`, a sector revolved a full turn, is what the servo is cleared
   against (S20).
 
+The jaws' makings (spec G4, R10, R14, S23), which cad.parts.gripper_jaw_a puts together: the stock moving jaw's
+pivot (`stock_hub`), the block that holds the Fin-Ray blades (`carrier_extent`) and its slots and bores
+(`mount_cuts`, P.FINRAY_BLADE_MOUNT), the room the servo sweeps through below the band over the travel
+(`servo_keepout`), and a solid's part in the band revolved a full turn (`band_envelope`), which the servo is cleared
+against (S23).
+
 The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; jaw B's share when both jaws bear,
 `jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
 the 150 g item, the lever the farthest blade point from the hinge, R7).
@@ -567,6 +573,168 @@ def teeth_gap_mm(deg: float) -> float:
     share on each side, where nothing else comes closer. 0 where they touch or overlap."""
     a, b = _placed_faces(deg)
     return a.distance_to(b)
+
+
+# --- the jaws' makings: the stock hub, the blade carrier and its mount, the servo's room (spec G4, R10, R14, S23) ---
+
+MOUNT_OVER = 1.0           # mm: mount_cuts run this far past the faces they open through (no coplanar cut)
+KEEPOUT_SIDES = 64         # servo_keepout grows the servo's outline by a polygon of this many sides round the clearance
+KEEPOUT_TESS = (0.01, 0.1)  # servo_keepout's tessellation of the servo: linear (mm, its chords' sag) and angular (rad)
+KEEPOUT_FINE_DEG = 0.1     # servo_keepout finds the outline's reach this often over the bearings
+KEEPOUT_STEP_DEG = 0.5     # and puts a corner of its polygon this often
+
+
+def _box(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float):
+    """A box from (x0, y0, z0) to (x1, y1, z1), mm."""
+    from build123d import Box, Location
+    return Box(x1 - x0, y1 - y0, z1 - z0).moved(Location(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)))
+
+
+def _union(shapes):
+    """The fuse of shapes, in order."""
+    return functools.reduce(lambda a, b: a + b, shapes)
+
+
+@functools.cache
+def _stock_hub():
+    """stock_hub's solid (the cache's own: never handed out)."""
+    from cad import arm, finray_fit
+    stock = arm.step_solid(MOVING_MESH)
+    box = stock.bounding_box()
+    return stock & _about_z(finray_fit.HORN_SEAT_MM, box.min.Z - 1, box.max.Z + 1)
+
+
+def stock_hub():
+    """The stock moving jaw's STEP solid (cad.arm.step_solid(MOVING_MESH), in the jaws' mesh frame) within
+    cad.finray_fit.HORN_SEAT_MM of the hinge: its horn seat on the servo's side, its back pivot and the horn screws'
+    holes, which jaw A keeps (spec G4). A copy of the cached solid, as sector_solid's."""
+    return copy.copy(_stock_hub())
+
+
+def carrier_extent() -> tuple[float, float, float, float]:
+    """(half-width in x, least y, least z, most z), mm in a jaw's mesh frame: the block that holds the blades'
+    mount (P.FINRAY_BLADE_MOUNT), MIN_WALL round its bores across x and below them, and along z from the bores'
+    first face to their last (the ears' outer faces). It runs up to P.TWIN_HUB_CUT_Y, where the hub takes over."""
+    bores = P.FINRAY_BLADE_MOUNT["bores"]
+    half = max(abs(x) + r for (x, _), r, _ in bores) + P.MIN_WALL
+    least = min(y - r for (_, y), r, _ in bores) - P.MIN_WALL
+    return half, least, min(z0 for *_, (z0, _) in bores), max(z1 for *_, (_, z1) in bores)
+
+
+@functools.cache
+def _mount_cuts():
+    """mount_cuts' solid (the cache's own: never handed out)."""
+    from build123d import Location
+    half, least, _, _ = carrier_extent()
+    m, o = P.FINRAY_BLADE_MOUNT, MOUNT_OVER
+    slots = [_box(-half - o, half + o, least - o, m["roof"], lo, hi) for lo, hi in m["slots"]]
+    bores = [_about_z(r, z0 - o, z1 + o).moved(Location((x, y, 0))) for (x, y), r, (z0, z1) in m["bores"]]
+    return _union(slots + bores)
+
+
+def mount_cuts():
+    """What a jaw's carrier (carrier_extent) loses to the blades' mount, in its mesh frame (R10): the two slots of
+    P.FINRAY_BLADE_MOUNT along z, each from the roof down and out through the carrier's -y face and both its sides
+    (the plate stands in it 0.5 clear of each wall, at P.TWIN_PLATE_POSES), and its six bores along z, each MOUNT_OVER
+    past its faces. A copy of the cached solid, as sector_solid's."""
+    return copy.copy(_mount_cuts())
+
+
+def _polar_reach(ring: np.ndarray, bearings: np.ndarray) -> np.ndarray:
+    """mm: how far a convex polygon (ring, counter-clockwise, round the origin) reaches from the origin along each of
+    bearings (rad): where each ray leaves it."""
+    d = np.c_[np.cos(bearings), np.sin(bearings)]
+    a, e = ring, np.roll(ring, -1, axis=0) - ring              # each edge, from its corner to the next
+    den = d[:, None, 1] * e[None, :, 0] - d[:, None, 0] * e[None, :, 1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = (a[None, :, 1] * e[None, :, 0] - a[None, :, 0] * e[None, :, 1]) / den      # along the ray
+        u = (d[:, None, 0] * a[None, :, 1] - d[:, None, 1] * a[None, :, 0]) / den      # along the edge
+    hit = (s > 0) & (u >= -1e-12) & (u <= 1 + 1e-12)
+    return np.where(hit, s, 0.0).max(axis=1)
+
+
+@functools.cache
+def _servo_keepout():
+    """servo_keepout's solid (the cache's own: never handed out)."""
+    from build123d import Location, Polyline, extrude, make_face
+    from scipy.spatial import ConvexHull
+
+    from cad import finray_fit
+    jaw = JAWS[0]
+    servo = stock_solid(SERVO).moved(location(mesh_frames(0.0)[jaw]).inverse())
+    points = np.array([(v.X, v.Y) for v in servo.tessellate(*KEEPOUT_TESS)[0]])
+    grow = (P.SERVO_CLEAR + KEEPOUT_TESS[0]) / math.cos(math.pi / KEEPOUT_SIDES)    # the circle's outside polygon
+    turn = np.linspace(0.0, 2 * math.pi, KEEPOUT_SIDES, endpoint=False)
+    grown = (points[ConvexHull(points).vertices][:, None, :] + grow * np.c_[np.cos(turn), np.sin(turn)]).reshape(-1, 2)
+    ring = grown[ConvexHull(grown).vertices]                    # counter-clockwise
+    edge = np.roll(ring, -1, axis=0) - ring
+    if not np.all(edge[:, 1] * ring[:, 0] - edge[:, 0] * ring[:, 1] > 0):     # the hinge left of every edge
+        raise ValueError("the servo's outline does not surround the jaw's hinge")
+    lo, hi = (math.radians(d) for d in P.TWIN_TRAVEL_DEG)
+    corner_at, corner_r = np.arctan2(ring[:, 1], ring[:, 0]), np.hypot(ring[:, 0], ring[:, 1])
+
+    def swept(beta: np.ndarray) -> np.ndarray:
+        # A point at bearing beta turns through bearings beta + lo to beta + hi over the travel: the outline's most
+        # reach over that span is at one of its ends or at a corner inside it.
+        out = np.maximum(_polar_reach(ring, beta + lo), _polar_reach(ring, beta + hi))
+        for at, r in zip(corner_at, corner_r):
+            out = np.where((at - beta - lo) % (2 * math.pi) <= hi - lo, np.maximum(out, r), out)
+        return out
+
+    fine = np.arange(0.0, 360.0, KEEPOUT_FINE_DEG)
+    reach = swept(np.radians(fine))
+    step = KEEPOUT_STEP_DEG
+    corners = np.arange(0.0, 360.0, step)
+    # each corner reaches as far as the most within one step either side, over cos(step): the chords between them
+    # then stand outside every fine bearing's reach
+    most = np.array([reach[np.abs((fine - c + 180.0) % 360.0 - 180.0) <= step + 1e-9].max() for c in corners])
+    r = most / math.cos(math.radians(step))
+    c = np.radians(corners)
+    case = servo - _about_z(finray_fit.HORN_SEAT_MM, -100.0, 100.0)
+    z0, z1 = case.bounding_box().min.Z - P.SERVO_CLEAR, band_mesh_z()[0]
+    face = make_face(Polyline(*zip(r * np.cos(c), r * np.sin(c)), close=True))
+    room = extrude(face, amount=z1 - z0).moved(Location((0, 0, z0)))
+    return room - _about_z(finray_fit.HORN_SEAT_MM, z0 - 1, z1 + 1)
+
+
+def servo_keepout():
+    """Where jaw A may not reach below its gear band, in its mesh frame (R14): the room the gripper servo sweeps
+    through over P.TWIN_TRAVEL_DEG, seen from the jaw. The servo's outline across the hinge (the convex hull of its
+    STEP's tessellation, KEEPOUT_TESS) grown by SERVO_CLEAR and the tessellation's sag, swept round the hinge over
+    the travel and taken as a polygon outside it (KEEPOUT_FINE_DEG, KEEPOUT_STEP_DEG), from SERVO_CLEAR under the
+    servo's case (outside the pivot) up to the band's servo face (band_mesh_z), less the stock pivot (HORN_SEAT_MM
+    about the hinge), which sits on the servo's horn. A copy of the cached solid, as sector_solid's."""
+    return copy.copy(_servo_keepout())
+
+
+def band_envelope(solid, pivot_r: float = 0.0):
+    """solid's part in the gear band (band_mesh_z), outside pivot_r of the hinge, revolved a full turn about the hinge
+    (its mesh frame's z axis): a superset of every place it reaches at any angle (S23), in the same frame. The band is
+    cut at the z of solid's flat faces across the hinge; each slab's ring runs from the slab's least distance to the
+    hinge out to its bounding box's farthest corner. ValueError if nothing of solid is in the band."""
+    from build123d import Edge, GeomType
+    z0, z1 = band_mesh_z()
+    box = solid.bounding_box()
+    far = math.hypot(max(abs(box.min.X), abs(box.max.X)), max(abs(box.min.Y), abs(box.max.Y))) + 1
+    part = solid & _about_z(far, z0, z1)
+    if pivot_r > 0:
+        part = part - _about_z(pivot_r, z0 - 1, z1 + 1)
+    levels = sorted({z0, z1} | {round(f.center().Z, 9) for f in part.faces()
+                                if f.geom_type == GeomType.PLANE and abs(abs(f.normal_at().Z) - 1) < 1e-9
+                                and z0 < f.center().Z < z1})
+    rings = []
+    for a, b in zip(levels, levels[1:]):
+        piece = part & _about_z(far, a, b)
+        if piece is None or piece.volume <= 0:
+            continue
+        least = piece.distance_to(Edge.make_line((0, 0, a - 1), (0, 0, b + 1)))
+        pb = piece.bounding_box()
+        most = max(math.hypot(x, y) for x in (pb.min.X, pb.max.X) for y in (pb.min.Y, pb.max.Y))
+        ring = _about_z(most, a, b)
+        rings.append(ring - _about_z(least, a - 1, b + 1) if least > 0 else ring)
+    if not rings:
+        raise ValueError("nothing of the solid is in the gear band")
+    return _union(rings)
 
 
 # --- the hold (spec G6, R7) ---

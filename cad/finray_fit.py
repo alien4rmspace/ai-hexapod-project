@@ -207,6 +207,40 @@ def slots(jaw: str) -> tuple[tuple[float, float], ...]:
     return first
 
 
+@functools.cache
+def slot_roof(jaw: str) -> float:
+    """Where the jaw's plate slots end, into the jaw: the level of its faces that look along the plates' tip direction
+    (TIP) between a slot's two walls (along the bolt holes' axis), where each plate's base seats. A coordinate in the
+    jaw's frame along the axis TIP lies on (the moving jaw's: its mesh y). ValueError unless both slots have such faces,
+    all within COAXIAL of one level."""
+    _, n, c, _ = _mesh(jaw)
+    tip = np.array(TIP[jaw], dtype=float)
+    k = int(np.argmax(np.abs(tip)))
+    axis = jaw_holes(jaw)[0].axis
+    along = c @ axis
+    facing = (np.linalg.norm(np.cross(n, tip), axis=1) < WALL_SINE) & (n @ tip > 0)
+    levels = [c[facing & (along > lo) & (along < hi), k] for lo, hi in slots(jaw)]
+    found = np.concatenate(levels)
+    if not all(len(level) for level in levels) or np.ptp(found) > COAXIAL:
+        seen = [np.unique(level).round(3).tolist() for level in levels]
+        raise ValueError(f"{jaw}: its slots' roofs: want one level in each slot, found {seen}")
+    return float(found.mean())
+
+
+def blade_mount(jaw: str) -> dict:
+    """The jaw's blade mount in its frame, mm, in P.FINRAY_BLADE_MOUNT's form: "slots" (slots), "roof" (slot_roof) and
+    "bores", every bore on the plate holes' two lines (jaw_holes) as ((its two coordinates across the bolt axis, in the
+    frame's order), radius, its span along the axis), by radius, then span, then place: the centre rib's tapped holes,
+    then the ears' clearance holes, each from face to face."""
+    axis, found = _line_bores(jaw)
+    across = [i for i in range(3) if i != int(np.argmax(np.abs(axis)))]
+    lines = jaw_holes(jaw)
+    on = [b for b in found if any(_off_axis(b.centre, h) <= COAXIAL for h in lines)]
+    bores = sorted(((tuple(float(b.centre[i]) for i in across), float(b.radius), tuple(float(s) for s in b.span))
+                    for b in on), key=lambda b: (round(b[1], 2), b[2], b[0]))
+    return {"slots": slots(jaw), "roof": slot_roof(jaw), "bores": tuple(bores)}
+
+
 def _quat(r: np.ndarray) -> tuple[float, float, float, float]:
     """A rotation matrix as a unit quaternion (w, x, y, z): w >= 0, and where w is 0 the first non-zero part > 0."""
     k = int(np.argmax([np.trace(r), r[0, 0], r[1, 1], r[2, 2]]))

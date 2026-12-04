@@ -709,6 +709,27 @@ TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7): mm, the 
                            # hold_margin) is then 1.0 x 2.94 N m / (0.0904 m x 0.150 kg x 9.81) = 22.1: the sim's
                            # friction and gripper torque cap. test_hold_lever_is_measured re-measures,
                            # test_hold_margin_at_least_two checks
+FINRAY_BLADE_MOUNT = {     # measured (cad.finray_fit.blade_mount, from the Fin-Ray moving jaw's mesh; R10): mm, in the
+                           # stock moving jaw's mesh frame, which jaw A's is. "slots": the two 11 mm plate slots along
+                           # the bolt axis (mesh z); "roof": the slots' inner end in mesh y, where each plate's base
+                           # seats; "bores": ((x, y), radius, (z0, z1)) on the plates' two bolt lines, the centre rib's
+                           # M3 tapped holes (1.26) then the two ears' clearance holes (1.7), each from face to face.
+                           # To 0.01; test_blade_mount_is_measured re-measures
+    "slots": ((-14.0, -3.0), (3.0, 14.0)),
+    "roof": -22.0,
+    "bores": (((-6.0, -25.5), 1.2645, (-3.0, 3.0)), ((6.0, -25.5), 1.2645, (-3.0, 3.0)),
+              ((-6.0, -25.5), 1.7, (-21.0, -14.0)), ((6.0, -25.5), 1.7, (-21.0, -14.0)),
+              ((-6.0, -25.5), 1.7, (14.0, 21.0)), ((6.0, -25.5), 1.7, (14.0, 21.0))),
+}
+TWIN_HUB_CUT_Y = -15.0     # mm, in jaw A's mesh frame (my call; spec G4): jaw A keeps the stock moving jaw from this y
+                           # up (its horn seat and back pivot, the U's two side plates) and builds its blade carrier
+                           # below it. The stock jaw's bridge, which joins the side plates, has its top here (it runs
+                           # y -15 to -22), so the cut keeps the side plates whole and drops the bridge and fingers,
+                           # which the carrier replaces. Jaw B mirrors the carrier, so its carrier starts 15 from its pin,
+                           # clear of the servo's -x corner (13.9 from it)
+TWIN_PLATE_POSES = {"gripper_jaw_a": FINRAY_PLATE_POSES["finray_moving_jaw"]}
+                           # the blade plates' poses on each twin jaw, in its mesh frame: jaw A carries the Fin-Ray
+                           # moving jaw's mount, so its plates sit where that jaw's do (R10); G4 adds jaw B's
 
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
