@@ -17,12 +17,16 @@ the walls up.
     22), or along it where the boss is BODY_WALL_BOSS_MIN, the long way along the channel. That is at the two W1/W3
     corners (Ruling 17: flush with W3's rear face, the channel along W3 and out across W1; the battery rail's front stop
     is behind them, and the middle legs' leads are 0.1 beside them), at each W4's rear end (flush with it and the bay's
-    edge, the channel out of the end) and at W4's middle bolt.
+    edge, the channel out of the end: not beside W4, it cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin)
+    and at W4's middle bolt.
   - "deck", "spare": the deck posts' M3s (W5 and W6, each column also bolted from below) and W4's spare bolts (approach
     B, over its foot bolts) come down into bosses BODY_WALL_BOSS_H deep under the top plate, a spare's boss and channel
     as its foot bolt's.
-- `solid()`: the walls with their door and arches cut, and their bosses. No holes or slots (cad.parts.body_top cuts
-  them) and no lattice.
+- `lattice_openings()`: a wall's lattice web (BODY_LATTICE_*, spec §2), a row of diamond openings at its mid-height, each
+  BODY_LATTICE_KEEP clear of its ends, its junctions, its bosses (their shoulders and nut channels' way out included),
+  its arches and W3's door, BODY_LATTICE_STRUT struts between them. None in a wall whose lattice flag is off.
+- `solid()`: the walls with their door, arches and lattice openings cut, and their bosses. No holes or slots
+  (cad.parts.body_top cuts them).
 - `layout_problems()`: where the walls and their bosses go off the plates, come within SERVO_CLEAR of a coxa servo,
   meet a keep-out or a body solid (the plates aside), or meet the XT60's reach over the rail's travel.
 """
@@ -41,6 +45,9 @@ from cad.parts.femur import _OVER, _box
 
 _SAMPLES = 9       # points along each side of a foot boss sampled for its shoulder's reach (not a part dimension)
 _AREA_TOL = 1e-6   # mm^2: a footprint off the plates' outline by no more than this is on it (not a part dimension)
+_STEP = 0.1        # mm: the step along a wall at which the lattice tries an opening's centre (not a part dimension)
+_CHANNEL_RUN = 10.0  # mm: a nut channel's way out on past its boss's face, kept free for the nut going in, as
+                     # tests/cad/test_body.py checks it (not a part dimension)
 
 
 def _rise(run: float) -> float:
@@ -54,12 +61,13 @@ def _z() -> tuple[float, float]:
 
 
 class Wall(NamedTuple):
-    """A wall's footprint, body frame: x0..x1 by y0..y1, BODY_WALL_T across."""
+    """A wall's footprint, body frame: x0..x1 by y0..y1, BODY_WALL_T across. lattice: its web is a lattice (else solid)."""
     name: str
     x0: float
     x1: float
     y0: float
     y1: float
+    lattice: bool
 
     @property
     def along_x(self) -> bool:
@@ -80,10 +88,10 @@ class Wall(NamedTuple):
 def walls() -> list[Wall]:
     """BODY_WALLS, a mirrored one listed again at -y right after it."""
     out = []
-    for name, x0, x1, y0, y1, mirrored in P.BODY_WALLS:
-        out.append(Wall(name, x0, x1, y0, y1))
+    for name, x0, x1, y0, y1, mirrored, lattice in P.BODY_WALLS:
+        out.append(Wall(name, x0, x1, y0, y1, lattice))
         if mirrored:
-            out.append(Wall(name, x0, x1, -y1, -y0))
+            out.append(Wall(name, x0, x1, -y1, -y0, lattice))
     return out
 
 
@@ -225,8 +233,10 @@ def _layout() -> tuple[Boss, ...]:
     - The W1/W3 corners: BODY_WALL_BOSS_MIN, flush with W3's rear face, the channel along W3 and out across W1. The -y
       corner's centre is BODY_WALL_BOSS[0] from the door's edge, so it bolts both ends of W3's -y stretch; the +y
       corner mirrors it.
-    - Each W4's rear end: BODY_WALL_BOSS_MIN flush with the end and the bay's edge, the channel out of the end. A
-      BODY_WALL_BOSS there would reach the rear coxa servo or, set further back, lie under its idler arm (Ruling 22).
+    - Each W4's rear end: BODY_WALL_BOSS_MIN flush with the end and the bay's edge, the channel out of the end. The
+      channel isn't beside W4: M3_NUT_AF wide on the boss's centre, BODY_WALL_BOSS_MIN[1] / 2 off the bay's edge, it
+      cuts 1.0 into W4's footprint and leaves a 2.0 bay-side skin (which passes the nut-wall check). A BODY_WALL_BOSS
+      there would reach the rear coxa servo or, set further back, lie under its idler arm (Ruling 22).
     - BODY_WALL_FOOT_BOLTS, mirrored with their channels.
     - Each deck post: its column on W5 or W6 is bolted from below and from the deck, its channels outboard.
     - Each W4: BODY_SPARE_BOLTS spare points over its foot bolts, spread along it, each boss and channel as the foot
@@ -238,7 +248,7 @@ def _layout() -> tuple[Boss, ...]:
     for w in walls():
         if w.name == "W4":
             sy = 1 if w.line > 0 else -1
-            bay = w.y0 if sy > 0 else w.y1
+            bay = w.y0 if sy > 0 else w.y1      # its channel cuts 1.0 into W4 (a 2.0 bay-side skin), see above
             out.append(_boss(BoltPoint("W4", w.x0 + small[0] / 2, bay + sy * small[1] / 2, "foot", (-1, 0)), small))
     for name, x, y, mirrored, (cx, cy), size in P.BODY_WALL_FOOT_BOLTS:
         out += [_boss(BoltPoint(name, x, sy * y, "foot", (cx, sy * cy)), size)
@@ -302,6 +312,117 @@ def _boss_solid(b: Boss) -> Part:
     return Part((base + shoulder).wrapped)
 
 
+# --- the lattice webs ---
+
+Rect = tuple[float, float, float, float]   # s0, s1, z0, z1: a rectangle in a wall's plane (along it, body z)
+
+
+def _diamond(c: float) -> list[tuple[float, float]]:
+    """An opening centred at c along its wall, at the walls' mid-height: BODY_LATTICE_CELL across both diagonals,
+    (along, z) round it."""
+    z0, z1 = _z()
+    h, zm = P.BODY_LATTICE_CELL / 2, (z0 + z1) / 2
+    return [(c - h, zm), (c, zm - h), (c + h, zm), (c, zm + h)]
+
+
+def _seg_gap(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+    """The distance from point p to segment ab."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = dx * dx + dy * dy
+    t = 0.0 if n == 0.0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def _gap(p: list[tuple[float, float]], q: list[tuple[float, float]]) -> float:
+    """The distance between two convex polygons (vertices in order round each), 0 where they meet."""
+    for poly in (p, q):
+        for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
+            nx, ny = by - ay, ax - bx
+            if nx == 0.0 and ny == 0.0:
+                continue
+            pa, qa = [x * nx + y * ny for x, y in p], [x * nx + y * ny for x, y in q]
+            if max(pa) < min(qa) or max(qa) < min(pa):
+                return min(min(_seg_gap(v, a, b) for a, b in zip(poly2, poly2[1:] + poly2[:1]) for v in poly1)
+                           for poly1, poly2 in ((p, q), (q, p)))
+    return 0.0
+
+
+def _corners(r: Rect) -> list[tuple[float, float]]:
+    s0, s1, z0, z1 = r
+    return [(s0, z0), (s1, z0), (s1, z1), (s0, z1)]
+
+
+def _channel(b: Boss) -> tuple[float, float, float, float]:
+    """The way out of a boss's nut channel (plan x0, x1, y0, y1): _CHANNEL_RUN on past its face, M3_NUT_AF wide."""
+    p, (cx, cy), a = b.point, b.point.channel, P.M3_NUT_AF / 2
+    if cx:
+        face = b.x1 if cx > 0 else b.x0
+        return min(face, face + cx * _CHANNEL_RUN), max(face, face + cx * _CHANNEL_RUN), p.y - a, p.y + a
+    face = b.y1 if cy > 0 else b.y0
+    return p.x - a, p.x + a, min(face, face + cy * _CHANNEL_RUN), max(face, face + cy * _CHANNEL_RUN)
+
+
+def _keeps(w: Wall) -> list[Rect]:
+    """What the wall's openings keep BODY_LATTICE_KEEP from, in its plane: its ends and the walls that meet it (foot to
+    top), each boss and its nut channel's way out that come within BODY_LATTICE_KEEP of its footprint (as tall as the
+    boss with its shoulder), its arches and W3's door."""
+    z0, z1 = _z()
+    k, s0, s1 = P.BODY_LATTICE_KEEP, *w.span
+    along = (lambda x0, x1, y0, y1: (x0, x1)) if w.along_x else (lambda x0, x1, y0, y1: (y0, y1))
+    across = (lambda x0, x1, y0, y1: (y0, y1)) if w.along_x else (lambda x0, x1, y0, y1: (x0, x1))
+    a0, a1 = across(w.x0, w.x1, w.y0, w.y1)
+    out = [(s0 - P.BODY_LATTICE_CELL, s0, z0, z1), (s1, s1 + P.BODY_LATTICE_CELL, z0, z1)]
+    for v in walls():
+        if v != w and v.x0 <= w.x1 and w.x0 <= v.x1 and v.y0 <= w.y1 and w.y0 <= v.y1:
+            out.append((*along(v.x0, v.x1, v.y0, v.y1), z0, z1))
+    for b in bosses():
+        bb = _boss_solid(b).bounding_box()
+        for plan in ((b.x0, b.x1, b.y0, b.y1), _channel(b)):
+            lo, hi = across(*plan)
+            if lo < a1 + k and a0 - k < hi:
+                out.append((*along(*plan), bb.min.Z, bb.max.Z))
+    out += [(a.s0, a.s1, z0, a.z_top) for a in _arches(w)]
+    if w.name == "W3":
+        out.append((*door(), z0, z1))
+    return out
+
+
+@functools.cache
+def _centres(w: Wall) -> tuple[float, ...]:
+    """Where along the wall its openings are centred: from its start, each at the first place (_STEP apart) clear of
+    _keeps by BODY_LATTICE_KEEP and at least a strut on from the one before. A mirrored wall along y takes its +y
+    twin's, mirrored, so the two match."""
+    if not w.lattice:
+        return ()
+    twin = w._replace(y0=-w.y1, y1=-w.y0)
+    if not w.along_x and w.y1 <= 0 and twin in walls():
+        return tuple(sorted(-c for c in _centres(twin)))
+    z0, z1 = _z()
+    if P.BODY_LATTICE_CELL > z1 - z0 - 2 * P.BODY_LATTICE_RIM:
+        raise ValueError(f"BODY_LATTICE_CELL {P.BODY_LATTICE_CELL:g} leaves under BODY_LATTICE_RIM at the walls' "
+                         f"top and foot ({z1 - z0:g} tall)")
+    h, k = P.BODY_LATTICE_CELL / 2, P.BODY_LATTICE_KEEP
+    pitch = P.BODY_LATTICE_CELL + math.sqrt(2) * P.BODY_LATTICE_STRUT
+    keeps = [_corners(r) for r in _keeps(w)]
+    s0, s1 = w.span
+    out: list[float] = []
+    c = s0 + h + k
+    while c <= s1 - h - k + 1e-9:
+        if all(_gap(_diamond(c), r) >= k - 1e-9 for r in keeps):
+            out.append(c)
+            c += pitch
+        else:
+            c += _STEP
+    return tuple(out)
+
+
+def lattice_openings(w: Wall) -> list[Face]:
+    """The wall's lattice openings (spec §2), in its plane: X along it (body x for a wall along x, else body y), Y
+    body z. A row at mid-height of diamonds BODY_LATTICE_CELL across, BODY_LATTICE_STRUT struts between them,
+    BODY_LATTICE_KEEP clear of its ends, junctions, bosses, arches and door (`_keeps`); none if its lattice is off."""
+    return [Face(Wire.make_polygon([Vector(s, z, 0.0) for s, z in _diamond(c)], close=True)) for c in _centres(w)]
+
+
 # --- the walls as one solid, and what they meet ---
 
 def _label(item: Wall | Boss) -> str:
@@ -319,10 +440,14 @@ def _pieces() -> tuple[tuple[str, Part], ...]:
 
 @functools.cache
 def solid() -> Part:
-    """The walls in the body frame, foot (bottom_z()[1]) to top (top_z()[0]): W3's door and the arches cut, a boss round
-    each bolt point. No holes, slots or lattice yet."""
+    """The walls in the body frame, foot (bottom_z()[1]) to top (top_z()[0]): W3's door, the arches and the lattice
+    openings cut, a boss round each bolt point. No holes or slots."""
     parts = [s for _, s in _pieces()]
-    return Part(parts[0].fuse(*parts[1:]).clean().wrapped)
+    out = parts[0].fuse(*parts[1:])
+    cuts = [_through(w, _diamond(c)) for w in walls() for c in _centres(w)]
+    if cuts:
+        out = out.cut(*cuts)
+    return Part(out.clean().wrapped)
 
 
 def _xt60_reach() -> Part:

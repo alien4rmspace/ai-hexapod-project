@@ -553,19 +553,21 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
 # with it, walls up) and bolted from below into the bottom plate, M3s up into nut slots in bosses at their feet (R21,
 # R24); the deck posts' M3s and W4's spare bolts come down into bosses under the top plate
 BODY_WALL_T = MIN_WALL     # = 3: every wall's thickness
-BODY_WALLS = (("W1", -12, 68, 48, 51, True), ("W2", 65, 68, 36.5, 51, True), ("W2", 65, 118, 36.5, 39.5, True),
-              ("W2", 115, 118, -39.5, 39.5, False), ("W3", -12, -9, -51, 51, False), ("W4", -90, -16, 56, 59, True),
-              ("W5", -50.2, -25.0, 79, 82, True), ("W6", 25.0, 50.2, 79, 82, True), ("W7", 25.0, 28.0, 51, 79, True),
-              ("W7", -28.0, -25.0, 59, 79, True))
-                           # (name, x0, x1, y0, y1, mirrored): each wall's footprint, body frame (the spec's §1
-                           # table); a mirrored one stands at -y too. W1 the main box's sides; W2 its nose round the arm
-                           # pad (a jog, sides along the front tab's edges, the front wall); W3 its rear diaphragm, with
-                           # the door; W4 the bay walls, from -90 (where the trimmed outline still carries them); W5, W6
+BODY_WALLS = (("W1", -12, 68, 48, 51, True, True), ("W2", 65, 68, 36.5, 51, True, True),
+              ("W2", 65, 118, 36.5, 39.5, True, True), ("W2", 115, 118, -39.5, 39.5, False, True),
+              ("W3", -12, -9, -51, 51, False, True), ("W4", -90, -16, 56, 59, True, True),
+              ("W5", -50.2, -25.0, 79, 82, True, True), ("W6", 25.0, 50.2, 79, 82, True, True),
+              ("W7", 25.0, 28.0, 51, 79, True, True), ("W7", -28.0, -25.0, 59, 79, True, True))
+                           # (name, x0, x1, y0, y1, mirrored, lattice): each wall's footprint, body frame (the spec's §1
+                           # table); a mirrored one stands at -y too. lattice: its web is a lattice (BODY_LATTICE_*),
+                           # False where it stays solid (spec §2's fallback). W1 the main box's sides; W2 its nose round
+                           # the arm pad (a jog, sides along the front tab's edges, the front wall); W3 its rear
+                           # diaphragm, with the door; W4 the bay walls, from -90 (where the trimmed outline still carries them); W5, W6
                            # the side boxes' outer walls; W7 their end walls at the middle hips, at x +-(25..28) so one
                            # boss at each W5/W6 corner clears the middle legs' coxa leads (Ruling 23)
-ARM_PAD_RIB_Y = next((y0 + y1) / 2 for name, x0, x1, y0, y1, _ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
+ARM_PAD_RIB_Y = next((y0 + y1) / 2 for name, x0, x1, y0, y1, *_ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
                            # = 38: the arm pad's ribs, W2's nose sides' centre lines (y +-)
-BODY_FRONT_TAB_Y = next(y1 for name, x0, x1, y0, y1, _ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
+BODY_FRONT_TAB_Y = next(y1 for name, x0, x1, y0, y1, *_ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
                            # = 39.5: half-width of the plates' tab ahead of the front hips, carrying the arm pad: W2's
                            # nose sides flange its edges, flush with their outer faces
 BODY_ARCH_CLEAR = 0.5      # an arch at a wall's foot clears the lead or servo pad it passes over by this, all round
@@ -604,7 +606,12 @@ BODY_WALL_FOOT_BOLTS = (
     ("W4", -52.0, 61.9, True, (1, 0), BODY_WALL_BOSS_MIN),  # W4's middle, between the rear servo's pad (1.5 behind)
                                                            # and W7b; its channel forward along W4, just clear of W4's
                                                            # outer face (59 + M3_NUT_AF / 2). 9.8 across, its spare's
-                                                           # boss stays 1.5 off the LR riser's plug (12 would reach it)
+                                                           # boss stays 1.5 off the LR riser's plug (12 would reach it).
+                                                           # (cad.body_walls adds W4's rear-end bolt, flush with the end
+                                                           # and the bay's edge, its channel out of the end: that channel
+                                                           # is not beside W4. 5.8 wide on the boss's centre, 4.9 off the
+                                                           # bay's edge, it cuts 1.0 into W4's footprint and leaves a 2.0
+                                                           # bay-side skin, which passes the nut-wall check)
     ("W4", -26.5, 62.0, True, (0, -1), BODY_WALL_BOSS),    # W7b's foot, flush with the bay's edge; its channel into the
                                                            # bay, W7b stands outboard
     ("W5", -31.0, 80.5, True, (0, 1), BODY_WALL_BOSS),     # the W5/W7b corner, centred; its channel outboard
@@ -620,6 +627,15 @@ BODY_WALL_FOOT_BOLTS = (
 BODY_SPARE_BOLTS = 3       # bolt points along each W4 for approach B (a later deck bolted down onto the top plate
                            # over them), over its foot bolts: a clearance hole through the top plate into a nut slot in
                            # a boss under it. Approach A puts no bolts in them, so the BOM lists none
+# The walls' lattice webs (spec §2, cad.body_walls.lattice_openings): a row of diamond openings (squares turned 45 deg)
+# at each wall's mid-height, so its web is +-45 deg struts between solid strips along its top and foot. Their edges
+# slope at PRINT_OVERHANG_DEG, so they print walls-up without supports. CELL and KEEP are tuned down from the plan's
+# start (24, 6), which leaves room for only W1's two openings: 20 and 3 open the most (11 openings, 6.6 cm^3; Ruling 29)
+BODY_LATTICE_CELL = 20.0   # an opening's size across (both diagonals: along the wall and up it)
+BODY_LATTICE_STRUT = MIN_WALL  # = 3: the 45 deg struts between neighbouring openings, across (their gap / sqrt 2)
+BODY_LATTICE_RIM = 6.0     # the solid strips along each wall's top and foot are at least this deep
+BODY_LATTICE_KEEP = MIN_WALL  # = 3: no opening comes within this of a boss (its shoulder and its nut channel's way out
+                           # included), a wall's end, a junction, an arch or W3's door
 # Battery bay (Task 12 fits the rail and latch): the pack slides out along -x between the rear legs
 BATT_CLEAR = 1.0           # each side of the pack
 BATT_BAY_FRONT_X = -17.0   # the bay's front end: the middle hips' coxa servos and their pads stand at |y| >= 51.95
