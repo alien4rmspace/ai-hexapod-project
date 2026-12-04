@@ -2,6 +2,7 @@
 at the stow, the shared FK, the meshes optional, the item and its grasp weld, the telemetry and the logs."""
 import csv
 import math
+import shutil
 import sys
 
 import mujoco
@@ -9,15 +10,16 @@ import numpy as np
 import pytest
 
 from cad import params as P
-from cad import so101
+from cad import arm, so101
 from hexapod import arm as harm
-from hexapod.config import RobotConfig, arm_servo, arm_servos
-from hexapod.model_builder import load_model
+from hexapod.config import GaitParams, RobotConfig, arm_servo, arm_servos
+from hexapod.model_builder import build_mjcf, load_model
 from hexapod.sim import Simulation
 from hexapod.telemetry import TorqueMonitor
 
 needs_meshes = pytest.mark.skipif(not so101.assets_present(),
                                   reason="the SO-101 meshes aren't here: run python -m cad.vendor_fetch so101")
+needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
 
 ITEM_XY = (0.30, 0.0)                  # m: the pick zone's centre, on the ground ahead of the robot
 UPRIGHT_OPEN = np.array([0.0, -math.pi / 2, 0.0, 0.0, 0.0, 1.0])   # the arm straight up, the jaws open wider than
@@ -234,6 +236,32 @@ def test_capsule_primitives(monkeypatch):
     assert m.geom_type[g] == mujoco.mjtGeom.mjGEOM_CAPSULE
     assert m.geom_size[g][:2] == pytest.approx([0.010, 0.020])               # radius, half-length
     assert m.geom_pos[g] == pytest.approx([0.0, -0.040, 0.030])
+
+
+def test_model_builds_without_finray_meshes(tmp_path, monkeypatch):
+    """Spec F8: without the user's 3MF (the official meshes here, the Fin-Ray STLs not) the model still compiles, with
+    no Fin-Ray mesh in it and the gripper drawn as its ARM_COLLISION boxes (group 0). so101.ASSETS_DIR is the asset
+    folder's one binding: so101.assets_present() and model_builder read it when called, not at import (R6)."""
+    for stl in so101.ASSETS_DIR.glob("*.stl"):
+        if not stl.name.startswith("finray_"):
+            shutil.copyfile(stl, tmp_path / stl.name)
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    assert not so101.assets_present()
+    m = mujoco.MjModel.from_xml_string(build_mjcf(RobotConfig(arm=True), GaitParams()))
+    assert not [m.mesh(i).name for i in range(m.nmesh) if m.mesh(i).name.startswith("arm_finray_")]
+    gripper = {m.body(f"arm_{link}").id for link in ("gripper", "moving_jaw_so101_v1")}
+    boxes = [g for g in range(m.ngeom) if m.geom_bodyid[g] in gripper]
+    assert len(boxes) == len(P.ARM_COLLISION["gripper"]) + len(P.ARM_COLLISION["moving_jaw_so101_v1"])
+    assert all(m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX and m.geom_group[g] == 0 for g in boxes)
+
+
+@needs_steps
+def test_pick_open_clears_the_item():
+    """The scripted pick opens the gripper to cad.finray_fit.pick_open_deg() (spec F8): the smallest whole degree at
+    which the Fin-Ray fingers, level with the tool point, clear the item's widest footprint plus PICK_JAW_MARGIN."""
+    from cad import finray_fit
+    want = finray_fit.pick_open_deg()
+    assert math.degrees(harm.PICK_OPEN) == pytest.approx(want), f"re-measure hexapod.arm.PICK_OPEN: {want:g} deg"
 
 
 @needs_meshes

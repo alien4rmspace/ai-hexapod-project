@@ -355,11 +355,14 @@ def stow_pose() -> np.ndarray:
 
 # --- the scripted pick (spec D6, D10) ---
 
-PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the jaws' tips (6.4 mm
-                           # past the tool point) then pass 30 mm or more over the item's top
-PICK_OPEN = math.radians(50.0)   # the gripper opened: the jaws 64 mm apart where they meet the item; its footprint
-                                 # spans up to 55 mm along the closing axis (turned 16 deg off its 40 mm side at the
-                                 # zone's near corners), plus the fixed jaw's clearance
+PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the fingers (at
+                           # PICK_OPEN their tips reach 6.3 mm past the tool point along the approach axis, the moving
+                           # finger box's corner; the plates 5.6) then pass 29 mm or more over the item's top (the
+                           # zone's grasp_ik poses, unsagged)
+PICK_OPEN = math.radians(26.0)   # measured (cad.finray_fit.pick_open_deg; spec F8): the gripper opened, the fingers'
+                                 # ridged faces 60.4 mm apart level with the tool point; the item's footprint spans up
+                                 # to 56.3 mm along the closing axis (turned 17.6 deg off its 40 mm side at the zone's
+                                 # near corners), plus PICK_JAW_MARGIN each side
 PICK_JAW_MARGIN = 0.0015   # m: the open jaws come down this far clear of the item's extent along the closing axis
 PICK_SPEED = math.radians(90.0)  # rad/s: a move takes its biggest joint change at this average speed (min-jerk)
 PICK_MIN_MOVE = 0.3        # s: the shortest move
@@ -370,6 +373,14 @@ PICK_GRIP_LAG = math.radians(3.0)       # the jaws are on the item once the grip
 PICK_HOLD = 1.0            # s: the item is held up this long (spec D6)
 PICK_PHASES = ("stow", "above", "down", "close", "lift", "hold", "lower", "release", "stow")
 _UP = np.array([0.0, 0.0, 1.0])
+
+
+def item_extent_along_closing(q: Sequence[float], item: np.ndarray | None = None) -> float:
+    """m: the item's extent along the jaws' closing axis at q (closing_axis), its ARM_ITEM_SIZE box seen along that
+    axis. `item` is its axes in the torso frame (3x3, as columns); by default the torso's, the item unturned as it
+    spawns. PickScript's jaw clearance takes half of it, and cad.finray_fit.pick_open_deg the largest over the zone."""
+    axes = np.eye(3) if item is None else np.asarray(item, dtype=float)
+    return float(np.abs(axes.T @ closing_axis(q)) @ np.divide(P.ARM_ITEM_SIZE, _MM))
 
 
 def check_pick_zone(item_xy: Sequence[float]) -> None:
@@ -536,12 +547,12 @@ class PickScript:
         return tool[:3, 3] + GRASP_OFFSET * tool[:3, 2]
 
     def _jaw_clearance(self, centre: np.ndarray) -> float:
-        """m: how far short of the item's centre the grasp point comes down (grasp_ik's clear): the item's half-extent
-        along the closing axis (its footprint seen along it), less GRASP_OFFSET, plus PICK_JAW_MARGIN."""
-        axis = self.sim.data.body("torso").xmat.reshape(3, 3) @ closing_axis(grasp_ik(centre, side=self._side).q)
-        item = self.sim.data.body("item").xmat.reshape(3, 3)          # both world
-        extent = float(np.abs(item.T @ axis) @ np.divide(P.ARM_ITEM_SIZE, 2 * _MM))
-        return max(0.0, extent - GRASP_OFFSET) + PICK_JAW_MARGIN
+        """m: how far short of the item's centre the grasp point comes down (grasp_ik's clear): half the item's extent
+        along the closing axis (item_extent_along_closing, the item as it lies), less GRASP_OFFSET, plus
+        PICK_JAW_MARGIN."""
+        torso, item = (self.sim.data.body(b).xmat.reshape(3, 3) for b in ("torso", "item"))     # both world
+        extent = item_extent_along_closing(grasp_ik(centre, side=self._side).q, torso.T @ item)
+        return max(0.0, extent / 2 - GRASP_OFFSET) + PICK_JAW_MARGIN
 
     def _solve(self, name: str, aim: np.ndarray, q0: np.ndarray | None, clear: float) -> IKResult:
         ik = grasp_ik(aim, q0, clear, self._side)

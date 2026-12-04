@@ -542,6 +542,33 @@ def jaw_gaps_mm(deg: float, depth: float) -> tuple[float, float]:
     return tip_gap, gap_at(depth)
 
 
+def pick_open_deg() -> float:
+    """The scripted pick's opening (hexapod.arm.PICK_OPEN; spec F8), deg: the smallest whole degree, up from the closed
+    end of P.FINRAY_GRIPPER_RANGE_DEG, at which the fingers' ridged faces level with the tool point (jaw_gaps_mm's slab
+    gap at P.FINRAY_GRIP_DEPTH) are at least E + 2 PICK_JAW_MARGIN apart. E is the item's largest extent along the
+    closing axis over hexapod.arm.pick_targets() (item_extent_along_closing at each grasp_ik pose, the item unturned).
+    ValueError if a target has no IK, if the first such degree qualifies only because the moving finger has left
+    that level (the gap inf), or if none does up to the open end."""
+    from cad import params as P
+    from hexapod import arm as shared
+    extents = []
+    for target in shared.pick_targets():
+        ik = shared.grasp_ik(target)
+        if not ik.ok:
+            raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm")
+        extents.append(shared.item_extent_along_closing(ik.q))
+    need = (max(extents) + 2 * shared.PICK_JAW_MARGIN) * 1000
+    closed, open_ = P.FINRAY_GRIPPER_RANGE_DEG
+    for deg in range(math.ceil(closed), math.floor(open_) + 1):
+        gap = jaw_gaps_mm(float(deg), P.FINRAY_GRIP_DEPTH)[1]
+        if gap >= need:
+            if math.isinf(gap):
+                raise ValueError(f"at {deg} deg the moving finger has left the tool point's level before its gap "
+                                 f"reached {need:.2f} mm")
+            return float(deg)
+    raise ValueError(f"the fingers never open {need:.2f} mm apart at the tool point up to the open end {open_:g} deg")
+
+
 # --- the collision boxes (spec F6) ---
 
 BOX_STEP_MM = 0.1         # a box's centre is rounded to this, its half sizes up to the multiple that still covers
