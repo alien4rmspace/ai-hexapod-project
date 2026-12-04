@@ -457,7 +457,7 @@ def test_rows_twist_as_their_torsion_samples_in_series_and_shear_at_the_weakest(
     assert max(b - a for a, b in zip(s, s[1:])) <= stiffness.TORSION_STEP + 0.02   # samples are nudged off faces
 
     def solve(x):
-        ras = torsion.raster(femur_mod.build().solid, Plane(origin=(x.s, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0)))
+        ras = torsion.raster(femur_mod.without_ribs(), Plane(origin=(x.s, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0)))
         return torsion.prandtl(torsion.skin(ras, SKIN), ras.res)
     k = next(k for k, st in enumerate(beam) if st.s == pytest.approx(112.5))
     r = stiffness.link_tables()["femur"][k]
@@ -608,3 +608,41 @@ def test_lattice_member_forces_and_the_buckling_row(monkeypatch):
     monkeypatch.setattr(tibia_shank, "euler_capacity",
                         lambda: tibia_shank.Members(cap.chord, cap.side, 0.99 * fb * P.BUCKLING_FACTOR))
     assert not checks.buckling_row().ok
+
+
+# --- the leg redesign's Task 7: the knee servo's housing in the femur's torsion; the femur cut without its ribs ---
+
+def test_housing_adds_torsion_only_in_its_zone():
+    lo, hi = femur_mod.housing_zone()
+    with_h, without = stiffness.link_tables(True)["femur"], stiffness.link_tables(False)["femur"]
+    for a, b in zip(with_h, without):
+        assert (a.j > b.j) if lo <= a.s < hi else (a.j == b.j)
+
+
+def test_lc2_with_the_housing_beats_today():                           # Review Focus 2
+    # No belly plate yet: without the housing the knee box is as open as today's (spec 11: about 4 mm with it)
+    lat = {r.case.stance: r.lateral_mm for r in stiffness.case_results(True) if r.case.kind == "LC2"}
+    assert lat["walk"] < 6.07 and lat["low"] < 5.38
+
+
+def test_housing_j_is_bredt_on_its_walls():
+    """The housing's J: Bredt on (body[2] - wall) x (body[1] - wall), 33 x 22.7 mm, the line integral its perimeter over
+    the wall (2 mm), scaled by STS3215_HOUSING_G / PETG_G to PETG; added to the femur's rows in housing_zone, the
+    tibia's untouched."""
+    a, b = 35.0 - 2.0, 24.7 - 2.0
+    want = 4 * (a * b) ** 2 / (2 * (a + b) / 2.0) * 1000.0 / (1800.0 / 2.7)
+    assert want == pytest.approx(60447.1, abs=0.1)
+    assert stiffness.housing_j() == pytest.approx(want)
+    lo, hi = femur_mod.housing_zone()
+    with_h, without = stiffness.link_tables(True), stiffness.link_tables(False)
+    assert any(lo <= r.s < hi for r in with_h["femur"])
+    for a_row, b_row in zip(with_h["femur"], without["femur"]):
+        assert a_row.j - b_row.j == (pytest.approx(want) if lo <= a_row.s < hi else 0.0)
+        assert a_row._replace(j=b_row.j) == b_row                     # only j changes
+    assert with_h["tibia"] == without["tibia"]
+
+
+def test_femur_is_cut_without_its_ribs():
+    """The stiffness sections cut the femur before its crush ribs are fused on: they're crushed by design and carry
+    nothing, and their slanted lead-ins stay away from the section samples."""
+    assert stiffness._link_solid("femur") is femur_mod.without_ribs()

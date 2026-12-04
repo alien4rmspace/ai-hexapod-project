@@ -8,8 +8,10 @@ from cad import params as P
 from cad.fasteners import nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs, probe_misses
 from cad.parts import coxa_bracket as bracket_mod
+from cad.parts import crush_rib
 from cad.parts import femur as femur_mod
 from cad.parts.femur import _beam_faces
+from cad.paths import hits
 
 WEB_Y = min(_beam_faces()) + P.MIN_WALL / 2               # the -y web's mid-plane
 
@@ -313,3 +315,49 @@ def test_lc_rows_still_pass_with_the_windows():
     assert rows[checks.LC2_STRENGTH_ROW].ok and rows[checks.LC3_STRENGTH_ROW].ok
 
 
+
+
+# --- the leg redesign's Task 7 (spec s7.1, R48): crush ribs on the knee servo ---
+
+def test_knee_ribs_grip_the_servo():
+    assert femur_mod.rib_problems() == []
+    ribs = femur_mod.knee_ribs()
+    assert len(ribs) == len(P.KNEE_RIB_X) + len(P.KNEE_ARM_RIB_X)     # the top flange's now; the plate's in Task 10
+    assert all(r.plane.origin.X < 107.5 for r in ribs)                # none at the output end: the hub slot on (7.1)
+
+
+def test_knee_ribs_fused_on_and_left_out_of_the_fits(femur):
+    """Each rib runs from its lead-in at the +x end (the servo enters from +x), its plane SERVO_CLEAR off the STS3215
+    STEP's housing face (0.05 into the top flange), and is fused on; without_ribs is the femur before that fuse."""
+    bare, extra = femur_mod.without_ribs(), 0.0
+    for r in femur_mod.knee_ribs():
+        rib = crush_rib.solid(r)
+        assert tuple(r.plane.x_dir) == pytest.approx((-1, 0, 0)) and tuple(r.plane.z_dir) == pytest.approx((0, 0, -1))
+        assert r.plane.origin.Z == pytest.approx(P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR)
+        assert r.length == P.KNEE_RIB_L and r.plane.origin.X - r.length / 2 in P.KNEE_RIB_X
+        assert hits(femur.solid, rib) == pytest.approx(rib.volume, rel=1e-3)
+        assert 0 < hits(bare, rib) < 0.5 * rib.volume                  # its root in the flange, not floating
+        extra += rib.volume - hits(bare, rib)
+    assert extra > 0 and femur.solid.volume - bare.volume == pytest.approx(extra, rel=1e-3)
+
+
+def test_no_arm_side_ribs(monkeypatch):
+    """KNEE_ARM_RIB_X is empty (its comment): a y rib on the arm's face would print lying down, over
+    PRINT_OVERHANG_DEG, and the far-end case-screw pads already hold the housing's back."""
+    assert P.KNEE_ARM_RIB_X == ()
+    monkeypatch.setattr(P, "KNEE_ARM_RIB_X", (96.0,))
+    with pytest.raises(ValueError, match="KNEE_ARM_RIB_X"):
+        femur_mod.knee_ribs()
+
+
+def test_knee_rib_row(monkeypatch):
+    row = checks.knee_rib_row()
+    assert row.name == checks.KNEE_RIB_ROW and row.hard and row.ok
+    monkeypatch.setattr(femur_mod, "rib_problems", lambda: ["femur top x 90: 0.000 mm^3 in the servo"])
+    row = checks.knee_rib_row()
+    assert not row.ok and "femur top x 90" in row.value
+
+
+def test_housing_zone_is_the_knee_box():
+    """The knee servo's housing counts in the femur's torsion from the far-end wall's servo-side face to the knee."""
+    assert femur_mod.housing_zone() == (pytest.approx(84.5), P.FEMUR_LEN)

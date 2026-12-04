@@ -40,6 +40,15 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
   so nothing of it reaches the arm's outer face that the tibia's idler cheek passes 1.15 mm
   outside. The plug goes on through the window once the servo is seated: fitted
   first, it would ride into the arm.
+- Crush ribs (the leg redesign's Task 7, spec s7.1, R48; cad.parts.crush_rib, the arm-grip G1 form): the knee STS3215
+  is gripped by ribs on the top flange's underside at KNEE_RIB_X (`knee_ribs`; the belly plate's opposed ribs come in
+  Task 10), fused on after every cut (`build`), so its housing counts in the femur's torsion (`housing_zone`,
+  cad.stiffness). Each runs along x, its lead-in at its +x end, where the servo enters. Deliberate MIN_WALL exception
+  (R48, as R15/R16): a rib is CRUSH_RIB_W across its root, crushed by design. None at the output end: the back gap
+  there holds the idler horn, the axle boss, the nut channel and the plug. None on the arm side either, a deviation
+  from the spec's y ribs (KNEE_ARM_RIB_X): the far-end case-screw pads already hold the housing's back, and a rib on
+  the arm's face would print lying down, over PRINT_OVERHANG_DEG. The fits and cad.stiffness's sections take the
+  femur without its ribs (`without_ribs`): they carry nothing.
 
 Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
 PRINT_TEARDROP_MIN_D and up get a teardrop roof toward -z (up in the print), bridged flat at
@@ -51,6 +60,7 @@ wall closes toward print-up; the bottom flange's inner face bridges no more than
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 from typing import NamedTuple
@@ -519,8 +529,49 @@ def tie_slot_cutters() -> list[Part]:
     return [cut for pair in tie_slot_pairs() for cut in pair.slots]
 
 
+def knee_ribs() -> list[crush_rib.Rib]:
+    """The knee STS3215's crush ribs (spec s7.1, R48; cad.parts.crush_rib) on the top flange's underside, one at each
+    KNEE_RIB_X (its centre), KNEE_RIB_L long, on the housing's mid-height (servo z -body[2] / 2), its lead-in at its
+    +x end, where the servo enters. Each plane lies SERVO_CLEAR off the housing's face as the STS3215 STEP measures it
+    (ARM_PAN_HOUSING[1]), 0.05 into the flange (sized from the datasheet's body[1]), so each crushes FIT_CRUSH. None
+    on the arm side (KNEE_ARM_RIB_X, its comment)."""
+    from cad.parts import crush_rib        # not at the top: cad.parts.crush_rib imports this module
+    if P.KNEE_ARM_RIB_X:
+        raise ValueError("KNEE_ARM_RIB_X: a y rib on the arm's face would print lying down, over PRINT_OVERHANG_DEG")
+    gk, zk = P.STS3215_GEOM, _y_dir(P.KNEE_SERVO_Z_DIR)
+    y0k = -pitch_stack(gk).mid * zk                                      # the knee servo frame's origin, as in _bare
+    y, z = y0k - gk.body[2] / 2 * zk, P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR
+    return [crush_rib.Rib(f"femur top x {x:g}", Plane(origin=(x + P.KNEE_RIB_L / 2, y, z), x_dir=(-1, 0, 0),
+                                                        z_dir=(0, 0, -1)), P.KNEE_RIB_L)
+            for x in P.KNEE_RIB_X]
+
+
+def housing_zone() -> tuple[float, float]:
+    """x where the knee servo's housing, gripped by its crush ribs, counts in the femur's torsion
+    (cad.stiffness.link_tables(housing=True)): from the far-end wall's servo-side face to the knee axis."""
+    return _far_wall()[0], P.FEMUR_LEN
+
+
 @functools.cache
 def build() -> BuiltPart:
+    """The femur: every cut made (`_bare`), then the knee servo's crush ribs (`knee_ribs`) fused on."""
+    from cad.parts import crush_rib
+    bare = _bare()
+    solid = bare.solid
+    for r in knee_ribs():
+        solid = solid + crush_rib.solid(r)
+    return dataclasses.replace(bare, solid=Part(solid.wrapped))
+
+
+def without_ribs() -> Part:
+    """The femur's solid before its crush ribs are fused on: what its fits (`servo_fit_overlaps`) and
+    cad.stiffness's sections take (the ribs are crushed by design and carry nothing)."""
+    return _bare().solid
+
+
+@functools.cache
+def _bare() -> BuiltPart:
+    """The femur with every cut made, before its crush ribs are fused on (`build`)."""
     if P.FEMUR_SERVO_X_DIR != (-1.0, 0.0, 0.0) or P.KNEE_SERVO_X_DIR != (-1.0, 0.0, 0.0):
         raise ValueError("the femur is laid out for servos whose far ends point -x")
     if P.KNEE_INSERT_DIR != (0.0, 0.0, 1.0):
@@ -718,14 +769,24 @@ def wall_probes() -> list[Probe]:
 def servo_fit_overlaps() -> list[tuple[str, float]]:
     """(servo, volume) for each servo overlapping the femur by more than COLLISION_VOL in its seat: the knee STS3215
     in its holder, and the STS3215 STEP (horn, centre screw) standing in for the STS3250 at the hip, whose hub and
-    recess must clear it."""
-    femur = build()
+    recess must clear it. The femur without its crush ribs (`without_ribs`): they stand into the housing by design,
+    and `rib_problems` checks them."""
+    femur, bare = build(), without_ribs()
     out = []
     for name, datum in (("knee sts3215", "tibia_servo"), ("hip sts3215 stand-in", "femur_servo")):
-        v = hits(femur.solid, vendor_parts.load("sts3215").solid.moved(femur.datums[datum]))
+        v = hits(bare, vendor_parts.load("sts3215").solid.moved(femur.datums[datum]))
         if v > P.COLLISION_VOL:
             out.append((name, round(v, 3)))
     return out
+
+
+def rib_problems() -> list[str]:
+    """R48: the knee servo's crush ribs against its STEP, seated (cad.parts.crush_rib.crush_problems): each crushes
+    as designed, and the femur less its ribs clears the servo. What fails, if anything."""
+    from cad.parts import crush_rib
+    femur = build()
+    servo = vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])
+    return crush_rib.crush_problems(knee_ribs(), servo, femur.solid)
 
 
 def nut_slot_problems() -> list[str]:

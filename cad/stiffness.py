@@ -23,8 +23,9 @@ station's sections in series, each section's second moment about its centroid, b
 (y in both link frames); GA(s) the shear stiffness of the femur's truss web over its span (femur.web_ga, the leg
 redesign's Task 4) and e_u the axis's horizontal component there (`compliance`, through `link_deflection`).
 Ignored: the coxa bracket's and the servos' compliance (the bracket, the STS3250 and the knee STS3215 count as
-rigid, and the femur's knee box counts without the servo inside it), shear and axial strain elsewhere, the TPU foot
-cap and the joints' play. Task 17's README says so.
+rigid, and the femur's knee box counts without the servo inside it, unless `link_tables(housing=True)` counts its
+housing in torsion), shear and axial strain elsewhere, the TPU foot cap and the joints' play. Task 17's README says
+so. The femur is cut without its crush ribs (femur.without_ribs).
 
 The foot force (R41) is the larger of
 - the brief's F = FEMUR_LOAD_NM / LOW_REACH x SHOCK_FACTOR (`brief_force`, 33 N: the low stance's femur torque, from
@@ -332,8 +333,9 @@ def _section_plane(link: str, s: float) -> Plane:
 
 
 def _link_solid(link: str) -> Shape:
-    """The link's printed parts, in its link frame: the femur; the tibia's yoke and shank fused (tibia.link_solid)."""
-    return femur_mod.build().solid if link == "femur" else tibia_mod.link_solid()
+    """The link's printed parts, in its link frame: the femur without its crush ribs (femur.without_ribs: crushed by
+    design, they carry nothing); the tibia's yoke and shank fused (tibia.link_solid)."""
+    return femur_mod.without_ribs() if link == "femur" else tibia_mod.link_solid()
 
 
 def _lattice_span() -> tuple[float, float]:
@@ -449,6 +451,23 @@ def _link_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
     return tuple(out)
 
 
+def housing_j() -> float:
+    """mm^4, the knee STS3215's housing as a PETG torsion constant (spec s7.1, s8; the leg redesign's Task 7): Bredt on
+    its walls' mid-lines, (body[2] - wall) x (body[1] - wall), J = 4 A^2 / (perimeter / wall), wall
+    STS3215_HOUSING_WALL, scaled by STS3215_HOUSING_G / PETG_G (both estimates)."""
+    g, t = P.STS3215_GEOM, P.STS3215_HOUSING_WALL
+    a, b = g.body[2] - t, g.body[1] - t
+    return 4 * (a * b) ** 2 / (2 * (a + b) / t) * P.STS3215_HOUSING_G / P.PETG_G
+
+
+@functools.cache
+def _housed_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
+    lo, hi = femur_mod.housing_zone()
+    j = housing_j()
+    return tuple((link, tuple(r._replace(j=r.j + j) if link == "femur" and lo <= r.s < hi else r for r in rows))
+                 for link, rows in _link_tables())
+
+
 def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
     """Per link, a Row per station of link_beams (Task 3's ruling):
     - for the deflection, its samples in series: i_in and i_lat over every sample, j over Prandtl solves on their
@@ -460,8 +479,9 @@ def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
     The tibia's rows whose stress sample is short of TIBIA_KNEE_R (in its cheeks) bend across the layers. Between its
     shank's two blocks the tibia's rows are its lattice's (`_lattice_rows`, source "lattice": no sections, so no
     stress sample; the stress is the chords' M c / I and the diagonals' shear per N.mm). housing: count the knee
-    servo's housing in the femur's torsion (not yet: the tables are the same either way)."""
-    return dict(_link_tables())
+    servo's housing, gripped by its crush ribs, in the femur's torsion: `housing_j` on top of j in each femur row whose
+    s is in femur.housing_zone (its tau unchanged: the strength rows read the tables without it)."""
+    return dict(_housed_tables() if housing else _link_tables())
 
 
 def lever(stance: str, link: str, s: float) -> float:
