@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import arm, assembly, build, checks, mass_report, so101, vendor_parts
+from cad import arm, assembly, build, checks, finray, mass_report, so101, vendor_parts
 from cad import params as P
 from cad.build import fastener_bom
 from cad.checks import CheckResult
@@ -203,17 +203,24 @@ def test_vendor_status_follows_the_files():
         assert text.startswith("STEP") == vendor_parts.load(name).from_step, name
 
 
-@pytest.mark.parametrize("meshes", [True, False])
-@pytest.mark.parametrize("steps", ["", f"the SO-101 STEPs aren't in cad/vendor/so101/step: {arm.FETCH}"])
-def test_so101_status_follows_the_files(monkeypatch, meshes, steps):
-    """The SO-101's line: its official meshes (the URDF's visuals) or the collision boxes in their place, and its STEPs
-    (the arm's checks, the robot's STEP and renders) or what is missing; the fetch command for whichever is missing."""
-    monkeypatch.setattr(so101, "assets_present", lambda: meshes)
+@pytest.mark.parametrize("meshes", ["all", "official", "none"])
+@pytest.mark.parametrize("steps", ["", f"the SO-101 STEPs aren't in cad/vendor/so101/step: {arm.FETCH}",
+                                   f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}"])
+def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
+    """The SO-101's line: its meshes (the URDF's visuals) or the collision boxes in their place, and its STEPs (the
+    arm's checks, the robot's STEP and renders) or what is missing; the way to get whichever is missing: the official
+    fetch, or the Fin-Ray STLs from the user's 3MF (finray.FETCH). The meshes are empty files in tmp_path: every one
+    links() names, the official ones alone (no 3MF), or none."""
+    names = {m.name for link in so101.links() for m in link.meshes}
+    for name in {"all": names, "official": names - set(so101.FINRAY_MESHES), "none": set()}[meshes]:
+        (tmp_path / f"{name}.stl").write_bytes(b"")
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     monkeypatch.setattr(arm, "steps_missing", lambda: steps)
     text = build.so101_status()
-    assert ("official meshes" in text) == meshes and ("collision boxes" in text) == (not meshes)
+    assert ("official meshes" in text) == (meshes == "all") and ("collision boxes" in text) == (meshes != "all")
     assert ("official STEPs" in text) == (not steps) and steps in text
-    assert ("python -m cad.vendor_fetch so101" in text) == (not meshes or bool(steps))
+    assert (so101.FETCH in text) == (meshes == "none" or so101.FETCH in steps)
+    assert (finray.FETCH in text) == (meshes != "all" or finray.FETCH in steps)
 
 
 def test_build_says_what_models_the_arm(monkeypatch, capsys):

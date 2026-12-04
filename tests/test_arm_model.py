@@ -257,8 +257,9 @@ def test_model_builds_without_finray_meshes(tmp_path, monkeypatch):
 
 @needs_steps
 def test_pick_open_clears_the_item():
-    """The scripted pick opens the gripper to cad.finray_fit.pick_open_deg() (spec F8): the smallest whole degree at
-    which the Fin-Ray fingers, level with the tool point, clear the item's widest footprint plus PICK_JAW_MARGIN."""
+    """The scripted pick opens the gripper to cad.finray_fit.pick_open_deg() (spec F8, ruling R24): the smallest whole
+    degree at which the Fin-Ray fingers clear the item's widest footprint plus PICK_JAW_MARGIN each side all the way
+    from the tool point's level up to the item's top, where they pass it coming down."""
     from cad import finray_fit
     want = finray_fit.pick_open_deg()
     assert math.degrees(harm.PICK_OPEN) == pytest.approx(want), f"re-measure hexapod.arm.PICK_OPEN: {want:g} deg"

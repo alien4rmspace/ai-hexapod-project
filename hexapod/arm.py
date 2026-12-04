@@ -356,13 +356,15 @@ def stow_pose() -> np.ndarray:
 # --- the scripted pick (spec D6, D10) ---
 
 PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the fingers (at
-                           # PICK_OPEN their tips reach 6.3 mm past the tool point along the approach axis, the moving
-                           # finger box's corner; the plates 5.6) then pass 29 mm or more over the item's top (the
-                           # zone's grasp_ik poses, unsagged)
-PICK_OPEN = math.radians(26.0)   # measured (cad.finray_fit.pick_open_deg; spec F8): the gripper opened, the fingers'
-                                 # ridged faces 60.4 mm apart level with the tool point; the item's footprint spans up
-                                 # to 56.3 mm along the closing axis (turned 17.6 deg off its 40 mm side at the zone's
-                                 # near corners), plus PICK_JAW_MARGIN each side
+                           # PICK_OPEN the fixed finger's box reaches 6.0 mm past the tool point along the approach
+                           # axis, its plates 5.6; the moving finger's stop short of it) then pass 29 mm or more over
+                           # the item's top (the zone's grasp_ik poses, unsagged)
+PICK_OPEN = math.radians(39.0)   # measured (cad.finray_fit.pick_open_deg; spec F8, ruling R24): the gripper opened,
+                                 # the fingers' plates 60.7 mm apart or more all the way from the tool point's level up
+                                 # to the item's top (26.9 mm back from the fixed finger's tip along the leaned approach
+                                 # axis, the narrowest there); the item's footprint spans up to 56.3 mm along the
+                                 # closing axis (turned 17.6 deg off its 40 mm side at the zone's near corners), plus
+                                 # PICK_JAW_MARGIN each side
 PICK_JAW_MARGIN = 0.0015   # m: the open jaws come down this far clear of the item's extent along the closing axis
 PICK_SPEED = math.radians(90.0)  # rad/s: a move takes its biggest joint change at this average speed (min-jerk)
 PICK_MIN_MOVE = 0.3        # s: the shortest move

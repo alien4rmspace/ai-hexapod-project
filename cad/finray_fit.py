@@ -542,31 +542,49 @@ def jaw_gaps_mm(deg: float, depth: float) -> tuple[float, float]:
     return tip_gap, gap_at(depth)
 
 
+PICK_DEPTH_STEP_MM = 1.0   # pick_open_deg samples the fingers' gap this often along the approach axis (not a part dim)
+
+
 def pick_open_deg() -> float:
-    """The scripted pick's opening (hexapod.arm.PICK_OPEN; spec F8), deg: the smallest whole degree, up from the closed
-    end of P.FINRAY_GRIPPER_RANGE_DEG, at which the fingers' ridged faces level with the tool point (jaw_gaps_mm's slab
-    gap at P.FINRAY_GRIP_DEPTH) are at least E + 2 PICK_JAW_MARGIN apart. E is the item's largest extent along the
-    closing axis over hexapod.arm.pick_targets() (item_extent_along_closing at each grasp_ik pose, the item unturned).
-    ValueError if a target has no IK, if the first such degree qualifies only because the moving finger has left
-    that level (the gap inf), or if none does up to the open end."""
+    """The scripted pick's opening (hexapod.arm.PICK_OPEN; spec F8, ruling R24), deg: the smallest whole degree, up
+    from the closed end of P.FINRAY_GRIPPER_RANGE_DEG, at which the open fingers clear the item's footprint all the
+    way up the span where they pass it at "down". jaw_gaps_mm's slab gap, sampled every PICK_DEPTH_STEP_MM from the
+    tool point's level (P.FINRAY_GRIP_DEPTH back from the fixed finger's tip) and at the item's top level, must be at
+    least E + 2 PICK_JAW_MARGIN at every sample. E is the item's largest extent along the closing axis over
+    hexapod.arm.pick_targets() (item_extent_along_closing at each grasp_ik pose, the item unturned). The item's top is
+    ARM_ITEM_SIZE[2] / 2 over the tool point (at the item's centre height), along the approach axis, which leans off
+    straight down (hexapod.arm.IK_LEAN_DEG), so that over the cosine of its lean: the deepest over the zone. A slab the
+    opened moving finger has swung out of has an inf gap, nothing of it there. ValueError if a target has no IK, if
+    the first such degree qualifies only because the moving finger has left the whole span (every gap inf), or if
+    none does up to the open end."""
     from cad import params as P
     from hexapod import arm as shared
-    extents = []
+    extents, tops = [], []
     for target in shared.pick_targets():
         ik = shared.grasp_ik(target)
         if not ik.ok:
             raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm")
         extents.append(shared.item_extent_along_closing(ik.q))
+        rise = -float(shared.tool_transform(ik.q)[2, 0])        # mm up per mm back along the approach axis
+        tops.append(P.ARM_ITEM_SIZE[2] / 2 / rise)
     need = (max(extents) + 2 * shared.PICK_JAW_MARGIN) * 1000
+    top = P.FINRAY_GRIP_DEPTH + max(tops)
+    depths = np.append(np.arange(P.FINRAY_GRIP_DEPTH, top, PICK_DEPTH_STEP_MM), top)
     closed, open_ = P.FINRAY_GRIPPER_RANGE_DEG
     for deg in range(math.ceil(closed), math.floor(open_) + 1):
-        gap = jaw_gaps_mm(float(deg), P.FINRAY_GRIP_DEPTH)[1]
-        if gap >= need:
-            if math.isinf(gap):
-                raise ValueError(f"at {deg} deg the moving finger has left the tool point's level before its gap "
-                                 f"reached {need:.2f} mm")
+        gaps = []
+        for depth in depths[::-1]:            # the deepest first: the gap narrows toward the fingers' roots
+            gaps.append(jaw_gaps_mm(float(deg), float(depth))[1])
+            if gaps[-1] < need:
+                break
+        else:
+            if math.isinf(min(gaps)):
+                raise ValueError(f"at {deg} deg the moving finger has left the span from the tool point's level up to "
+                                 f"the item's top ({P.FINRAY_GRIP_DEPTH:g} to {top:.2f} mm back from the fixed "
+                                 f"finger's tip) before its gap reached {need:.2f} mm")
             return float(deg)
-    raise ValueError(f"the fingers never open {need:.2f} mm apart at the tool point up to the open end {open_:g} deg")
+    raise ValueError(f"the fingers never open {need:.2f} mm apart from the tool point's level up to the item's top "
+                     f"by the open end, {open_:g} deg")
 
 
 # --- the collision boxes (spec F6) ---

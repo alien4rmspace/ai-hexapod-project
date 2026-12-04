@@ -278,8 +278,11 @@ def test_fetch_reports_a_network_error_per_file(capsys, monkeypatch, tmp_path):
 
 
 def test_fetch_is_a_no_op_when_everything_verifies(capsys, monkeypatch):
-    if not (so101.assets_present() and so101.steps_present()):
-        pytest.skip("vendor files not present")
+    """With every file the fetch lists in place (vendor_fetch.FILES: the official meshes and STEPs, not the Fin-Ray
+    STLs, which come from the user's 3MF), it downloads nothing."""
+    base = vendor_fetch.SET_DIRS["so101"]
+    if not all((base / rel).is_file() for rel, *_ in vendor_fetch.FILES["so101"]):
+        pytest.skip(f"the SO-101's fetched files aren't all here: {so101.FETCH}")
     monkeypatch.setattr(vendor_fetch, "_download",
                         lambda *a, **k: pytest.fail("downloaded although every file verifies"))
     assert vendor_fetch.main(["so101"]) == 0
