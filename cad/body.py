@@ -40,12 +40,13 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
 Components (Task 12, COMPONENT_POS): the battery on its rail on the bay floor with its latch and its XT60s
 (`battery_location`, moving with battery_x), the BNO085 and the fuse on the floor, the deck on posts over the
 top plate carrying the Jetson, the bucks, the servo adapter (its reserved twin stacked over it) and, under it,
-the ESP32, and the lidar mast on the deck carrying the D500 and the kill switch. `component_keep_outs` reserves
-the twin's box, the room to plug both adapters' ports, the air over the Jetson and the bucks, the bus leads'
-runs and the kill switch's strap. The lidar's scan plane clears `leg_max_z`.
+the ESP32, and the kill switch in its cradle at the deck's rear edge. `component_keep_outs` reserves the twin's
+box, the room to plug both adapters' ports, the air over the Jetson and the bucks, the bus leads' runs and the
+kill switch's strap. `leg_max_z` is the legs' highest point over the gait. (The lidar and its mast came off
+2026-12-04.)
 
 Task 12's checks live here too (`component_overlaps`, `battery_slide_hits`, `xt60_reach_hits`, `airflow_hits`,
-`kill_switch_problems`, `arm_keepout_hits`, `scan_plane_hits`): its tests and cad.checks.run_all call them. So do
+`kill_switch_problems`, `arm_keepout_hits`): its tests and cad.checks.run_all call them. So do
 the final review's: the pack's way out past the rear legs (`battery_leg_slide_hits`, `battery_leg_slide_limit`),
 the measured BATT_REAR_LIMIT_X (`rear_limit_x`) and the COMPONENT_POS rules (`component_pos_targets`).
 `body_parts` gives each body solid with its placement, unplaced, for the whole robot's sweeps (cad.checks).
@@ -679,12 +680,12 @@ def lead_bundle() -> Part:
 
 
 def kill_switch_strap() -> Part:
-    """The kill switch's strap (KILL_STRAP): over the switch's top, down through the slots in the mast's foot
-    and the deck beside its cradle, and across under the deck."""
-    from cad.parts import lidar_mast                     # it imports this module
+    """The kill switch's strap (KILL_STRAP): over the switch's top, down through the slots in the cradle's foot
+    and the deck beside its walls, and across under the deck."""
+    from cad.parts import kill_cradle                    # it imports this module
     a, t = P.KILL_STRAP
     top = vendor_parts.load("kill_switch").solid.moved(component_location("kill_switch")).bounding_box().max.Z
-    slots = [f.bounding_box() for f in lidar_mast.strap_slots()]
+    slots = [f.bounding_box() for f in kill_cradle.strap_slots()]
     x = P.COMPONENT_POS["kill_switch"][0]
     y0, y1 = min(b.min.Y for b in slots), max(b.max.Y for b in slots)
     z0 = P.DECK_Z - t
@@ -761,7 +762,7 @@ def component_keep_outs() -> tuple[KeepOut, ...]:
     return tuple(out)
 
 
-# --- Task 12: the lidar's height ---
+# --- Task 12: the legs' height ---
 
 @functools.cache
 def gait_angles() -> tuple[tuple[float, float, float], ...]:
@@ -796,16 +797,6 @@ def leg_max_z() -> float:
     return top
 
 
-def lidar_scan_z() -> float:
-    """The D500's scan plane (body z): its base (COMPONENT_POS) plus D500_SCAN_H."""
-    return P.COMPONENT_POS["d500"][2] + P.D500_SCAN_H
-
-
-def lidar_mast_h() -> float:
-    """The mast's height over the deck's top, up to the lidar's base; zero if the deck already clears the legs."""
-    return max(0.0, P.COMPONENT_POS["d500"][2] - (P.DECK_Z + P.DECK_T))
-
-
 # --- the assembled body ---
 
 def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Location | None, str]]:
@@ -813,7 +804,7 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     bought part's VENDOR frame) and where it goes in the body frame (None: built in place). `body_solids` places
     them; the sweeps (cad.checks) place them without copying, so the six coxa servos share one solid."""
     from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad,  # they import this module
-                           body_top, deck, fuse_panel, lidar_mast)
+                           body_top, deck, fuse_panel, kill_cradle)
     out: list[tuple[str, Shape, Location | None, str]] = [
         ("body_bottom", body_bottom.build().solid, None, "printed:body_bottom"),
         ("body_top", body_top.build().solid, None, "printed:body_top"),
@@ -827,7 +818,7 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     out += [("battery_rail", battery_rail.build().solid, batt, "printed:battery_rail"),
             ("battery_latch", battery_latch.build().solid, batt, "printed:battery_latch"),
             ("deck", deck.build().solid, None, "printed:deck"),
-            ("lidar_mast", lidar_mast.build().solid, lidar_mast.location(), "printed:lidar_mast")]
+            ("kill_cradle", kill_cradle.build().solid, kill_cradle.location(), "printed:kill_cradle")]
     for name in P.COMPONENT_POS:
         loc = component_location(name, battery_x)
         solid = vendor_parts.load(name).solid
@@ -842,7 +833,7 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
 def body_solids(battery_x: float | None = None) -> list[tuple[str, Shape, str]]:
     """(label, solid, kind) in the body frame: the plates (the top one with its walls), at each hip a coxa STS3215
     and its pad; the pack on its rail with the latch closed and its XT60s (the pack's plug, the body's socket mated
-    ahead of it) at battery_x (default BATT_X), the deck, the lidar mast and every other bought part at
+    ahead of it) at battery_x (default BATT_X), the deck, the kill cradle and every other bought part at
     COMPONENT_POS."""
     return [(label, s if loc is None else s.moved(loc), kind) for label, s, loc, kind in body_parts(battery_x)]
 
@@ -879,7 +870,7 @@ def battery_slide_hits(battery_x: float | None = None) -> list[tuple[float, str]
     """(distance, obstacle) wherever the pack or its XT60 (on its leads at the pack's front) touches something, by
     more than CLEAR_VOL, as they slide along -x with the latch open: from where the rail holds them, BATT_SLIDE_STEP
     at a time, until both are REACH_MARGIN past the body's rear edge. Everything else stays in place: the deck, the
-    mast and the lidar, every keep-out, the open latch and the rail they ride on (never into)."""
+    kill cradle, every keep-out, the open latch and the rail they ride on (never into)."""
     items = body_solids(battery_x)
     moving = [s for label, s, _ in items if label in ("battery", "xt60_pack")]
     obstacles = [(label, s) for label, s, _ in items if label not in ("battery", "xt60_pack", "battery_latch")]
@@ -1035,12 +1026,6 @@ def arm_keepout_hits() -> list[str]:
     box = _box(P.ARM_PAD_X - kx / 2, P.ARM_PAD_X + kx / 2, -ky / 2, ky / 2, P.BODY_TOP_Z, P.BODY_TOP_Z + kz)
     out = [label for label, o, _ in body_solids() if _overlap(box, o) > P.CLEAR_VOL]
     return out + [k.name for k in component_keep_outs() if _overlap(box, k.shape) > P.CLEAR_VOL]
-
-
-def scan_plane_hits() -> list[str]:
-    """Body solids but the lidar reaching above its scan plane."""
-    z = lidar_scan_z()
-    return [label for label, s, kind in body_solids() if kind != "vendor:d500" and s.bounding_box().max.Z > z]
 
 
 # --- Task 11's assembly checks and more of Task 12's (their tests and cad.checks.run_all call them) ---
@@ -1199,9 +1184,9 @@ def adapter_port_problems() -> list[str]:
 
 def kill_switch_strap_problems() -> list[str]:
     """The strap (KILL_STRAP) holds the kill switch in its cradle: over the switch's top, down outside each side wall
-    through a slot in the mast's foot and the deck, across under the deck over the pack's path. Its envelope clears
+    through a slot in the cradle's foot and the deck, across under the deck over the pack's path. Its envelope clears
     every body solid, spans the cradle (MIN_WALL past both walls) and bears on the switch's top. What fails."""
-    from cad.parts import lidar_mast                     # it imports this module
+    from cad.parts import kill_cradle                    # it imports this module
     items = body_solids()
     by = {label: s for label, s, _ in items}
     strap = kill_switch_strap()
@@ -1215,10 +1200,10 @@ def kill_switch_strap_problems() -> list[str]:
         out.append("the strap doesn't bear on the switch's top")
     if sb.min.Z < by["battery"].bounding_box().max.Z + P.BATT_CLEAR:
         out.append("the strap drops into the pack's path")
-    for f in lidar_mast.strap_slots():                                      # through the foot and the deck
+    for f in kill_cradle.strap_slots():                                     # through the foot and the deck
         c = f.center()
         for z in (P.DECK_Z + 0.5, P.DECK_Z + P.DECK_T + 0.5):
-            if by["deck"].is_inside(Vector(c.X, c.Y, z)) or by["lidar_mast"].is_inside(Vector(c.X, c.Y, z)):
+            if by["deck"].is_inside(Vector(c.X, c.Y, z)) or by["kill_cradle"].is_inside(Vector(c.X, c.Y, z)):
                 out.append(f"the strap slot at ({c.X:.1f}, {c.Y:.1f}) is closed at z {z:.2f}")
     return out
 
@@ -1464,10 +1449,9 @@ _ORANGE, _DARK = (0.9, 0.6, 0.25, 1.0), (0.15, 0.15, 0.18, 1.0)
 _COLOURS = {"printed:body_bottom": (0.55, 0.65, 0.8, 1.0), "printed:body_top": (0.75, 0.78, 0.85, 1.0),
             "printed:fuse_panel": (0.35, 0.45, 0.65, 1.0), "printed:body_servo_pad": _ORANGE,
             "printed:battery_rail": _ORANGE, "printed:battery_latch": (0.85, 0.2, 0.2, 1.0),
-            "printed:deck": (0.6, 0.75, 0.6, 1.0), "printed:lidar_mast": _ORANGE, "vendor:sts3215": _DARK,
+            "printed:deck": (0.6, 0.75, 0.6, 1.0), "printed:kill_cradle": _ORANGE, "vendor:sts3215": _DARK,
             "vendor:battery": (0.3, 0.45, 0.85, 1.0), "vendor:jetson": (0.2, 0.5, 0.25, 1.0),
-            "vendor:d500": (0.25, 0.25, 0.3, 1.0), "vendor:kill_switch": (0.9, 0.1, 0.1, 1.0),
-            "vendor:xt60": (0.95, 0.85, 0.2, 1.0)}
+            "vendor:kill_switch": (0.9, 0.1, 0.1, 1.0), "vendor:xt60": (0.95, 0.85, 0.2, 1.0)}
 _OTHER_RGBA = (0.4, 0.3, 0.6, 1.0)            # the other boards and modules
 _KEEP_OUT_RGBA = (0.1, 0.8, 0.9, 0.6)
 
@@ -1492,17 +1476,16 @@ def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")
 
 def main(argv: Sequence[str] | None = None) -> int:
     from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad, body_top, deck, fuse_panel,
-                           lidar_mast)
+                           kill_cradle)
     from cad.render import summarize
     ap = argparse.ArgumentParser(prog="python -m cad.body")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent / "out")
     args = ap.parse_args(argv)
     for p in render(args.out / "renders"):
         print(p)
-    print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm "
-          "(the arm's shadow: python -m cad.checks)")
+    print(f"leg max z {leg_max_z():.2f} mm")
     for part in (body_bottom.build(), body_top.build(), fuse_panel.build(), body_servo_pad.build(),
-                 battery_rail.build(), battery_latch.build(), deck.build(), lidar_mast.build()):
+                 battery_rail.build(), battery_latch.build(), deck.build(), kill_cradle.build()):
         s = summarize(part)
         print(f"{part.name}: bbox {s['bbox_mm'][0]:.1f} x {s['bbox_mm'][1]:.1f} x {s['bbox_mm'][2]:.1f} mm, "
               f"volume {s['volume_cm3']:.2f} cm^3, printed mass ~{s['mass_g']:.1f} g")

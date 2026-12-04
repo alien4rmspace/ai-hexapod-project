@@ -71,7 +71,7 @@ class RobotConfig:
     # Estimate mode only (mass_props None, as with RobotConfig(mass_props=None) or no
     # cad/out/mass_properties.json): the robot's total mass, 4.2 kg, and the link masses are the
     # original estimate. With the CAD's mass file (the default) its masses, CoMs and inertias are
-    # used instead (about 4.52 kg) and these are ignored.
+    # used instead (about 4.45 kg) and these are ignored.
     total_mass: float = 4.2
     coxa_link_mass: float = 0.030
     femur_link_mass: float = 0.050

@@ -118,7 +118,7 @@ ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (
 # body material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
-                   "battery_cap", "deck", "lidar_mast")      # cad.parts names: the torso's printed parts
+                   "battery_cap", "deck", "kill_cradle")     # cad.parts names: the torso's printed parts
 MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
 MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                            # MPa
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
@@ -141,7 +141,6 @@ BATT_MASS_G = 690.0
 
 # --- Other design calls ---
 MASS_WIRING_ALLOWANCE_G = 150.0   # wiring, fasteners, bearings (estimate)
-LIDAR_CLEARANCE = 10.0            # the lidar's scan plane above the legs' highest point over the gait
 AIRFLOW_GAP = 10.0                # ventilation gap
 CABLE_LOOP_D = 12.0               # bus-cable slack loop keep-out at each pitch joint
 
@@ -229,8 +228,6 @@ VENDOR: dict[str, VendorSpec] = {
                           "datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP"),
     "sts3250": VendorSpec("", STS3250_GEOM.body, STS3250_MASS_G, _NO_ALIGN,
                           "placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g"),
-    "d500": VendorSpec("ldrobot_d500.step", (54.0, 46.29, 35.0), 45.0, _NO_ALIGN,
-                       "vendor (Waveshare D500 wiki); STEP pending"),
     "battery": VendorSpec("", (BATT_L, BATT_W, BATT_H), BATT_MASS_G, _NO_ALIGN, "brief"),
     "jetson": VendorSpec("jetson_orin_nano_devkit.step", (100.0, 79.0, 60.0), 175.0, _NO_ALIGN,
                          "estimate until the NVIDIA STEP and NVIDIA's mass figure"),
@@ -500,7 +497,7 @@ ARM_KEEPOUT = (80.0, 80.0, 150.0)  # box kept free above the arm pad (x, y, z), 
                                    # face (brief: keep the area free of other components)
 # SO-101 arm checks and pick task (docs/superpowers/specs/2026-12-02-so101-arm-design.md)
 ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and beside it by this (spec D2 sweep check)
-ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, mast and legs by this (spec D5)
+ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson and legs by this (spec D5)
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
 ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -10.0)   # measured (cad.arm.stow_search): the stowed arm's
@@ -761,13 +758,13 @@ COXA_LOOP_DEG = (-75.0, 35.0)  # its span from the leg's direction: from past th
 BODY_LEAD_EXIT_X = -42.0   # the body bus lead (plug 1) runs inward in a groove under the coxa servo to here (leg
                            # frame, past the far end and its pads), where it rises into the body (Task 12 routes it)
 
-# --- Battery, electronics and lidar (Task 12) ---
+# --- Battery and electronics (Task 12) ---
 # Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face
 # centre, +z up, turned by yaw about z). The pack rides on a printed rail on the bay floor and slides
 # out along -x; the rail moves with it (rebalancing) on slots in the floor. A printed deck on posts over
 # the top plate carries the Jetson, the bucks, the servo adapter (its reserved twin stacked over it) and,
-# under it, the ESP32; a printed mast on the deck carries the lidar and, at the deck's rear edge, the kill
-# switch.
+# under it, the ESP32; a printed cradle on the deck holds the kill switch at the deck's rear edge. (The
+# lidar and its mast came off 2026-12-04: the arm's wrist camera is the robot's only sensor.)
 BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4.85: the bottom plate's top face
 BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
@@ -824,12 +821,13 @@ BATT_CAP_WIRE_DZ = 8.5     # the wire holes' height above the top row's cell axe
 # Deck: an ASA plate on posts over the top plate, bridging the battery bay
 DECK_T = MIN_WALL          # = 3
 DECK_Z = BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_H + BATT_CLEAR + M3_HEAD_H  # = 66.15: deck underside: the
-                           # pack's top plus BATT_CLEAR, plus room for the mast's M3 heads under the deck over the bay
+                           # pack's top plus BATT_CLEAR, plus room for the kill cradle's M3 heads under the deck over
+                           # the bay
 DECK_FRONT_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2 - 1.0   # = 49: 1 mm behind the arm pad's keep-out
 DECK_HALF_W = 90.0         # the deck's front part (from the Jetson's rear web forward): y extent, the plates' edge
                            # between the hips (the plate outline trims it)
-DECK_REAR_Y = (-78.0, 24.0)  # its rear part over the bay: y extent, the Jetson's buck (to -74) and the mast's foot
-                             # (to 22) with their edges, so it stays lean
+DECK_REAR_Y = (-78.0, 24.0)  # its rear part over the bay: y extent, the Jetson's buck (to -74) and the kill
+                             # cradle's foot (to 22) with their edges, so it stays lean
 DECK_WEB = 6.0             # deck rim and webs round its lightening windows (2 MIN_WALL)
 DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # post centres (x, y): on the top
                            # plate's side strips over W5 and W6, whose bosses take their M3s (cad.body_walls), clear of
@@ -870,28 +868,20 @@ DECK_LEAD_NOTCH = (43.5, -74.0, -64.0)  # the bundle's notch in the deck's front
 ADAPTER_PORTS = ((26.0, -6.0), (26.0, 6.0))  # port centres (x, y) in the adapter's part frame (65 x 35 board)
 PLUG_FINGER = (4.0, 15.0)  # room to push a plug home: margin round its footprint, height above its top
 ADAPTER_STACK_GAP = 5.0    # the reserved twin over the adapter (standoffs, the arm's task): gap between them
-# Lidar and its mast
-D500_SCAN_H = 24.0         # ESTIMATE, UNVERIFIED: the D500's scan plane above its base. Waveshare's D500 wiki gives
-                           # it only in a drawing (its text: 38.59 x 38.59 x 33.5 mm for the STL-19P head); taken low
-                           # in the housing so the real plane sits at or above the modelled one. Check with the STEP
-LIDAR_SCAN_Z = 138.8       # measured: the scan plane, cad.body.leg_max_z() (128.79) + LIDAR_CLEARANCE, rounded up
-                           # to 0.1; test_lidar_unobstructed and test_lidar_mast_height pin it to the legs, and the row
-                           # "lidar scan plane clear" prints the value to set when it no longer clears them
+# The lidar's old scan plane and place. The lidar and its mast came off 2026-12-04; these three are kept only for
+# the arm's D4 shadow code until arm-finray retires it (cad.arm and its lidar-shadow rows read them; the body doesn't).
+LIDAR_SCAN_Z = 138.8       # the scan plane the lidar had: the legs' highest point (128.79) + 10, rounded up to 0.1
 LIDAR_XY = (-80.0, 0.0)    # the lidar's centre: on the deck right behind the Jetson (its airflow box), over the pack
 LIDAR_SHADOW_SLAB = 1.0    # mm: the arm's lidar shadow is what it cuts within +- this of LIDAR_SCAN_Z (spec D4)
-MAST_COLUMN = 20.0         # the mast's square tube, outside; MIN_WALL walls (the lidar's lead runs inside)
-MAST_SEAT = 40.0           # square seat under the lidar; the tube flares to it at PRINT_OVERHANG_DEG
-MAST_SEAT_T = 4.0          # seat thickness
-MAST_FOOT = (BODY_REAR_X, -58.0, 22.0)  # the mast's foot on the deck: x0, x1, half-width y; it also carries the
-                                        # kill switch's cradle at the deck's rear edge
-MAST_FOOT_T = MIN_WALL     # the foot plate on the deck
-MAST_BOSS_T = M3_NUT_DEPTH + M3_NUT_WALL + 0.2   # = 5.0: a boss round each foot bolt, a hex nut pocket from its
+# Kill switch cradle (cad.parts.kill_cradle): a plate on the deck's rear part, walls round the switch
+KILL_FOOT = (BODY_REAR_X, -58.0, 22.0)  # the cradle's foot on the deck: x0, x1, half-width y; the switch's walls at
+                                        # its rear (the deck's rear edge). The lidar mast's foot it was, unchanged
+KILL_FOOT_T = MIN_WALL     # the foot plate on the deck
+KILL_BOSS_T = M3_NUT_DEPTH + M3_NUT_WALL + 0.2   # = 5.0: a boss round each foot bolt, a hex nut pocket from its
                            # top; the M3 heads sit under the deck
-MAST_FOOT_BOLTS = ((-94.0, 16.0), (-94.0, -16.0), (-66.0, 16.0), (-66.0, -16.0))  # (x, y): either side of
-                           # the tube, ahead of the kill switch's cradle
-MAST_CABLE_WINDOW = (10.0, 12.0)  # the lidar lead's way out of the tube at its foot (width, height), toward the Jetson
-D500_HOLE_PITCH = (34.0, 34.0)  # ESTIMATE: the D500's base screw holes (its own screws), pending the STEP
-KILL_CRADLE_H = 15.0       # the kill switch's cradle walls (MIN_WALL) above the mast's foot
+KILL_FOOT_BOLTS = ((-94.0, 16.0), (-94.0, -16.0), (-66.0, 16.0), (-66.0, -16.0))  # (x, y): two pairs either
+                           # side of y = 0, ahead of the kill switch's cradle
+KILL_CRADLE_H = 15.0       # the kill switch's cradle walls (MIN_WALL) above its foot
 KILL_STRAP = (DECK_TIE_SLOT[0], TIE_STRAP_RECESS)  # the strap holding the switch down (width, thickness): over its
                            # top, down outside each wall, through a DECK_TIE_SLOT in the foot and the deck beside it,
                            # and across under the deck (in the room DECK_Z leaves over the pack)
@@ -924,10 +914,8 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # (Task 14, the CoM): 7 mm forward of the Jetson's line, its
                                                             # front 0.6 mm short of the (42, 80) deck post's counterbore
     "buck_jetson": (-72.0, -49.0, _DECK_TOP, 90.0),         # 6 mm behind its rear face (room for the straps)
-    "kill_switch": (BODY_REAR_X + VENDOR["kill_switch"].size[0] / 2, 0.0, _DECK_TOP + MAST_FOOT_T, 0.0),  # its -x
+    "kill_switch": (BODY_REAR_X + VENDOR["kill_switch"].size[0] / 2, 0.0, _DECK_TOP + KILL_FOOT_T, 0.0),  # its -x
                                                             # face (the operating face) on the body's rear face
-    "d500": (LIDAR_XY[0], LIDAR_XY[1], max(LIDAR_SCAN_Z - D500_SCAN_H, _DECK_TOP), 0.0),  # on the mast, or on the
-                                                            # deck if that already clears the legs (no mast)
 }
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,
 # BR4): a doubler under the bottom plate, printed in BODY_MATERIAL (ASA), with a plug up into the floor's opening
