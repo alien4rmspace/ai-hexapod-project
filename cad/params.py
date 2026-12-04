@@ -377,9 +377,11 @@ TIBIA_KNEE_R = 17.0        # cheek round ends about the knee axis: >= TIBIA_HALF
 TIBIA_WALL_T = 4.0         # the yoke's side walls (the channel's flanges): on the cheek planes, outer faces
                            # TIBIA_WALL_T outside the cheeks' inner faces, both sides at the idler's (the larger)
 TIBIA_WEB_T = MIN_WALL     # web on the front face, between the side walls
-TIBIA_END_BLOCK = 6.2      # the yoke's solid end block, s TIBIA_JOINT_S - 6.2 .. the seam: the joint bolts'
-                           # clearance holes and the key's pocket (3.15 deep) under the washers' seats on its upper
-                           # face, MIN_WALL between them (Task 6, lightened from 8)
+TIBIA_END_BLOCK = 6.2      # the yoke's solid end block, s TIBIA_JOINT_S - 6.2 .. the seam (6.24 along the lean):
+                           # the joint bolts' clearance holes and the key's pocket (3.15 deep) under the washers' seats
+                           # on its upper face, 3.09 between the pocket's floor and that face (>= MIN_WALL: tibia.build
+                           # refuses less). Lightened from 8 for the mass target (Task 6; spec s7.2's joint span is
+                           # approximate): the bolts' heads sit at s 78.8, 1.8 nearer the shank, still on 16 mm screws
 TIBIA_SIDE_WINDOW = (20.0, 55.0)  # s span of the rounded triangle in each side wall (spec s7.2), past the cheeks'
                            # round ends (TIBIA_KNEE_R) and above where the walls leave the cheek planes; its base on the
                            # front frame, its apex on the back one, so its two roofs stand under PRINT_OVERHANG_DEG

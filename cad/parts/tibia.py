@@ -205,8 +205,17 @@ def wall_half_width(s: float) -> float:
 
 
 def end_block() -> tuple[float, float]:
-    """The s span of the yoke's solid end block: its upper face, where the joint bolts' washers sit, to the seam."""
+    """The s span of the yoke's solid end block: its upper face, where the joint bolts' washers sit (s 78.8), to the
+    seam. TIBIA_END_BLOCK is 6.2 (6.24 along the lean), lightened from 8 for the mass target in Task 6: it leaves
+    MIN_WALL between the shank key's pocket floor (key_pocket_depth(), 3.15) and that face, 3.09; build() refuses
+    less. The joint bolts stay 16 mm (test_joint_bolts_engage_their_nuts_and_run_clear)."""
     return P.TIBIA_JOINT_S - P.TIBIA_END_BLOCK, P.TIBIA_JOINT_S
+
+
+def key_pocket_depth() -> float:
+    """mm along the axis, the end block's pocket for the shank's key in the seam face: the key's height
+    (TIBIA_JOINT_KEY) and half the slip fit."""
+    return P.TIBIA_JOINT_KEY[2] + P.FIT_SLIP / 2
 
 
 @functools.cache
@@ -398,6 +407,8 @@ def build() -> BuiltPart:
         raise ValueError("the side windows must sit on the cheek planes, past the cheeks' round ends")
     if not P.TIBIA_WEB_WINDOWS[-1][1] + P.MIN_WALL <= s_top:
         raise ValueError("the web's windows must end MIN_WALL short of the end block")
+    if (axis_point(s_seam) - axis_point(s_top)).dot(axis_tangent(s_seam)) < key_pocket_depth() + P.MIN_WALL:
+        raise ValueError("the end block must leave MIN_WALL between the key's pocket floor and the washers' face")
     if P.TIBIA_HALF_D * math.sqrt(2) > P.TIBIA_KNEE_R + 1e-9:
         raise ValueError("TIBIA_KNEE_R too small: the cheek round ends would overhang the bed")
 
@@ -474,8 +485,8 @@ def build() -> BuiltPart:
         head = at - t0 * (block + P.M3_WASHER_T)                         # on the washer's top
         heads.append(_frame(tuple(head), tuple(t0)))
         grips.append((nut.position - head).dot(t0) - P.M3_NUT_DEPTH)    # head to the nut's seat
-    kl, kw, kh = P.TIBIA_JOINT_KEY
-    pocket = Box(kl + P.FIT_SLIP, kw + P.FIT_SLIP, kh + P.FIT_SLIP / 2 + _OVER,
+    kl, kw, _ = P.TIBIA_JOINT_KEY
+    pocket = Box(kl + P.FIT_SLIP, kw + P.FIT_SLIP, key_pocket_depth() + _OVER,
                  align=(Align.CENTER, Align.CENTER, Align.MIN))
     free = (n0 + Vector(0.0, 1.0, 0.0)).normalized()                     # the shank key's long way
     body -= Part(pocket.moved(Location(Plane(origin=tuple(p0 + t0 * _OVER), x_dir=tuple(free),

@@ -295,6 +295,41 @@ def test_key_pocket_takes_the_shanks_key(tibia):
             assert tibia.solid.is_inside(q + across * sgn * (kw / 2 + P.FIT_SLIP / 2 + 0.5))
 
 
+def test_key_pocket_floor_keeps_min_wall(tibia, monkeypatch):
+    """Fix round 1: the end block (TIBIA_END_BLOCK 6.2, lightened from 8) leaves MIN_WALL between the key pocket's floor
+    and the washers' face: open just short of the floor, solid from it to MIN_WALL behind it along the axis. build()
+    refuses a block too short for that."""
+    p, t, _ = _section(P.TIBIA_JOINT_S)
+    floor = tibia_mod.key_pocket_depth()
+    assert floor == pytest.approx(P.TIBIA_JOINT_KEY[2] + P.FIT_SLIP / 2)
+    assert not tibia.solid.is_inside(p - t * (floor - 0.05))           # the pocket
+    for d in (0.05, P.MIN_WALL / 2, P.MIN_WALL - 0.05):                 # its floor's wall
+        assert tibia.solid.is_inside(p - t * (floor + d))
+    s0, _ = tibia_mod.end_block()
+    assert (p - tibia_mod.axis_point(s0)).dot(t) - floor >= P.MIN_WALL
+    monkeypatch.setattr(P, "TIBIA_END_BLOCK", 6.0)                     # 6.04 along the axis: 2.89 behind the floor
+    with pytest.raises(ValueError, match="key's pocket"):
+        tibia_mod.build.__wrapped__()                                 # uncached: the real yoke stays as it is
+
+
+def test_joint_bolts_engage_their_nuts_and_run_clear(tibia):
+    """Fix round 1: with the heads at s 78.8 (the end block 6.2), each joint bolt's BOM length still runs through its
+    nut and M3_PROTRUDE past it, and from its head to its tip it runs clear of both pieces (the washer's room, the
+    clearance holes, the nut slot and the shank's bore on through its top block): it neither bottoms out nor pokes into
+    anything."""
+    shank = tibia_shank.build()
+    r = P.M3_CLEAR / 2 - 0.15                                         # inside the hole's wall, outside the thread
+    for head, nut, screw in zip(tibia.datums["joint_bolts"], shank.nut_pockets[1:], tibia.screws):
+        d = head.z_axis.direction
+        seat = (nut.position - head.position).dot(d) - P.M3_NUT_DEPTH  # the nut's bearing face, from the head
+        assert screw >= seat + P.M3_NUT_H + P.M3_PROTRUDE
+        n = int(screw / 0.25)
+        for k in range(n + 1):
+            for x, y in ((0, 0), (r, 0), (-r, 0), (0, r), (0, -r)):
+                q = _at(head, x, y, screw * k / n)
+                assert not tibia.solid.is_inside(q) and not shank.solid.is_inside(q), (screw * k / n, x, y)
+
+
 def test_shank_rides_in_every_sweep(monkeypatch):                     # Review Focus 3
     links = leg.link_solids()
     assert [label for label, _ in links["tibia"]] == ["tibia", "tibia_shank", "foot_cap"]
@@ -377,6 +412,15 @@ def test_lc_rows_with_the_two_piece_tibia():
         assert rows[name].hard and rows[name].ok, rows[name].value
     t = {r.s: r for r in stiffness.link_tables()["tibia"]}
     assert any(r.source == "lattice" for r in t.values())
+
+
+def test_lc1_along_within_the_target():
+    """Ruling 1's condition, the redesign spec's goal (s1, s4): LC1's foot deflection along its force within
+    DEFLECTION_TARGET (0.5 mm) in both stances checked; the hard row holds it to DEFLECTION_MAX."""
+    lc1 = {r.case.stance: r.along_mm for r in stiffness.case_results() if r.case.kind == "LC1"}
+    assert set(lc1) == set(stiffness.STANCES_CHECKED) == {"walk", "low"}
+    for stance, mm in lc1.items():
+        assert 0.0 < mm <= P.DEFLECTION_TARGET, (stance, mm)
 
 
 def test_joint_load_is_the_bolts_couple():

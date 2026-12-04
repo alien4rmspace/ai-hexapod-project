@@ -574,3 +574,37 @@ def test_strength_and_sideways_rows_name_their_numbers():
         for r in stiffness.case_results(housing):
             if r.case.kind == "LC2":
                 assert f"{r.case.stance} {r.lateral_mm:.2f} mm" in side
+
+
+def test_lattice_member_forces_and_the_buckling_row(monkeypatch):
+    """Ruling 2 at row level (Task 6 fix round 1): lattice_member_forces is tibia_shank.member_forces at each lattice
+    row with the loads in place (the leg plane's shear to the side faces, the sideways force to the front and back
+    faces), its worst per member; BUCKLING_ROW reads all three, each one's worst over LC3 against its euler_capacity,
+    and fails when only the front/back diagonal would buckle."""
+    lc3 = [c for c in stiffness.cases() if c.kind == "LC3"]
+    rows = [r for r in stiffness.link_tables()["tibia"] if r.source == "lattice"]
+    assert rows and all(abs(c.lateral) > 1.0 for c in lc3)          # a sideways force, so a swap would show
+    worst = []
+    for c in lc3:
+        contact, force = loads.leg_plane(c.stance).contact, np.array(c.force)
+        want = []
+        for r in rows:
+            p, e = stiffness.link_point(c.stance, "tibia", r.s)
+            m_in, m_lat, torque = stiffness.section_loads(p, e, contact, force, c.lateral)
+            want.append((tibia_shank.member_forces(m_in=m_in, m_lat=m_lat, torque=torque,
+                                                   shear=float(force @ np.array([-e[1], e[0]])), lateral=c.lateral,
+                                                   axial=float(force @ e), s=r.s), r.s))
+        got = stiffness.lattice_member_forces(c)
+        for k, g in enumerate(got):
+            assert tuple(g) == pytest.approx(max((f[k], s) for f, s in want)), (c.name, k)
+        worst.append((got, c.name))
+    row, cap = checks.buckling_row(), tibia_shank.euler_capacity()
+    assert row.hard and row.ok
+    for k, what in enumerate(("chord", "side diagonal", "front/back diagonal")):
+        m, name = max(((f[k], name) for f, name in worst), key=lambda x: x[0].newtons)
+        assert (f"{what} {m.newtons:.1f} N at s {m.s:.1f} mm ({name}) x {P.BUCKLING_FACTOR:g} vs {cap[k]:.0f} N"
+                in row.value)
+    fb = max(f[2].newtons for f, _ in worst)
+    monkeypatch.setattr(tibia_shank, "euler_capacity",
+                        lambda: tibia_shank.Members(cap.chord, cap.side, 0.99 * fb * P.BUCKLING_FACTOR))
+    assert not checks.buckling_row().ok
