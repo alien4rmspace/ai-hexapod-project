@@ -45,7 +45,7 @@ _MIN_WINDOW = 3.0            # mm^2: a window clipped smaller than this at a blo
 # --- layout ---
 
 def foot_block_top_s() -> float:
-    """s where the lattice ends and the solid foot block starts, TIBIA_FOOT_BLOCK above the shoulder."""
+    """s where the lattice ends and the foot block starts, TIBIA_FOOT_BLOCK above the shoulder."""
     return P.TIBIA_LEN - P.FOOT_R - P.TIBIA_SPIGOT_L - P.TIBIA_FOOT_BLOCK
 
 
@@ -98,26 +98,38 @@ def lattice_section(s: float) -> LatticeSection:
         ga=2 * P.PETG_E * ad * math.sin(th) ** 2 * math.cos(th))
 
 
-def member_forces(m_in: float, m_lat: float, torque: float, shear: float, axial: float,
-                  s: float) -> tuple[float, float]:
-    """(chord N, diagonal N) at s under the section's loads (N.mm, N): a chord takes |m_in| / (d - CH) / 2 +
-    |m_lat| / (w - CH) / 2 + |axial| / 4; a side-face diagonal (|shear| / 2 + q (d - CH)) / sin th, q the torque's
-    shear flow |torque| / (2 (d - CH)(w - CH))."""
+class Members(NamedTuple):
+    """N, per kind of lattice member: a member force (member_forces) or a buckling capacity (euler_capacity)."""
+    chord: float
+    side: float    # a side-face (constant y) diagonal: the in-plane shear and the torque
+    fb: float      # a front or back face (constant x) diagonal: the sideways shear and the torque
+
+
+def member_forces(m_in: float, m_lat: float, torque: float, shear: float, lateral: float, axial: float,
+                  s: float) -> Members:
+    """The member forces at s under the section's loads (N.mm, N; shear in the leg plane and lateral sideways, both
+    square to the axis). A chord takes |m_in| / (d - CH) / 2 + |m_lat| / (w - CH) / 2 + |axial| / 4. A side-face
+    diagonal takes (|shear| / 2 + q (d - CH)) / sin SHANK_SIDE_DEG and a front or back face's (|lateral| / 2 +
+    q (w - CH)) / sin SHANK_FB_DEG, q the torque's shear flow |torque| / (2 (d - CH)(w - CH)): each pair of faces shares
+    its shear, and the torque runs round all four."""
     ch = P.SHANK_CHORD
     d, w = 2 * half_depth(s) - ch, 2 * half_width(s) - ch
     q = abs(torque) / (2 * d * w)
-    chord = abs(m_in) / d / 2 + abs(m_lat) / w / 2 + abs(axial) / 4
-    diag = (abs(shear) / 2 + q * d) / math.sin(math.radians(P.SHANK_SIDE_DEG))
-    return chord, diag
+    return Members(abs(m_in) / d / 2 + abs(m_lat) / w / 2 + abs(axial) / 4,
+                   (abs(shear) / 2 + q * d) / math.sin(math.radians(P.SHANK_SIDE_DEG)),
+                   (abs(lateral) / 2 + q * w) / math.sin(math.radians(P.SHANK_FB_DEG)))
 
 
-def euler_capacity() -> tuple[float, float]:
-    """(chord N, diagonal N): pinned Euler loads of the longest chord bay, 2 (d0 - CH) / tan th, and the longest
-    diagonal, (d0 - CH) / sin th, at the seam (d0 = SHANK_D[0], th = SHANK_SIDE_DEG), each about its weaker axis."""
+def euler_capacity() -> Members:
+    """Pinned Euler loads, each member about its weaker axis, at the seam's size (the lattice's largest, d0 =
+    SHANK_D[0], w0 = SHANK_W[0]): the longest chord bay, 2 (d0 - CH) / tan SHANK_SIDE_DEG; the longest side-face
+    diagonal, (d0 - CH) / sin SHANK_SIDE_DEG; the longest front or back face diagonal, (w0 - CH) / sin SHANK_FB_DEG."""
     ch, (dw, dt) = P.SHANK_CHORD, P.SHANK_DIAG
-    th, h = math.radians(P.SHANK_SIDE_DEG), P.SHANK_D[0] - ch
+    side, fb = math.radians(P.SHANK_SIDE_DEG), math.radians(P.SHANK_FB_DEG)
+    h, b, i_diag = P.SHANK_D[0] - ch, P.SHANK_W[0] - ch, min(dw * dt**3, dt * dw**3) / 12
     euler = lambda i, length: math.pi**2 * P.PETG_E * i / length**2      # noqa: E731
-    return euler(ch**4 / 12, 2 * h / math.tan(th)), euler(min(dw * dt**3, dt * dw**3) / 12, h / math.sin(th))
+    return Members(euler(ch**4 / 12, 2 * h / math.tan(side)), euler(i_diag, h / math.sin(side)),
+                   euler(i_diag, b / math.sin(fb)))
 
 
 # --- the print bed and the foot ---
@@ -378,14 +390,16 @@ def _side_windows() -> list[tuple[list[tuple[float, float]], dict[int, tuple[flo
 
 def _lattice() -> Part:
     """The shank from the seam to the shoulder without its joint and foot fittings: the envelope (the bed plane, its
-    mirror and the depth taper about the bowed axis), the solid blocks, the hollow lattice between them (4 square
-    chords, 3 mm faces with windows), and under the idler face, level wedges."""
+    mirror and the depth taper about the bowed axis), the blocks (the foot block hollow, the top block's free corner
+    pocketed: `_foot_hollow`, `_top_pocket`), the hollow lattice between them (4 square chords, faces SHANK_DIAG[1]
+    thick with windows), and under the idler face, level wedges."""
     ch, t, k = P.SHANK_CHORD, P.SHANK_DIAG[1], _bed_slope()
     s0, s95, s142, s1 = _knots()
     hd, bed, w1 = half_depth, (lambda z: -_top(z)), P.SHANK_W[1] / 2
     body = (_band(lambda s: -hd(s), hd, s0, s142) & _yslab(bed, _top)) + _foot_block()
     core = _band(lambda s: t - hd(s), lambda s: hd(s) - t, s95, s142) & _yslab(lambda z: bed(z) + t,
                                                                               lambda z: _top(z) - t)
+    core += _foot_hollow() + _top_pocket()
     chords = None
     for side in (1, -1):
         band = _band(lambda s: hd(s) - ch, hd, s0, s142) if side > 0 else _band(lambda s: -hd(s), lambda s: ch - hd(s),
@@ -449,9 +463,10 @@ def _idler_wedges() -> Part:
 
 
 def _foot_block() -> Part:
-    """The solid foot block from its top to the shoulder, at the shank's 18 mm with the bed plane on its bed side: its
-    print-top long edges rounded SHANK_EDGE_R and its bed-side ones chamfered SHANK_BED_CHAMFER, and at the shoulder a
-    D (spec s7.2): a 45 deg collar out to FOOT_R round +y and both x sides, flat on the bed plane, for the cap's rim."""
+    """The foot block (solid here; `_foot_hollow` hollows it) from its top to the shoulder, at the shank's 18 mm with
+    the bed plane on its bed side: its print-top long edges rounded SHANK_EDGE_R and its bed-side ones chamfered
+    SHANK_BED_CHAMFER, and at the shoulder a D (spec s7.2): a 45 deg collar out to FOOT_R round +y and both x sides,
+    flat on the bed plane, for the cap's rim."""
     _, _, s142, s1 = _knots()
     w, r0 = P.SHANK_W[1] / 2, min(P.SHANK_W[1], P.SHANK_D[1]) / 2 - 1.0
     block = _band(lambda s: -half_depth(s), half_depth, s142, s1) & _yslab(lambda z: -_top(z), lambda z: w)
@@ -462,6 +477,68 @@ def _foot_block() -> Part:
     collar = Solid.make_cone(r0, P.FOOT_R, P.FOOT_R - r0, Plane(origin=(0.0, 0.0, zs + P.FOOT_R - r0),
                                                                  z_dir=(0, 0, -1)))
     return block + (Part(Compound([collar]).wrapped) & _inside(bed_plane()))
+
+
+def _foot_hollow() -> Part:
+    """The foot block's hollow (Task 6, the shank lightened): the lattice's core run on past the block's top down to the
+    shoulder, where the spigot's root closes it (the hollow's corners stay inside the spigot's round), inside walls of
+    the faces' thickness, its roof level in print (parallel to the bed) through the lowest point that leaves the idler
+    side its wall: a flat bridge across the core. It starts 1 mm inside the lattice's core, so the two share no face
+    (it is cut before the chords go back on)."""
+    t, hd, k = P.SHANK_DIAG[1], half_depth, _bed_slope()
+    _, _, s142, s1 = _knots()
+    z_end = min(_xz(s1, u)[1] for u in (t - hd(s1), hd(s1) - t))         # the hollow's foot-most point
+    roof = P.SHANK_W[1] / 2 - t                                           # under the foot block's idler face, y = w
+    if math.hypot(hd(s1) - t, roof) >= P.TIBIA_SPIGOT_R:
+        raise ValueError("the foot block's hollow must end inside the spigot's root")
+    return (_band(lambda s: t - hd(s), lambda s: hd(s) - t, s142 - 1.0, s1)
+            & _yslab(lambda z: t - _top(z), lambda z: roof - k * (z - z_end)))
+
+
+def _top_pocket() -> Part:
+    """The top block's pocket (Task 6, the shank lightened): the one corner of its core the joint leaves free, (-x, -y),
+    on into the lattice's core, inside walls of the faces' thickness, MIN_WALL off both joint nuts' slots (the (+x, -y)
+    bolt's flats beside it in x, the (-x, +y) bolt's corner above it in y), its sides straight along the bolts and its
+    roof level in print (parallel to the bed): a flat bridge across it. Its floor is square to the bowed axis, as the
+    beam's sections are (one crossing a floor square to the seam's axis on a slant crashed OCCT's 2D offset), at the
+    station that leaves at least MIN_WALL behind the seam face (_pocket_floor_s)."""
+    t, hd, k = P.SHANK_DIAG[1], half_depth, _bed_slope()
+    s0, s95, _, _ = _knots()
+    p0, t0 = tibia.axis_point(s0), tibia.axis_tangent(s0)
+    bx, by = P.TIBIA_JOINT_BOLT
+    u_max = bx - P.M3_NUT_AF / 2 - P.MIN_WALL                             # the (+x, -y) slot's flats face x
+    y_max = by - P.M3_NUT_AF / math.sqrt(3) - P.MIN_WALL                  # the (-x, +y) slot's corner points down
+    end = s95 + 1.0                                                       # into the lattice's core
+    z_far = min(_xz(end, u)[1] for u in (t - hd(end), u_max))             # its foot-most point: the roof's highest
+    side = Box(_FAR, 2 * _FAR, end - s0, align=(Align.MAX, Align.CENTER, Align.MIN))
+    side = Part(side.moved(Location(Plane(origin=tuple(p0 + Vector(-t0.Z, 0.0, t0.X) * u_max),
+                                          x_dir=(-t0.Z, 0.0, t0.X), z_dir=tuple(t0)))).wrapped)
+    sf = _pocket_floor_s(u_max)
+    tf = tibia.axis_tangent(sf)
+    past = Box(2 * _FAR, 2 * _FAR, _FAR, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    past = Part(past.moved(Location(Plane(origin=tuple(tibia.axis_point(sf)), x_dir=(-tf.Z, 0.0, tf.X),
+                                          z_dir=tuple(tf)))).wrapped)
+    return (side & past & _band(lambda s: t - hd(s), lambda s: hd(s) - t, s0, end)
+            & _yslab(lambda z: t - _top(z), lambda z: y_max - k * (z - z_far)))
+
+
+def _pocket_floor_s(u_max: float) -> float:
+    """s of the top pocket's floor, square to the axis there: the nearest to the seam that leaves MIN_WALL behind the
+    seam face (square to the axis at the seam) across the pocket, whose ends there are the band's (u = the faces'
+    thickness - half_depth, the floor's own frame) and u_max (the seam's frame): the floor's lead on it is linear in
+    u."""
+    s0, s95, _, _ = _knots()
+    p0, t0 = tibia.axis_point(s0), tibia.axis_tangent(s0)
+    n0 = Vector(-t0.Z, 0.0, t0.X)
+
+    def wall(sf: float) -> float:                           # the floor's least lead on the seam face, along t0
+        a, tf = tibia.axis_point(sf), tibia.axis_tangent(sf)
+        x, z = _xz(sf, P.SHANK_DIAG[1] - half_depth(sf))
+        return min((Vector(x, 0.0, z) - p0).dot(t0), ((a - p0).dot(tf) - u_max * n0.dot(tf)) / t0.dot(tf))
+    lo, hi = s0, s95
+    for _ in range(60):
+        lo, hi = (lo, (lo + hi) / 2) if wall((lo + hi) / 2) >= P.MIN_WALL else ((lo + hi) / 2, hi)
+    return hi
 
 
 def _bed_chamfer(s0: float, s1: float) -> Part:

@@ -377,8 +377,9 @@ TIBIA_KNEE_R = 17.0        # cheek round ends about the knee axis: >= TIBIA_HALF
 TIBIA_WALL_T = 4.0         # the yoke's side walls (the channel's flanges): on the cheek planes, outer faces
                            # TIBIA_WALL_T outside the cheeks' inner faces, both sides at the idler's (the larger)
 TIBIA_WEB_T = MIN_WALL     # web on the front face, between the side walls
-TIBIA_END_BLOCK = 8.0      # the yoke's solid end block, s TIBIA_JOINT_S - 8 .. the seam: the joint bolts' clearance
-                           # holes and the key's pocket (3.15 deep) under the washers' seats on its upper face
+TIBIA_END_BLOCK = 6.2      # the yoke's solid end block, s TIBIA_JOINT_S - 6.2 .. the seam: the joint bolts'
+                           # clearance holes and the key's pocket (3.15 deep) under the washers' seats on its upper
+                           # face, MIN_WALL between them (Task 6, lightened from 8)
 TIBIA_SIDE_WINDOW = (20.0, 55.0)  # s span of the rounded triangle in each side wall (spec s7.2), past the cheeks'
                            # round ends (TIBIA_KNEE_R) and above where the walls leave the cheek planes; its base on the
                            # front frame, its apex on the back one, so its two roofs stand under PRINT_OVERHANG_DEG
@@ -392,7 +393,7 @@ TIBIA_BED_CHAMFER = 1.0    # 45 deg, the yoke's bed-side long edges (the front f
 HEX_KEY_D = 3.2            # the joint bolts' 2.5 mm hex key, swept round: its 2.9 mm corners plus slack
 HEX_KEY_ARMS = (40.0, 20.0)  # a short-series 2.5 mm L key's long and short arms: the long one down the yoke's channel
                              # along a joint bolt, the short one out the open back
-TIBIA_FOOT_BLOCK = 10.0    # the shank's solid foot block above the shoulder; carries the spigot
+TIBIA_FOOT_BLOCK = 10.0    # the shank's foot block above the shoulder (hollow inside, Task 6); carries the spigot
 TIBIA_SPIGOT_R = 9.0       # foot-cap spigot radius: FOOT_R - TIBIA_SPIGOT_R - FIT_PRESS / 2 = 2.9 of TPU round it.
                            # Flat on its bed side (the shank's bed plane), with a 45 deg hull (tibia_shank.spigot_solid)
 TIBIA_SPIGOT_L = 16.0      # spigot's round length: shoulder to the foot centre, where its 45 deg end cone starts
@@ -802,16 +803,20 @@ TIBIA_JOINT_S = 85.0       # the yoke-shank seam: the yoke's straight lean ends 
 TIBIA_LEAN = 10.0          # mm out (+x) at the seam; the knob when the adjacent-leg check is tight (spec s13)
 TIBIA_BOW_END = TIBIA_LEN - FOOT_R - TIBIA_SPIGOT_L  # = 152: the sweep meets the chord at the shoulder, so the
                            # spigot stays on it (the user's pick, 2026-12-03: one sweep from the knee, no bump)
-SHANK_CHORD = 5.0          # chord section, square
+SHANK_CHORD = 4.0          # chord section, square: 4, not the spec's 5 (Task 6, the shank lightened to the mass and
+                           # swing targets); the idler face's bridges need SHANK_SIDE_DEG 62 at it
 SHANK_W = (26.0, 18.0)     # shank width across y, at the seam and at the foot block's top: tapers symmetrically
 SHANK_D = (24.0, 18.0)     # shank depth in the leg plane, the same two places
-SHANK_DIAG = (5.0, 3.0)    # diagonal width (in its face) x thickness, 15 mm^2
-SHANK_SIDE_DEG = 60.0      # side-face (constant y) diagonals to the axis: the idler face's bridges stay <= 16.2 mm
+SHANK_DIAG = (3.0, 3.0)    # diagonal width (in its face) x thickness, 9 mm^2: both MIN_WALL (Task 6, the shank
+                           # lightened; the spec's 5 x 3); the thickness is the faces' plates' too
+SHANK_SIDE_DEG = 62.0      # side-face (constant y) diagonals to the axis: the idler face's bridges, chord to chord
+                           # where the lattice starts (s 95), stay <= 16.9 mm (60 with the spec's 5 mm chords)
 SHANK_FB_DEG = 62.0        # front and back face (constant x) diagonals to the axis. 62, not the spec's 50 (Task 5
                            # ruling): the idler chords rest on these faces' nodes in the print pose, and at 62 their
                            # bridges stay <= PRINT_BRIDGE_MAX; the faces' shear stiffness (sin^2 cos) drops 3 %
 SHANK_NODE_R = 2.0         # node fillets, in the face planes: the lattice's stress raisers
-SHANK_TOP_BLOCK = 10.0     # the solid top block, s 85-95: the joint bolts' holes, nuts and the key
+SHANK_TOP_BLOCK = 10.0     # the top block, s 85-95: the joint bolts' holes, nuts and the key (its free corner pocketed,
+                           # Task 6)
 SHANK_EDGE_R = 2.0         # the foot block's print-top long edges (spec s7.5: R 2-3): so its 18 mm square stays inside
                            # the foot cap's r FOOT_R rim at the shoulder (a square's corner would reach 12.7)
 SHANK_BED_CHAMFER = 1.0    # 45 deg, the foot block's bed-side long edges (spec s7.5), so the first layer doesn't flare;

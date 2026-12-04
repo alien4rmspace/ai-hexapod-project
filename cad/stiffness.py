@@ -8,8 +8,9 @@ their 1/I, so the neck counts over its own length), for the stress its weakest s
 to the axis is taken just either side of it and the weaker kept, so no section depends on which side OCCT returns. A
 section
 counts its skin only (`section_properties`): the section less its inward 2D offset by the link print class's walls x
-PRINT_LINE_W (PRINT_SETTINGS["link"]), so the infill counts for nothing, which errs on the safe side (the spec); where
-the offset fails or leaves nothing inside, the whole section face is skin. That fallback is right for a face thinner
+PRINT_LINE_W (PRINT_SETTINGS["link"]), so the infill counts for nothing, which errs on the safe side (the spec). A
+face OCCT can't offset whole is offset wire by wire (`_inside_by_wire`); where that fails too or the offset leaves
+nothing inside, the whole section face is skin. That fallback is right for a face thinner
 than the skin, not for one whose offset OCCT fails on (then the face's infill counts as skin): `offset_fallbacks`
 counts both kinds, and cad.checks.run_all's "stiffness: weakest sections" row reports them. The leg stands at a stance, the force F
 vertical at the foot's contact point (straight under the foot sphere's centre), and the unit-load method gives the
@@ -62,12 +63,13 @@ from typing import Callable, NamedTuple, Sequence
 
 import numpy as np
 from build123d import Compound, Face, GeomType, Location, Plane, Shape, Vector
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.BRep import BRep_Tool
+from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Arc
 from OCP.GProp import GProp_GProps
 from OCP.Standard import Standard_Failure
@@ -121,29 +123,67 @@ FAILED, VANISHED = "failed", "vanished"   # why a face's offset fell back to the
 def _inside_offset(face, skin: float, origin, a, b) -> tuple[np.ndarray | None, str]:
     """The moments of what the face's inward 2D offset by `skin` leaves inside (OCCT's offset of all its wires
     together): each closed offset loop as a face, signed by how many other loops hold it (a hole's loop inside the
-    outer one's counts negative), and "". (None, FAILED) when the offset fails or leaves more than the face, (None,
-    VANISHED) when it leaves nothing (the face is thinner than twice the skin)."""
+    outer one's counts negative), and "". Where OCCT can't offset the face whole, it is offset wire by wire
+    (_inside_by_wire). (None, FAILED) when both fail or it leaves more than the face, (None, VANISHED) when it leaves
+    nothing (the face is thinner than twice the skin)."""
     try:
         mo = BRepOffsetAPI_MakeOffset(face, GeomAbs_Arc)
         mo.Perform(-skin)
-        if not mo.IsDone():
-            return None, FAILED
-        loops = [BRepBuilderAPI_MakeFace(TopoDS.Wire(w), True) for w in _explore(mo.Shape(), TopAbs_WIRE)]
+        done = mo.IsDone()
+        wires = _explore(mo.Shape(), TopAbs_WIRE) if done else []
+        loops = [BRepBuilderAPI_MakeFace(TopoDS.Wire(w), True) for w in wires]
         loops = [m.Face() for m in loops if m.IsDone()]
     except Standard_Failure:
-        return None, FAILED
-    if not loops:
-        return None, VANISHED
-    total = np.zeros(3)
-    for k, loop in enumerate(loops):
-        p = BRep_Tool.Pnt_s(TopoDS.Vertex(_explore(loop, TopAbs_VERTEX)[0]))
-        depth = sum(BRepClass_FaceClassifier(other, p, _CLASSIFY_TOL).State() == TopAbs_IN
-                    for m, other in enumerate(loops) if m != k)
-        total += (-1) ** depth * _moments(loop, origin, a, b)
+        done = False
+    if done:
+        if not loops:
+            return None, VANISHED
+        total = np.zeros(3)
+        for k, loop in enumerate(loops):
+            p = BRep_Tool.Pnt_s(TopoDS.Vertex(_explore(loop, TopAbs_VERTEX)[0]))
+            depth = sum(BRepClass_FaceClassifier(other, p, _CLASSIFY_TOL).State() == TopAbs_IN
+                        for m, other in enumerate(loops) if m != k)
+            total += (-1) ** depth * _moments(loop, origin, a, b)
+    else:
+        total = _inside_by_wire(face, skin, origin, a, b)
+        if total is None:
+            return None, FAILED
     face_area = _moments(face, origin, a, b)[0]
     if total[0] <= _AREA_TOL:
         return None, VANISHED
     return (total, "") if total[0] < face_area else (None, FAILED)
+
+
+def _offset_loops(wire, depth: float) -> list | None:
+    """Faces of the closed loops OCCT's 2D offset of the region inside `wire` by `depth` (outward when positive)
+    leaves, or None when it fails."""
+    try:
+        mo = BRepOffsetAPI_MakeOffset(BRepBuilderAPI_MakeFace(wire, True).Face(), GeomAbs_Arc)
+        mo.Perform(depth)
+        if not mo.IsDone():
+            return None
+        return [BRepBuilderAPI_MakeFace(TopoDS.Wire(w), True).Face() for w in _explore(mo.Shape(), TopAbs_WIRE)]
+    except Standard_Failure:
+        return None
+
+
+def _inside_by_wire(face, skin: float, origin, a, b) -> np.ndarray | None:
+    """The moments of the face's inward offset by `skin`, wire by wire, where OCCT's offset of the face whole fails
+    (it can where a thin wall's offset is about to vanish: the tibia's hollow foot block at s 151.4, Task 6): the
+    region inside the outer wire shrunk by it (its pieces: a shrunk region holds no holes) less each hole grown by it
+    (to one loop: a hole whose growth would ring an island gives None). None when an offset fails."""
+    outer = BRepTools.OuterWire_s(face)
+    holes = [TopoDS.Wire(w) for w in _explore(face, TopAbs_WIRE) if not TopoDS.Wire(w).IsSame(outer)]
+    pieces, grown = _offset_loops(outer, -skin), [_offset_loops(h, skin) for h in holes]
+    if pieces is None or any(g is None or len(g) != 1 for g in grown):
+        return None
+    total = np.zeros(3)
+    for piece in pieces:
+        for g in grown:
+            piece = BRepAlgoAPI_Cut(piece, g[0]).Shape()
+        for f in _explore(piece, TopAbs_FACE):
+            total += _moments(TopoDS.Face(f), origin, a, b)
+    return total
 
 
 def _skin() -> float:
@@ -170,7 +210,8 @@ def section_properties(solid: Shape, plane: Plane, axis: Vector, skin_only: bool
     """The solid's section by the plane, bending about `axis` (in the plane): its second moment about its centroid
     and its farthest fibre from the centroidal axis. skin_only: the section less its inward 2D offset by the link
     print class's walls x PRINT_LINE_W, the centroid the skin's (its farthest fibre is the section's, on the outline);
-    where a section face's offset fails or vanishes, that whole face counts as solid."""
+    where a section face's offset fails (whole and wire by wire: _inside_offset) or vanishes, that whole face counts
+    as solid."""
     n, a = np.array(tuple(plane.z_dir)), np.array(tuple(axis.normalized()))
     if abs(float(n @ a)) > 1e-9:
         raise ValueError(f"the bending axis {tuple(axis)} must lie in the section plane")
@@ -296,7 +337,7 @@ def _link_solid(link: str) -> Shape:
 
 
 def _lattice_span() -> tuple[float, float]:
-    """s of the tibia shank's lattice, between its two solid blocks: its rows are tibia_shank.lattice_section's."""
+    """s of the tibia shank's lattice, between its two blocks: its rows are tibia_shank.lattice_section's."""
     return P.TIBIA_JOINT_S + P.SHANK_TOP_BLOCK, tibia_shank.foot_block_top_s()
 
 
@@ -417,7 +458,7 @@ def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
     - for the stress, its weakest sample (the smallest in-plane I), at its own s (s_stress): its farthest fibres,
       section moduli and the peak shear of its own Prandtl solve (none inside a couple).
     The tibia's rows whose stress sample is short of TIBIA_KNEE_R (in its cheeks) bend across the layers. Between its
-    shank's two solid blocks the tibia's rows are its lattice's (`_lattice_rows`, source "lattice": no sections, so no
+    shank's two blocks the tibia's rows are its lattice's (`_lattice_rows`, source "lattice": no sections, so no
     stress sample; the stress is the chords' M c / I and the diagonals' shear per N.mm). housing: count the knee
     servo's housing in the femur's torsion (not yet: the tables are the same either way)."""
     return dict(_link_tables())
@@ -670,18 +711,19 @@ class MemberForce(NamedTuple):
     s: float             # mm along the tibia: the lattice row where it peaks
 
 
-def lattice_member_forces(case: loads.LoadCase) -> tuple[MemberForce, MemberForce]:
-    """(chord, diagonal): the largest member forces in the tibia shank's lattice under the case, over its rows
-    (tibia_shank.member_forces with the loads at the row's point on the bowed axis: m_in, m_lat, the torque, the foot
-    force's component square to the axis in the leg plane as the side faces' shear and along it as the axial)."""
+def lattice_member_forces(case: loads.LoadCase) -> tuple[MemberForce, MemberForce, MemberForce]:
+    """(chord, side-face diagonal, front/back-face diagonal): the largest member forces in the tibia shank's lattice
+    under the case, over its rows (tibia_shank.member_forces with the loads at the row's point on the bowed axis: m_in,
+    m_lat, the torque, the foot force's component square to the axis in the leg plane as the side faces' shear, the
+    sideways force as the front and back faces', and the foot force along the axis as the axial)."""
     contact, force = loads.leg_plane(case.stance).contact, np.array(case.force)
-    chord = diag = MemberForce(0.0, 0.0)
+    worst = [MemberForce(0.0, 0.0)] * 3
     for r in link_tables()["tibia"]:
         if r.source != "lattice":
             continue
         p, e = link_point(case.stance, "tibia", r.s)
         m_in, m_lat, torque = section_loads(p, e, contact, force, case.lateral)
-        c, d = tibia_shank.member_forces(m_in, m_lat, torque, float(force @ np.array([-e[1], e[0]])),
-                                         float(force @ e), r.s)
-        chord, diag = max(chord, MemberForce(c, r.s)), max(diag, MemberForce(d, r.s))
-    return chord, diag
+        f = tibia_shank.member_forces(m_in, m_lat, torque, float(force @ np.array([-e[1], e[0]])), case.lateral,
+                                      float(force @ e), r.s)
+        worst = [max(w, MemberForce(n, r.s)) for w, n in zip(worst, f)]
+    return tuple(worst)

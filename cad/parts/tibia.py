@@ -21,7 +21,7 @@ TIBIA_JOINT_S, so its sections square to the axis are parallel planes (`_lean`).
 - Beam: the cheeks run on as side walls (TIBIA_WALL_T) on the cheek planes, outside the femur, until the femur's sweep
   clears the back face (`wall_taper_z`); from there a cubic Hermite S-curve takes them in, symmetrically, to the
   shank's width at the seam, tangent at both ends (`wall_half_width`). A web on the front face (the print bed) joins
-  them: a channel open at the back all the way down to the solid end block (`end_block`, s 77-85). Between the cheeks
+  them: a channel open at the back all the way down to the solid end block (`end_block`, s 78.8-85). Between the cheeks
   the yoke keeps out of what the femur sweeps over TIBIA_FOLD_DEG .. KNEE_RANGE_DEG[1] (`_femur_keepout`), so the web
   starts PITCH_CLEVIS_R below the knee. The back face is the front face's parallel through the shank's back at the
   seam (`back_dist`). Windows (spec s7.2): a rounded triangle in each side wall (TIBIA_SIDE_WINDOW; the idler wall's
@@ -30,7 +30,7 @@ TIBIA_JOINT_S, so its sections square to the axis are parallel planes (`_lean`).
   TIBIA_BED_CHAMFER; the seam's own edges stay sharp.
 - Joint (spec s11, at TIBIA_JOINT_S): two M3 bolts along the axis at (+x, -y) and (-x, +y), TIBIA_JOINT_BOLT off it,
   through clearance holes in the end block to their nuts in the shank's top block; each head sits on an M3 washer on
-  the block's upper face (s 77), inside the channel. The shank's locating key stands in a pocket in the block's seam
+  the block's upper face (s 78.8), inside the channel. The shank's locating key stands in a pocket in the block's seam
   face, FIT_SLIP round it. A 2.5 mm L key reaches each head down the channel, its short arm out the open back
   (`joint_key_paths`). `joint_load`: each bolt's share of the seam's loads, and its bearing.
 - Cable clip: a zip-tie tunnel through a boss on the idler wall's outer face below the knee. No

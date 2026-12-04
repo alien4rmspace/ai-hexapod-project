@@ -1415,16 +1415,17 @@ def _within(results: Sequence[stiffness.CaseResult], kind: str) -> bool:
 
 def buckling_row() -> CheckResult:
     """Hard: the tibia shank's lattice members under every LC3 case (cad.stiffness.lattice_member_forces) x
-    BUCKLING_FACTOR within their pinned Euler loads (tibia_shank.euler_capacity: the longest chord bay and diagonal)."""
+    BUCKLING_FACTOR within their pinned Euler loads (tibia_shank.euler_capacity: the longest chord bay, side-face
+    diagonal and front/back-face diagonal)."""
     from cad.parts import tibia_shank
     cap = tibia_shank.euler_capacity()
     lc3 = [c for c in stiffness.cases() if c.kind == "LC3"]
-    worst = [max(((stiffness.lattice_member_forces(c)[k], c.name) for c in lc3), key=lambda m: m[0].newtons)
-             for k in (0, 1)]
+    forces = [(stiffness.lattice_member_forces(c), c.name) for c in lc3]
+    worst = [max(((f[k], name) for f, name in forces), key=lambda m: m[0].newtons) for k in range(len(cap))]
     ok = all(m.newtons * P.BUCKLING_FACTOR <= c for (m, _), c in zip(worst, cap))
     text = "; ".join(f"{what} {m.newtons:.1f} N at s {m.s:.1f} mm ({name}) x {P.BUCKLING_FACTOR:g} vs {c:.0f} N "
                      f"(x{c / (m.newtons * P.BUCKLING_FACTOR):.1f})"
-                     for what, (m, name), c in zip(("chord", "diagonal"), worst, cap))
+                     for what, (m, name), c in zip(("chord", "side diagonal", "front/back diagonal"), worst, cap))
     return CheckResult(BUCKLING_ROW, ok, text + " (pinned Euler loads, each member about its weaker axis)", True)
 
 

@@ -61,11 +61,12 @@ def test_taper_is_symmetric():
 
 def test_lattice_section_formulas():
     x = sh.lattice_section(85.0)
-    a, ch = 25.0, 5.0
-    assert x.i_in == pytest.approx(4 * (a * (12 - 2.5) ** 2 + ch**4 / 12))
-    assert x.i_lat == pytest.approx(4 * (a * (13 - 2.5) ** 2 + ch**4 / 12))
-    k = math.sin(math.radians(60)) ** 2 * math.cos(math.radians(60))
-    assert x.ga == pytest.approx(2 * P.PETG_E * 15 * k)
+    ch = P.SHANK_CHORD
+    assert ch == 4.0 and P.SHANK_DIAG == (3.0, 3.0)                    # Task 6: lightened from 5 and 5 x 3
+    assert x.i_in == pytest.approx(4 * (ch * ch * (12 - ch / 2) ** 2 + ch**4 / 12))
+    assert x.i_lat == pytest.approx(4 * (ch * ch * (13 - ch / 2) ** 2 + ch**4 / 12))
+    k = math.sin(math.radians(62)) ** 2 * math.cos(math.radians(62))
+    assert x.ga == pytest.approx(2 * P.PETG_E * 9 * k)
 
 
 def test_chords_and_open_faces():
@@ -73,10 +74,41 @@ def test_chords_and_open_faces():
     for s in (105.0, 120.0, 135.0):
         p, t, w, d = tibia.axis_point(s), tibia.axis_tangent(s), sh.half_width(s), sh.half_depth(s)
         n = Vector(-t.Z, 0.0, t.X)                                    # the section's +x, square to the axis
+        c = P.SHANK_CHORD / 2
         for sx in (-1, 1):
             for sy in (-1, 1):                                        # each chord's centre
-                assert part.solid.is_inside(p + n * (sx * (d - 2.5)) + Vector(0, sy * (w - 2.5), 0))
+                assert part.solid.is_inside(p + n * (sx * (d - c)) + Vector(0, sy * (w - c), 0))
         assert not part.solid.is_inside(p)                            # hollow middle
+
+
+def test_foot_block_hollow_and_top_block_pocket():
+    # Task 6, the shank lightened: the foot block hollow down to the shoulder and the top block's free (-x, -y) corner
+    # pocketed, each MIN_WALL inside the faces round it; the spigot past the shoulder stays whole
+    part, t = sh.build(), P.MIN_WALL
+    for s in (145.0, 151.5):
+        p, tan, d = tibia.axis_point(s), tibia.axis_tangent(s), sh.half_depth(s)
+        n = Vector(-tan.Z, 0.0, tan.X)
+        assert not part.solid.is_inside(p)                            # hollow
+        for u in (-1, 1):                                             # its walls in x
+            assert part.solid.is_inside(p + n * (u * (d - t + 0.1)))
+            assert not part.solid.is_inside(p + n * (u * (d - t - 0.1)))
+    assert part.solid.is_inside(Vector(0.0, 0.0, tibia.shoulder_z() - 1.0))
+    s = P.TIBIA_JOINT_S + 6.0                                         # beside the joint nuts' slots
+    p, tan, d = tibia.axis_point(s), tibia.axis_tangent(s), sh.half_depth(s)
+    n = Vector(-tan.Z, 0.0, tan.X)
+    assert not part.solid.is_inside(p + n * (-5.0) + Vector(0.0, -5.0, 0.0))      # the pocket
+    assert part.solid.is_inside(p + n * (-(d - t + 0.1)) + Vector(0.0, -5.0, 0.0))  # its back wall
+    assert part.solid.is_inside(p + Vector(0.0, -5.0, 0.0))                       # MIN_WALL to the (+x, -y) slot
+    assert part.solid.is_inside(p + Vector(0.0, P.TIBIA_JOINT_BOLT[1] - P.M3_NUT_AF / math.sqrt(3) - 1.0, 0.0))
+    # its floor square to the axis, as the beam's sections are (none crosses it on a slant: one that did crashed
+    # OCCT's 2D offset), at the station leaving MIN_WALL behind the seam face at the band's corner
+    sf = sh._pocket_floor_s(P.TIBIA_JOINT_BOLT[0] - P.M3_NUT_AF / 2 - P.MIN_WALL)
+    p, tan = tibia.axis_point(sf), tibia.axis_tangent(sf)
+    n = Vector(-tan.Z, 0.0, tan.X)
+    for ds, solid in ((-0.1, True), (0.1, False)):
+        assert part.solid.is_inside(p + tan * ds + n * (-5.0) + Vector(0.0, -5.0, 0.0)) == solid
+    p0, t0 = tibia.axis_point(P.TIBIA_JOINT_S), tibia.axis_tangent(P.TIBIA_JOINT_S)
+    assert (p + n * (t - sh.half_depth(sf)) - p0).dot(t0) == pytest.approx(P.MIN_WALL)
 
 
 def test_top_block_edges_round_and_chamfer():
@@ -95,8 +127,23 @@ def test_top_block_edges_round_and_chamfer():
 
 
 def test_idler_face_bridges_within_the_precedent():
-    d0 = P.SHANK_D[0]
-    assert (d0 - 2 * P.SHANK_CHORD) / math.sin(math.radians(P.SHANK_SIDE_DEG)) <= P.PRINT_BRIDGE_MAX
+    # the idler face's diagonals are flat bridges chord to chord, longest where the lattice starts (the top block's
+    # end, s 95: the block is solid above it)
+    d = 2 * sh.half_depth(P.TIBIA_JOINT_S + P.SHANK_TOP_BLOCK)
+    assert (d - 2 * P.SHANK_CHORD) / math.sin(math.radians(P.SHANK_SIDE_DEG)) <= P.PRINT_BRIDGE_MAX
+
+
+def test_idler_chords_bridge_within_the_precedent():
+    # in print the idler chords' level undersides bridge each bay of the front and back faces between the nodes'
+    # diagonals (or a block): clear of each node's V at the chord's inner face
+    fb = math.radians(P.SHANK_FB_DEG)
+    half = P.SHANK_DIAG[0] / (2 * math.sin(fb)) + P.SHANK_CHORD / (2 * math.tan(fb))
+    root = math.hypot(1.0, sh._bed_slope())
+    for side in (1, -1):
+        nodes = [z for z, _, on_top in sh._fb_layout(side)[0] if on_top]
+        at_node = lambda z: any(abs(z - q) < 1e-6 for q in nodes)      # noqa: E731
+        spans = [(z0 - z1) * root - half * (at_node(z0) + at_node(z1)) for z0, z1 in sh._chord_bays(side)]
+        assert max(spans) == pytest.approx(13.4, abs=0.2) and max(spans) <= P.PRINT_BRIDGE_MAX
 
 
 def test_prints_on_its_horn_face():
@@ -126,16 +173,36 @@ def test_cap_bolt_head_bears_on_petg():
     assert (sh.spigot_solid() & floor).area == pytest.approx(floor.area, rel=1e-6)
 
 
-def test_lattice_buckling_margins():
-    chord, diag = sh.euler_capacity()
-    assert chord / 118.0 == pytest.approx(16.2, rel=0.05)              # spec 8: x16.2
-    assert diag / 36.0 == pytest.approx(11.5, rel=0.05)                # spec 8: x11.5
+def test_lattice_buckling_capacities():
+    # pinned Euler loads at the seam's size, about each member's weaker axis (the spec 8's x16.2 and x11.5 were for
+    # 5 mm chords and 5 x 3 diagonals; Task 6 lightened them)
+    cap, e, ch = sh.euler_capacity(), P.PETG_E, P.SHANK_CHORD
+    side, fb = math.radians(P.SHANK_SIDE_DEG), math.radians(P.SHANK_FB_DEG)
+    i_diag = min(a * b**3 for a, b in (P.SHANK_DIAG, P.SHANK_DIAG[::-1])) / 12
+    assert cap.chord == pytest.approx(math.pi**2 * e * ch**4 / 12 / (2 * (P.SHANK_D[0] - ch) / math.tan(side)) ** 2)
+    assert cap.side == pytest.approx(math.pi**2 * e * i_diag / ((P.SHANK_D[0] - ch) / math.sin(side)) ** 2)
+    assert cap.fb == pytest.approx(math.pi**2 * e * i_diag / ((P.SHANK_W[0] - ch) / math.sin(fb)) ** 2)
+    assert tuple(cap) == pytest.approx((837.8, 233.7, 193.2), abs=0.1)
 
 
 def test_member_forces_statics():
     d, w = P.SHANK_D[0] - P.SHANK_CHORD, P.SHANK_W[0] - P.SHANK_CHORD
-    chord, diag = sh.member_forces(1000.0, 0.0, 0.0, 0.0, 0.0, 85.0)
-    assert chord == pytest.approx(1000.0 / d / 2) and diag == 0.0
+    f = sh.member_forces(1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 85.0)
+    assert f.chord == pytest.approx(1000.0 / d / 2) and f.side == f.fb == 0.0
+
+
+def test_front_back_diagonals_take_the_sideways_shear_and_the_torque():
+    # Task 5's deferred minor: the front and back faces' diagonals (SHANK_FB_DEG) carry the sideways shear, half each,
+    # and the torque's shear flow along their faces' width; the side faces' carry neither the sideways shear
+    s = 100.0
+    d, w = 2 * sh.half_depth(s) - P.SHANK_CHORD, 2 * sh.half_width(s) - P.SHANK_CHORD
+    side, fb = (math.sin(math.radians(a)) for a in (P.SHANK_SIDE_DEG, P.SHANK_FB_DEG))
+    f = sh.member_forces(0.0, 0.0, 0.0, 0.0, 30.0, 0.0, s)
+    assert (f.chord, f.side, f.fb) == pytest.approx((0.0, 0.0, 15.0 / fb))
+    assert f.fb == pytest.approx(16.99, abs=0.01)
+    q = 1000.0 / (2 * d * w)
+    f = sh.member_forces(0.0, 0.0, 1000.0, 0.0, 0.0, 0.0, s)
+    assert (f.side, f.fb) == pytest.approx((q * d / side, q * w / fb))
 
 
 # --- the foot: the spigot, the cap and its cross-bolt (moved here from test_tibia with the foot) ---

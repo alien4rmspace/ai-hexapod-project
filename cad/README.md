@@ -447,7 +447,8 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
 
 - **Beam theory, not FEA** (`cad/stiffness.py`). The femur and the tibia are beams, each cut into sections that
   count only the printed skin (the walls); infill counts for nothing. The tibia's lattice shank, between its two
-  solid blocks, is taken from its chords' and diagonals' formulas instead, with a buckling check on them.
+  blocks, is taken from its chords' and diagonals' formulas instead, with a buckling check on its chords and on the
+  diagonals of all four faces.
 - **Left out:** the bracket's and the servos' give (taken as rigid), shear, the twist of the femur's U-channel, the
   TPU cap and the joints' play.
 - **Also left out: how the servos sit in their pockets.** They are held only by their far-end case screws (see

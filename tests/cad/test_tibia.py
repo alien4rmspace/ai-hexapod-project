@@ -253,7 +253,7 @@ def test_joint_bolts(tibia):
 
 
 def test_joint_bolts_clamp_the_end_block_to_the_shank(tibia):
-    """Each head sits on its washer on the end block's upper face (s 77), inside the channel; its clearance hole runs
+    """Each head sits on its washer on the end block's upper face (s 78.8), inside the channel; its clearance hole runs
     through the block to the seam, on the shank's bolt axis; the screw spans the block, the washer and the shank to its
     nut and past it."""
     shank = tibia_shank.build()
@@ -365,8 +365,6 @@ def _knee_inertia(*names):
     return out
 
 
-@pytest.mark.xfail(strict=True, reason="68.6 g (yoke 39.6 + shank 29.1) and 0.91x today's knee inertia: Task 5's "
-                   "shank is 22.9 cm3 against the spec's 14.2 (the shank alone swings 0.75x today's)")
 def test_tibia_is_lighter_and_swings_easier():
     grams = mass_report.part_mass_g("tibia") + mass_report.part_mass_g("tibia_shank")
     assert grams <= 62.0                                              # spec 7.2: 77.9 g -> about 57 g

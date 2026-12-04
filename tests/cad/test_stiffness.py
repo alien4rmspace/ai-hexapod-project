@@ -288,6 +288,41 @@ def test_offset_fallbacks_are_counted(monkeypatch):
     assert failed.i == pytest.approx(section_properties(_bar(10, 20), plane, axis, skin_only=False).i)
 
 
+def test_offset_failing_whole_is_taken_wire_by_wire(monkeypatch):
+    """Where OCCT can't offset a section face whole (Task 6: the tibia's hollow foot block at s 151.4), it is offset
+    wire by wire, the outer wire's region shrunk less each hole's grown: the same skin, not counted failed; where
+    those fail too, the face counts as failed."""
+    plane, axis = Plane.YZ.offset(50), Vector(0, 1, 0)
+    lat = plane.z_dir.cross(axis)
+    tube = _bar(20, 30) - Box(100, 10, 12, align=(Align.MIN, Align.CENTER, Align.CENTER)).moved(Location((0, 2, 3)))
+    want = [section_properties(tube, plane, ax) for ax in (axis, lat)]
+    assert [(w.faces, w.failed, w.vanished) for w in want] == [(1, 0, 0)] * 2
+    real = stiffness.BRepOffsetAPI_MakeOffset
+
+    class Offset:                                     # OCCT's offset, failing on the faces `fails` picks
+        fails = staticmethod(lambda face: len(stiffness._explore(face, stiffness.TopAbs_WIRE)) > 1)  # a holed one
+
+        def __init__(self, face, join):
+            self.mo, self.fail = real(face, join), self.fails(face)
+
+        def Perform(self, d):
+            self.mo.Perform(d)
+
+        def IsDone(self):
+            return not self.fail and self.mo.IsDone()
+
+        def Shape(self):
+            return self.mo.Shape()
+
+    monkeypatch.setattr(stiffness, "BRepOffsetAPI_MakeOffset", Offset)
+    for ax, w in zip((axis, lat), want):
+        got = section_properties(tube, plane, ax)
+        assert (got.faces, got.failed, got.vanished) == (1, 0, 0)
+        assert got.i == pytest.approx(w.i, rel=1e-9) and got.c == pytest.approx(w.c)
+    monkeypatch.setattr(Offset, "fails", staticmethod(lambda face: True))
+    assert section_properties(tube, plane, axis).failed == 1
+
+
 def test_link_offset_fallbacks_reported():
     """Every sample of both links is counted, and the run_all row reports the counts (none of the femur's or the
     tibia's offsets fail today)."""
