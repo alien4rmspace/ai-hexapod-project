@@ -7,14 +7,14 @@ import numpy as np
 import pytest
 from build123d import Align, Box, Compound, Location
 
-from cad import arm, arm_screen, assembly, checks, mass_report, so101
+from cad import arm, arm_screen, assembly, checks, finray, mass_report, so101
 from cad import params as P
 from cad.parts import crush_rib
 from hexapod import arm as harm
 from hexapod.cad_props import load_mass_properties
 from hexapod.config import arm_servo, arm_servos
 
-needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
+needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
 
 SUSTAINED = np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
 FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, -16.5)   # the forearm folded back over the upper arm, the wrist flexed down:
@@ -423,8 +423,9 @@ def test_json_has_arm_base():
 # --- the rows ---
 
 def test_arm_rows():
-    """D5 and D6 rows: the stow and pick rules hard, the shadows and the heaviest item reported; without the STEPs
-    the rows that need them fail, naming the fetch."""
+    """D5 and D6 rows: the stow and pick rules hard, the shadows and the heaviest item reported; without the STEPs or
+    the Fin-Ray STLs the rows that need them fail, naming the fetch for each that's missing (finray.FETCH for the
+    STLs, R10)."""
     rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
     hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stow holding torque (D5)",
             "pick zone reachable (D6)", "pick poses clear the robot (D6)", "150 g held within sustained torque (D6)",
@@ -433,10 +434,11 @@ def test_arm_rows():
                 "heaviest item at the far corners (D6)"]
     assert sorted(rows) == sorted(hard + reported)
     assert all(rows[n].hard for n in hard) and not any(rows[n].hard for n in reported)
-    if arm.steps_missing():
+    if missing := arm.steps_missing():
         for n in checks.ARM_STEP_ROWS:
             if n in rows:
-                assert not rows[n].ok and arm.FETCH in rows[n].value
+                assert not rows[n].ok and missing in rows[n].value
+                assert (finray.FETCH in rows[n].value) == (not so101.finray_present())
     else:
         assert all(rows[n].ok for n in hard), [rows[n] for n in hard if not rows[n].ok]
         assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value

@@ -432,9 +432,12 @@ def test_run_all(monkeypatch, capsys):
         margin = by[f"adjacent legs, coxa margin: {name}"]
         assert not margin.hard and margin.ok
         assert ("contact would start" in margin.value) == (ADJACENT_MARGIN[name] is not None)
-    # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) its rows fail hard, naming them
-    no_steps = [] if not arm.steps_missing() else [r for r in results if r.name in checks.ARM_STEP_ROWS]
-    assert all(r.hard and not r.ok and arm.steps_missing() in r.value for r in no_steps)
+    # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) or the Fin-Ray STLs (no 3MF) the rows
+    # that need them fail hard, naming them: the stock parts' rows need only the official STEPs
+    missing = {n: arm.official_steps_missing() if n in checks.ARM_OFFICIAL_STEP_ROWS else arm.steps_missing()
+               for n in checks.ARM_STEP_ROWS}
+    no_steps = [r for r in results if missing.get(r.name)]
+    assert all(r.hard and not r.ok and missing[r.name] in r.value for r in no_steps)
     assert by[checks.ARM_SWEEP_ROW].hard and not by[checks.ARM_RANGE_ROW].hard and not by[checks.ARM_PLUG_ROW].hard
     results = [r for r in results if r not in no_steps]
     assert [r.name for r in results if r.hard and not r.ok] == []

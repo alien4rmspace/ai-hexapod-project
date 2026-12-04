@@ -8,14 +8,15 @@ import numpy as np
 import pytest
 from build123d import Align, Cylinder, Location, Plane, Vector
 
-from cad import arm, checks, paths, so101, vendor_parts
+from cad import arm, checks, finray, paths, so101, vendor_parts
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs
 from cad.parts import PART_COUNTS, arm_base, arm_base_collar, body_top, crush_rib
 
-needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
-needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=f"the SO-101 meshes aren't here: {arm.FETCH}")
+needs_official_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
+needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
+needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
                                       reason="cad/vendor/STS3215_03a.step isn't here")
 
@@ -172,9 +173,25 @@ def test_ribs_crush_the_servo_as_designed():
 
 
 def test_rib_row_without_steps(monkeypatch):
-    monkeypatch.setattr(arm, "steps_missing", lambda: f"the STEPs aren't here: {arm.FETCH}")
-    row = next(r for r in checks.arm_fit_rows() if r.name == checks.ARM_RIB_ROW)
-    assert row.hard and not row.ok and arm.FETCH in row.value
+    """The fit and crush-rib rows need the official STEPs (arm.official_steps_missing): without them they fail hard,
+    naming the fetch."""
+    monkeypatch.setattr(arm, "official_steps_missing", lambda: f"the STEPs aren't here: {arm.FETCH}")
+    rows = {r.name: r for r in checks.arm_fit_rows()}
+    for name in (checks.ARM_FIT_ROW, checks.ARM_RIB_ROW):
+        assert rows[name].hard and not rows[name].ok and arm.FETCH in rows[name].value, name
+
+
+@needs_official_steps
+def test_stock_parts_need_no_finray_stls(tmp_path, monkeypatch):
+    """A clone without the user's 3MF (no Fin-Ray STLs) still checks the stock parts, which need only the official
+    STEPs: the stock base, the shoulder at a pan angle, the pan servo's fit and its crush ribs. The whole arm's
+    solids name the missing STLs."""
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    assert arm.official_steps_missing() == "" and finray.FETCH in arm.steps_missing()
+    assert set(arm.stock_base()) == {"base_so101_v2", "base_motor_holder_so101_v1", arm.PAN_SERVO}
+    assert arm.pan_angle_clears(0.5)
+    rows = {r.name: r for r in checks.arm_fit_rows()}
+    assert rows[checks.ARM_FIT_ROW].ok and rows[checks.ARM_RIB_ROW].ok
 
 
 # --- measured values ---
@@ -193,7 +210,7 @@ def test_pan_servo_measures():
     assert arm.pan_bottom_chamfer() == pytest.approx(P.ARM_PAN_BOTTOM_CHAMFER, abs=1e-3)
 
 
-@needs_steps
+@needs_official_steps
 def test_collar_envelope_is_the_stock_holders():
     """ARM_COLLAR_ENVELOPE is the stock holder's bounding box where cad.arm places it, rounded out to 0.01 mm (the
     STEP's float noise, under 1e-4 mm, aside)."""
@@ -203,7 +220,7 @@ def test_collar_envelope_is_the_stock_holders():
         assert a - 1e-4 <= lo[k] < a + 0.01 and b - 0.01 < hi[k] <= b + 1e-4, (k, lo[k], hi[k])
 
 
-@needs_steps
+@needs_official_steps
 def test_shoulder_sweep_clears():
     """Every 1 deg over ARM_PAN_RANGE_DEG the shoulder link's solids clear both base parts, the body's solids
     (body_top, the deck, the Jetson ...) and every coxa link at all coxa angles (walk) by ARM_SWEEP_CLEAR, and touch
@@ -213,13 +230,13 @@ def test_shoulder_sweep_clears():
     assert r.closest.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, r.closest
 
 
-@needs_steps
+@needs_official_steps
 def test_base_pan_z_is_the_lowest_that_clears():
     r = arm.shoulder_sweep_report(pan_z=P.ARM_BASE_PAN_Z - 0.5)
     assert r.collisions or r.closest.mm < P.ARM_SWEEP_CLEAR - arm.MM_TOL
 
 
-@needs_steps
+@needs_official_steps
 def test_pan_range_is_the_largest_that_clears():
     """ARM_PAN_RANGE_DEG is whole degrees, at most the official range, and one more degree either way fails."""
     official = arm.official_pan_range_deg()
@@ -251,7 +268,7 @@ def test_pan_lead_route():
     assert arm.base_fit_problems() == []
 
 
-@needs_steps
+@needs_official_steps
 def test_pan_lead_clears():
     """The lead on that route is one of the shoulder sweep's obstacles (the hard row) and clears the shoulder link by
     ARM_SWEEP_CLEAR over the pan range, from either plug."""
@@ -261,7 +278,7 @@ def test_pan_lead_clears():
     assert g.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, g
 
 
-@needs_steps
+@needs_official_steps
 def test_pan_lead_from_its_bend_corner_fails():
     """As the pan_z - 0.5 test does for the flange: the lead's run started at its bend's corner instead (cad.leg's
     station, BUS_LEAD_BEND_R nearer the connector, inside the lead's own bend: the review's model) fails, so the
@@ -270,7 +287,7 @@ def test_pan_lead_from_its_bend_corner_fails():
     assert g.mm < P.ARM_SWEEP_CLEAR - arm.MM_TOL, g
 
 
-@needs_steps
+@needs_official_steps
 def test_plug_row_is_reported():
     """The pan servo's plugs (BUS_PLUG, unmeasured) where the stock arm puts them, and the lead's bend off them: a
     reported row (the base can't move them) naming the estimate, failing while the shoulder touches a plug or comes

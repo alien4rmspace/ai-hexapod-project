@@ -17,14 +17,14 @@ from hexapod.model_builder import build_mjcf, load_model
 from hexapod.sim import Simulation
 from hexapod.telemetry import TorqueMonitor
 
-needs_meshes = pytest.mark.skipif(not so101.assets_present(),
-                                  reason="the SO-101 meshes aren't here: run python -m cad.vendor_fetch so101")
+needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
 
 ITEM_XY = (0.30, 0.0)                  # m: the pick zone's centre, on the ground ahead of the robot
 UPRIGHT_OPEN = np.array([0.0, -math.pi / 2, 0.0, 0.0, 0.0, 1.0])   # the arm straight up, the jaws open wider than
                                        # the item: an item put at the grasp point touches only the fixed jaw's face
-FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)      # cad.arm's self-contact pose: the wrist in the shoulder servo
+FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, P.FINRAY_GRIPPER_RANGE_DEG[0])   # cad.arm's self-contact pose: the wrist
+                                                                            # in the shoulder servo, the jaws closed
 REACH_LF_KNEE_DEG = (-40.0, 50.0, 0.0, 0.0, 0.0, 0.0)  # the arm swung left and down: its wrist on the LF knee
 LEGS = ("LF", "LM", "LR", "RF", "RM", "RR")
 
@@ -208,7 +208,7 @@ def test_tool_site_matches_shared_fk():
 
 def test_grasp_site_is_the_held_items_centre():
     """arm_grasp is where cad.arm.held_item_point puts the item: half its 40 mm side from the tool point along the tool
-    frame's z (the jaws' closing axis), the item held against the fixed jaw's inner face (gripperframe)."""
+    frame's z (the jaws' closing axis), the item held against the fixed finger's ridged face (the tool point)."""
     d = _stand(load_model())
     tool = _pose(d.site("arm_tool").xpos, d.site("arm_tool").xmat)
     want = tool[:3, 3] + P.ARM_ITEM_SIZE[1] / 2000 * tool[:3, 2]

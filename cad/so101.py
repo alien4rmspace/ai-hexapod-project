@@ -28,12 +28,14 @@ VENDOR_DIR = Path(__file__).parent / "vendor"
 XML_PATH = VENDOR_DIR / "so101" / "so101_new_calib.xml"
 ASSETS_DIR = VENDOR_DIR / "so101" / "assets"
 STEP_DIR = VENDOR_DIR / "so101" / "step"
+FETCH = "run python -m cad.vendor_fetch so101"     # what writes the official meshes and STEPs
 
 # Mesh name -> its STEP, relative to STEP_DIR. Every mesh of the model except the waveshare mounting plate's (the
 # controller board's plate has no STEP). The two STS3215 meshes use the repo's own cad/vendor/STS3215_03a.step, which
 # is outside STEP_DIR, so their value climbs out of it: STEP_DIR / value resolves to cad/vendor/STS3215_03a.step.
 # The stock base meshes are listed too: the base-motor holder's STEP is the envelope of the hexapod mount's collar.
-# So are the stock jaws' (fetched and checked by steps_present), though links() carries the Fin-Ray jaws in their place.
+# So are the stock jaws' (fetched and checked by official_steps_present), though links() carries the Fin-Ray jaws in
+# their place.
 STEP_FOR_MESH: dict[str, str] = {
     "base_so101_v2": "Base_SO101.step",
     "base_motor_holder_so101_v1": "Base_motor_holder_SO101.step",
@@ -236,13 +238,32 @@ def assets_present() -> bool:
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
 
 
+def assets_missing() -> str:
+    """'' when assets_present(), else which meshes are missing and how to get them: the official ones from FETCH, the
+    Fin-Ray parts' from the user's 3MF (cad.finray.FETCH)."""
+    from cad import finray                  # imported here: it imports this module
+    missing = {m.name for l in links() for m in l.meshes if not (ASSETS_DIR / f"{m.name}.stl").is_file()}
+    out = []
+    if missing - set(FINRAY_MESHES):
+        out.append(f"the SO-101's meshes aren't in cad/vendor/so101/assets: {FETCH}")
+    if missing & set(FINRAY_MESHES):
+        out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
+    return "; ".join(out)
+
+
 def finray_present() -> bool:
     """The Fin-Ray gripper's three STLs (FINRAY_MESHES) are in ASSETS_DIR: python -m cad.finray writes them from the
     user's 3MF."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in FINRAY_MESHES)
 
 
+def official_steps_present() -> bool:
+    """Every STEP in STEP_FOR_MESH (the STS3215 ones at cad/vendor/STS3215_03a.step): what the stock parts' solids
+    need, and all the checks on the stock parts alone (the base, the shoulder) need."""
+    return all((STEP_DIR / rel).is_file() for rel in STEP_FOR_MESH.values())
+
+
 def steps_present() -> bool:
-    """What the CAD's arm solids need: every STEP in STEP_FOR_MESH (the STS3215 ones at cad/vendor/STS3215_03a.step)
-    and the Fin-Ray STLs (finray_present), whose parts' solids are built from them."""
-    return all((STEP_DIR / rel).is_file() for rel in STEP_FOR_MESH.values()) and finray_present()
+    """What the CAD's arm solids need: the STEPs (official_steps_present) and the Fin-Ray STLs (finray_present), whose
+    parts' solids are built from them."""
+    return official_steps_present() and finray_present()

@@ -250,8 +250,9 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
                           pos=_fmt(*mesh.pos), quat=_fmt(*mesh.quat), group="2",
                           rgba=_SERVO_RGBA if mesh.name.startswith("sts3215") else _ARM_RGBA, **_NO_COLLISION)
 
-    # The tool point (gripperframe, on the fixed jaw's inner face) and the grasp point: the held item's centre, half
-    # its ARM_ITEM_SIZE[1] side on along the tool frame's z, the jaws' closing axis (as cad.arm.held_item_point).
+    # The tool point (so101.site's gripperframe: on the Fin-Ray fixed finger's ridged face, FINRAY_GRIP_DEPTH back
+    # from its tip) and the grasp point: the held item's centre, half its ARM_ITEM_SIZE[1] side on along the tool
+    # frame's z, the jaws' closing axis (as cad.arm.held_item_point).
     link_name, pos, quat = so101.site(harm.TOOL_SITE)
     gripper = bodies[f"arm_{link_name}"]
     ET.SubElement(gripper, "site", name="arm_tool", pos=_fmt(*pos), quat=_fmt(*quat), size="0.004", rgba="0 1 0 1")

@@ -16,8 +16,7 @@ from hexapod import arm
 from hexapod.config import STS3215, GaitParams, RobotConfig, leg_mounts
 from hexapod.gaits import GaitGenerator
 
-needs_meshes = pytest.mark.skipif(not so101.assets_present(),
-                                  reason="the SO-101 meshes aren't here: run python -m cad.vendor_fetch so101")
+needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 
 
 def _reference_model() -> mujoco.MjModel:

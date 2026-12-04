@@ -9,11 +9,11 @@ import pytest
 from build123d import Location, Plane
 from pytest import approx
 
-from cad import finray, so101
+from cad import arm, finray, so101
 from cad import params as P
 
 REPO = Path(__file__).resolve().parents[2]
-needs_steps = pytest.mark.skipif(not so101.steps_present(), reason="the SO-101 STEPs or the Fin-Ray STLs aren't here")
+needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
 needs_finray = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF: {finray.FETCH}")
 STOCK_FIXED = so101.ASSETS_DIR / "wrist_roll_follower_so101_v1.stl"
 STOCK_MOVING = so101.ASSETS_DIR / "moving_jaw_so101_v1.stl"
@@ -143,6 +143,91 @@ def _transform(pos, quat):
 
 def _tris(mesh):
     return np.array(finray.triangles(mesh))
+
+
+# finray_fit's pure helpers on shapes made here, so they run without the 3MF (a fresh clone)
+
+def _wall(centre, radii, h, n, arc_deg=360.0, inward=True):
+    """A wall round z, from z 0 to h, through n facets of an ellipse (radii (rx, ry); a circle when equal) about
+    centre (x, y), over arc_deg: triangles (2n, 3, 3), their normals toward the axis (a hole's) or away from it (a
+    boss's). Neighbouring facets share their corners exactly, so they join edge to edge."""
+    k = np.arange(n if arc_deg >= 360.0 else n + 1)
+    t = np.radians(arc_deg) * k / n
+    ring = list(zip(centre[0] + radii[0] * np.cos(t), centre[1] + radii[1] * np.sin(t)))
+    out = []
+    for i in range(n):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+        b0, b1, t0, t1 = (x0, y0, 0.0), (x1, y1, 0.0), (x0, y0, h), (x1, y1, h)
+        out += [(b0, t1, b1), (b0, t0, t1)] if inward else [(b0, b1, t1), (b0, t1, t0)]
+    return out
+
+
+def test_bores_on_synthetic_walls(monkeypatch):
+    """finray_fit.bores finds a hole's wall that goes right round on a circle, facing its axis: its centre, axis,
+    radius and span. A boss (its walls face out), a fillet's quarter arc and an oval hole aren't bores. Along y too,
+    the axis given either way round."""
+    from cad import finray_fit
+    hole = _wall((5.0, -2.0), (1.6, 1.6), 4.0, 24)
+    others = (_wall((20.0, 0.0), (3.0, 3.0), 4.0, 24, inward=False) + _wall((-10.0, 0.0), (2.0, 2.0), 4.0, 6, 90.0)
+              + _wall((0.0, 15.0), (2.0, 3.0), 4.0, 32))
+    to_y = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])     # z onto y, a proper turn
+    shapes = {"synthetic plate z": hole + others, "synthetic plate y": [tuple(to_y @ p for p in t) for t in hole]}
+    monkeypatch.setattr(finray, "triangles", lambda mesh: shapes[mesh])
+    (b,) = finray_fit.bores("synthetic plate z", (0.0, 0.0, 1.0))
+    assert b.centre == approx((5.0, -2.0, 2.0), abs=1e-9) and b.axis == approx((0.0, 0.0, 1.0))
+    assert b.radius == approx(1.6, abs=1e-9) and b.span == approx((0.0, 4.0), abs=1e-9)
+    assert finray_fit._off_axis(np.array((5.0, 1.0, 7.0)), b) == approx(3.0)
+    (b,) = finray_fit.bores("synthetic plate y", (0.0, -1.0, 0.0))
+    assert b.axis == approx((0.0, 1.0, 0.0)) and b.centre == approx(to_y @ (5.0, -2.0, 2.0), abs=1e-9)
+    assert b.radius == approx(1.6, abs=1e-9)
+
+
+def test_circle_fit_and_axes():
+    """finray_fit._circle fits a circle through 2-D points; _positive turns an axis so its largest component is
+    positive; _across gives two unit vectors square to an axis and to each other."""
+    from cad import finray_fit
+    t = np.linspace(0.0, 2 * np.pi, 7, endpoint=False)
+    centre, r = finray_fit._circle(np.c_[3.0 + 2.5 * np.cos(t), -1.0 + 2.5 * np.sin(t)])
+    assert centre == approx((3.0, -1.0), abs=1e-12) and r == approx(2.5, abs=1e-12)
+    assert finray_fit._positive((0.0, -2.0, 0.0)) == approx((0.0, 1.0, 0.0))
+    assert finray_fit._positive((-3.0, 1.0, 0.0)) == approx(np.array((3.0, -1.0, 0.0)) / np.sqrt(10))
+    for axis in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), np.array((1.0, 2.0, -2.0)) / 3):
+        b1, b2 = finray_fit._across(np.asarray(axis))
+        m = np.column_stack([axis, b1, b2])
+        assert m.T @ m == approx(np.eye(3), abs=1e-12)
+
+
+def test_quat_of_known_turns():
+    """finray_fit._quat: a rotation matrix as MuJoCo's quaternion, w >= 0 (and where w is 0, its first non-zero part
+    positive): known turns, half turns about each axis (each of its four branches), and seeded random turns back
+    through hexapod.arm's matrix."""
+    from cad import finray_fit
+    from hexapod.arm import _quat_matrix
+    c = np.cos(np.pi / 4)
+    assert finray_fit._quat(np.eye(3)) == approx((1.0, 0.0, 0.0, 0.0))
+    assert finray_fit._quat(np.diag([1.0, -1.0, -1.0])) == approx((0.0, 1.0, 0.0, 0.0))     # half turn about x
+    assert finray_fit._quat(np.diag([-1.0, 1.0, -1.0])) == approx((0.0, 0.0, 1.0, 0.0))     # about y (or -y)
+    assert finray_fit._quat(np.diag([-1.0, -1.0, 1.0])) == approx((0.0, 0.0, 0.0, 1.0))     # about z
+    assert finray_fit._quat(np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])) == approx((c, 0, 0, c))
+    rng = np.random.default_rng(3)
+    turns = [_quat_matrix(q) for q in rng.normal(size=(20, 4))]
+    turns += [_quat_matrix((np.cos(1.48), *(np.sin(1.48) * np.eye(3)[i]))) for i in range(3)]   # 170 deg turns
+    for r in turns:
+        q = finray_fit._quat(r)
+        assert q[0] >= 0 and np.linalg.norm(q) == approx(1.0) and _quat_matrix(q) == approx(r, abs=1e-12)
+
+
+def test_plate_rotation_turns_the_plate_onto_its_jaw():
+    """finray_fit.plate_rotation: a proper turn whose z (the plate's tip) is TIP's and whose -x (its ridged edge) is
+    FACING's, per jaw; P.FINRAY_PLATE_POSES' quaternions are those turns (plate_poses writes _quat of them; params
+    keeps 8 places)."""
+    from cad import finray_fit
+    for jaw in JAWS:
+        r = finray_fit.plate_rotation(jaw)
+        assert r.T @ r == approx(np.eye(3), abs=1e-12) and np.linalg.det(r) == approx(1.0)
+        assert r[:, 2] == approx(finray_fit.TIP[jaw]) and -r[:, 0] == approx(finray_fit.FACING[jaw])
+        for _, quat in P.FINRAY_PLATE_POSES[jaw]:
+            assert quat == approx(finray_fit._quat(r), abs=1e-8), jaw
 
 
 @needs_finray

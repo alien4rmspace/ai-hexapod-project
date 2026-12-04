@@ -850,7 +850,11 @@ PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_SHADOW_ROW = "lidar shadow: arm picking (D4)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
 ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
-"""The hard rows that fail without the arm's STEPs, naming them (arm.steps_missing)."""
+"""The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
+without the STEPs or the Fin-Ray STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
+ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW)
+"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder): they need the official STEPs
+(arm.official_steps_missing), not the Fin-Ray STLs."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
@@ -911,12 +915,13 @@ def arm_fit_rows() -> list[CheckResult]:
     """Spec D2, hard: the pan STS3215 in the arm base (cad.arm.servo_fit_overlaps: seated on the tower, SERVO_CLEAR
     inside the walls and the collar but for the crush ribs), every crush rib crushing it as designed (G1,
     cad.arm.rib_crush_problems), and the base on the pad, the collar on the base (cad.arm.base_fit_problems). The first
-    two need the STS3215 STEP, so without the arm's STEPs they fail naming them. The pan servo's grip (G1): hard, the
-    ribs' bearing stress at SHOCK_FACTOR times the worst pick's tipping within PETG_YIELD_MPA (cad.arm.grip_stresses:
-    the ribs stand upright and are pushed along their layers; a printed part that could fail, so hard); reported, the
-    side ribs' bearing stress at the pan servo's own stall twist (cad.arm.twist_stresses, an upper bound) and the
-    collar's side load against its bolts' clamp friction (cad.arm.collar_slip, estimates)."""
-    missing = arm.steps_missing()
+    two need the STS3215 STEP, so without the official STEPs (arm.official_steps_missing) they fail naming them. The
+    pan servo's grip (G1): hard, the ribs' bearing stress at SHOCK_FACTOR times the worst pick's tipping within
+    PETG_YIELD_MPA (cad.arm.grip_stresses: the ribs stand upright and are pushed along their layers; a printed part that
+    could fail, so hard); reported, the side ribs' bearing stress at the pan servo's own stall twist
+    (cad.arm.twist_stresses, an upper bound) and the collar's side load against its bolts' clamp friction
+    (cad.arm.collar_slip, estimates)."""
+    missing = arm.official_steps_missing()
     fit = (False, missing) if missing else (not (h := arm.servo_fit_overlaps()), _listed(h))
     if missing:
         ribs = (False, missing)
@@ -1224,8 +1229,9 @@ def arm_checks() -> list[CheckResult]:
     closest. Reported: the pan range, measured (ARM_PAN_RANGE_DEG: the largest whole-degree range that clears, at most
     the official one; what one degree more meets), an upper bound while the plugs aren't measured; and the pan servo's
     plugs (BUS_PLUG, an unmeasured estimate, where the stock arm puts them) with the lead's bend off them against the
-    shoulder (cad.arm.plug_sweep). All need the arm's STEPs: without them the sweep row fails, naming them."""
-    missing = arm.steps_missing()
+    shoulder (cad.arm.plug_sweep). All need the official STEPs, not the Fin-Ray STLs: without them the sweep row
+    fails, naming them (arm.official_steps_missing)."""
+    missing = arm.official_steps_missing()
     if missing:
         return [CheckResult(ARM_SWEEP_ROW, False, missing, True), CheckResult(ARM_RANGE_ROW, False, missing, False),
                 CheckResult(ARM_PLUG_ROW, False, missing, False)]

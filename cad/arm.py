@@ -84,7 +84,7 @@ PAN_STEP_DEG = 1.0           # the shoulder sweep's step over the pan range (spe
 PAN_SERVO = "sts3215_03a_v1"  # the pan STS3215's mesh on the official base body
 SHOULDER = "shoulder"        # the link that turns on the pan joint
 BASE_LABELS = ("arm_base", "arm_base_collar", "arm_pan_servo")   # the arm base's solids in cad.assembly.torso()
-FETCH = "run python -m cad.vendor_fetch so101"
+FETCH = so101.FETCH          # what writes the official meshes and STEPs
 MM_TOL = 1e-6                # mm: a clearance this close under ARM_SWEEP_CLEAR meets it (the STEPs' float noise)
 LEAD_PORTS = (0, 1)          # the pan servo's connector ports (cad.leg._plug_boxes' order): the base's lead uses either
 RIB_CRUSH_TOL = 0.1          # G1: each crush rib's overlap with the pan servo within this fraction of its design
@@ -327,8 +327,9 @@ def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
 
 def stock_base(pan_z: float | None = None) -> dict[str, Shape] | None:
     """The stock base link's STEP solids (Base_SO101, Base_motor_holder_SO101 and the pan STS3215, by mesh name) in
-    the torso frame, where mount_location(pan_z) puts the base; None without the STEPs."""
-    if not so101.steps_present():
+    the torso frame, where mount_location(pan_z) puts the base; None without the official STEPs
+    (so101.official_steps_present: it needs no Fin-Ray STL)."""
+    if not so101.official_steps_present():
         return None
     loc = mount_location(pan_z)
     return {name: s.moved(loc) for name, s in _placed(_links()["base"])}
@@ -611,10 +612,16 @@ def _obstacles(pan_z: float):
     return tuple(items), housing
 
 
+def _shoulder_solids() -> list[tuple[str, Shape]]:
+    """The shoulder link's solids (link_solids' labels), from its STEPs alone: the shoulder's checks need no Fin-Ray
+    STL."""
+    return _placed(_links()[SHOULDER])
+
+
 @functools.cache
 def _shoulder_preps():
     from cad import checks
-    return tuple((name, checks._prep(s)) for name, s in link_solids()[SHOULDER])
+    return tuple((name, checks._prep(s)) for name, s in _shoulder_solids())
 
 
 def _shoulder_items(deg: float, pan_z: float):
@@ -630,19 +637,27 @@ def _lead_items(pan_z: float, from_corner: bool):
                          Location(), "arm", "base", False) for port in LEAD_PORTS]
 
 
-def steps_missing() -> str:
-    """'' with every file the arm's solids need in cad/vendor (so101.steps_present: the STEPs of so101.STEP_FOR_MESH
-    and the Fin-Ray STLs), else what's missing and how to get it: the SO-101's STEPs from `FETCH`, the STS3215's
-    (cad/vendor/STS3215_03a.step) per cad/vendor/MANIFEST.md, the Fin-Ray STLs from the user's 3MF (finray.FETCH)."""
+def official_steps_missing() -> str:
+    """'' with every STEP of so101.STEP_FOR_MESH in cad/vendor (so101.official_steps_present: what the checks on the
+    stock parts alone need, the base's and the shoulder's), else what's missing and how to get it: the SO-101's STEPs
+    from `FETCH`, the STS3215's (cad/vendor/STS3215_03a.step) per cad/vendor/MANIFEST.md."""
     missing = [rel for rel in so101.STEP_FOR_MESH.values() if not (so101.STEP_DIR / rel).is_file()]
     out = []
     if any(not rel.startswith("..") for rel in missing):
         out.append(f"the SO-101 STEPs aren't in cad/vendor/so101/step: {FETCH}")
     if any(rel.startswith("..") for rel in missing):
         out.append("cad/vendor/STS3215_03a.step is missing (cad/vendor/MANIFEST.md)")
+    return "; ".join(out)
+
+
+def steps_missing() -> str:
+    """'' with every file the whole arm's solids need (so101.steps_present: the official STEPs and the Fin-Ray STLs),
+    else what's missing and how to get it: official_steps_missing(), and the Fin-Ray STLs from the user's 3MF
+    (finray.FETCH)."""
+    out = [official_steps_missing()]
     if not so101.finray_present():
         out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
-    return "; ".join(out)
+    return "; ".join(t for t in out if t)
 
 
 def _need_steps() -> None:
@@ -650,10 +665,15 @@ def _need_steps() -> None:
         raise FileNotFoundError(text)
 
 
+def _need_official_steps() -> None:
+    if (text := official_steps_missing()):
+        raise FileNotFoundError(text)
+
+
 @functools.lru_cache(maxsize=16)
 def _sweep(pan_z: float, degs: tuple[float, ...], cap: float) -> ShoulderSweep:
     from cad import checks
-    _need_steps()
+    _need_official_steps()
     items, housing = _obstacles(pan_z)
     clear, servo_pairs = checks._Sweep(cap), []
     for deg in degs:
@@ -673,7 +693,8 @@ def _sweep(pan_z: float, degs: tuple[float, ...], cap: float) -> ShoulderSweep:
 
 def shoulder_sweep(pan_z: float | None = None, range_deg: float | None = None) -> ShoulderSweep:
     """The shoulder sweep (see the module docstring) at the pan height pan_z (default ARM_BASE_PAN_Z) over
-    +-range_deg (default ARM_PAN_RANGE_DEG) every PAN_STEP_DEG, both ends. Needs the STEPs (FETCH)."""
+    +-range_deg (default ARM_PAN_RANGE_DEG) every PAN_STEP_DEG, both ends. Needs the official STEPs (FETCH), not the
+    Fin-Ray STLs."""
     r = P.ARM_PAN_RANGE_DEG if range_deg is None else float(range_deg)
     return _sweep(_pan_z(pan_z), _degs(r), P.CLEARANCE_CAP)
 
@@ -733,7 +754,7 @@ def lowest_pan_z(lo: float = 50.0, hi: float = 60.0, step: float = 0.1) -> float
 @functools.lru_cache(maxsize=8)
 def _lead_gap(pan_z: float, degs: tuple[float, ...], from_corner: bool) -> Gap:
     from cad import checks
-    _need_steps()
+    _need_official_steps()
     leads, sweep = _lead_items(pan_z, from_corner), checks._Sweep(P.CLEARANCE_CAP)
     for deg in degs:
         sweep.add(_pose(deg), [(a, b) for a in _shoulder_items(deg, pan_z) for b in leads])
@@ -743,7 +764,7 @@ def _lead_gap(pan_z: float, degs: tuple[float, ...], from_corner: bool) -> Gap:
 def lead_gap(pan_z: float | None = None, range_deg: float | None = None, from_corner: bool = False) -> Gap:
     """The closest the shoulder link comes to the pan lead (pan_lead, either port) over +-range_deg (default
     ARM_PAN_RANGE_DEG) every PAN_STEP_DEG, up to CLEARANCE_CAP: the shoulder sweep holds it to ARM_SWEEP_CLEAR. Needs
-    the STEPs (FETCH)."""
+    the official STEPs (FETCH)."""
     r = P.ARM_PAN_RANGE_DEG if range_deg is None else float(range_deg)
     return _lead_gap(_pan_z(pan_z), _degs(r), from_corner)
 
@@ -758,7 +779,7 @@ class PlugSweep(NamedTuple):
 
 def _overlap_depth(shoulder_item: str, plug: Shape, deg: float, pan_z: float) -> float:
     q = [math.radians(deg)] + [0.0] * (len(so101.joint_names()) - 1)
-    solid = dict(link_solids()[SHOULDER])[shoulder_item.removeprefix(f"{SHOULDER} ")]
+    solid = dict(_shoulder_solids())[shoulder_item.removeprefix(f"{SHOULDER} ")]
     common = solid.moved(link_locations(q, pan_z)[SHOULDER]).intersect(plug)
     common = [] if common is None else list(common) if isinstance(common, list) else [common]
     if not common:
@@ -770,7 +791,7 @@ def _overlap_depth(shoulder_item: str, plug: Shape, deg: float, pan_z: float) ->
 @functools.lru_cache(maxsize=4)
 def _plug_sweep(pan_z: float, degs: tuple[float, ...]) -> PlugSweep:
     from cad import checks, leg
-    _need_steps()
+    _need_official_steps()
     boxes = leg._plug_boxes(pan_servo_location(pan_z), P.STS3215_GEOM)
     plugs = [checks._Item(f"arm_pan_servo plug {i}", checks._prep(b), Location(), "arm", "base", False)
              for i, b in enumerate(boxes)]
@@ -800,7 +821,7 @@ def plug_sweep(pan_z: float | None = None, range_deg: float | None = None) -> Pl
     """The shoulder link against the pan servo's plugs (cad.leg._plug_boxes at pan_servo_location: BUS_PLUG, an
     unmeasured estimate, where the stock arm puts them) and the lead's bend off them (pan_lead_bend), over
     +-range_deg (default ARM_PAN_RANGE_DEG) every PAN_STEP_DEG: reported, not held (the base can't move them). Needs
-    the STEPs (FETCH)."""
+    the official STEPs (FETCH)."""
     r = P.ARM_PAN_RANGE_DEG if range_deg is None else float(range_deg)
     return _plug_sweep(_pan_z(pan_z), _degs(r))
 

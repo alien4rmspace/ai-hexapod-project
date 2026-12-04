@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cad import params as P, so101, vendor_fetch
+from cad import finray, params as P, so101, vendor_fetch
 from hexapod.cad_props import Inertial
 
 REPO = Path(__file__).resolve().parents[2]
@@ -153,22 +153,30 @@ def test_parses_without_assets(tmp_path, monkeypatch):
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path / "assets")
     monkeypatch.setattr(so101, "STEP_DIR", tmp_path / "step")
     assert len(so101.links()) == 7
-    assert not so101.assets_present() and not so101.steps_present()
+    assert not so101.assets_present() and not so101.steps_present() and not so101.official_steps_present()
+    assert so101.FETCH in so101.assets_missing() and finray.FETCH in so101.assets_missing()
 
 
 def test_assets_present_needs_the_finray_meshes(tmp_path, monkeypatch):
     """assets_present() wants every mesh links() names, the Fin-Ray STLs too (the official ones alone don't do), and
-    steps_present() the Fin-Ray STLs besides the STEPs (the CAD builds those parts from them)."""
+    steps_present() the Fin-Ray STLs besides the STEPs (the CAD builds those parts from them); official_steps_present()
+    the STEPs alone. assets_missing() names the fetch for whichever meshes are missing."""
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     for m in ET.parse(so101.XML_PATH).getroot().iter("mesh"):
         (tmp_path / m.get("file")).write_bytes(b"")
     assert not so101.assets_present() and not so101.finray_present() and not so101.steps_present()
+    steps = all((so101.STEP_DIR / v).is_file() for v in so101.STEP_FOR_MESH.values())
+    assert so101.official_steps_present() == steps                           # the Fin-Ray STLs aren't STEPs
+    missing = so101.assets_missing()
+    assert finray.FETCH in missing and so101.FETCH not in missing
     for name in so101.FINRAY_MESHES:
         (tmp_path / f"{name}.stl").write_bytes(b"")
-    assert so101.finray_present() and so101.assets_present()
-    assert so101.steps_present() == all((so101.STEP_DIR / v).is_file() for v in so101.STEP_FOR_MESH.values())
+    assert so101.finray_present() and so101.assets_present() and so101.assets_missing() == ""
+    assert so101.steps_present() == steps
     (tmp_path / "wrist_roll_follower_so101_v1.stl").unlink()                  # no link carries the stock jaws now
     assert so101.assets_present()
+    (tmp_path / "upper_arm_so101_v1.stl").unlink()
+    assert so101.FETCH in so101.assets_missing() and finray.FETCH not in so101.assets_missing()
 
 
 def _t(pos, quat):
@@ -233,13 +241,11 @@ def test_every_mesh_has_a_step():
     """Every mesh of links() has a STEP but the waveshare plate and the Fin-Ray parts (solids from their meshes); the
     stock jaws' STEPs stay listed (still fetched and checked), though no link carries them now."""
     meshes = {m.name for l in so101.links() for m in l.meshes}
-    assert set(so101.FINRAY_MESHES) <= meshes
-    assert meshes - {WAVESHARE} - set(so101.FINRAY_MESHES) <= set(so101.STEP_FOR_MESH)
-    assert set(so101.STEP_FOR_MESH) - meshes == set(STOCK_JAWS)
+    assert meshes == (set(so101.STEP_FOR_MESH) - set(STOCK_JAWS)) | {WAVESHARE} | set(so101.FINRAY_MESHES)
     steps = {v for k, v in so101.STEP_FOR_MESH.items() if not k.startswith("sts3215")}
     assert len(steps) == 10 == len({v for v in steps})
     # every value resolves from STEP_DIR when the files are here (the STS3215 ones to cad/vendor/STS3215_03a.step)
-    if so101.steps_present():
+    if so101.official_steps_present():
         assert all((so101.STEP_DIR / v).resolve().exists() for v in so101.STEP_FOR_MESH.values())
 
 

@@ -30,12 +30,12 @@ RANGES_DEG = {"coxa": P.COXA_RANGE_DEG, "femur": P.FEMUR_RANGE_DEG,
 FOOT_MM = P.TIBIA_LEN - P.FOOT_R          # knee axis -> foot centre, down the tibia
 ARM_LINKS = tuple(link for link in so101.links() if link.parent is not None)   # the stock base is ours, in base_link
 LEG_JOINTS = len(LEG_NAMES) * len(JOINT_NAMES)
-FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, -10.0)      # cad.arm's self-contact pose: the wrist in the shoulder servo
+FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, P.FINRAY_GRIPPER_RANGE_DEG[0])   # cad.arm's self-contact pose: the wrist
+                                                                            # in the shoulder servo, the jaws closed
 REACH_LF_KNEE_DEG = (-40.0, 50.0, 0.0, 0.0, 0.0, 0.0)  # the arm swung left and down: its wrist on the LF knee
 BASE_COXA = {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
 BASE_SHOULDER = ("arm_shoulder", "base_link")
-needs_meshes = pytest.mark.skipif(not so101.assets_present(),
-                                  reason="the SO-101 meshes aren't here: run python -m cad.vendor_fetch so101")
+needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 
 
 def _want_mass() -> float:
@@ -95,7 +95,7 @@ def test_joints_and_limits(model):
 def test_arm_in_the_urdf(model):
     """The arm plan's: 24 hinges, the SO-101's six named as the sim's (arm_<joint>) and limited to
     hexapod.arm.joint_limits() (the official ranges, the pan narrowed to +-ARM_PAN_RANGE_DEG by spec D2); at the stow
-    the tool frame (arm_tool, on the official gripperframe site) is where the shared FK puts it."""
+    the tool frame (arm_tool, at the Fin-Ray tool point: so101.site's gripperframe) is where the shared FK puts it."""
     assert model.njnt == 24
     for j, (lo, hi) in zip(harm.ARM_JOINTS, harm.joint_limits()):
         jnt = model.joint(f"arm_{j}")

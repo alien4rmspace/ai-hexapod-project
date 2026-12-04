@@ -28,10 +28,11 @@ mount (hexapod.arm.mount_transform), with the official model's inertials plus th
 shoulder (so101.links, spec S1). Limits are hexapod.arm.joint_limits() (the pan narrowed to ARM_PAN_RANGE_DEG, spec
 D2), effort and velocity each joint's own servo's (hexapod.config.arm_servo: the STS3250 on the shoulder lift, the
 legs' STS3215 model on the rest).
-`arm_tool`, a frame without mass fixed to the gripper at the official gripperframe site, is the sim's arm_tool site
-(the tool point). Each link collides as its ARM_COLLISION boxes, as in the sim; its visuals are the official meshes
-(their visual-class ones, in m) copied from cad/vendor/so101/assets when they're there, else the same boxes. The
-official placements are quaternions; URDF takes roll, pitch and yaw (`quat_rpy`).
+`arm_tool`, a frame without mass fixed to the gripper at the tool point (so101.site's `gripperframe`: on the Fin-Ray
+fixed finger's ridged face, FINRAY_GRIP_DEPTH back from its tip), is the sim's arm_tool site. Each link collides as its
+ARM_COLLISION boxes, as in the sim; its visuals are the official meshes (their visual-class ones, in m) copied from
+cad/vendor/so101/assets when they're there, else the same boxes. The official placements are quaternions; URDF takes
+roll, pitch and yaw (`quat_rpy`).
 
 Meshes: binary STL in mm (scale 0.001), which the six legs share: `meshes/<link>_visual.stl` per link type, meshed at
 VISUAL_TOL, and `meshes/<name>_collision.stl` per collision mesh (`collision_solids`), at COLLISION_TOL (absolute
@@ -88,7 +89,7 @@ COLLISION_TOL = (2.0, 0.5)    # mm and rad: the collision meshes' (not a part di
 STL_FACES_MAX = 200_000       # MuJoCo's STL reader takes at most this many triangles
 FOOT_LABEL = "foot_cap"       # the tibia link's solid the foot link carries
 ARM_BASE_PIECE = "arm_base"   # base_link's collision piece for the arm base
-ARM_TOOL = "arm_tool"         # the tool frame link, at the official gripperframe site (the sim's arm_tool site)
+ARM_TOOL = "arm_tool"         # the tool frame link, at the tool point, so101.site("gripperframe") (the sim's arm_tool)
 _PLATES = ("body_bottom", "body_top")
 _ARC_CHORD = 2.0     # mm: the plate outline's arcs (the noses, convex) as chords this long, 0.02 mm in (not a part dim)
 _SIN_EPS = 1e-9      # a turn whose sine is under this is straight (not a dimension)
