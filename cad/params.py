@@ -64,6 +64,9 @@ M3_HEAD_D = 5.5            # screw head diameter
 M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fit checks model the screw this thick
 M3_HEAD_H = 3.0            # screw head height
 M3_PROTRUDE = 0.5          # thread past the nut
+M3_NYLOC_H = 4.0           # M3 nyloc (nylon-insert lock) nut height, ISO 10511: jaw B's pin (twin-jaw design R9)
+M3_WASHER_T = 0.5          # M3 flat washer thickness, ISO 7089
+M3_WASHER_OD = 7.0         # M3 flat washer outer diameter, ISO 7089
 M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
 M3_CLAMP_N = 500.0         # estimate: an M3's clamp force, N, snugged into a captured nut in PETG (the arm base
                            # collar's two bolts, G1's slip report)
@@ -88,6 +91,9 @@ STS3215_MASS_G = 55.0      # datasheet
 STS3250_MASS_G = 74.5      # retailer listing
 M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; the Fin-Ray gripper's bolts (spec F5)
 FINRAY_BOLTS = 8           # the Fin-Ray gripper's M3x20 screws: two per blade plate, four plates
+M3_NYLOC_MASS_G = 0.5      # estimate: an M3 steel nyloc nut (ISO 10511)
+M3_WASHER_MASS_G = 0.12    # estimate: an M3 steel flat washer (ISO 7089)
+M3_SCREW_G_PER_MM = M3X20_MASS_G / 20  # estimate: g per mm of an M3 screw's length, from the M3x20's
 
 # --- Arm mount (brief section 6) ---
 ARM_MOUNT_PITCH = 40.0     # square bolt pattern side
@@ -632,6 +638,63 @@ FINRAY_TOOL_POS = (-14.14, 0.3, -102.78)  # measured (cad.finray_fit.tool_pos_mm
                            # jaw's tip). On the fixed finger box's inner face (ARM_COLLISION: the ridge crests'
                            # supporting plane), midway across its two plates, FINRAY_GRIP_DEPTH back from its tip.
                            # test_tool_point_is_measured re-measures
+
+# --- The twin-jaw gripper (the 2026-12-03 twin-jaw design; cad.twin_jaw) ---
+# Both jaws turn: jaw A on the gripper STS3215's shaft (the gripper joint, as the Fin-Ray moving jaw today), jaw B on an
+# M3 pin in the palm, 2 TWIN_PITCH_R along -x from the shaft, and a 1:1 pair of spur-gear sectors ties them (spec G1).
+# Gripper frame, mm. Not on the arm until cad.so101.links() switches over (G10 of its plan).
+TWIN_PITCH_R = 20.7        # measured (cad.twin_jaw.pitch_radius; spec G2): mm, each gear sector's pitch radius. Jaw B's
+                           # pin is at x 20.2 - 2R = -21.2 and the jaws mirror about x 20.2 - R = -0.5, 0.5 mm off the
+                           # wrist's twist axis. The search starts at the hinge's x, 20.2 (the mirror plane on the axis),
+                           # and grows by TWIN_R_STEP until jaw B's pin bosses (TWIN_PIN_BOSS_R) clear the servo by
+                           # SERVO_CLEAR and the follower's bore by MIN_WALL: the servo's -x end is at x -15.0, the
+                           # bosses come 0.0 mm from it at 20.2, 0.14 at 20.5 and 0.54 at 20.7.
+                           # test_pitch_radius_is_the_search_result re-measures
+TWIN_R_STEP = 0.5          # mm: pitch_radius's step (spec G2)
+TWIN_PITCH_R_MAX = 25.0    # mm: pitch_radius's bound (my call): past it the search stops with an error
+TWIN_PRESSURE_DEG = 20.0   # the gears' pressure angle: involute teeth, 20 deg full depth (spec G2)
+TWIN_MODULES = (1.0, 1.25, 1.5, 2.0)  # mm: the modules gear_choice tries, smallest first (spec G2)
+TWIN_FACE_MIN = 6.0        # mm: the narrowest gear face gear_choice tries (spec G2)
+TWIN_FACE_STEP = 1.0       # mm: gear_choice's face width step, up to cad.twin_jaw.max_face_mm (spec G2)
+TWIN_MODULE = 1.5          # measured (cad.twin_jaw.gear_choice; spec G2, G6, D2): mm, the smallest module whose teeth,
+                           # at the narrowest face that fits, are within PETG_YIELD_MPA at the gripper servo's full stall
+                           # (2.94 N m: an off-centre item meets one jaw alone). At face 6, the only face that fits
+                           # (max_face_mm 6.2): module 1 (41 teeth) 60.4 MPa, 1.25 (33) 51.5, 1.5 (28) 44.7, 2.3 under
+                           # the 47; jaw B's half share when both jaws bear is 22.4. test_gear_choice_is_params
+                           # re-measures, test_teeth_within_the_in_layer_yield checks
+TWIN_TEETH = 28            # measured (cad.twin_jaw.gear_choice): each sector's tooth count on the full circle,
+                           # round(2 TWIN_PITCH_R / TWIN_MODULE); both gears take an equal profile shift (-0.189 modules,
+                           # cad.twin_jaw.profile_shift) for the 2 TWIN_PITCH_R centre distance (R2).
+                           # test_gear_choice_is_params re-measures
+TWIN_FACE = 6.0            # measured (cad.twin_jaw.gear_choice): mm, the gears' face width along the pin.
+                           # test_gear_choice_is_params re-measures; test_face_fits_inside_the_housing
+TWIN_GEAR_Y = -18.1        # measured (cad.twin_jaw.gear_inner_y; R1): mm, the gear band's servo-side face. The servo's
+                           # -y face over any module's teeth about either hinge is at y -17.6, less SERVO_CLEAR, down to
+                           # 0.1. The band runs out from it to TWIN_HOUSING_MIN_Y. test_gear_band_clears_the_servo
+                           # re-measures
+TWIN_HOUSING_MIN_Y = -28.0  # measured (cad.twin_jaw.housing_min_y): mm, the stock follower's -y outline, where the
+                           # band ends. test_housing_width_is_measured re-measures
+TWIN_PIN_BORE = 3.2        # mm: jaw B's hub bore, turning on the M3 pin bolt (spec G4)
+TWIN_PIN_BOSS_R = max(M3_CLEAR / 2 + MIN_WALL, (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3))  # mm, 5.66: the palm's
+                           # round bosses that carry jaw B's pin. The inner boss must contain the grown hex that
+                           # cad.fasteners' nut-wall check probes round its nyloc slot (M3_NUT_AF + 2 M3_NUT_WALL across
+                           # flats, so that over sqrt 3 across the corners' radius), and the shank needs MIN_WALL round
+                           # its M3_CLEAR bore: the larger
+TWIN_BOSS_T = MIN_WALL     # mm: the outer pin boss's thickness along the pin, under the bolt's head (my call)
+TWIN_AXIAL_PLAY = 0.2      # mm: the bosses stand this much wider than jaw B's hub and its two washers, so the nyloc
+                           # nut never clamps the hub (R9)
+TWIN_GEAR_THIN = 0.15      # mm: each tooth thinned by this for backlash (R3; the spec allows 0.1 to 0.2)
+TWIN_SECTOR_EXTRA_TEETH = 2  # each sector covers TWIN_TRAVEL_DEG and this many more teeth at each end (spec G2)
+TWIN_TRAVEL_DEG = (-30.0, 100.0)  # the gripper angles the sectors cover: the range search's bounds, not the measured
+                           # range (R4)
+TWIN_HOLD_MARGIN = 2.0     # the hold check's least margin: the squeeze's friction over the item's weight (spec G6)
+TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7): mm, the farthest point of jaw A's two blades
+                           # (at FINRAY_PLATE_POSES["finray_moving_jaw"], R10) from its hinge axis, 90.33 rounded up to
+                           # 0.1 (the longer the lever, the smaller the margin). The hold margin (cad.twin_jaw.
+                           # hold_margin) is then 1.0 x 2.94 N m / (0.0904 m x 0.150 kg x 9.81) = 22.1: the sim's
+                           # friction and gripper torque cap. test_hold_lever_is_measured re-measures,
+                           # test_hold_margin_at_least_two checks
+
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
 # each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running

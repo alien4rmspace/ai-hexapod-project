@@ -1,0 +1,319 @@
+"""The twin-jaw gripper (the 2026-12-03 twin-jaw design): both jaws turn. Jaw A turns on the gripper STS3215's shaft,
+where the Fin-Ray moving jaw does today; jaw B turns on an M3 pin in the palm (the gripper body), 2R along -x from the
+shaft, and a 1:1 pair of spur-gear sectors of pitch radius R ties them, so jaw B turns by jaw A's angle the other way
+and the two mirror each other about the plane x = hinge x - R (spec G1). This module measures the mechanism.
+
+The gears and the pin (spec G2):
+- R (`pitch_radius`, P.TWIN_PITCH_R): from the hinge's own x (the mirror plane on the wrist's twist axis) up in
+  P.TWIN_R_STEP steps, the first whose pin bosses (`pin_clearance_mm`) clear the servo by SERVO_CLEAR and the
+  housing's 10 mm bore (BORE) by MIN_WALL.
+- The gear band: the sectors run on the gripper's -y side (R1), between the servo's -y face (`gear_inner_y`,
+  P.TWIN_GEAR_Y) and the housing's -y outline (`housing_min_y`, P.TWIN_HOUSING_MIN_Y). Along jaw B's pin, from the
+  outline in: the outer boss (P.TWIN_BOSS_T), a washer, the play (R9), the gear face, a washer and the inner boss,
+  which holds the nyloc nut in a side-loaded slot (`pin_inner_y`). `max_face_mm` is what that leaves for the face.
+- The module, teeth and face (`gear_choice`): the smallest module, then the smallest face, whose Lewis bending stress
+  at the servo's full stall (D2: an off-centre item meets one jaw alone, and the whole stall crosses the mesh until
+  the other arrives) is within PETG_YIELD_MPA. No allowed module puts a whole number of teeth on R, so both gears take
+  an equal profile shift that makes the centre distance exactly 2R (`profile_shift`, R2).
+
+The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; jaw B's share when both jaws bear,
+`jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
+the 150 g item, the lever the farthest blade point from the hinge, R7).
+
+Frames and units: mm, deg, N and N m, but where a name says otherwise; the sim's model and cad.so101 are in m and
+rad. "The gripper frame" is the `gripper` link's frame (the official model's, in mm): the servo's shaft, jaw A's
+hinge, runs along y through `hinge_a()` (20.2, ., -23.4), and the stock gripper body (Wrist_Roll_Follower_SO101, the
+"follower") and the gripper STS3215 sit in it at their official mesh poses (`stock_solid`). A jaw's mesh frame is the
+stock moving jaw's: its hinge is that frame's z axis through (0, 0). Quaternions are (w, x, y, z). Distances between
+build123d shapes are Shape.distance_to's.
+
+cad.arm and hexapod.model_builder are imported inside the functions that use them, as in cad.finray_fit: later tasks
+make cad.parts and cad.mass_report import this module.
+"""
+from __future__ import annotations
+
+import functools
+import math
+
+from cad import params as P
+from cad import so101
+from hexapod import arm as shared
+from hexapod.config import RobotConfig, arm_servo
+
+# The Lewis form factor Y of a 20 deg full-depth involute tooth, loaded at its tip, by tooth count (Shigley's
+# Mechanical Engineering Design, Table 14-2). lewis_y interpolates between the rows.
+LEWIS_Y: dict[int, float] = {
+    12: 0.245, 13: 0.261, 14: 0.277, 15: 0.290, 16: 0.296, 17: 0.303, 18: 0.309, 19: 0.314, 20: 0.322, 21: 0.328,
+    22: 0.331, 24: 0.337, 26: 0.346, 28: 0.353, 30: 0.359, 34: 0.371, 38: 0.384, 43: 0.397, 50: 0.409, 60: 0.422,
+    75: 0.435, 100: 0.447, 150: 0.460, 300: 0.472, 400: 0.480}
+BORE = (-0.3, -23.4, 5.0)  # the follower's 10 mm bore along x through its end wall past the servo (x -35.2 to
+                           # -15.0), as (y, z, radius), mm in the gripper frame: the spec's measurement;
+                           # test_bore_is_the_steps probes it on the STEP
+GRIPPER = "gripper"                        # the link that carries the palm, and the gripper STS3215
+MOVING = "moving_jaw_so101_v1"             # the link that turns on the gripper joint: jaw A's
+FOLLOWER = "wrist_roll_follower_so101_v1"  # the stock gripper body's mesh (and STEP) on GRIPPER
+SERVO = "sts3215_03a_v1"                   # the gripper STS3215's mesh (and STEP) on GRIPPER
+BLADE = "finray_blade"                     # the Fin-Ray blade's mesh (cad.finray writes its STL)
+JAW_A_PLATES = "finray_moving_jaw"         # jaw A carries its blades at the Fin-Ray moving jaw's poses (R10)
+GRIPPER_JOINT = "gripper"                  # the official joint name of the gripper servo
+SIM_PREFIX = "arm_"                        # the sim's names for the arm's bodies and actuators (hexapod.model_builder)
+SIM_ITEM_AT = (0.3, 0.0)                   # m: where the sim model's item rests (any spot: only its friction is read)
+FACE_TOL = 1e-6                            # mm: a face width this far over max_face_mm() still fits (float noise)
+
+
+# --- the gears' sums (spec G2, G6) ---
+
+def involute(phi: float) -> float:
+    """The involute function, inv phi = tan phi - phi (rad)."""
+    return math.tan(phi) - phi
+
+
+def profile_shift(module: float, teeth: int, radius: float) -> float:
+    """The profile shift coefficient x (in modules) that two equal gears of `teeth` teeth of `module` (mm) both take so
+    that their centre distance is 2 radius (mm): their working pressure angle a' has cos a' = m N cos a / (2 radius),
+    and x = N (inv a' - inv a) / (2 tan a), a = P.TWIN_PRESSURE_DEG. Positive where the uncut gears (pitch radius
+    m N / 2) would sit short of each other."""
+    alpha = math.radians(P.TWIN_PRESSURE_DEG)
+    cos_w = module * teeth * math.cos(alpha) / (2 * radius)
+    if not 0.0 < cos_w < 1.0:
+        raise ValueError(f"{teeth} teeth of module {module:g} can't mesh at a centre distance of {2 * radius:g} mm")
+    return teeth * (involute(math.acos(cos_w)) - involute(alpha)) / (2 * math.tan(alpha))
+
+
+def lewis_y(teeth: int) -> float:
+    """LEWIS_Y at `teeth`, linear between the table's rows. ValueError outside the table (12 to 400 teeth)."""
+    rows = sorted(LEWIS_Y)
+    if not rows[0] <= teeth <= rows[-1]:
+        raise ValueError(f"the Lewis table runs from {rows[0]} to {rows[-1]} teeth, not {teeth}")
+    if teeth in LEWIS_Y:
+        return LEWIS_Y[teeth]
+    hi = next(n for n in rows if n > teeth)
+    lo = rows[rows.index(hi) - 1]
+    return LEWIS_Y[lo] + (teeth - lo) / (hi - lo) * (LEWIS_Y[hi] - LEWIS_Y[lo])
+
+
+def tooth_stress_mpa(module: float, teeth: int, face: float, torque_nm: float, radius: float | None = None) -> float:
+    """The Lewis bending stress, MPa, in a tooth carrying the torque (N m) at the pitch radius (mm, default
+    P.TWIN_PITCH_R): F_t = torque / radius, sigma = F_t / (face module Y), face and module in mm."""
+    r = P.TWIN_PITCH_R if radius is None else radius
+    return torque_nm / (r / 1000) / (face * module * lewis_y(teeth))
+
+
+def teeth_torque_nm() -> float:
+    """N m, the torque the mesh carries when one jaw meets the item alone: the gripper servo's whole stall
+    (hexapod.config.arm_servo). The teeth are sized and checked at it (D2)."""
+    return arm_servo(GRIPPER_JOINT).stall_torque
+
+
+def jaw_b_torque_nm() -> float:
+    """N m, jaw B's share of the gripper servo's stall once both jaws bear on the item: half of it (reported)."""
+    return arm_servo(GRIPPER_JOINT).stall_torque / 2
+
+
+def max_face_mm() -> float:
+    """The widest gear face the band leaves, mm: from the servo's side (P.TWIN_GEAR_Y) out to the housing's outline
+    (P.TWIN_HOUSING_MIN_Y), less the outer boss, a washer and the axial play (the inner washer sits past
+    P.TWIN_GEAR_Y, R9)."""
+    return P.TWIN_GEAR_Y - P.TWIN_HOUSING_MIN_Y - P.TWIN_BOSS_T - P.M3_WASHER_T - P.TWIN_AXIAL_PLAY
+
+
+def _faces() -> list[float]:
+    """The face widths gear_choice tries, mm: from P.TWIN_FACE_MIN in P.TWIN_FACE_STEP steps up to max_face_mm()."""
+    room, out = max_face_mm(), []
+    face = P.TWIN_FACE_MIN
+    while face <= room + FACE_TOL:
+        out.append(face)
+        face = round(face + P.TWIN_FACE_STEP, 6)
+    return out
+
+
+def gear_choice() -> tuple[float, int, float]:
+    """(module mm, teeth, face mm): the smallest module of P.TWIN_MODULES first, then the smallest face width that
+    fits (_faces), N = round(2 R / m) teeth on R = P.TWIN_PITCH_R; the first whose tooth_stress_mpa at
+    teeth_torque_nm() is within P.PETG_YIELD_MPA (D2). ValueError if none is, naming each module's stress at the
+    widest face that fits."""
+    torque, faces = teeth_torque_nm(), _faces()
+    if not faces:
+        raise ValueError(f"no face width fits: max_face_mm() is {max_face_mm():.2f} mm, under "
+                         f"TWIN_FACE_MIN {P.TWIN_FACE_MIN:g}")
+    tried = []
+    for module in P.TWIN_MODULES:
+        teeth = round(2 * P.TWIN_PITCH_R / module)
+        for face in faces:
+            if tooth_stress_mpa(module, teeth, face, torque) <= P.PETG_YIELD_MPA:
+                return module, teeth, face
+        tried.append(f"module {module:g} ({teeth} teeth) {tooth_stress_mpa(module, teeth, faces[-1], torque):.1f} MPa")
+    raise ValueError(f"no gear passes the teeth check at {torque:g} N m, R {P.TWIN_PITCH_R:g} mm, the widest face "
+                     f"{faces[-1]:g} mm, against {P.PETG_YIELD_MPA:g} MPa: " + "; ".join(tried))
+
+
+# --- the solids in the gripper frame, the band and the pin (spec G2, R1, R9) ---
+
+@functools.cache
+def _official(name: str) -> so101.Link:
+    return next(link for link in so101.official_links() if link.name == name)
+
+
+@functools.cache
+def hinge_a() -> tuple[float, float]:
+    """(x, z) mm in the gripper frame of jaw A's hinge, the gripper joint's axis along y: the official moving-jaw
+    link's origin, (20.2, -23.4)."""
+    link = _official(MOVING)
+    if link.parent != GRIPPER:
+        raise ValueError(f"{MOVING} hangs on {link.parent}, not {GRIPPER}")
+    return round(link.pos[0] * 1000, 6), round(link.pos[2] * 1000, 6)
+
+
+@functools.cache
+def stock_solid(mesh: str):
+    """A stock part of the gripper link (FOLLOWER or SERVO), its STEP solid placed in the gripper frame at the official
+    mesh pose (cad.arm.step_solid, cad.arm.frame)."""
+    from cad import arm
+    m = next(m for m in _official(GRIPPER).meshes if m.name == mesh)
+    return arm.step_solid(mesh).moved(arm.frame(m.pos, m.quat))
+
+
+def _along_y(radius: float, x: float, z: float, y0: float, y1: float):
+    """A solid cylinder of `radius` about the line (x, ., z), from y0 to y1, mm."""
+    from build123d import Cylinder, Location
+    return Cylinder(radius, y1 - y0, rotation=(90, 0, 0)).moved(Location((x, (y0 + y1) / 2, z)))
+
+
+def gear_inner_y() -> float:
+    """The gear band's servo-side face, mm in the gripper frame (R1): the servo's least y over a ring about each hinge
+    axis (jaw A's at hinge_a(), jaw B's 2 P.TWIN_PITCH_R along -x), less SERVO_CLEAR, rounded down to 0.1. The ring
+    spans the radii R - 1.25 m to R + m, m the largest of P.TWIN_MODULES (any module's dedendum and addendum), all the
+    way round."""
+    servo = stock_solid(SERVO)
+    box = servo.bounding_box()
+    m = max(P.TWIN_MODULES)
+    lo, hi = P.TWIN_PITCH_R - 1.25 * m, P.TWIN_PITCH_R + m
+    x, z = hinge_a()
+    least = math.inf
+    for hx in (x, x - 2 * P.TWIN_PITCH_R):
+        ring = (_along_y(hi, hx, z, box.min.Y - 1, box.max.Y + 1)
+                - _along_y(lo, hx, z, box.min.Y - 1, box.max.Y + 1))
+        cut = servo & ring
+        if cut.volume > 0:
+            least = min(least, cut.bounding_box().min.Y)
+    if math.isinf(least):
+        raise ValueError("the gears' rings miss the servo: nothing bounds the gear band")
+    return math.floor(round((least - P.SERVO_CLEAR) * 10, 6)) / 10       # round(): the STEP's float noise
+
+
+def housing_min_y() -> float:
+    """The stock follower's least y, mm in the gripper frame: the housing's -y outline, where the gear band ends."""
+    return stock_solid(FOLLOWER).bounding_box().min.Y
+
+
+def pin_inner_y() -> float:
+    """The inner boss's far end along jaw B's pin, mm in the gripper frame: past the gear band (P.TWIN_GEAR_Y), a
+    washer, then the boss's nyloc slot (M3_NYLOC_H + FIT_SLIP) between two nut walls. The axial play sits on the outer
+    side (R9)."""
+    return P.TWIN_GEAR_Y + P.M3_WASHER_T + 2 * P.M3_NUT_WALL + P.M3_NYLOC_H + P.FIT_SLIP
+
+
+def _bore():
+    """The follower's bore (BORE) as a solid cylinder along x through its end wall: from the housing's -x end (the
+    follower's least x) to the servo's -x end."""
+    from build123d import Cylinder, Location
+    y, z, r = BORE
+    x0, x1 = stock_solid(FOLLOWER).bounding_box().min.X, stock_solid(SERVO).bounding_box().min.X
+    return Cylinder(r, x1 - x0, rotation=(0, 90, 0)).moved(Location(((x0 + x1) / 2, y, z)))
+
+
+def pin_clearance_mm(radius: float) -> tuple[float, float]:
+    """(to the servo, to the bore), mm, of jaw B's pin bosses at pitch radius `radius`: a cylinder of
+    P.TWIN_PIN_BOSS_R about the pin's axis (along y through x = hinge x - 2 radius, the hinge's z), from the housing's
+    outline (P.TWIN_HOUSING_MIN_Y) to the inner boss's end (pin_inner_y)."""
+    x, z = hinge_a()
+    boss = _along_y(P.TWIN_PIN_BOSS_R, x - 2 * radius, z, P.TWIN_HOUSING_MIN_Y, pin_inner_y())
+    return boss.distance_to(stock_solid(SERVO)), boss.distance_to(_bore())
+
+
+def pitch_radius() -> float:
+    """The gears' pitch radius R, mm (spec G2): from the hinge's x (the mirror plane on the twist axis) up in
+    P.TWIN_R_STEP steps, the first whose pin_clearance_mm is at least SERVO_CLEAR to the servo and MIN_WALL to the
+    bore. ValueError past P.TWIN_PITCH_R_MAX, naming the clearances at each radius tried."""
+    start, tried = hinge_a()[0], []
+    k = 0
+    while (radius := round(start + k * P.TWIN_R_STEP, 6)) <= P.TWIN_PITCH_R_MAX:
+        servo, bore = pin_clearance_mm(radius)
+        if servo >= P.SERVO_CLEAR and bore >= P.MIN_WALL:
+            return radius
+        tried.append(f"R {radius:g}: {servo:.2f} to the servo, {bore:.2f} to the bore")
+        k += 1
+    raise ValueError(f"no pitch radius up to TWIN_PITCH_R_MAX {P.TWIN_PITCH_R_MAX:g} mm clears the servo by "
+                     f"{P.SERVO_CLEAR:g} and the bore by {P.MIN_WALL:g}: " + "; ".join(tried))
+
+
+# --- the hold (spec G6, R7) ---
+
+@functools.cache
+def _sim_model():
+    """The compiled sim model with the arm and an item (hexapod.model_builder.load_model)."""
+    from hexapod.model_builder import load_model
+    return load_model(RobotConfig(arm_item=SIM_ITEM_AT))
+
+
+def _gripper_links() -> tuple[str, ...]:
+    """The gripper's links: the tool point's (the palm's) and every link below it (the jaws')."""
+    names = [so101.site(shared.TOOL_SITE)[0]]
+    for link in so101.links():               # parents come first
+        if link.parent in names:
+            names.append(link.name)
+    return tuple(names)
+
+
+def item_friction() -> float:
+    """The sliding friction of an item-finger contact in the sim (R7): over the gripper links' geoms that can touch
+    the item (their contype and conaffinity), the least of what MuJoCo gives the pair: the higher-priority geom's
+    friction, or at equal priority the larger of the two."""
+    import mujoco
+    m = _sim_model()
+    item = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "item")
+    bodies = {mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, SIM_PREFIX + name) for name in _gripper_links()}
+    out = []
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] not in bodies:
+            continue
+        if not (m.geom_contype[g] & m.geom_conaffinity[item] or m.geom_contype[item] & m.geom_conaffinity[g]):
+            continue
+        if m.geom_priority[g] != m.geom_priority[item]:
+            out.append(m.geom_friction[g if m.geom_priority[g] > m.geom_priority[item] else item][0])
+        else:
+            out.append(max(m.geom_friction[item][0], m.geom_friction[g][0]))
+    if not out:
+        raise ValueError("no geom of the gripper's links can touch the item in the sim")
+    return float(min(out))
+
+
+def gripper_torque_cap() -> float:
+    """N m, the sim's gripper actuator's force limit (its forcerange's upper end)."""
+    import mujoco
+    m = _sim_model()
+    a = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, SIM_PREFIX + GRIPPER_JOINT)
+    if not m.actuator_forcelimited[a]:
+        raise ValueError(f"the sim's {SIM_PREFIX + GRIPPER_JOINT} actuator has no force limit")
+    return float(m.actuator_forcerange[a][1])
+
+
+def hold_lever_mm() -> float:
+    """The hold's lever, mm (R7): the farthest vertex of the blade's solid (cad.arm.mesh_solid, from its STL) from the
+    jaw's hinge axis (the jaw mesh frame's z axis), the blade placed at each of jaw A's poses
+    (P.FINRAY_PLATE_POSES[JAW_A_PLATES], R10): the most of sqrt(x^2 + y^2)."""
+    from cad import arm
+    blade = arm.mesh_solid(BLADE)
+    far = 0.0
+    for pos, quat in P.FINRAY_PLATE_POSES[JAW_A_PLATES]:
+        placed = blade.moved(arm.frame(tuple(v / 1000 for v in pos), quat))
+        far = max(far, max(math.hypot(v.X, v.Y) for v in placed.vertices()))
+    return far
+
+
+def hold_margin() -> float:
+    """How many times over the squeeze holds the item (spec G6): mu tau / (L m g), mu item_friction(), tau
+    gripper_torque_cap() (N m), L P.TWIN_HOLD_LEVER (m), m P.ARM_ITEM_MASS_G (kg), g hexapod.arm.GRAVITY. The 1:1 gears
+    split the servo's torque, so each finger squeezes with tau / 2 / L, and friction acts on both sides."""
+    weight = P.ARM_ITEM_MASS_G / 1000 * shared.GRAVITY
+    return item_friction() * gripper_torque_cap() / (P.TWIN_HOLD_LEVER / 1000 * weight)
