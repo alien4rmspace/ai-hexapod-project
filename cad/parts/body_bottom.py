@@ -1,6 +1,6 @@
 """Body bottom plate: the floor of the body, the six coxa STS3215s' footing and their yaw holder arm.
 
-Body frame (cad.body). One flat PETG sheet on `cad.body.plate_outline`, z -11.85 .. -4.85.
+Body frame (cad.body). One flat ASA sheet on `cad.body.plate_outline`, z -11.85 .. -4.85.
 - At each hip it is the yaw stack's holder arm (pitch_stack(STS3215_GEOM) on end): a closed M3 hole
   for the coxa idler axle on the hip axis through the stack's spacer boss (PITCH_SPACER_D standing
   PITCH_AXIAL_GAP under the plate, the 623's inner race clamped on it), and the axle's nut in a
@@ -299,7 +299,7 @@ def build() -> BuiltPart:
     wall_grip = (z1 - z0) - P.M3_HEAD_H + (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2   # the plate over the head, R24's face
     pockets = [axle_nut_slot(n) for n in body.LEG_NAMES] + imu_pockets + panel_pockets
     return BuiltPart(
-        name="body_bottom", solid=solid, material="PETG", print_class="frame",
+        name="body_bottom", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=print_location, datums=datums,
         screws=([screw_length(s.axle_grip)] * n_legs + [screw_length(imu_grip)] * len(imu_pockets)
                 + [screw_length(wall_grip)] * len(wall_bolt_holes())),

@@ -1,4 +1,4 @@
-"""The body: two PETG plates sandwiching the six coxa STS3215s, the walls between them hung from the top
+"""The body: two ASA plates sandwiching the six coxa STS3215s, the walls between them hung from the top
 one (the closed box, cad.body_walls), the hip mounts, the arm pad and the battery bay; the body side of each
 coxa lead's yaw crossing.
 

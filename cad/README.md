@@ -1,7 +1,7 @@
 # Hexapod CAD
 
 A build123d model of the hexapod's printed parts: six legs (coxa bracket, femur, tibia, TPU foot cap), a body of
-two PETG plates with a battery rail, an electronics deck and a lidar mast, and a two-part base (`arm_base` and
+two ASA plates with a battery rail, an electronics deck and a lidar mast, and a two-part base (`arm_base` and
 `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. Every number lives in
 [`params.py`](params.py), which the MuJoCo sim in [`hexapod/`](../hexapod) imports too, so the CAD and the sim
 share one geometry. The build checks the design, writes a STEP file per part to print, and writes the masses the sim
@@ -91,22 +91,29 @@ ignored for the box; the build warns, naming the file.
   end, a locating lip at the open knee cavity, and a printed cradle round the coxa servo's output end.
 - **Files.** Slice the STEP files in `cad/out/step/` as they lie: each part is already in its print pose, its flat
   face on the bed. There are no STL files to print from.
-- **Materials.** PETG for every part except the six foot caps, which are TPU.
+- **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
+  the battery rail, latch and caps, the deck and the lidar mast (`BODY_MATERIAL`, `BODY_PART_NAMES`). The legs (coxa
+  bracket, femur, tibia) and the arm base with its collar stay PETG, and the six foot caps are TPU. ASA's figures
+  (`params.py`, from Polymaker's technical data sheet and its "Technical Data at a Glance" page, read 2026-12-04):
+  density 1.13 g/cm³ (`ASA_DENSITY`), Young's modulus 1965 MPa (`ASA_E`, the Z direction's: the walls print upright,
+  and the shell model has one E for every direction; X-Y reads 2379), tensile strength 30 MPa (`ASA_STRENGTH_MPA`,
+  Z 32 ± 1.8 at its low end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none).
 - **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
   below: the legs 5 walls and 40 % infill, the frame parts 3 walls and 20 %, the feet 3 walls and 15 %. The mass
   model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
-- **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG at the frame settings. The base prints on its
+- **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG (not ASA) at the frame settings. The base prints on its
   flange, the collar on its underside. The rest of the SO-101 is printed or bought as its kit, but not its stock
   base.
 - **No supports.** Every part is posed to print without supports. Holes lying along the bed, 6 mm and up, have a
   teardrop roof. What is left is bridges and short overhangs; the longest bridge is the coxa bracket's, about
   26 mm across its servo pocket.
-- **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). PETG warps on a sheet
-  that size: use a brim of 3 mm at most (a wider one, such as a 5 mm automatic brim, runs past the 256 mm bed), and
-  an enclosure or a draft shield.
+- **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). ASA warps more than
+  PETG on a sheet that size: print both plates in an enclosed printer, and use a brim of 3 mm at most (a wider one,
+  such as a 5 mm automatic brim, runs past the 256 mm bed) and a draft shield.
 - **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 245.5 × 249 ×
-  42 mm. The walls stiffen its sheet against curl, but the brim and the enclosure still apply. It takes about 236 g of
-  PETG against the old flat plate's 113 g, and 42 mm of layers instead of 8: expect roughly twice that plate's print
+  42 mm. The walls stiffen its sheet against curl, but the enclosed printer matters most here: ASA warps
+  more than PETG, and this plate stands about 42 mm tall, walls up. The brim advice still applies. It takes about
+  198 g of ASA against the old flat plate's 113 g of PETG, and 42 mm of layers instead of 8: expect roughly twice that plate's print
   time, or more (your slicer gives the real figure). The bottom plate prints on its top face, as before.
 - **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
   are short bridges.
@@ -132,19 +139,19 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.1 x 50.0 | 85.5 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 192.1 x 65.2 x 24.4 | 77.9 | `tibia_x6.step` |
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.8 | `foot_cap_x6.step` |
-| body_bottom | 1 | PETG | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 218.3 | `body_bottom_x1.step` |
-| body_top | 1 | PETG | 3 walls, 20% infill | 245.5 x 249.0 x 42.0 | 221.9 | `body_top_x1.step` |
-| body_servo_pad | 6 | PETG | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.9 | `body_servo_pad_x6.step` |
-| battery_rail | 1 | PETG | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.8 | `battery_rail_x1.step` |
-| battery_latch | 1 | PETG | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.5 | `battery_latch_x1.step` |
-| battery_cap | 2 | PETG | 3 walls, 20% infill | 7.6 x 109.6 x 55.6 | 17.6 | `battery_cap_x2.step` |
-| deck | 1 | PETG | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 54.0 | `deck_x1.step` |
-| lidar_mast | 1 | PETG | 3 walls, 20% infill | 73.0 x 44.0 x 45.7 | 31.5 | `lidar_mast_x1.step` |
+| body_bottom | 1 | ASA | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 194.2 | `body_bottom_x1.step` |
+| body_top | 1 | ASA | 3 walls, 20% infill | 245.5 x 249.0 x 42.0 | 197.5 | `body_top_x1.step` |
+| body_servo_pad | 6 | ASA | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.7 | `body_servo_pad_x6.step` |
+| battery_rail | 1 | ASA | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 18.5 | `battery_rail_x1.step` |
+| battery_latch | 1 | ASA | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
+| battery_cap | 2 | ASA | 3 walls, 20% infill | 7.6 x 109.6 x 55.6 | 15.6 | `battery_cap_x2.step` |
+| deck | 1 | ASA | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 48.1 | `deck_x1.step` |
+| lidar_mast | 1 | ASA | 3 walls, 20% infill | 73.0 x 44.0 x 45.7 | 28.0 | `lidar_mast_x1.step` |
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.8 | `arm_base_collar_x1.step` |
-| fuse_panel | 1 | PETG | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 12.3 | `fuse_panel_x1.step` |
+| fuse_panel | 1 | ASA | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 11.0 | `fuse_panel_x1.step` |
 
-Filament for one robot, from the mass model: 2286 g of PETG, 35 g of TPU (add some for brims and purging).
+Filament for one robot, from the mass model: 1680 g of PETG, 35 g of TPU, 540 g of ASA (add some for brims and purging).
 
 ### Fasteners
 
@@ -471,7 +478,7 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
 
 ## Strength and stiffness
 
-- **Beam theory, not FEA** (`cad/stiffness.py`). The femur and the tibia are beams, each cut into sections that
+- **Beam theory, not FEA** (`cad/stiffness.py`, on PETG: `PETG_E`, `PETG_STRENGTH_MPA`). The femur and the tibia are beams, each cut into sections that
   count only the printed skin (the walls); infill counts for nothing.
 - **Left out:** the bracket's and the servos' give (taken as rigid), shear, the twist of the femur's U-channel, the
   TPU cap and the joints' play.
@@ -486,12 +493,13 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
   femur is thinnest. The build reports the bending stress there. The femur prints flat, so that stress runs along
   the layers, the strong way. If a femur ever cracks there, the fix is to stop the plug window short of x 107.5.
 
-- **The body's shell model** (`cad/body_stiffness.py`, on the FE solver `cad/shell_fe.py`). The two plates and the
+- **The body's shell model** (`cad/body_stiffness.py`, on the FE solver `cad/shell_fe.py`), in the body's material
+  (`BODY_MATERIAL`, ASA: `ASA_E`, `ASA_NU`, `ASA_STRENGTH_MPA`; the legs' beam check above stays on PETG). The two plates and the
   walls between them are flat shells sampled from the built solids, counting the printed skins only. Its load cases are
   the twist, each hip at the walk and low stances, the arm pad (stowed and at the pick corner) and the battery floor.
   The build reports each as a ratio to today's two-plate body, whose numbers are recorded in `params.py`
-  (`BODY_BASELINE_*`, measured on b2d4da5); a value no softer than its baseline (to a relative 1e-9) passes. Also
-  reported: the peak stress against `PETG_STRENGTH_MPA` (today's body reads FAIL: about 21.5 MPa) and the structure's
+  (`BODY_BASELINE_*`, measured on b2d4da5, a PETG body: every ratio compares the ASA body against today's PETG one); a value no softer than its baseline (to a relative 1e-9) passes. Also
+  reported: the peak stress against `ASA_STRENGTH_MPA` (30 MPa) and the structure's
   mass against `BODY_STRUCTURE_BASELINE_G`.
 - **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
   housings' give. The walls' bolted feet are bonded to the plates and the servo housings are rigid.
@@ -512,7 +520,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 ## Assumptions
 
 - **Masses:** a printed part is a solid skin of its print class's walls (0.42 mm lines) round infill at the class's
-  fraction, at PETG 1.27 or TPU 1.21 g/cm³. Bought parts weigh their `VENDOR` mass, spread through their STEP or box.
+  fraction, at PETG 1.27, ASA 1.13 or TPU 1.21 g/cm³ (the body ASA, the legs PETG, the feet TPU). Bought parts weigh their `VENDOR` mass, spread through their STEP or box.
   The SO-101's links weigh what its official model says (their inertials, servos included); its base is ours.
 - **Fasteners, bearings and wiring** aren't modelled as parts; `MASS_WIRING_ALLOWANCE_G` (150 g) covers them,
   spread over the body.

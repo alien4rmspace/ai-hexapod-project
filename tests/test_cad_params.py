@@ -65,3 +65,11 @@ def test_derived_values_follow_their_inputs():
     assert v["DECK_POST_D"] == math.ceil(3.6 + 7.0) == 11.0
     assert v["BATT_RAIL_TRAVEL"] == math.floor(-52 - 35 - 1 + 126.0) == 38.0
     assert v["BATT_X_MIN"] == v["BATT_X_MAX"] - 38.0
+
+
+def test_asa_constants_and_the_body_material():
+    assert (P.ASA_DENSITY, P.ASA_E, P.ASA_STRENGTH_MPA, P.ASA_NU) == (1.13, 1965.0, 30.0, 0.35)
+    assert P.BODY_MATERIAL == "ASA"
+    assert P.MATERIAL_E["ASA"] == P.ASA_E and P.MATERIAL_NU["ASA"] == P.ASA_NU
+    assert P.MATERIAL_STRENGTH_MPA["ASA"] == P.ASA_STRENGTH_MPA
+    assert P.MATERIAL_E["PETG"] == P.PETG_E == 1800.0       # the legs and the baselines stay on PETG

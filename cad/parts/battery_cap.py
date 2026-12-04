@@ -89,7 +89,7 @@ def build() -> BuiltPart:
 
     bb = solid.bounding_box()
     return BuiltPart(
-        name="battery_cap", solid=solid, material="PETG", print_class="frame",
+        name="battery_cap", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),
         datums={}, screws=[], nuts=0, nut_pockets=[],
     )

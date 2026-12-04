@@ -1435,7 +1435,7 @@ def body_stiffness_checks() -> list[CheckResult]:
     is at least BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its
     own, reported only: Ruling 14) and battery floor: ok when no case is softer than its baseline (by more than
     BASELINE_RTOL, relative). The rules are body_stiffness.gain_ok and softer, which the searches judge by too.
-    Peak stress under PETG_STRENGTH_MPA. Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G.
+    Peak stress under the body material's strength (P.BODY_MATERIAL: ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G.
     The pad rows read "skipped" (ok) without the arm's STEPs."""
     bs = body_stiffness
     tw = body_stiffness.twist()
@@ -1450,6 +1450,7 @@ def body_stiffness_checks() -> list[CheckResult]:
     floor_case, floor_ratio = bs.worst_ratio(floor, P.BODY_BASELINE_FLOOR_MM_PER_N)
     peaks = body_stiffness.peak_stresses()
     peak_case = max(peaks, key=lambda k: peaks[k][0])
+    strength = P.MATERIAL_STRENGTH_MPA[P.BODY_MATERIAL]
     mpa, grid = peaks[peak_case]
     g = mass_report.structure_mass_g()
     goal = (1 - P.BODY_MASS_CUT_MIN) * P.BODY_STRUCTURE_BASELINE_G
@@ -1481,8 +1482,8 @@ def body_stiffness_checks() -> list[CheckResult]:
         CheckResult("body stiffness: arm pad stowed", stowed_ok, stowed_text, False),
         CheckResult("body stiffness: battery floor", not bs.softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
                     f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", False),
-        CheckResult("body stiffness: peak stress", mpa < P.PETG_STRENGTH_MPA,
-                    f"{mpa:.1f} MPa in {grid} ({peak_case}) against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "
+        CheckResult("body stiffness: peak stress", mpa < strength,
+                    f"{mpa:.1f} MPa in {grid} ({peak_case}) against {P.BODY_MATERIAL}_STRENGTH_MPA {strength:g} "
                     "(an indicator: it sits at the rigid bodies' edges)", False),
         CheckResult("body: structure mass", g <= goal,
                     f"{g:.1f} g, cut {cut:.1%} (goal {P.BODY_MASS_CUT_MIN:.0%}: at most {goal:.1f} g of "

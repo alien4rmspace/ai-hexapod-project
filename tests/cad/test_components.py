@@ -295,7 +295,7 @@ def test_part_registry():
     built = parts.build_all()
     for mod in NEW_PARTS:
         part = mod.build()
-        assert built[part.name] is part and part.material == "PETG" and part.print_class == "frame"
+        assert built[part.name] is part and part.material == P.BODY_MATERIAL and part.print_class == "frame"
 
 
 def test_top_plate_nuts_counted():

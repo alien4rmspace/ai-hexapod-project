@@ -117,7 +117,7 @@ def build() -> BuiltPart:
     bb = solid.bounding_box()
     grip = P.DECK_T + P.MAST_BOSS_T - P.M3_NUT_DEPTH              # the deck under the head, then the boss under the nut
     return BuiltPart(
-        name="lidar_mast", solid=solid, material="PETG", print_class="frame",
+        name="lidar_mast", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),
         datums={"seat": Location((0, 0, h))},
         screws=[screw_length(grip)] * len(P.MAST_FOOT_BOLTS), nuts=len(pockets), nut_pockets=pockets,

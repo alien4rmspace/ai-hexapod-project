@@ -1,6 +1,6 @@
 """Body top plate: the six coxa STS3215s' top, their yaw holder plate, the arm pad and the closed box's walls.
 
-Body frame (cad.body). One flat PETG sheet on `cad.body.plate_outline`, z 33.15 .. 37.15, lying on the
+Body frame (cad.body). One flat ASA sheet on `cad.body.plate_outline`, z 33.15 .. 37.15, lying on the
 coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm above it).
 - At each hip it is the yaw stack's holder plate: the stack's plate_hole_d round the hip axis, slotted
   out along the leg to the plate's edge (R19, `hub_slot` against COXA_INSERT_DIR), so the one-piece
@@ -212,7 +212,7 @@ def build() -> BuiltPart:
     print_location = Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn
     datums = {"arm_pad": Location((P.ARM_PAD_X, 0, zo))}    # the pad's top face centre, +z up
     return BuiltPart(
-        name="body_top", solid=solid, material="PETG", print_class="frame",
+        name="body_top", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=print_location, datums=datums,
         screws=[], nuts=len(pockets), nut_pockets=pockets,
     )

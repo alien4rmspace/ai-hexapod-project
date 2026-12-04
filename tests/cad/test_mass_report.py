@@ -36,6 +36,13 @@ def test_effective_density_cube():
     assert effective_density(cube_part) == pytest.approx(1270 * (f + (1 - f) * 0.40), rel=1e-6)
 
 
+def test_effective_density_asa():
+    asa = BuiltPart("cube", Box(20, 20, 20), "ASA", "frame", Location(), {}, [], 0, [])
+    f = min(1, 6 * 400 * 3 * 0.42 / 8000)   # 20 mm cube, frame settings
+    assert effective_density(asa) == pytest.approx(1130 * (f + (1 - f) * 0.20), rel=1e-6)
+    assert P.ASA_DENSITY == 1.13
+
+
 def test_json_round_trip_and_fresh(tmp_path):
     props = mass_report.write(tmp_path / "m.json", tmp_path / "m.md")
     assert load_mass_properties(tmp_path / "m.json") == props and not props.is_stale()

@@ -498,3 +498,40 @@ def test_cli_runs_the_wall_search(monkeypatch, capsys):
     monkeypatch.setattr(body_stiffness, "wall_search", lambda log: log("a line") or [])
     assert body_stiffness.main(["--search-walls"]) == 0
     assert capsys.readouterr().out == "a line\n"
+
+
+def _twist_now() -> float:
+    gs = body_stiffness.grids()
+    return body_stiffness._twist(body_stiffness._build(gs))[0].nm_per_deg
+
+
+def test_the_body_model_takes_the_body_materials_e_and_nu():
+    bm = body_stiffness.model()
+    assert (bm.fe.e, bm.fe.nu) == (P.MATERIAL_E[P.BODY_MATERIAL], P.MATERIAL_NU[P.BODY_MATERIAL])
+    assert (bm.fe.e, bm.fe.nu) == (P.ASA_E, P.ASA_NU)
+
+
+def test_switching_the_body_material_moves_the_twist_by_es_ratio(monkeypatch):
+    """Linear elastic: the same mesh, E scaled, the twist scales with E at the same nu."""
+    monkeypatch.setitem(P.MATERIAL_NU, "ASA", P.PETG_NU)
+    monkeypatch.setattr(P, "BODY_MATERIAL", "PETG")
+    petg = _twist_now()
+    monkeypatch.setattr(P, "BODY_MATERIAL", "ASA")
+    asa = _twist_now()
+    assert asa / petg == pytest.approx(P.ASA_E / P.PETG_E, rel=1e-6)
+
+
+def test_the_baselines_are_todays_petg_body_unchanged():
+    assert P.BODY_BASELINE_TWIST_NM_PER_DEG == pytest.approx(8.00, abs=0.005)
+    assert P.BODY_STRUCTURE_BASELINE_G == 407.6
+    assert P.BODY_BASELINE_FLOOR_MM_PER_N["LF LR RM"] == 0.0022562020286119064
+
+
+def test_the_peak_stress_row_reads_the_body_materials_strength(monkeypatch):
+    monkeypatch.setattr(body_stiffness, "peak_stresses", lambda: {"twist": (29.0, "body_top")})
+    monkeypatch.setattr(body_stiffness, "twist", lambda mesh=body_stiffness.MESH: body_stiffness.Twist(
+        3.0 * P.BODY_BASELINE_TWIST_NM_PER_DEG, {"behind": .5, "at": .3, "ahead": .2}))
+    row = lambda: next(r for r in checks.body_stiffness_checks() if r.name == "body stiffness: peak stress")
+    assert row().ok and "ASA_STRENGTH_MPA 30" in row().value
+    monkeypatch.setattr(body_stiffness, "peak_stresses", lambda: {"twist": (31.0, "body_top")})
+    assert not row().ok

@@ -68,6 +68,14 @@ PETG_STRENGTH_MPA = 14.0   # printed PETG's layer-to-layer strength, MPa, conser
                            # R42: the stiffness check reports the links' bending stress against it; the femur and
                            # tibia print with their bending stress along the layers, so this errs on the safe side
 
+ASA_E = 1965.0             # Polymaker ASA's Young's modulus, MPa: its technical data sheet (wiki.polymaker.com,
+                           # technical data sheets, ABS/ASA, Polymaker ASA; read 2026-12-04), ISO 527, Z 1965 +- 136
+                           # (X-Y 2379 +- 157). The lower, Z: the walls print upright, and the shell model has one E
+                           # for every direction
+ASA_NU = 0.35              # ASA's Poisson's ratio (typical datasheet value; Polymaker doesn't list it)
+ASA_STRENGTH_MPA = 30.0    # printed ASA's tensile strength, MPa: the same data sheet (read 2026-12-04), Z 32 +- 1.8
+                           # (X-Y 43.8 +- 0.8), taken at its low end, as PETG_STRENGTH_MPA takes PETG's interlayer one
+
 # --- 623 bearing ---
 BRG_ID, BRG_OD, BRG_W = 3.0, 10.0, 4.0   # bore, outer diameter, width
 
@@ -91,6 +99,18 @@ BED = (256.0, 256.0, 256.0)   # build volume x, y, z
 BED_MARGIN = 3.0              # keep-out from the bed edge
 PETG_DENSITY = 1.27           # g/cm^3
 TPU_DENSITY = 1.21            # g/cm^3
+ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (Polymaker ASA row; read 2026-12-04),
+                              # https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
+# The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04). The legs, the arm's
+# printed parts and arm_base stay PETG, the feet TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the
+# body material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
+BODY_MATERIAL = "ASA"
+BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
+                   "battery_cap", "deck", "lidar_mast")      # cad.parts names: the torso's printed parts
+MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
+MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                            # MPa
+MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
+MATERIAL_STRENGTH_MPA = {"PETG": PETG_STRENGTH_MPA, "ASA": ASA_STRENGTH_MPA}
 PRINT_LINE_W = 0.42           # extrusion line width
 PRINT_SETTINGS = {"link": (5, 0.40), "frame": (3, 0.20), "foot": (3, 0.15)}  # (walls, infill)
 
@@ -759,7 +779,7 @@ BATT_STRIP_ALLOW = 0.5     # the least the ledge may stand proud of the lip: the
                            # this much room before the pack's end face
 BATT_CAP_WIRE_D = 3.0      # the three balance-wire holes through each cap
 BATT_CAP_WIRE_DZ = 8.5     # the wire holes' height above the top row's cell axes
-# Deck: a PETG plate on posts over the top plate, bridging the battery bay
+# Deck: an ASA plate on posts over the top plate, bridging the battery bay
 DECK_T = MIN_WALL          # = 3
 DECK_Z = BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_H + BATT_CLEAR + M3_HEAD_H  # = 66.15: deck underside: the
                            # pack's top plus BATT_CLEAR, plus room for the mast's M3 heads under the deck over the bay

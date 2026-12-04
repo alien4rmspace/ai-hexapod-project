@@ -57,7 +57,7 @@ README = Path(__file__).parent / "README.md"
 BOM_START, BOM_END = "<!-- BOM:START -->", "<!-- BOM:END -->"
 ASSEMBLY_STANCE = "walk"
 _PRINT_STEPS = "*_x[0-9]*.step"                  # the print STEPs' names, <part>_x<count>.step
-_RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
+_RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "ASA": (0.85, 0.85, 0.82, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
 _SEAT_TOL = 1e-6     # mm: a cylinder this close to the 623 seat's radius is one (not a part dimension)
 _SPAN_TOL = 1e-3     # mm: a seat's face pieces whose axial spans meet within this are one seat (not a dimension)
 

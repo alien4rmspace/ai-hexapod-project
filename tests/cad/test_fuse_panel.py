@@ -159,7 +159,7 @@ def test_fuse_rides_on_the_panel():
 
 def test_fuse_panel_prints_and_its_bom():
     part = fuse_panel.build()
-    assert part.name == "fuse_panel" and part.material == "PETG" and part.print_class == "frame"
+    assert part.name == "fuse_panel" and part.material == P.BODY_MATERIAL and part.print_class == "frame"
     assert overhangs(part) == []
     bb = part.solid.moved(part.print_location).bounding_box()
     assert bb.min.Z == pytest.approx(0.0)

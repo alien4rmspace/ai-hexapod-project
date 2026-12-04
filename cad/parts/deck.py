@@ -1,4 +1,4 @@
-"""Electronics deck: a PETG plate on four posts over the top plate, bridging the battery bay.
+"""Electronics deck: an ASA plate on four posts over the top plate, bridging the battery bay.
 
 Body frame (cad.body). DECK_T thick at z DECK_Z (1 mm over the pack's top, plus room for the mast's M3 heads
 under it over the bay), so the pack slides out under it.
@@ -155,7 +155,7 @@ def build() -> BuiltPart:
     turn = Location((0, 0, 0), (180, 0, 0))                       # print pose: on its top face
     bb = solid.moved(turn).bounding_box()
     return BuiltPart(
-        name="deck", solid=solid, material="PETG", print_class="frame",
+        name="deck", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
         datums={"top": Location((0, 0, z1))},
         screws=[post_screw()[1]] * len(P.DECK_POSTS), nuts=0, nut_pockets=[],

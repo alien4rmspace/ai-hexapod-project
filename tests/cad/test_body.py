@@ -152,7 +152,20 @@ def test_part_registry():
     assert "body_spacer" not in parts.PART_COUNTS                    # the walls replaced the spacers (Task 6)
     built = parts.build_all()
     for part in _body_parts():
-        assert built[part.name] is part and part.material == "PETG" and part.print_class == "frame"
+        assert built[part.name] is part and part.material == P.BODY_MATERIAL and part.print_class == "frame"
+
+
+def test_the_torso_prints_in_the_body_material_and_the_rest_keeps_its_own():
+    """Every printed part of the torso takes BODY_MATERIAL (ASA); the legs, the arm's base and the TPU feet keep theirs."""
+    from cad import parts
+    assert P.BODY_MATERIAL == "ASA"
+    built = parts.build_all()
+    assert set(P.BODY_PART_NAMES) <= set(built)
+    for name, part in built.items():
+        assert (part.material == P.BODY_MATERIAL) == (name in P.BODY_PART_NAMES), name
+    for name in ("coxa_bracket", "femur", "tibia", "arm_base", "arm_base_collar"):
+        assert built[name].material == "PETG"
+    assert built["foot_cap"].material == "TPU"
 
 
 def test_body_solids_labels(solids):

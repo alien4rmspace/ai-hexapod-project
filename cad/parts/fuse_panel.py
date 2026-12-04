@@ -95,7 +95,7 @@ def build() -> BuiltPart:
     z_bot0, z_bot1 = body.bottom_z()
     grip = (P.FUSE_PANEL_T - P.M3_HEAD_H) + (z_bot1 - z_bot0 - P.M3_NUT_DEPTH)   # the panel over the head, the floor
     return BuiltPart(                                                            # under the nut
-        name="fuse_panel", solid=solid, material="PETG", print_class="frame",
+        name="fuse_panel", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=print_location, datums={}, screws=[screw_length(grip)] * len(bolt_points()),
         nuts=0, nut_pockets=[],
     )

@@ -266,7 +266,7 @@ def model(mesh: float = MESH) -> BodyModel:
 def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
     """The model on these grids (keyed as grids() keys them; "fuse_panel" may be left out, for a body without one): ties,
     then rigid bodies. See model()."""
-    fe = shell_fe.ShellModel(P.PETG_E, P.PETG_NU)
+    fe = shell_fe.ShellModel(P.MATERIAL_E[P.BODY_MATERIAL], P.MATERIAL_NU[P.BODY_MATERIAL])
     for grid in gs.values():
         fe.add_grid(grid)
     for line in body.wall_lines():
