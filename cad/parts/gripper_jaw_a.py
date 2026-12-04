@@ -12,8 +12,9 @@ The solid (cad.twin_jaw makes each piece):
 - in the band: the gear sector (sector_solid), the web that backs its inner edge over all its bearings (S22) and the
   arm that joins the carrier to the web, from the slots' roof up to the hinge's y; both stop short of the hub's
   horn-screw holes (WEB_R_IN), so inside that radius the jaw is the stock hub;
-- less the peg relief (S19) on all but the hub, and less the room the servo sweeps through over the travel below the
-  band (servo_keepout, R14) on all but the pivot.
+- less the peg relief (S19) on all but the hub, and less, on the hub outside its pivot, the room the servo sweeps
+  through over the travel below the band (servo_keepout, R14): the stock jaw's inner thickenings. The carrier clears
+  the servo on its own over the travel (S24), so it keeps its full section (MIN_WALL above the slots' roof).
 
 It prints on the band's outer face (mesh z 24), so the teeth print in-layer (spec G6). Four M3x20 hold the two
 blades, through the ears into the centre rib's tapped holes: no nuts. Not in cad.parts.PART_COUNTS (plan D1: it
@@ -75,7 +76,7 @@ def build() -> BuiltPart:
     band = (extrude(_web_face() + _arm_face(half), amount=band_hi - band_lo).moved(Location((0, 0, band_lo)))
             - twin_jaw._about_z(WEB_R_IN, band_lo - 1, band_hi + 1))     # the hub's holes stay open
     mine = twin_jaw._relieved(NAME, carrier + band + twin_jaw.sector_solid(NAME))
-    jaw = ((hub + mine) - twin_jaw.servo_keepout()) - twin_jaw.mount_cuts()
+    jaw = ((hub - twin_jaw.servo_keepout()) + mine) - twin_jaw.mount_cuts()   # the carrier uncarved (S24)
     solid = Part(jaw.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                    # the band's outer face (mesh +z) down

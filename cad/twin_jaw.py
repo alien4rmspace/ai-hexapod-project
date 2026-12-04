@@ -21,7 +21,8 @@ The jaws and the gear sectors (spec G1, G2):
 - The frames (`jaw_frames`, `mesh_frames`): jaw A rides on the official moving-jaw link (MOVING), jaw B on
   so101.JAW_B, whose frame is the moving jaw's moved 2R along -x (so101.jaw_b_pose) and which turns the other way
   (JAW_SIGN, R6). The two mirror each other about x = `mirror_x()`. Each jaw part (JAWS) is built in its mesh frame,
-  the stock moving jaw's mesh pose in its link.
+  the stock moving jaw's mesh pose in its link. The jaws close no further than where jaw A's blades reach the mirror
+  plane, where jaw B's meet them (`closing_bound_deg`, S24): P.TWIN_TRAVEL_DEG starts there.
 - The sectors (`sector_profile`, `sector_solid`): involute teeth (`gear_radii`, `tooth_half_angle`) on the toothed
   rim of each jaw, over the bearings that cover the travel and two teeth more at each end (`sector_bearings_deg`,
   R4), in the gear band (`band_y`, `band_mesh_z`). Jaw B's teeth are jaw A's mirrored and turned half a pitch, so a
@@ -89,6 +90,9 @@ JAW_SIGN = {"gripper_jaw_a": 1, "gripper_jaw_b": -1}  # each jaw's turn per grip
 ARC_STEP_DEG = 1.0                         # sector_profile samples its arcs at least this often
 FLANK_POINTS = 12                          # sector_profile's points on each involute flank, base (or root) to tip
 CLEAR_TOL = 1e-6                           # mm: a clearance this far under its least still passes (the STEP's noise)
+CLOSE_SEARCH_DEG = (-30.0, 30.0)           # deg: closing_bound_deg looks between (the blades past the mirror plane at
+                                           # the first, short of it at the second)
+CLOSE_TOL_DEG = 1e-3                       # closing_bound_deg's bisection stops this close
 
 
 # --- the gears' sums (spec G2, G6) ---
@@ -358,6 +362,38 @@ def location(t: np.ndarray):
     """A 4x4 transform in mm (jaw_frames', mesh_frames') as a build123d Location."""
     from build123d import Location, Plane
     return Location(Plane(origin=tuple(t[:3, 3]), x_dir=tuple(t[:3, 0]), z_dir=tuple(t[:3, 2])))
+
+
+@functools.cache
+def _blade_points() -> np.ndarray:
+    """The blade solid's vertices (cad.arm.mesh_solid(BLADE), from its STL; mm, its own frame), homogeneous, 4 x n."""
+    from cad import arm
+    return np.array([(v.X, v.Y, v.Z, 1.0) for v in arm.mesh_solid(BLADE).vertices()]).T
+
+
+def _blades_margin_mm(deg: float) -> float:
+    """mm: how far jaw A's blades (P.TWIN_PLATE_POSES, R10) stand on jaw A's side of the mirror plane at gripper
+    angle deg: their least gripper x (a vertex: the blade is a polyhedron) less mirror_x()."""
+    jaw = JAWS[0]
+    frame = mesh_frames(deg)[jaw]
+    least = min(float((frame @ shared._pose(np.asarray(pos, dtype=float), quat) @ _blade_points())[0].min())
+                for pos, quat in P.TWIN_PLATE_POSES[jaw])
+    return least - mirror_x()
+
+
+def closing_bound_deg() -> float:
+    """deg: the gripper angle at which jaw A's blades first reach the mirror plane as the gripper closes (S24). Jaw
+    B's blades are their mirror image, so the two meet there and the jaws can close no further: the travel's closed
+    end. Found by bisection to CLOSE_TOL_DEG between CLOSE_SEARCH_DEG's two ends (past the plane at the first, short
+    of it at the second); ValueError unless they straddle it."""
+    lo, hi = CLOSE_SEARCH_DEG
+    if not _blades_margin_mm(lo) < 0 <= _blades_margin_mm(hi):
+        raise ValueError(f"jaw A's blades do not cross the mirror plane between {lo:g} and {hi:g} deg: margins "
+                         f"{_blades_margin_mm(lo):.3f} and {_blades_margin_mm(hi):.3f} mm")
+    while hi - lo > CLOSE_TOL_DEG:
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _blades_margin_mm(mid) < 0 else (lo, mid)
+    return (lo + hi) / 2
 
 
 # --- the gear sectors (spec G2, R4, R5) ---
@@ -698,12 +734,14 @@ def _servo_keepout():
 
 
 def servo_keepout():
-    """Where jaw A may not reach below its gear band, in its mesh frame (R14): the room the gripper servo sweeps
-    through over P.TWIN_TRAVEL_DEG, seen from the jaw. The servo's outline across the hinge (the convex hull of its
-    STEP's tessellation, KEEPOUT_TESS) grown by SERVO_CLEAR and the tessellation's sag, swept round the hinge over
-    the travel and taken as a polygon outside it (KEEPOUT_FINE_DEG, KEEPOUT_STEP_DEG), from SERVO_CLEAR under the
-    servo's case (outside the pivot) up to the band's servo face (band_mesh_z), less the stock pivot (HORN_SEAT_MM
-    about the hinge), which sits on the servo's horn. A copy of the cached solid, as sector_solid's."""
+    """Where jaw A's stock hub may not reach below its gear band, in its mesh frame (R14): the room the gripper servo
+    sweeps through over P.TWIN_TRAVEL_DEG, seen from the jaw. cad.parts.gripper_jaw_a cuts it from the hub, whose
+    inner thickenings it takes, and not from the carrier, which clears the servo on its own over the travel (S24).
+    The servo's outline across the hinge (the convex hull of its STEP's tessellation, KEEPOUT_TESS) grown by
+    SERVO_CLEAR and the tessellation's sag, swept round the hinge over the travel and taken as a polygon outside it
+    (KEEPOUT_FINE_DEG, KEEPOUT_STEP_DEG), from SERVO_CLEAR under the servo's case (outside the pivot) up to the band's
+    servo face (band_mesh_z), less the stock pivot (HORN_SEAT_MM about the hinge), which sits on the servo's horn. A
+    copy of the cached solid, as sector_solid's."""
     return copy.copy(_servo_keepout())
 
 

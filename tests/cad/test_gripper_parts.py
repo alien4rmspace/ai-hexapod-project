@@ -82,7 +82,7 @@ def test_jaw_a_backs_its_sector():
     r, z = 13.717066, 21.85
     assert twin_jaw.gear_radii()["rf"] - 2 * P.TWIN_MODULE - 0.5 == approx(r, abs=1e-6)
     lo, hi = twin_jaw.sector_bearings_deg(A)
-    assert (lo, hi) == approx((45.714286, 244.285714), abs=1e-6)    # 180 - (100 + 2 x 360 / 21), 180 - (-30 - ...)
+    assert (lo, hi) == approx((45.714286, 219.285714), abs=1e-6)    # 180 - (100 + 2 x 360 / 21), 180 - (-5 - ...)
     assert r > finray_fit.HORN_SEAT_MM                             # outside the pivot: the web, not the stock hub
     bearings = [*np.arange(lo, hi, 5.0), hi]
     loose = [b for b in bearings
@@ -104,6 +104,16 @@ def test_blade_mount_is_measured():
     assert len(got["bores"]) == len(want["bores"]) == 6, msg
     for (g_at, g_r, g_span), (w_at, w_r, w_span) in zip(got["bores"], want["bores"]):
         assert np.allclose([*g_at, g_r, *g_span], [*w_at, w_r, *w_span], atol=0.01), msg
+
+
+@needs_steps
+def test_carrier_roof_keeps_min_wall():
+    """Above the slots' roof (mesh y -22) the carrier stands at least MIN_WALL (3) across its width and length: the
+    slab x -10.5..10.5, y -22..-19, z -17..17 is all jaw. The servo's room (servo_keepout) leaves the carrier be
+    (S24: over the travel the carrier stays SERVO_CLEAR off the servo on its own)."""
+    assert P.MIN_WALL == 3.0 and P.FINRAY_BLADE_MOUNT["roof"] == -22.0
+    slab = Box(21.0, 3.0, 34.0).moved(Location((0.0, -20.5, 0.0)))
+    assert _vol(slab - gripper_jaw_a.build().solid) <= 1e-3
 
 
 @needs_steps
@@ -173,7 +183,8 @@ def test_jaw_a_keeps_out_of_the_peg_relief():
 @needs_steps
 def test_jaw_a_clears_the_servo_outside_its_pivot():
     """Outside the stock pivot (HORN_SEAT_MM about the hinge) jaw A stays SERVO_CLEAR off the gripper servo across
-    TWIN_TRAVEL_DEG: at both ends and every 10 deg between (twin_jaw.servo_keepout carves it)."""
+    TWIN_TRAVEL_DEG: at both ends and every 10 deg between (twin_jaw.servo_keepout carves the hub; the carrier
+    clears on its own, S24)."""
     outside = gripper_jaw_a.build().solid - _about_z(finray_fit.HORN_SEAT_MM, -30.0, 30.0)
     servo = twin_jaw.stock_solid(twin_jaw.SERVO)
     lo, hi = P.TWIN_TRAVEL_DEG

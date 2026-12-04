@@ -210,6 +210,26 @@ def test_gear_radii():
     assert twin_jaw.tooth_half_angle(g["ra"]) > 0                                       # not pointed
 
 
+def _blades_least_x(deg: float) -> float:
+    """mm: the least gripper x of jaw A's two blades (P.TWIN_PLATE_POSES) at gripper angle deg, placed by build123d
+    Locations (not closing_bound_deg's own arithmetic)."""
+    blade, frame = arm.mesh_solid(twin_jaw.BLADE), twin_jaw.location(twin_jaw.mesh_frames(deg)[twin_jaw.JAWS[0]])
+    return min(blade.moved(frame * arm.frame(tuple(v / 1000 for v in pos), quat)).bounding_box().min.X
+               for pos, quat in P.TWIN_PLATE_POSES[twin_jaw.JAWS[0]])
+
+
+@needs_blade
+def test_travel_starts_where_the_blades_meet():
+    """S24: the gripper closes no further than where jaw A's blades reach the mirror plane (x = mirror_x() in the
+    gripper frame): past it they would pass into jaw B's, their mirror image. That is at -4.820 deg (measured); the
+    travel starts at the whole degree at or below it, -5."""
+    bound = twin_jaw.closing_bound_deg()
+    assert bound == approx(-4.8201, abs=1e-3)
+    assert _blades_least_x(bound - 0.01) < twin_jaw.mirror_x() < _blades_least_x(bound + 0.01)
+    assert P.TWIN_TRAVEL_DEG == (-5.0, 100.0)
+    assert P.TWIN_TRAVEL_DEG[0] <= bound < P.TWIN_TRAVEL_DEG[0] + 1
+
+
 def test_sector_covers_the_travel():
     """At both ends of the travel, widened by the extra teeth, the mesh point lies on each jaw's sector: at its ends.
     To 1e-5 deg, not 1e-6 (as S2 for the frames): the official quaternion's +-1.85362e-08 terms turn the mesh frame in
@@ -246,7 +266,9 @@ def test_sector_profile_is_the_toothed_rim():
         assert bearings.min() == approx(lo, abs=1e-9) and bearings.max() == approx(hi, abs=1e-9)
         tips = np.isclose(rho, g["ra"], atol=1e-9)
         teeth = np.count_nonzero(tips[1:] & ~tips[:-1]) + int(tips[0])
-        assert teeth == 11, jaw       # 21 teeth over 198.6 deg (130 of travel + 4 teeth), whole teeth only
+        assert teeth == 10, jaw       # 21 teeth to the turn, 17.143 deg apart, over 173.6 deg (105 of travel + 4
+        # teeth): whole teeth only, each 4.654 deg either side of its centre at the root. A's centres 60..214.286
+        # (42.857 and 231.429 overhang 45.714..219.286), B's -25.714..128.571 (in -39.286..134.286)
 
 
 def test_teeth_mesh_without_interference():
@@ -299,7 +321,7 @@ def test_peg_relief_cuts_jaw_a_only():
     z_face, z_far = twin_jaw.band_mesh_z()
     z_relief = twin_jaw.mesh_z(P.TWIN_RELIEF_Y)
     assert z_face < z_relief < z_far
-    for bearing in (60.0, 180.0, 240.0):                     # inside jaw A's sector (45.7 to 244.3)
+    for bearing in (60.0, 180.0, 210.0):                     # inside jaw A's sector (45.7 to 219.3)
         x, y = rho * math.cos(math.radians(bearing)), rho * math.sin(math.radians(bearing))
         assert not a.is_inside(Vector(x, y, (z_face + z_relief) / 2)), bearing
         assert b.is_inside(Vector(-x, y, (z_face + z_relief) / 2)), bearing

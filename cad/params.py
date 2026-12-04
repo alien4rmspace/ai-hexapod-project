@@ -700,8 +700,11 @@ TWIN_AXIAL_PLAY = 0.2      # mm: the bosses stand this much wider than jaw B's h
                            # nut never clamps the hub (R9)
 TWIN_GEAR_THIN = 0.15      # mm: each tooth thinned by this for backlash (R3; the spec allows 0.1 to 0.2)
 TWIN_SECTOR_EXTRA_TEETH = 2  # each sector covers TWIN_TRAVEL_DEG and this many more teeth at each end (spec G2)
-TWIN_TRAVEL_DEG = (-30.0, 100.0)  # the gripper angles the sectors cover: the range search's bounds, not the measured
-                           # range (R4)
+TWIN_TRAVEL_DEG = (-5.0, 100.0)  # measured (cad.twin_jaw.closing_bound_deg; S24): deg, the gripper angles the jaws
+                           # turn through, which the sectors cover (R4) and the servo is cleared over (R14). Closed:
+                           # jaw A's blades (at TWIN_PLATE_POSES) reach the mirror plane at -4.820, where jaw B's, their
+                           # mirror image, meet them, so the jaws close no further; rounded down to the whole degree.
+                           # Open: the official 100. test_travel_starts_where_the_blades_meet re-measures
 TWIN_HOLD_MARGIN = 2.0     # the hold check's least margin: the squeeze's friction over the item's weight (spec G6)
 TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7): mm, the farthest point of jaw A's two blades
                            # (at FINRAY_PLATE_POSES["finray_moving_jaw"], R10) from its hinge axis, 90.33 rounded up to
