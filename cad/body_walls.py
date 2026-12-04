@@ -1,6 +1,7 @@
 """The closed box's walls (spec 2026-12-02 §1-§2): MIN_WALL walls between the plates, laid out as data and built as one
-solid in the body frame. They stand from the bottom plate's top face to the top plate's underside. Task 6 joins them to
-the top plate, which prints on its top face with the walls up; until then no part carries them.
+solid in the body frame. They stand from the bottom plate's top face to the top plate's underside and are the top
+plate's (cad.parts.body_top fuses them to its sheet and cuts their holes and nut slots); it prints on its top face with
+the walls up.
 
 - `walls()`: each BODY_WALLS footprint, and its mirror at -y where the entry says so.
 - `door()`: W3's full-height door. The XT60 pair passes it with the pack, and the fingers that unplug the pair reach up
@@ -12,13 +13,18 @@ the top plate, which prints on its top face with the walls up; until then no par
   - "foot": M3s up through the bottom plate at each wall's ends and junctions, at most BODY_WALL_BOLT_PITCH apart
     (BODY_WALL_FOOT_BOLTS), each into a foot boss. The boss is BODY_WALL_BOSS in plan and BODY_WALL_BOSS_H tall, with a
     shoulder above that tapers back to its walls at PRINT_OVERHANG_DEG (the foot is the walls' free end in print).
-  - The two W1/W3 corners take BODY_WALL_BOSS_MIN (Ruling 17), flush with W3's rear face. The battery rail's front stop
-    is behind it, and the middle legs' leads are 0.1 beside it.
+  - Each point carries the way its nut slot's channel runs (plan): across its wall on the boss's free side (Rulings 21,
+    22), or along it where the boss is BODY_WALL_BOSS_MIN, the long way along the channel. That is at the two W1/W3
+    corners (Ruling 17: flush with W3's rear face, the channel along W3 and out across W1; the battery rail's front stop
+    is behind them, and the middle legs' leads are 0.1 beside them), at each W4's rear end (flush with it and the bay's
+    edge, the channel out of the end) and at W4's middle bolt.
   - "deck", "spare": the deck posts' M3s (W5 and W6, each column also bolted from below) and W4's spare bolts (approach
-    B, over its foot bolts) come down into bosses BODY_WALL_BOSS_H deep under the top plate.
-- `solid()`: the walls with their door and arches cut, and their bosses. No holes, slots or lattice yet.
+    B, over its foot bolts) come down into bosses BODY_WALL_BOSS_H deep under the top plate, a spare's boss and channel
+    as its foot bolt's.
+- `solid()`: the walls with their door and arches cut, and their bosses. No holes or slots (cad.parts.body_top cuts
+  them) and no lattice.
 - `layout_problems()`: where the walls and their bosses go off the plates, come within SERVO_CLEAR of a coxa servo,
-  meet a keep-out or a body solid (the plates and spacers aside), or meet the XT60's reach over the rail's travel.
+  meet a keep-out or a body solid (the plates aside), or meet the XT60's reach over the rail's travel.
 """
 from __future__ import annotations
 
@@ -100,10 +106,13 @@ class Arch(NamedTuple):
 @functools.cache
 def _arch_obstacles() -> tuple[Shape, ...]:
     """What a wall may pass over only by an arch: the leads laid before the top plate goes on (each hip's body lead
-    and its run on to the deck) and the servo pads."""
+    and its run on to the deck) and the servo pads (placed as cad.body.body_parts places them: the body's solids hold
+    the top plate, which holds the walls)."""
+    from cad.parts import body_servo_pad
     leads = [k.shape for k in body.keep_out_parts() + body.component_keep_outs()
              if k.name.endswith(("_body_lead", "_deck_lead"))]
-    return tuple(leads + [s for label, s, _ in body.body_solids() if label.startswith("body_servo_pad_")])
+    pad = body_servo_pad.build().solid
+    return tuple(leads + [pad.moved(body.hip_location(n)) for n in body.LEG_NAMES])
 
 
 @functools.cache
@@ -175,11 +184,13 @@ def _wall_solid(w: Wall) -> Part:
 
 class BoltPoint(NamedTuple):
     """An M3's axis (body x, y) in a wall's boss. kind: "foot" (up through the bottom plate), "deck" (a deck post's,
-    down through the top plate) or "spare" (approach B's, down through the top plate)."""
+    down through the top plate) or "spare" (approach B's, down through the top plate). channel: the way its nut slot's
+    channel runs out of the boss (plan, a unit step along x or y)."""
     wall: str
     x: float
     y: float
     kind: str
+    channel: tuple[int, int]
 
 
 class Boss(NamedTuple):
@@ -211,31 +222,43 @@ def _boss(p: BoltPoint, size: tuple[float, float]) -> Boss:
 @functools.cache
 def _layout() -> tuple[Boss, ...]:
     """Every bolt point's boss.
-    - The W1/W3 corners: BODY_WALL_BOSS_MIN, flush with W3's rear face. The -y corner's centre is BODY_WALL_BOSS[0]
-      from the door's edge, so it bolts both ends of W3's -y stretch; the +y corner mirrors it.
-    - BODY_WALL_FOOT_BOLTS.
-    - Each deck post: its column on W5 or W6 is bolted from below and from the deck.
-    - Each W4: BODY_SPARE_BOLTS spare points over its foot bolts, spread along it."""
+    - The W1/W3 corners: BODY_WALL_BOSS_MIN, flush with W3's rear face, the channel along W3 and out across W1. The -y
+      corner's centre is BODY_WALL_BOSS[0] from the door's edge, so it bolts both ends of W3's -y stretch; the +y
+      corner mirrors it.
+    - Each W4's rear end: BODY_WALL_BOSS_MIN flush with the end and the bay's edge, the channel out of the end. A
+      BODY_WALL_BOSS there would reach the rear coxa servo or, set further back, lie under its idler arm (Ruling 22).
+    - BODY_WALL_FOOT_BOLTS, mirrored with their channels.
+    - Each deck post: its column on W5 or W6 is bolted from below and from the deck, its channels outboard.
+    - Each W4: BODY_SPARE_BOLTS spare points over its foot bolts, spread along it, each boss and channel as the foot
+      bolt's under it."""
     w3 = next(w for w in walls() if w.name == "W3")
-    x, y = w3.x0 + P.BODY_WALL_BOSS_MIN[1] / 2, P.BODY_WALL_BOSS[0] - door()[0]
-    out = [_boss(BoltPoint("W3", x, sy * y, "foot"), P.BODY_WALL_BOSS_MIN) for sy in (1, -1)]
-    for name, x, y, mirrored in P.BODY_WALL_FOOT_BOLTS:
-        out += [_boss(BoltPoint(name, x, sy * y, "foot"), P.BODY_WALL_BOSS) for sy in ((1, -1) if mirrored else (1,))]
+    small = P.BODY_WALL_BOSS_MIN
+    x, y = w3.x0 + small[1] / 2, P.BODY_WALL_BOSS[0] - door()[0]
+    out = [_boss(BoltPoint("W3", x, sy * y, "foot", (0, sy)), small) for sy in (1, -1)]
+    for w in walls():
+        if w.name == "W4":
+            sy = 1 if w.line > 0 else -1
+            bay = w.y0 if sy > 0 else w.y1
+            out.append(_boss(BoltPoint("W4", w.x0 + small[0] / 2, bay + sy * small[1] / 2, "foot", (-1, 0)), small))
+    for name, x, y, mirrored, (cx, cy), size in P.BODY_WALL_FOOT_BOLTS:
+        out += [_boss(BoltPoint(name, x, sy * y, "foot", (cx, sy * cy)), size)
+                for sy in ((1, -1) if mirrored else (1,))]
     for x, y in P.DECK_POSTS:
         w = next((w for w in walls() if w.x0 <= x <= w.x1 and w.y0 <= y <= w.y1), None)
         if w is None:
             raise ValueError(f"the deck post at ({x:g}, {y:g}) stands on no wall")
-        out += [_boss(BoltPoint(w.name, x, y, kind), P.BODY_WALL_BOSS) for kind in ("foot", "deck")]
+        out += [_boss(BoltPoint(w.name, x, y, kind, (0, 1 if y > 0 else -1)), P.BODY_WALL_BOSS)
+                for kind in ("foot", "deck")]
     n = P.BODY_SPARE_BOLTS
     for w in walls():
         if w.name != "W4":
             continue
-        feet = sorted((b.point for b in out
-                       if b.point.kind == "foot" and b.point.wall == "W4" and _owner(b.point) == w), key=lambda p: p.x)
+        feet = sorted((b for b in out if b.point.kind == "foot" and b.point.wall == "W4" and _owner(b.point) == w),
+                      key=lambda b: b.point.x)
         if len(feet) < n:
             raise ValueError(f"W4 at y {w.line:g} has {len(feet)} foot bolts, under BODY_SPARE_BOLTS ({n})")
         picks = [feet[round(i * (len(feet) - 1) / (n - 1))] for i in range(n)] if n > 1 else feet[:n]
-        out += [_boss(p._replace(kind="spare"), P.BODY_WALL_BOSS) for p in picks]
+        out += [b._replace(point=b.point._replace(kind="spare")) for b in picks]
     return tuple(out)
 
 
@@ -325,7 +348,7 @@ def layout_problems() -> list[str]:
     - within SERVO_CLEAR of a coxa servo;
     - in a keep-out by more than CLEAR_VOL. The coxa leads, loops and plugs are laid after the top plate (R28); the
       body and deck leads only pass under an arch;
-    - in a body solid other than the plates and the spacers;
+    - in a body solid other than the plates;
     - in the XT60's reach (`_xt60_reach`).
     """
     out = []
@@ -334,8 +357,7 @@ def layout_problems() -> list[str]:
         off = sum(f.area for f in body.faces(body._rect(item.x0, item.x1, item.y0, item.y1).cut(outline)))
         if off > _AREA_TOL:
             out.append(f"{_label(item)}: {off:.2f} mm^2 off the plates' outline")
-    solids = [(label, s) for label, s, _ in body.body_solids()
-              if label not in ("body_top", "body_bottom") and not label.startswith("body_spacer_")]
+    solids = [(label, s) for label, s, _ in body.body_solids() if label not in ("body_top", "body_bottom")]
     items = solids + [(k.name, k.shape) for k in body.keep_out_parts() + body.component_keep_outs()]
     items = [(name, s, s.bounding_box()) for name, s in items + [("the XT60's reach", _xt60_reach())]]
     servos = [(name, s, bb) for name, s, bb in items if name.startswith("coxa_servo_")]

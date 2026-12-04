@@ -1,5 +1,6 @@
-"""The body: two PETG plates sandwiching the six coxa STS3215s, spacer walls between them, the hip
-mounts, the arm pad and the battery bay; the body side of each coxa lead's yaw crossing.
+"""The body: two PETG plates sandwiching the six coxa STS3215s, the walls between them hung from the top
+one (the closed box, cad.body_walls), the hip mounts, the arm pad and the battery bay; the body side of each
+coxa lead's yaw crossing.
 
     python -m cad.body [--out DIR]    renders the bare body (iso, top, front; also with its cable keep-outs)
                                       into DIR/renders (default cad/out) and prints each part's size and mass
@@ -10,8 +11,10 @@ the hip yaw axis at z = 0, x along the leg's outward direction. In it the coxa b
 the leg frame at zero yaw, so the bracket's datums (`coxa_servo`, `coxa_axle`, ...) place the yaw
 joint's body-fixed parts.
 
-Plates (`plate_outline`, one sheet each, inside the bed): the rectangle through the hips, a nose
-round each hip (r = COXA_SPINE_X - BODY_LEG_CLEAR), a tab ahead of the front hips for the arm pad and a
+Plates (`plate_outline`, one sheet each, inside the bed): the rectangle through the hips, a slim lobe
+round each hip (`hip_nose`: a collar of BODY_HIP_COLLAR_R round the hip axis and a fan over the coxa
+lead's slack loop out to r = COXA_SPINE_X - BODY_LEG_CLEAR, its concave corners rounded to
+BODY_LOBE_FILLET_R; `hip_keep` follows it), a tab ahead of the front hips for the arm pad and a
 tongue behind the rear hips for the battery bay's floor, less every leg's swept footprint (the bracket
 and STS3250 between the plates, the femur near the hip and its hip loop; plan view, over
 COXA_RANGE_DEG, grown by BODY_LEG_CLEAR). Nothing of the plates stands proud where a bracket's horn
@@ -111,11 +114,6 @@ def top_z() -> tuple[float, float]:
     return P.COXA_SERVO_Z, P.COXA_SERVO_Z + s.plate_out
 
 
-def spacer_locations() -> list[Location]:
-    """Each spacer wall's frame (BODY_SPACERS): its centre, its columns along x."""
-    return [Location((x, y, 0.0)) for x, y in P.BODY_SPACERS]
-
-
 class WallLine(NamedTuple):
     """A wall between the plates, for the body's shell model (cad.body_stiffness): its mid-line in plan from a to b,
     the half-width to sample its thickness across, and the body_solids() label of the solid that holds it."""
@@ -127,13 +125,16 @@ class WallLine(NamedTuple):
 
 
 def wall_lines() -> list[WallLine]:
-    """The walls between the plates: each spacer wall (BODY_SPACERS) end to end along its columns at its y, sampled
-    WALL_SAMPLE_PAST past its columns' faces (a WallLine's half is the wall's half-width + WALL_SAMPLE_PAST)."""
-    from cad.parts import body_spacer                                  # it imports this module
-    bx, by = P.BODY_SPACER_BOSS
-    c0, c1 = body_spacer.columns()
-    return [WallLine(f"body_spacer_{i}", (x + c0 - bx / 2, y), (x + c1 + bx / 2, y), by / 2 + WALL_SAMPLE_PAST,
-                     f"body_spacer_{i}") for i, (x, y) in enumerate(P.BODY_SPACERS)]
+    """The walls between the plates: each of cad.body_walls.walls() along its centre line end to end, held by the top
+    plate's solid ("body_top"), sampled WALL_SAMPLE_PAST past its faces (a WallLine's half is BODY_WALL_T / 2 +
+    WALL_SAMPLE_PAST, Ruling 13), named by its footprint."""
+    from cad import body_walls                                         # it imports this module
+    half = P.BODY_WALL_T / 2 + WALL_SAMPLE_PAST
+    out = []
+    for w in body_walls.walls():
+        a, b = ((w.x0, w.line), (w.x1, w.line)) if w.along_x else ((w.line, w.y0), (w.line, w.y1))
+        out.append(WallLine(f"{w.name} x {w.x0:g}..{w.x1:g} y {w.y0:g}..{w.y1:g}", a, b, half, "body_top"))
+    return out
 
 
 # --- plan view: the plates' outline and the legs' sweeps ---
@@ -467,7 +468,7 @@ def deck_lead_route(leg: str) -> list[tuple[Vector, tuple[float, float, float]]]
     if abs(hip.X) < 1e-6:                                # middle legs: in along the floor, up the centre window
         rx, ry = p.X, sy * P.BODY_LEAD_MID_Y
         route = [(p, on_edge)]
-    else:                                                # corner legs: along the spacer wall to the side strip
+    else:                                                # corner legs: into the side box, to the side strip
         rx, ry = math.copysign(P.BODY_LEAD_RISE_X, hip.X), sy * P.BODY_LEAD_RISE_Y
         route = [(p, (t / 2, t / 2, w / 2))]
     route += [(Vector(rx, ry, p.Z), on_edge), (Vector(rx, ry, z), rising)]     # the riser: route[1] .. route[2]
@@ -648,13 +649,10 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     bought part's VENDOR frame) and where it goes in the body frame (None: built in place). `body_solids` places
     them; the sweeps (cad.checks) place them without copying, so the six coxa servos share one solid."""
     from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad,  # they import this module
-                           body_spacer, body_top, deck, lidar_mast)
+                           body_top, deck, lidar_mast)
     out: list[tuple[str, Shape, Location | None, str]] = [
         ("body_bottom", body_bottom.build().solid, None, "printed:body_bottom"),
         ("body_top", body_top.build().solid, None, "printed:body_top")]
-    spacer = body_spacer.build().solid
-    for i, loc in enumerate(spacer_locations()):
-        out.append((f"body_spacer_{i}", spacer, loc, "printed:body_spacer"))
     pad = body_servo_pad.build().solid
     servo = vendor_parts.load("sts3215").solid
     for n in LEG_NAMES:
@@ -677,8 +675,8 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
 
 
 def body_solids(battery_x: float | None = None) -> list[tuple[str, Shape, str]]:
-    """(label, solid, kind) in the body frame: the plates, the spacer walls, at each hip a coxa STS3215 and its
-    pad; the pack on its rail with the latch closed and its XT60s (the pack's plug, the body's socket mated
+    """(label, solid, kind) in the body frame: the plates (the top one with its walls), at each hip a coxa STS3215
+    and its pad; the pack on its rail with the latch closed and its XT60s (the pack's plug, the body's socket mated
     ahead of it) at battery_x (default BATT_X), the deck, the lidar mast and every other bought part at
     COMPONENT_POS."""
     return [(label, s if loc is None else s.moved(loc), kind) for label, s, loc, kind in body_parts(battery_x)]
@@ -1114,41 +1112,31 @@ def hip_problems() -> list[str]:
     return out
 
 
-def head_seat(plate: Shape, x: float, y: float, z_from: float) -> float:
+def head_seat(plate: Shape, x: float, y: float, z_from: float, up: bool = False) -> float:
     """The z of a counterbore's floor (or the plate's face) under a bolt head at (x, y): the first plate material met
-    going down from z_from in 0.05 mm steps, between the bolt's hole and the head's rim."""
+    going down from z_from (up, for a head under the plate) in 0.05 mm steps, between the bolt's hole and the head's
+    rim."""
     r = (P.M3_CLEAR / 2 + P.M3_HEAD_D / 2) / 2
     for k in range(200):
-        z = z_from - 0.05 * k
+        z = z_from + (0.05 if up else -0.05) * k
         if plate.is_inside(Vector(x + r, y, z)) and plate.is_inside(Vector(x - r, y, z)):
             return z
     raise ValueError(f"no head seat under ({x}, {y})")
 
 
 def arm_pad_problems() -> list[str]:
-    """Brief section 6, past arm_keepout_hits (the solids): no spacer bolt's head (each on the first plate material
-    under it) enters the ARM_KEEPOUT box standing on the pad, and under the pad's footprint the bottom plate is whole
-    and full thickness (no window, no thinning), so the arm's loads reach it through the pad's walls. What fails."""
-    from cad.parts import body_bottom, body_spacer, body_top          # they import this module
+    """Brief section 6, past arm_keepout_hits (the solids): under the pad's footprint the bottom plate is whole and
+    full thickness (no window, no thinning) but for the walls' foot bolts' holes, so the arm's loads reach it through
+    the pad's walls (W2). Nothing stands on the top plate's top face, so no head can enter the ARM_KEEPOUT box. What
+    fails."""
+    from cad.parts import body_bottom                                  # it imports this module
     s = pitch_stack(P.STS3215_GEOM)
-    z_top = P.COXA_SERVO_Z + s.plate_out
-    kx, ky, kz = P.ARM_KEEPOUT
-    box = _box(P.ARM_PAD_X - kx / 2, P.ARM_PAD_X + kx / 2, -ky / 2, ky / 2, z_top, z_top + kz)
-    top = body_top.build().solid
-    head = Cylinder(P.M3_HEAD_D / 2, P.M3_HEAD_H, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    out = []
-    for x, y in P.BODY_SPACERS:
-        for c in body_spacer.columns():
-            if abs(x + c - P.ARM_PAD_X) > (kx + P.M3_HEAD_D) / 2 or abs(y) > (ky + P.M3_HEAD_D) / 2:
-                continue                                  # the head can't reach the box in plan
-            seat = head_seat(top, x + c, y, z_top + 1.0)
-            if _overlap(box, head.moved(Location((x + c, y, seat)))) >= P.CLEAR_VOL:
-                out.append(f"the spacer bolt's head at ({x + c:g}, {y:g}) in the arm's keep-out")
     a = P.ARM_PAD_HALF
     under = _box(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a, P.COXA_SERVO_Z + s.arm_out, P.COXA_SERVO_Z + s.arm_in)
+    under = Part((under - body_bottom.wall_bolt_cutter()).wrapped)
     if abs(_overlap(body_bottom.build().solid, under) - under.volume) > _FRAME_TOL * under.volume:
-        out.append("the bottom plate isn't whole under the arm pad")
-    return out
+        return ["the bottom plate isn't whole under the arm pad"]
+    return []
 
 
 def coxa_axle_problems(leg: str) -> list[str]:
@@ -1197,11 +1185,8 @@ def coxa_axle_problems(leg: str) -> list[str]:
 
 def horn_arm_problems() -> list[str]:
     """Nothing standing on the top plate is where a horn arm sweeps (under_horn_arm: over COXA_RANGE_DEG at every
-    hip): the deck's posts (DECK_POST_D, 1 mm off) and the spacer bolts' heads. What is in the way."""
-    from cad.parts import body_spacer                                  # it imports this module
+    hip): the deck's posts (DECK_POST_D, 1 mm off). What is in the way."""
     things = [("deck post", x, y, P.DECK_POST_D / 2 + 1.0) for x, y in P.DECK_POSTS]
-    things += [("spacer bolt head", x + c, y, P.M3_HEAD_D / 2)
-               for x, y in P.BODY_SPACERS for c in body_spacer.columns()]
     return [f"{what} at ({x:g}, {y:g}) under {n}'s horn arm" for what, x, y, margin in things for n in LEG_NAMES
             if under_horn_arm((hip_location(n).inverse() * Location((x, y, 0))).position, margin)]
 
@@ -1312,7 +1297,7 @@ def rear_limit_x(resolution: float = 0.005) -> float | None:
 
 _ORANGE, _DARK = (0.9, 0.6, 0.25, 1.0), (0.15, 0.15, 0.18, 1.0)
 _COLOURS = {"printed:body_bottom": (0.55, 0.65, 0.8, 1.0), "printed:body_top": (0.75, 0.78, 0.85, 1.0),
-            "printed:body_spacer": _ORANGE, "printed:body_servo_pad": _ORANGE, "printed:battery_rail": _ORANGE,
+            "printed:body_servo_pad": _ORANGE, "printed:battery_rail": _ORANGE,
             "printed:battery_latch": (0.85, 0.2, 0.2, 1.0), "printed:deck": (0.6, 0.75, 0.6, 1.0),
             "printed:lidar_mast": _ORANGE, "vendor:sts3215": _DARK, "vendor:battery": (0.3, 0.45, 0.85, 1.0),
             "vendor:jetson": (0.2, 0.5, 0.25, 1.0), "vendor:d500": (0.25, 0.25, 0.3, 1.0),
@@ -1340,8 +1325,7 @@ def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad, body_spacer, body_top, deck,
-                           lidar_mast)
+    from cad.parts import battery_latch, battery_rail, body_bottom, body_servo_pad, body_top, deck, lidar_mast
     from cad.render import summarize
     ap = argparse.ArgumentParser(prog="python -m cad.body")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent / "out")
@@ -1350,7 +1334,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(p)
     print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm "
           "(the arm's shadow: python -m cad.checks)")
-    for part in (body_bottom.build(), body_top.build(), body_spacer.build(), body_servo_pad.build(),
+    for part in (body_bottom.build(), body_top.build(), body_servo_pad.build(),
                  battery_rail.build(), battery_latch.build(), deck.build(), lidar_mast.build()):
         s = summarize(part)
         print(f"{part.name}: bbox {s['bbox_mm'][0]:.1f} x {s['bbox_mm'][1]:.1f} x {s['bbox_mm'][2]:.1f} mm, "

@@ -166,7 +166,7 @@ def masses_g() -> dict[str, float]:
     return out
 
 
-STRUCTURE_PARTS = ("body_bottom", "body_top", "body_spacer", "body_servo_pad", "fuse_panel")
+STRUCTURE_PARTS = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel")
 """The printed parts that make the body's structure (the closed-box redesign's mass goal counts these)."""
 
 

@@ -414,8 +414,9 @@ KNEE_MIN_AT_FEMUR_MIN = 34.5  # R27, measured (Task 10, cad.leg): with the femur
 # the yaw stack (pitch_stack(STS3215_GEOM) on end, COXA_SERVO_Z) sets the plates: the bottom plate
 # is the holder arm, z -11.85..-4.85 (the coxa axle's nut in a side-loaded slot, R21), the top plate
 # the holder plate on the coxa housing, z 33.15..37.15 (its hub slot open outward, R19). Both are
-# flat sheets, each printed on its top face; printed spacer walls between them are bolted to both.
-BODY_LEG_CLEAR = PITCH_AXIAL_GAP  # plates and spacers keep this far (plan view) off every leg's swept bracket,
+# flat sheets, each printed on its top face; the walls between them hang from the top plate and are bolted to the
+# bottom one (the closed box, cad.body_walls).
+BODY_LEG_CLEAR = PITCH_AXIAL_GAP  # the plates keep this far (plan view) off every leg's swept bracket,
                                   # STS3250 and femur over COXA_RANGE_DEG: r 37.48 where the spine passes
 BODY_HIP_COLLAR_R = 22.0   # each plate's lobe round a hip keeps a collar this far from the yaw axis (past the coxa
                            # axle's nut slot and the case screws' pads), plus a fan over the coxa lead's slack loop
@@ -424,7 +425,7 @@ BODY_FRONT_X, BODY_REAR_X = 118.0, -131.0  # the plates' x extent (bed fit: 249 
                                            # the battery bay's floor; the legs' sweeps trim the corners
 BODY_HALF_W = 124.5        # the plates' y extent (bed fit: 249 mm): it trims the middle hips' noses
 BODY_BOTTOM_RIM = 6.0      # bottom plate webs and rim round its lightening windows (2 MIN_WALL)
-BODY_BOTTOM_THIN = 4.0     # bottom plate thickness (MIN_WALL + 1) away from the hips, the spacer walls, its rim and
+BODY_BOTTOM_THIN = 4.0     # bottom plate thickness (MIN_WALL + 1) away from the hips, the walls' feet, its rim and
                            # webs: its underside steps up there, the top face stays flat
 BODY_TOP_WEB = 8.0         # top plate webs and rim round its lightening windows
 BODY_HIP_MARGIN = MIN_WALL  # both plates stay whole this far round each hip's keep zone (cad.body.hip_keep: the
@@ -437,9 +438,8 @@ ARM_PAD_T = 8.0            # top plate thickness under the pad: an M3 nut pocket
                            # keeps M3_NUT_WALL above it (arm_base's M3 screws are in the BOM; the kit's own screws aren't)
 ARM_PAD_HALF = float(math.ceil(ARM_MOUNT_PITCH / 2 + (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3)))
                            # = 26: half-size of that thickened square: ARM_MOUNT_PITCH / 2 + the walled nut hex's
-                           # corner, (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 25.66, rounded up; its local ribs are the
-                           # two spacer walls either side (ARM_PAD_RIB_Y)
-ARM_PAD_RIB_GAP = 0.5      # those walls' inner faces off the thickened square
+                           # corner, (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 25.66, rounded up; its ribs are W2's
+                           # nose sides either side (ARM_PAD_RIB_Y)
 ARM_PASS_D = 20.0          # cable pass-through for the arm, through the pad's centre into the body
 ARM_KEEPOUT = (80.0, 80.0, 150.0)  # box kept free above the arm pad (x, y, z), centred on the pad, standing on its top
                                    # face (brief: keep the area free of other components)
@@ -549,76 +549,74 @@ ARM_COLLISION = {          # measured (fit from the official collision meshes, g
         ("box", (10.0, 19.9, 24.1), (0.0, -9.9, 18.9), (1.0, 0.0, 0.0, 0.0)),      # root
     ),
 }
-# Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
-# M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
-# each into a side-loaded nut slot with the yaw stack's 2.1 mm faces (R21, R24), its channel running
-# out of the column's end
-BODY_SPACER_BOSS = (12.0, 10.0)  # bolt column, along x (the wall) by y: its nut slots' channels run out of its end
-                                 # face along x, so behind the bolt it keeps the walled hex's corner, (M3_NUT_AF +
-                                 # 2 M3_NUT_WALL) / sqrt(3) = 5.66, and across it M3_NUT_AF + 2 M3_NUT_WALL = 9.8
-ARM_PAD_RIB_Y = ARM_PAD_HALF + ARM_PAD_RIB_GAP + BODY_SPACER_BOSS[1] / 2
-                           # = 31.5: the arm pad's spacer walls' centre lines (y +-), ARM_PAD_RIB_GAP clear of the
-                           # thickened square
-BODY_FRONT_TAB_Y = ARM_PAD_RIB_Y + BODY_SPACER_BOSS[1] / 2 + MIN_WALL
-                           # = 39.5: half-width of the plates' tab ahead of the front hips that carries the arm pad:
-                           # its spacer walls' columns plus MIN_WALL
-BODY_SPACER_T = 4.0        # web joining the columns (MIN_WALL + 1), flush with their +y faces
-BODY_SPACER_PITCH = 24.0   # column centres
-BODY_TOP_SPACER_T = M3_HEAD_H + MIN_WALL  # = 6: top plate thickness over each spacer wall, so its M3 heads sit
-                           # counterbored flush with MIN_WALL under them (nothing stands on the top face, the arm
-                           # pad's ARM_KEEPOUT included); the plate is thickened down to it there and the walls stop
-                           # under it
-BODY_SPACERS = ((ARM_PAD_X, ARM_PAD_RIB_Y), (ARM_PAD_X, -ARM_PAD_RIB_Y),
-                (38.0, 62.0), (-38.0, 62.0), (38.0, -62.0), (-38.0, -62.0))
-                           # (x, y) of each spacer wall's centre, its columns along x: the arm pad's ribs, then a
-                           # wall each side of each middle hip, inboard of its servo pad and of the corner hips'
-                           # pads and body leads, outboard of the battery bay
 # The closed box (spec 2026-12-02 §1-§2, cad.body_walls): walls between the plates, hung from the top plate (printed
 # with it, walls up) and bolted from below into the bottom plate, M3s up into nut slots in bosses at their feet (R21,
 # R24); the deck posts' M3s and W4's spare bolts come down into bosses under the top plate
 BODY_WALL_T = MIN_WALL     # = 3: every wall's thickness
 BODY_WALLS = (("W1", -12, 68, 48, 51, True), ("W2", 65, 68, 36.5, 51, True), ("W2", 65, 118, 36.5, 39.5, True),
               ("W2", 115, 118, -39.5, 39.5, False), ("W3", -12, -9, -51, 51, False), ("W4", -90, -16, 56, 59, True),
-              ("W5", -50.2, -18.5, 79, 82, True), ("W6", 18.5, 50.2, 79, 82, True), ("W7", 18.5, 21.5, 51, 79, True),
-              ("W7", -21.5, -18.5, 59, 79, True))
+              ("W5", -50.2, -25.0, 79, 82, True), ("W6", 25.0, 50.2, 79, 82, True), ("W7", 25.0, 28.0, 51, 79, True),
+              ("W7", -28.0, -25.0, 59, 79, True))
                            # (name, x0, x1, y0, y1, mirrored): each wall's footprint, body frame (the spec's §1
                            # table); a mirrored one stands at -y too. W1 the main box's sides; W2 its nose round the arm
                            # pad (a jog, sides along the front tab's edges, the front wall); W3 its rear diaphragm, with
                            # the door; W4 the bay walls, from -90 (where the trimmed outline still carries them); W5, W6
-                           # the side boxes' outer walls; W7 their end walls at the middle hips
+                           # the side boxes' outer walls; W7 their end walls at the middle hips, at x +-(25..28) so one
+                           # boss at each W5/W6 corner clears the middle legs' coxa leads (Ruling 23)
+ARM_PAD_RIB_Y = next((y0 + y1) / 2 for name, x0, x1, y0, y1, _ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
+                           # = 38: the arm pad's ribs, W2's nose sides' centre lines (y +-)
+BODY_FRONT_TAB_Y = next(y1 for name, x0, x1, y0, y1, _ in BODY_WALLS if name == "W2" and x1 - x0 > y1 - y0)
+                           # = 39.5: half-width of the plates' tab ahead of the front hips, carrying the arm pad: W2's
+                           # nose sides flange its edges, flush with their outer faces
 BODY_ARCH_CLEAR = 0.5      # an arch at a wall's foot clears the lead or servo pad it passes over by this, all round
 BODY_WALL_BOLT_PITCH = 50.0  # foot bolts at most this far apart along a wall (spec §2: "no more than about 50 mm")
-BODY_WALL_BOSS = (12.0, 10.0)  # a wall bolt's boss in plan, along x across its wall: room for its nut slot's walled
-                               # hex, as the spacers' columns had (BODY_SPACER_BOSS)
+BODY_WALL_BOSS = (12.0, 12.0)  # a wall bolt's boss in plan, along x across its wall: its nut slot's walled hex is
+                               # 11.32 across its corners along the channel (BODY_WALL_BOSS_MIN[0]: the slot's faces
+                               # reach that far both ways) and 9.8 across it; 12 is the 11.32 plus print tolerance, and
+                               # square, so the channel may run either way (Ruling 22)
 BODY_WALL_BOSS_MIN = (2 * (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3), M3_NUT_AF + 2 * M3_NUT_WALL)
                            # = 11.32 x 9.8: the least boss that keeps M3_NUT_WALL round a nut (its walled hex across
-                           # corners x across flats). Only at the two W1/W3 corners, where BODY_WALL_BOSS has no room:
-                           # the battery rail's front stop is 0.5 behind W3, the middle servo pads and the middle legs'
-                           # leads are beside it (Ruling 17)
+                           # corners x across flats), the long way along its slot's channel, so the channel runs along
+                           # its wall. Only where BODY_WALL_BOSS has no room: the two W1/W3 corners (the battery rail's
+                           # front stop is 0.5 behind W3, the middle servo pads and the middle legs' leads are beside
+                           # it; Ruling 17) and each W4's rear end and middle bolts (Ruling 22: the rear servo, its pad,
+                           # the idler arm and the corner leg's riser leave no room for 12 across)
 BODY_WALL_BOSS_H = (PITCH_ARM_T - M3_NUT_DEPTH) / 2 + M3_NUT_DEPTH + M3_NUT_WALL
                            # = 6.9: a boss's height, up from a wall's foot or down from the top plate's underside: the
                            # yaw stack's 2.1 mm face toward the bolt's head (R24), the side-loaded nut slot (R21) and
                            # M3_NUT_WALL past it. A foot boss tapers back to its walls at PRINT_OVERHANG_DEG above that
-                           # (the foot is the wall's free end in print). The foot bolts (M3 x 10) end 6.0 above the foot
+                           # (the foot is the wall's free end in print). The foot bolts (M3 x 10) end 6 above the foot.
+                           # Under the top plate the slot sits the other way up: M3_NUT_WALL under it, the 2.1 mm face
+                           # over it, then the plate
 BODY_WALL_FOOT_BOLTS = (
-    ("W1", 22.0, 49.5, True),     # W7a's foot (a T junction): centred, 0.5 clear of the middle servo pad
-    ("W1", 66.5, 49.5, True),     # the W1/jog corner, centred
-    ("W2", 66.5, 38.0, True),     # the jog/nose corner, centred (a boss along the jog: the first W2 listed)
-    ("W2", 113.0, 33.5, True),    # the nose/front wall corner: along the front wall, flush with the plates' front edge
-                                  # and the tab's edge
-    ("W2", 113.0, 0.0, False),    # the front wall's middle, flush with the plates' front edge
-    ("W3", -7.0, 32.0, False),    # W3's +y stretch, flush with its rear face (the rail's front stop is behind it),
-                                  # between the IMU (y 23) and LM's riser (y 41.25), 3 clear of each
-    ("W4", -82.0, 61.0, True),    # W4's: outboard, flush with the bay's edge (the pack is inside it); behind the rear
-    ("W4", -50.0, 61.0, True),    # hip's servo pad and servo, between them and the middle servo pad, and at W7b's
-    ("W4", -23.0, 61.0, True),    # foot
-    ("W5", -24.0, 80.5, True),    # the W5/W7b corner, centred, 0.4 clear of RM's coxa lead
-    ("W6", 24.0, 80.5, True))     # the W6/W7a corner, centred, 0.4 clear of LM's coxa lead
-                           # (wall, x, y, mirrored): the foot bolts, at each wall's ends and junctions and at most
-                           # BODY_WALL_BOLT_PITCH apart (cad.body_walls adds the W1/W3 corners' and the deck posts'
-                           # columns). Each boss is BODY_WALL_BOSS round its point, along its wall: centred on the
-                           # wall, or flush with one face where a centred one would meet the plates' edge, a part or a
-                           # keep-out (Ruling 18). A mirrored one stands at -y too
+    ("W1", 26.5, 49.5, True, (0, -1), BODY_WALL_BOSS),     # W7a's foot (a T junction): centred; its channel inboard,
+                                                           # W7a stands outboard
+    ("W1", 66.5, 49.5, True, (0, 1), BODY_WALL_BOSS),      # the W1/jog corner, centred; its channel outboard, the jog's
+                                                           # boss is inboard
+    ("W2", 66.5, 38.0, True, (-1, 0), BODY_WALL_BOSS),     # the jog/nose corner, centred on the jog (the first W2
+                                                           # listed); its channel inboard, the nose side runs forward
+    ("W2", 112.0, 33.5, True, (-1, 0), BODY_WALL_BOSS),    # the nose/front wall corner, flush with the plates' front
+                                                           # edge and the tab's edge; its channel inboard
+    ("W2", 112.0, 0.0, False, (-1, 0), BODY_WALL_BOSS),    # the front wall's middle, flush with the plates' front edge
+    ("W3", -6.0, 32.0, False, (1, 0), BODY_WALL_BOSS),     # W3's +y stretch, flush with its rear face (the rail's front
+                                                           # stop is behind it), between the IMU (y 23) and LM's riser
+                                                           # (y 41.25), 3 clear of each; its channel forward
+    ("W4", -52.0, 61.9, True, (1, 0), BODY_WALL_BOSS_MIN),  # W4's middle, between the rear servo's pad (1.5 behind)
+                                                           # and W7b; its channel forward along W4, just clear of W4's
+                                                           # outer face (59 + M3_NUT_AF / 2). 9.8 across, its spare's
+                                                           # boss stays 1.5 off the LR riser's plug (12 would reach it)
+    ("W4", -26.5, 62.0, True, (0, -1), BODY_WALL_BOSS),    # W7b's foot, flush with the bay's edge; its channel into the
+                                                           # bay, W7b stands outboard
+    ("W5", -31.0, 80.5, True, (0, 1), BODY_WALL_BOSS),     # the W5/W7b corner, centred; its channel outboard
+    ("W6", 31.0, 80.5, True, (0, 1), BODY_WALL_BOSS))      # the W6/W7a corner, centred; its channel outboard
+                           # (wall, x, y, mirrored, channel, boss): the foot bolts at each wall's ends and junctions and
+                           # at most BODY_WALL_BOLT_PITCH apart (cad.body_walls adds the W1/W3 corners', each W4's rear
+                           # end's and the deck posts' columns). channel: the way the nut slot's channel runs (plan, at
+                           # +y), across the wall on the boss's free side where the boss is BODY_WALL_BOSS (Rulings 21,
+                           # 22), along it where it is BODY_WALL_BOSS_MIN. boss: its size round the point, along x
+                           # across its wall: centred on the wall, or flush with one face, 4.5 off its line, where a
+                           # centred one would meet the plates' edge, a part or a keep-out (Ruling 18). A mirrored one
+                           # stands at -y too, its channel mirrored
 BODY_SPARE_BOLTS = 3       # bolt points along each W4 for approach B (a later deck bolted down onto the top plate
                            # over them), over its foot bolts: a clearance hole through the top plate into a nut slot in
                            # a boss under it. Approach A puts no bolts in them, so the BOM lists none
@@ -716,14 +714,13 @@ DECK_REAR_Y = (-78.0, 24.0)  # its rear part over the bay: y extent, the Jetson'
                              # (to 22) with their edges, so it stays lean
 DECK_WEB = 6.0             # deck rim and webs round its lightening windows (2 MIN_WALL)
 DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # post centres (x, y): on the top
-                           # plate's side strips outside the spacer walls, clear of every horn arm's sweep by more
-                           # than the nut boss, over free space between the plates
+                           # plate's side strips over W5 and W6, whose bosses take their M3s (cad.body_walls), clear of
+                           # every horn arm's sweep
 DECK_POST_D = float(math.ceil(M3_CLEAR + 2 * MIN_WALL))
                            # = 10: post diameter: M3_CLEAR + 2 MIN_WALL, rounded up; a counterbore at its top takes the
                            # M3 head flush with the deck's top face
-DECK_NUT_BOSS = 12.0       # square boss under the top plate at each post: a NutSlot (grown hex 9.8 / 11.3), its
-                           # channel out of the boss's outer face
-DECK_NUT_BOSS_T = M3_NUT_DEPTH + 2 * M3_NUT_WALL - PITCH_PLATE_T   # = 2.8: the boss below the 4 mm top plate
+DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
+                           # the NutSlot M3_NUT_WALL off its underside, its channel outboard (Ruling 24)
 DECK_TIE_SLOT = (4.0, 2.0)  # zip-tie slot through the deck either side of a tied component (along, across its edge)
 DECK_TIE_GAP = 1.0         # tie slot to the component's edge
 JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
@@ -732,14 +729,22 @@ JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's 
 # up through the top plate (a window, or an opening the plug passes) to BODY_LEAD_RUN_Z, then under the deck to
 # BODY_LEAD_GATHER_Y, along it to the deck's front edge, and up as one bundle through a notch there
 # (DECK_LEAD_NOTCH, open to the edge: laid in) to the servo adapter's ports on the deck
-BODY_LEAD_RISE_X = 40.0    # the corner legs' risers, x +-: outside the spacer walls' +-y faces, between their columns
-BODY_LEAD_RISE_Y = 70.0    # their y +-: on the top plate's side strip, past the walls' top-plate thickening (67)
-BODY_LEAD_MID_Y = 42.0     # the middle legs' risers, y +-: up through the top plate's window by the body centre
+BODY_LEAD_RISE_X = 40.0    # the corner legs' risers, x +-: inside the side boxes (W1 to W6 ahead of the middle hips, W4
+                           # to W5 behind them), between W7 and the deck posts' columns
+BODY_LEAD_RISE_Y = 70.0    # their y +-: on the top plate's side strip, past W4's outer face + BODY_TOP_WEB (67), where
+                           # the plate stays whole over W4
+BODY_LEAD_MID_Y = 42.0     # the middle legs' risers, y +-: inside the main box, up through their openings in the top
+                           # plate (cad.parts.body_top.lead_openings)
 BODY_LEAD_IN_X = -10.0     # where the rear legs' leads turn inward under the deck, ahead of the bay
 BODY_LEAD_RUN_Z = DECK_Z - VENDOR["esp32"].size[2] - BUS_LEAD[1] / 2 - 1.0   # = 51.4: 1 mm under the ESP32
                            # hanging under the deck, 7.5 over the horn arms
 BODY_LEAD_GATHER_Y = -69.0  # where the leads gather under the deck (y), between the adapter's strap slot and the
                             # deck post at (42, -80)
+BATT_LEAD_PASS = (20.0, 10.0)  # ESTIMATE: the battery leads' pass through the top plate (x, y): the fuse's lead
+                               # to the kill switch and the bucks' leads up to the deck, with their plugs (spec 4)
+BATT_LEAD_PASS_XY = (40.0, -33.0)  # its centre: inside the main box beside the fuse, MIN_WALL and more inside W1 and
+                                   # W2's jog, clear of the arm pad and the deck posts; the fuse at x 37 or x 42 stands
+                                   # beside it in plan (y -26.5 .. -11.5), so the leads rise straight up
 DECK_LEAD_NOTCH = (43.5, -74.0, -64.0)  # the bundle's notch in the deck's front edge: x0 (open to DECK_FRONT_X), y0,
                                         # y1; beside the adapter's port end, MIN_WALL off its strap slot and the post
 # Servo adapter's ports (ESTIMATE: Waveshare's pages refuse automated reads; no datasheet value): two 3-pin bus

@@ -49,13 +49,17 @@ def _params_with(**inputs):
 def test_derived_values_follow_their_inputs():
     same = _params_with()
     for name in ("PITCH_HUB_D", "PITCH_ARM_T", "DECK_POST_D", "ARM_PAD_HALF", "ARM_PAD_RIB_Y", "BODY_FRONT_TAB_Y",
-                 "BODY_SPACERS", "BATT_RAIL_TRAVEL", "BUS_CABLE_W"):
+                 "BODY_WALL_BOSS_H", "DECK_NUT_BOSS_T", "BATT_RAIL_TRAVEL", "BUS_CABLE_W"):
         assert same[name] == getattr(P, name), name
     v = _params_with(ARM_MOUNT_PITCH=50.0, M3_CLEAR=3.6, M3_NUT_DEPTH=3.2, BATT_REAR_LIMIT_X=-126.0, MIN_WALL=3.5)
     assert v["ARM_PAD_HALF"] == math.ceil(25 + (5.8 + 4.0) / math.sqrt(3)) == 31.0
-    assert v["ARM_PAD_RIB_Y"] == 31.0 + v["ARM_PAD_RIB_GAP"] + v["BODY_SPACER_BOSS"][1] / 2
-    assert v["BODY_FRONT_TAB_Y"] == v["ARM_PAD_RIB_Y"] + v["BODY_SPACER_BOSS"][1] / 2 + 3.5
-    assert v["BODY_SPACERS"][:2] == ((v["ARM_PAD_X"], v["ARM_PAD_RIB_Y"]), (v["ARM_PAD_X"], -v["ARM_PAD_RIB_Y"]))
+    nose = next(w for w in v["BODY_WALLS"] if w[0] == "W2" and w[2] - w[1] > w[4] - w[3])     # W2's nose side
+    assert v["ARM_PAD_RIB_Y"] == (nose[3] + nose[4]) / 2 == 38.0      # the pad's ribs are W2's nose sides
+    assert v["BODY_FRONT_TAB_Y"] == nose[4] == 39.5                   # the tab's edge, flush with their outer faces
+    assert v["DECK_NUT_BOSS_T"] == v["BODY_WALL_BOSS_H"] == (v["PITCH_ARM_T"] - 3.2) / 2 + 3.2 + v["M3_NUT_WALL"]
+    for gone in ("BODY_SPACERS", "BODY_SPACER_BOSS", "BODY_SPACER_T", "BODY_SPACER_PITCH", "BODY_TOP_SPACER_T",
+                 "DECK_NUT_BOSS", "ARM_PAD_RIB_GAP"):
+        assert gone not in v, gone
     assert v["PITCH_HUB_D"] == math.ceil(14 + 3.6 + 7.0) == 25.0
     assert v["PITCH_ARM_T"] == math.ceil(3.2 + 4.0) == 8.0
     assert v["DECK_POST_D"] == math.ceil(3.6 + 7.0) == 11.0

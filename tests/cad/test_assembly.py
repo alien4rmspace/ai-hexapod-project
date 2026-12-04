@@ -257,7 +257,7 @@ def test_gait_poses_at_each_height():
 @pytest.mark.parametrize("stance", STANCE_NAMES)
 def test_legs_clear_the_body(stance):
     """Every leg over its coxa sweep and at every gait pose at the stance's height, its links and bus-cable keep-outs
-    against the whole body: plates, spacers, coxa servos, every Task 12 component and keep-out, and the open battery
+    against the whole body: plates and walls, coxa servos, every Task 12 component and keep-out, and the open battery
     latch."""
     report = checks.leg_body_report(stance)
     assert set(report) == {"coxa", "femur", "tibia", "keep-outs"}

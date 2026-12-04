@@ -18,6 +18,11 @@ The model (`model`; fixed before the baseline: changing it means re-measuring th
   cells a whole number in that height (so both its edges lie in the plates' planes). A cell's thickness is the
   labelled solid's material across the line (+- half) through the cell's centre, sampled every SAMPLE_DZ; a cell inside
   a plate's band copies the nearest cell outside it. Each wall is tied to both plates: bolted wall feet count as bonded.
+  A wall that would tie to no node of a plate ties instead to the material cells under its own footprint (shell_fe's
+  tie slack: its half-width, WALL_SAMPLE_PAST less than its line's half): a wall flush with the plates' edge (W2's
+  front wall) stands in the lattice's edge cell, whose centre on the edge reads empty. Only such a wall: the baseline
+  body had none (its model built), so its numbers stand; a slack on every wall would read it about 30 % stiffer in
+  twist.
 - Every grid counts its skins only (shell_fe.skin_section): the frame print class's walls x PRINT_LINE_W.
 - Hips: a rigid body per leg, its master on the hip axis at z 0, over the top plate's nodes round the coxa servo's top
   case screws and the bottom plate's round its bottom case screws and the axle's boss: the servo block and the rigid
@@ -232,8 +237,8 @@ class BodyModel(NamedTuple):
 
 @functools.cache
 def model(mesh: float = MESH) -> BodyModel:
-    """The body's shell model at the mesh (see the module's docstring). ValueError if a wall ties to no node of a plate
-    (it would float) or a rigid body joins under _RIGID_MIN_NODES nodes."""
+    """The body's shell model at the mesh (see the module's docstring). ValueError if a wall ties to no node of a plate,
+    even under its own footprint (it would float), or a rigid body joins under _RIGID_MIN_NODES nodes."""
     return _build(grids(mesh))
 
 
@@ -244,7 +249,8 @@ def _build(gs: dict[str, shell_fe.Grid]) -> BodyModel:
         fe.add_grid(grid)
     for line in body.wall_lines():
         for plate in ("body_bottom", "body_top"):
-            if fe.tie(line.name, plate) == 0:
+            if (fe.tie(line.name, plate) == 0
+                    and fe.tie(line.name, plate, slack=line.half - body.WALL_SAMPLE_PAST) == 0):
                 raise ValueError(f"wall {line.name} ties to no node of {plate}: it would float")
     where = {g: fe.nodes(g, lambda p: True) for g in ("body_bottom", "body_top")}
     xyz = {g: np.array([fe.position(n) for n in ids]) for g, ids in where.items()}

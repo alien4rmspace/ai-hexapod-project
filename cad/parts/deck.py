@@ -7,9 +7,9 @@ under it over the bay), so the pack slides out under it.
   (DECK_REAR_Y) back to BODY_REAR_X. Lightening windows inside DECK_WEB webs (along y = 0, over the posts' lines
   and behind the Jetson), clear of every fixing; a window that would leave a fixing's pad as an island is split
   by a web through it.
-- Posts (DECK_POSTS, DECK_POST_D) stand on the top plate's side strips, outside every horn arm's sweep. Each
-  takes an M3 from the deck's top (head counterbored flush) through the post and the top plate into a NutSlot
-  in a boss under the top plate (cad.parts.body_top).
+- Posts (DECK_POSTS, DECK_POST_D) stand on the top plate's side strips over W5 and W6, outside every horn arm's
+  sweep. Each takes an M3 from the deck's top (head counterbored flush) through the post and the top plate into a
+  NutSlot in its column's boss in the wall under the plate (`post_screw`, cad.parts.body_top; Ruling 24).
 - On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the servo buck
   and the servo adapter beside it (the adapter's ports open upward; the reserved twin stacks over it), the
   Jetson's buck behind it (both bucks in its airflow) and the lidar mast (four M3 up from under the deck into
@@ -128,6 +128,15 @@ def _windows() -> list[Face]:
     return _bridged(body.windows(_sheet(), web, keep))
 
 
+def post_screw() -> tuple[float, int]:
+    """A post's M3: its head's seat (body z, the counterbore's floor in the deck's top face) and its length, from there
+    through the post and the top plate into the nut in its column's boss under the plate (DECK_NUT_BOSS_T deep, the
+    nut M3_NUT_WALL off its underside)."""
+    seat = P.DECK_Z + P.DECK_T - P.M3_HEAD_H
+    nut_face = P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T + P.M3_NUT_WALL + P.M3_NUT_DEPTH
+    return seat, screw_length(seat - nut_face)
+
+
 @functools.cache
 def build() -> BuiltPart:
     z0, z1 = P.DECK_Z, P.DECK_Z + P.DECK_T
@@ -145,11 +154,9 @@ def build() -> BuiltPart:
 
     turn = Location((0, 0, 0), (180, 0, 0))                       # print pose: on its top face
     bb = solid.moved(turn).bounding_box()
-    nut_face = P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T + P.M3_NUT_WALL + P.M3_NUT_DEPTH
-    grip = (z1 - P.M3_HEAD_H) - nut_face                         # head seat to the nut in the top plate's boss
     return BuiltPart(
         name="deck", solid=solid, material="PETG", print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
         datums={"top": Location((0, 0, z1))},
-        screws=[screw_length(grip)] * len(P.DECK_POSTS), nuts=0, nut_pockets=[],
+        screws=[post_screw()[1]] * len(P.DECK_POSTS), nuts=0, nut_pockets=[],
     )

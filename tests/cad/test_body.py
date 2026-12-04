@@ -3,12 +3,12 @@ import math
 import pytest
 from build123d import Align, Box, Kind, Location, Vector, offset
 
-from cad import body, leg
+from cad import body, body_walls, leg
 from cad import params as P
 from cad import vendor_parts
-from cad.fasteners import nut_wall_violations, screw_length
+from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed
-from cad.parts import body_bottom, body_servo_pad, body_spacer, body_top
+from cad.parts import body_bottom, body_servo_pad, body_top
 from cad.parts import coxa_bracket as bracket_mod
 from cad.parts import femur as femur_mod
 from cad.paths import hits
@@ -75,7 +75,8 @@ def _leg_parts():
 
 @pytest.mark.parametrize("coxa", (P.COXA_RANGE_DEG[0], -20, 0, 20, P.COXA_RANGE_DEG[1]))
 def test_coxa_bracket_clears_body(coxa, solids):
-    """The bracket and STS3250 posed at each hip with this coxa angle vs plates and spacers."""
+    """The bracket and STS3250 posed at each hip with this coxa angle vs the body's printed parts (the plates, the
+    top one with its walls)."""
     body_parts = _printed(solids)
     for leg_name in LEG_NAMES:
         loc = body.hip_location(leg_name) * _yaw(coxa)
@@ -107,8 +108,8 @@ def test_arm_pad_hole_pattern():
 def test_nothing_above_the_arm_pad(solids):
     """Brief section 6: the area over the arm pad stays free. Nothing of the body, and no fastener head
     (each sits on the first plate material under it), enters the ARM_KEEPOUT box standing on the pad's
-    top face. The arm's loads reach the bottom plate through the pad's walls: under the pad's footprint
-    the bottom plate is whole and full thickness (no window, no thinning)."""
+    top face. The arm's loads reach the bottom plate through the pad's walls (W2's nose sides): under the
+    pad's footprint the bottom plate is whole and full thickness (no window, no thinning)."""
     kx, ky, kz = P.ARM_KEEPOUT
     box = Box(kx, ky, kz, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((P.ARM_PAD_X, 0, Z_TOP_OUT)))
     for label, s, _ in solids:
@@ -124,7 +125,7 @@ def test_tie_slots_keep_min_wall_to_the_plate_edge(leg_name):
 
 
 def _body_parts():
-    return [body_bottom.build(), body_top.build(), body_spacer.build(), body_servo_pad.build()]
+    return [body_bottom.build(), body_top.build(), body_servo_pad.build()]
 
 
 def test_plates_fit_bed_and_nut_walls():
@@ -144,9 +145,10 @@ def test_hip_location_matches_sim():
 
 def test_part_registry():
     from cad import parts
-    counts = {"body_bottom": 1, "body_top": 1, "body_spacer": len(P.BODY_SPACERS), "body_servo_pad": len(LEG_NAMES)}
+    counts = {"body_bottom": 1, "body_top": 1, "body_servo_pad": len(LEG_NAMES)}
     for name, n in counts.items():
         assert parts.PART_COUNTS[name] == n
+    assert "body_spacer" not in parts.PART_COUNTS                    # the walls replaced the spacers (Task 6)
     built = parts.build_all()
     for part in _body_parts():
         assert built[part.name] is part and part.material == "PETG" and part.print_class == "frame"
@@ -155,7 +157,7 @@ def test_part_registry():
 def test_body_solids_labels(solids):
     kinds = [kind for _, _, kind in solids]
     assert kinds.count("printed:body_bottom") == 1 and kinds.count("printed:body_top") == 1
-    assert kinds.count("printed:body_spacer") == len(P.BODY_SPACERS)
+    assert "printed:body_spacer" not in kinds
     assert kinds.count("printed:body_servo_pad") == 6 and kinds.count("vendor:sts3215") == 6
     assert len({label for label, _, _ in solids}) == len(solids)
     assert body.body_solids(battery_x=None) is not None
@@ -164,7 +166,7 @@ def test_body_solids_labels(solids):
 def test_plates_at_the_yaw_stack():
     """The plates are flat sheets at the stack's heights: the bottom plate is the holder arm (z -11.85 ..
     -4.85) with the stack's spacer bosses under it (to boss_end), the top plate the holder plate
-    (33.15 .. 37.15); its arm pad thickens it downward only."""
+    (33.15 .. 37.15); its arm pad thickens it downward, and its walls hang from it to the bottom plate's top face."""
     bottom = body_bottom.build().solid
     bb = bottom.bounding_box()
     assert (bb.min.Z, bb.max.Z) == pytest.approx((P.COXA_SERVO_Z + S.boss_end, Z_BOT_IN))
@@ -172,7 +174,7 @@ def test_plates_at_the_yaw_stack():
     boss = math.pi * (P.PITCH_SPACER_D ** 2 - P.M3_CLEAR ** 2) / 4 * P.PITCH_AXIAL_GAP
     assert below.volume == pytest.approx(6 * boss, rel=1e-3)                   # only the six bosses
     bb = body_top.build().solid.bounding_box()
-    assert (bb.min.Z, bb.max.Z) == pytest.approx((Z_TOP_OUT - P.ARM_PAD_T, Z_TOP_OUT))
+    assert (bb.min.Z, bb.max.Z) == pytest.approx((Z_BOT_IN, Z_TOP_OUT))
 
 
 def test_plates_one_piece_each():
@@ -263,44 +265,147 @@ def test_coxa_case_screws(leg_name, solids):
         assert not plate.is_inside(_at(servo, x, y, z + out * 1.0))                       # the screw's hole
 
 
-# --- spacers ---
+# --- the walls (Task 6) ---
 
-def test_spacer_bolts_line_up():
-    """Each spacer column takes an M3 from above and one from below, each into a nut slot in the spacer,
-    heads counterbored flush into the plates with MIN_WALL of plate under them (the top plate is
-    thickened to BODY_TOP_SPACER_T over the walls); the plates have the holes. The heads on top stay out
-    of every horn arm's sweep."""
-    assert body.horn_arm_problems() == []
-    spacer = body_spacer.build()
-    wall = (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2                       # the slot's face
-    top_grip = P.BODY_TOP_SPACER_T - P.M3_HEAD_H + wall
-    bottom_grip = (Z_BOT_IN - Z_BOT_OUT) - P.M3_HEAD_H + wall
-    assert spacer.screws == [screw_length(top_grip), screw_length(bottom_grip)] * 2 == [8, 10] * 2
-    assert P.BODY_TOP_SPACER_T - P.M3_HEAD_H >= P.MIN_WALL and (Z_BOT_IN - Z_BOT_OUT) - P.M3_HEAD_H >= P.MIN_WALL
-    top, bottom = body_top.build().solid, body_bottom.build().solid
-    for x, y in P.BODY_SPACERS:
-        for c in body_spacer.columns():
-            p = Vector(x + c, y, 0)
-            assert not top.is_inside(Vector(p.X, p.Y, Z_TOP_OUT - P.BODY_TOP_SPACER_T + 0.5))      # the bolt's hole
-            assert body.head_seat(top, p.X, p.Y, Z_TOP_OUT + 1.0) == pytest.approx(Z_TOP_OUT - P.M3_HEAD_H, abs=0.06)
-            assert top.is_inside(Vector(p.X + P.M3_HEAD_D / 2 + 0.6, p.Y, Z_TOP_OUT - 0.5))
-            assert not bottom.is_inside(Vector(p.X, p.Y, Z_BOT_IN - 0.5))
-            assert not bottom.is_inside(Vector(p.X + P.M3_HEAD_D / 2, p.Y, Z_BOT_OUT + P.M3_HEAD_H - 0.2))
-            assert bottom.is_inside(Vector(p.X + P.M3_HEAD_D / 2, p.Y, Z_BOT_OUT + P.M3_HEAD_H + 0.5))
+FACE = (P.PITCH_ARM_T - P.M3_NUT_DEPTH) / 2              # R24: a wall nut slot's face toward the bolt's head
 
 
-def test_spacers_stand_between_the_plates(solids):
-    """Each wall stands on the bottom plate and under the top plate's thickening over it."""
+def test_walls_join_the_plates(solids):
+    """Spec section 2: the walls are the top plate's (printed with it): each wall's mid-length is solid 1 mm under the
+    plate. Every foot boss reaches down to the bottom plate, and the deck posts' and spare bolts' bosses hang under the
+    plate (Ruling 20: each probed beside its bolt's hole). The body's parts only touch, never overlap."""
     top = body_top.build().solid
-    for label, s, kind in solids:
-        if kind == "printed:body_spacer":
-            bb = s.bounding_box()
-            assert (bb.min.Z, bb.max.Z) == pytest.approx((Z_BOT_IN, Z_TOP_OUT - P.BODY_TOP_SPACER_T)), label
-    for x, y in P.BODY_SPACERS:
-        for c in body_spacer.columns():                                  # the thickening sits on each column
-            for dx in (-P.BODY_SPACER_BOSS[0] / 2 + 0.3, P.BODY_SPACER_BOSS[0] / 2 - 0.3):
-                assert top.is_inside(Vector(x + c + dx, y, Z_TOP_OUT - P.BODY_TOP_SPACER_T + 0.3)), (x, y, c)
-    assert body.body_solid_overlaps() == []                    # body parts only touch, never overlap
+    for w in body_walls.walls():
+        assert top.is_inside(Vector((w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2, Z_TOP_IN - 1.0)), w
+    for b in body_walls.bolt_points():
+        z = Z_BOT_IN + 1.0 if b.kind == "foot" else Z_TOP_IN - 1.0
+        assert top.is_inside(Vector(b.x + P.M3_CLEAR, b.y, z)), b
+    assert body.body_solid_overlaps() == []
+
+
+def test_middle_leads_and_battery_leads_pass_the_top_plate():
+    """Spec section 4's openings: each middle leg's plug goes up through its riser's opening, and the battery leads'
+    pass (BATT_LEAD_PASS at BATT_LEAD_PASS_XY) is cut through the plate inside the main box, MIN_WALL inside the W1s
+    and between W3 and W2's jog."""
+    assert body.deck_lead_problems("LM") == [] and body.deck_lead_problems("RM") == []
+    top = body_top.build().solid
+    (px, py), (cx, cy) = P.BATT_LEAD_PASS, P.BATT_LEAD_PASS_XY
+    ws = body_walls.walls()
+    w3 = next(w for w in ws if w.name == "W3")
+    jog = next(w for w in ws if w.name == "W2" and not w.along_x)
+    w1_left = min(w.y0 for w in ws if w.name == "W1" and w.y0 > 0)
+    w1_right = max(w.y1 for w in ws if w.name == "W1" and w.y1 < 0)
+    assert w3.x1 + P.MIN_WALL <= cx - px / 2 and cx + px / 2 <= jog.x0 - P.MIN_WALL
+    assert w1_right + P.MIN_WALL <= cy - py / 2 and cy + py / 2 <= w1_left - P.MIN_WALL
+    for fx in (0.05, 0.5, 0.95):
+        for fy in (0.05, 0.5, 0.95):
+            for z in (Z_TOP_IN + 0.2, Z_TOP_OUT - 0.2):
+                assert not top.is_inside(Vector(cx + (fx - 0.5) * px, cy + (fy - 0.5) * py, z)), (fx, fy, z)
+
+
+def test_wall_bolts_line_up():
+    """Spec section 2: each foot bolt is an M3 up from below through a clearance hole in the bottom plate, its head
+    counterbored flush (its seat M3_HEAD_H over the underside), into a NutSlot in its wall's foot boss on the same
+    axis, the nut on R24's 2.1 mm face, the screw's end in the boss's hole. The screws are M3 x 10 on the bottom
+    plate's line; the nuts are the top plate's."""
+    top, bottom = body_top.build(), body_bottom.build()
+    feet = [b for b in body_walls.bolt_points() if b.kind == "foot"]
+    assert sorted(body_bottom.wall_bolt_holes()) == pytest.approx(sorted((b.x, b.y) for b in feet))
+    grip = (Z_BOT_IN - Z_BOT_OUT) - P.M3_HEAD_H + FACE
+    assert screw_length(grip) == 10 and bottom.screws[-len(feet):] == [10] * len(feet)
+    tip = Z_BOT_OUT + P.M3_HEAD_H + screw_length(grip)
+    for b in feet:
+        assert not bottom.solid.is_inside(Vector(b.x, b.y, (Z_BOT_OUT + Z_BOT_IN) / 2)), b               # the hole
+        seat = body.head_seat(bottom.solid, b.x, b.y, Z_BOT_OUT - 1.0, up=True)
+        assert seat == pytest.approx(Z_BOT_OUT + P.M3_HEAD_H, abs=0.06), b                              # flush
+        slot = body_top.wall_nut_slot(b)
+        assert any(isinstance(p, NutSlot) and (p.position - slot.position).length < 1e-6
+                   for p in top.nut_pockets), b
+        assert (slot.position.X, slot.position.Y) == pytest.approx((b.x, b.y)), b
+        assert tuple(slot.z_axis.direction) == pytest.approx((0, 0, -1)), b                       # to the head
+        assert slot.position.Z - P.M3_NUT_DEPTH == pytest.approx(Z_BOT_IN + FACE), b              # the nut's seat
+        assert not top.solid.is_inside(Vector(b.x, b.y, tip + 0.2)), b                            # room for its end
+
+
+def test_top_plate_lowers_into_place(solids):
+    """Review Focus 1, Rulings 19 and 25: the top plate, walls and all, goes down square (README Body step 6) over what
+    is placed before it: from 45 mm up to home, 5 mm at a time, it meets none of the bottom plate, the coxa servos and
+    their pads, the BNO085, the fuse, the battery rail and latch, or the body leads (each *_body_lead, and each
+    *_deck_lead up to the top plate's top face) by CLEAR_VOL. The plugs go up through their openings
+    (deck_lead_problems)."""
+    top = body_top.build().solid
+    placed = [(label, s) for label, s, _ in solids
+              if label in ("body_bottom", "bno085", "fuse", "battery_rail", "battery_latch")
+              or label.startswith(("coxa_servo_", "body_servo_pad_"))]
+    below = Box(1000, 1000, 1000, align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(Location((0, 0, Z_TOP_OUT)))
+    placed += [(k.name, k.shape) for k in body.keep_out_parts() if k.name.endswith("_body_lead")]
+    placed += [(k.name, k.shape & below) for k in body.component_keep_outs() if k.name.endswith("_deck_lead")]
+    assert len(placed) == 5 + 4 * len(LEG_NAMES)
+    for d in range(0, 50, 5):
+        moved = top.moved(Location((0, 0, d)))
+        for label, s in placed:
+            assert hits(moved, s) < P.CLEAR_VOL, (d, label)
+
+
+def test_wall_nut_channels_open_to_free_space():
+    """Review Focus 2, Rulings 21 and 22: each wall nut's channel (foot, deck and spare slots) runs on past its boss's
+    face into free space, so the nut slides in with the top plate on the bench: a box M3_NUT_AF wide and
+    M3_NUT_DEPTH deep, continuing the channel 10 mm past the boss, meets nothing of body_top."""
+    top = body_top.build().solid
+    for boss in body_walls.bosses():
+        p = boss.point
+        slot = body_top.wall_nut_slot(p)
+        d = slot.x_axis.direction
+        reach = {(1, 0): boss.x1 - p.x, (-1, 0): p.x - boss.x0, (0, 1): boss.y1 - p.y,
+                 (0, -1): p.y - boss.y0}[(round(d.X), round(d.Y))]
+        box = Box(10.0, P.M3_NUT_AF, P.M3_NUT_DEPTH, align=(Align.MIN, Align.CENTER, Align.MIN))
+        assert hits(box.moved(slot * Location((reach, 0, 0))), top) < P.CLEAR_VOL, boss
+
+
+def test_wall_bolts_clear_of_the_idler_arms():
+    """Review Focus 3: no foot bolt's head (and a mm round it) lies where a bracket's idler arm sweeps under the bottom
+    plate, so each is reached and tightened last, with the legs on (README Body step 11)."""
+    for x, y in body_bottom.wall_bolt_holes():
+        for n in LEG_NAMES:
+            assert not body.under_horn_arm((body.hip_location(n).inverse() * Location((x, y, 0))).position,
+                                           P.M3_HEAD_D / 2 + 1.0), (x, y, n)
+
+
+def test_top_plate_solid_over_w4():
+    """Spec section 2: over W4 (the bay walls) and BODY_TOP_WEB round it the top plate stays whole: no window and no
+    lead opening. Its only holes there are the spare bolts' and a hip's own (the corner and middle servos' top case
+    screws)."""
+    top = body_top.build().solid
+    g = P.BODY_TOP_WEB
+    for w in body_walls.walls():
+        if w.name != "W4":
+            continue
+        zone = body.faces(body._rect(w.x0 - g, w.x1 + g, w.y0 - g, w.y1 + g).intersect(body_top._sheet()))
+        probe = body.prism(zone, Z_TOP_IN + 0.5, Z_TOP_OUT - 0.5)
+        for b in body_walls.bolt_points():
+            if b.kind == "spare":
+                probe -= bracket_mod._zcyl(P.M3_CLEAR / 2 + 0.05, Z_TOP_IN, Z_TOP_OUT, b.x, b.y)
+        for n in LEG_NAMES:
+            probe -= body_top._hip_cuts().moved(body.hip_location(n))
+        missing = probe - top
+        assert missing.volume < P.CLEAR_VOL, (w, missing.volume)
+
+
+def test_spare_bolt_points_ready():
+    """Approach B (spec section 2): BODY_SPARE_BOLTS points along each W4, each a clearance hole through the top plate
+    into a NutSlot in a boss under it, walled as every slot is. They carry no nuts or screws: their slots are
+    reserved_nut_slots, not nut_pockets."""
+    top = body_top.build()
+    slots = body_top.reserved_nut_slots()
+    assert len(slots) == 2 * P.BODY_SPARE_BOLTS
+    assert nut_wall_violations(top.solid, slots) == []
+    for b in body_walls.bolt_points():
+        if b.kind != "spare":
+            continue
+        assert not top.solid.is_inside(Vector(b.x, b.y, (Z_TOP_IN + Z_TOP_OUT) / 2)), b                  # the hole
+        slot = body_top.wall_nut_slot(b)
+        assert any((s.position - slot.position).length < 1e-6 for s in slots), b
+        assert not any((p.position - slot.position).length < 1e-6 for p in top.nut_pockets), b
 
 
 # --- the legs and the coxa lead ---
@@ -407,9 +512,9 @@ def test_battery_slides_out_the_back(solids):
 
 def test_print_poses():
     """Both plates print on their flat top faces (z -4.85 and 37.15: everything else on them opens or
-    stands upward in print), spacers on their flat +y face, servo pads on their underside."""
+    stands upward in print, the top plate's walls up), servo pads on their underside."""
     for part, down, area in ((body_bottom.build(), (0, 0, 1), 20000), (body_top.build(), (0, 0, 1), 20000),
-                             (body_spacer.build(), (0, 1, 0), 400), (body_servo_pad.build(), (0, 0, -1), 200)):
+                             (body_servo_pad.build(), (0, 0, -1), 200)):
         pl = part.print_location
         d = (pl * Location(down)).position - pl.position
         assert tuple(d) == pytest.approx((0, 0, -1)), part.name

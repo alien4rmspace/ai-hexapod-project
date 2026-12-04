@@ -85,6 +85,21 @@ def test_tie_joins_two_grids_like_one():
     assert _tip_deflection(solution, tip) == pytest.approx(whole, rel=0.02)
 
 
+def test_tie_slack_reaches_a_cell_beside_the_node():
+    # a plate's cells end at x 16 (its last column empty, as a lattice's edge cell reads when its centre is on the
+    # part's edge); a wall standing on it at x 16.5 ties to the last material cells only with slack, one at x 18.5
+    # (2.5 past them) not even then
+    model = shell_fe.ShellModel(P.PETG_E, P.PETG_NU)
+    cells = np.full((5, 5), 2.0)
+    cells[4, :] = 0.0
+    model.add_grid(shell_fe.Grid("plate", (0.0, 0.0, 0.0), X, Y, 4.0, cells, None))
+    for name, x in (("near", 16.5), ("far", 18.5), ("near again", 16.5)):
+        model.add_grid(shell_fe.Grid(name, (x, 0.0, 0.0), Y, Z, 4.0, np.full((5, 2), 2.0), None))
+    assert model.tie("near", "plate") == 0
+    assert model.tie("near again", "plate", slack=1.5) == 6           # its foot's nodes, y 0 .. 20
+    assert model.tie("far", "plate", slack=1.5) == 0
+
+
 def test_means_hold_without_reaction():
     # a free square plate: z held at two adjacent corners (x and y at the first, y at the second), the mean z of the
     # other two held at zero, equal and opposite z loads at those two

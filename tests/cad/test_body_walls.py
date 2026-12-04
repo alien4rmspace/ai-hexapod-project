@@ -111,20 +111,31 @@ def test_imu_clears_w3():
 # --- the rulings' bosses (16-18) ---
 
 def test_bosses_at_the_foot_and_under_the_plate():
-    """Foot bolts have foot bosses; the deck posts' and W4's spare bolts have bosses under the top plate.
-    BODY_WALL_BOSS_MIN stands only at the two W1/W3 corners, and each straddles both walls. BODY_WALL_BOSS is
-    used everywhere else."""
+    """Foot bolts have foot bosses; the deck posts' and W4's spare bolts have bosses under the top plate. Each nut
+    slot's channel runs along x or y on its boss's free side (Rulings 21, 22), and its boss keeps the slot's walled hex
+    round it: BODY_WALL_BOSS (12 x 12) where the channel runs across the wall, BODY_WALL_BOSS_MIN (11.32 along the
+    channel, 9.8 across it) where it runs along it, as BODY_WALL_BOSS has no room there. Those are the two W1/W3
+    corners (Ruling 17: along W3, out across W1, each straddling both walls) and on each W4 its rear end's bolt (the
+    rear servo ahead of it, the idler arm outboard) and its middle one (the rear servo's pad behind it, the corner
+    leg's riser outboard), with the spare bolts over them."""
     bosses = body_walls.bosses()
     assert {b.point.kind for b in bosses} == {"foot", "deck", "spare"}
     assert sum(b.point.kind == "spare" for b in bosses) == 2 * P.BODY_SPARE_BOLTS
-    small = [b for b in bosses if sorted((b.x1 - b.x0, b.y1 - b.y0)) == pytest.approx(sorted(P.BODY_WALL_BOSS_MIN))]
-    assert len(small) == 2
-    for b in small:
-        assert b.point.kind == "foot"
-        assert all(any(_holds(w, b) for w in body_walls.walls() if w.name == n) for n in ("W1", "W3")), b
+    small = []
     for b in bosses:
-        if b not in small:
-            assert sorted((b.x1 - b.x0, b.y1 - b.y0)) == pytest.approx(sorted(P.BODY_WALL_BOSS)), b
+        cx, cy = b.point.channel
+        assert (abs(cx), abs(cy)) in ((1, 0), (0, 1)), b
+        size = (b.x1 - b.x0, b.y1 - b.y0)
+        if sorted(size) == pytest.approx(sorted(P.BODY_WALL_BOSS_MIN)):
+            small.append(b)
+            assert size[0 if cx else 1] == pytest.approx(max(P.BODY_WALL_BOSS_MIN)), b    # the long way along it
+        else:
+            assert size == pytest.approx(P.BODY_WALL_BOSS), b
+    kinds = sorted((b.point.wall, b.point.kind) for b in small)
+    assert kinds == sorted([("W3", "foot")] * 2 + [("W4", "foot")] * 4 + [("W4", "spare")] * 4)
+    for b in small:
+        if b.point.wall == "W3":
+            assert all(any(_holds(w, b) for w in body_walls.walls() if w.name == n) for n in ("W1", "W3")), b
 
 
 def test_walls_print_without_supports():

@@ -193,10 +193,12 @@ class ShellModel:
         tm, tb = np.array([skin_section(x, grid.skin) for x in t[solid]]).reshape(-1, 2).T
         self._meshes[grid.name] = _Mesh(grid, frame, ids, cells, elements, t[solid], tm, tb)
 
-    def tie(self, a: str, b: str, tol: float = 1e-6) -> int:
+    def tie(self, a: str, b: str, tol: float = 1e-6, slack: float = 0.0) -> int:
         """Every unjoined node of grid a lying in grid b's plane (within tol, mm) over one of b's material cells
-        follows b by that cell's shape functions, in all six dofs. A node already joined (tied, or in a rigid body)
-        keeps its joint. Returns how many nodes were tied."""
+        follows b by that cell's shape functions, in all six dofs. A node over none ties to a material cell within
+        slack (mm, in b's plane) of it instead, following that cell's nearer edge (a wall whose foot covers material
+        the lattice's cells don't reach). A node already joined (tied, or in a rigid body) keeps its joint. Returns
+        how many nodes were tied."""
         if a == b:
             raise ValueError(f"grid {a!r} can't be tied to itself")
         ma, mb = self._meshes[a], self._meshes[b]
@@ -208,6 +210,8 @@ class ShellModel:
         tied = 0
         for node, si, ri in zip(nodes[on], s[on], r[on]):
             cell = None if node in self._follows else mb.cell_at(si, ri, eps)
+            if cell is None and slack > 0 and node not in self._follows:
+                cell = mb.cell_at(si, ri, max(eps, slack / mb.grid.h))
             if cell is None:
                 continue
             i, j = cell

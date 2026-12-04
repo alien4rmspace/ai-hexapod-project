@@ -104,6 +104,10 @@ ignored for the box; the build warns, naming the file.
 - **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). PETG warps on a sheet
   that size: use a brim of 3 mm at most (a wider one, such as a 5 mm automatic brim, runs past the 256 mm bed), and
   an enclosure or a draft shield.
+- **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 245.5 × 249 ×
+  42 mm. The walls stiffen its sheet against curl, but the brim and the enclosure still apply. It takes about 236 g of
+  PETG against the old flat plate's 113 g, and 42 mm of layers instead of 8: expect roughly twice that plate's print
+  time, or more (your slicer gives the real figure). The bottom plate prints on its top face, as before.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
   printer runs tight or loose, print one tibia first and try a 623 in its seat.
 - **Measure before printing:** a Feetech bus plug and lead (their sizes are estimates; the cable slots allow
@@ -126,9 +130,8 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.1 x 50.0 | 85.5 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 192.1 x 65.2 x 24.4 | 77.9 | `tibia_x6.step` |
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.8 | `foot_cap_x6.step` |
-| body_bottom | 1 | PETG | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 190.9 | `body_bottom_x1.step` |
-| body_top | 1 | PETG | 3 walls, 20% infill | 245.5 x 249.0 x 8.0 | 113.3 | `body_top_x1.step` |
-| body_spacer | 6 | PETG | 3 walls, 20% infill | 36.0 x 36.0 x 10.0 | 9.3 | `body_spacer_x6.step` |
+| body_bottom | 1 | PETG | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 200.9 | `body_bottom_x1.step` |
+| body_top | 1 | PETG | 3 walls, 20% infill | 245.5 x 249.0 x 42.0 | 235.7 | `body_top_x1.step` |
 | body_servo_pad | 6 | PETG | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.9 | `body_servo_pad_x6.step` |
 | battery_rail | 1 | PETG | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.8 | `battery_rail_x1.step` |
 | battery_latch | 1 | PETG | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.5 | `battery_latch_x1.step` |
@@ -138,7 +141,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.8 | `arm_base_collar_x1.step` |
 
-Filament for one robot, from the mass model: 2194 g of PETG, 35 g of TPU (add some for brims and purging).
+Filament for one robot, from the mass model: 2270 g of PETG, 35 g of TPU (add some for brims and purging).
 
 ### Fasteners
 
@@ -146,11 +149,11 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 
 | Item | Count | Goes in |
 |---|---|---|
-| M3 x 8 | 12 | body_spacer 12 |
-| M3 x 10 | 46 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_spacer 12, battery_rail 4, lidar_mast 4 |
+| M3 x 10 | 60 | femur 6, coxa_bracket 6, tibia 6, body_bottom 34, battery_rail 4, lidar_mast 4 |
 | M3 x 12 | 5 | battery_latch 1, arm_base 4 |
-| M3 x 35 | 6 | deck 4, arm_base 2 |
-| M3 hex nut | 69 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_top 8, body_spacer 24, battery_rail 5, lidar_mast 4, arm_base 2 |
+| M3 x 35 | 2 | arm_base 2 |
+| M3 x 40 | 4 | deck 4 |
+| M3 hex nut | 71 | femur 6, coxa_bracket 6, tibia 6, body_bottom 8, body_top 34, battery_rail 5, lidar_mast 4, arm_base 2 |
 
 Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
 
@@ -263,13 +266,10 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 
 ### Body
 
-1. **Nuts first.** Each spacer wall's two columns take two nuts each, slid into their slots from the column ends
-   (four per wall). The six coxa axle nuts slide into the bottom plate's slots from its edge; any time before the
-   brackets go on.
+1. **Nuts first.** The six coxa axle nuts slide into the bottom plate's slots from its edge; any time before the
+   brackets go on. The walls' nuts go into the top plate (step 5).
 2. **Bottom plate, top face up.**
    - The IMU's two nuts into the pockets under the floor (tape them), then the BNO085 with two M3 × 10 from above.
-   - Stand the six spacer walls on it and bolt each from below, two M3 × 10. Leave these a little loose until
-     the legs are on (step 11).
    - **Battery rail:** its four fixing nuts into the bosses' slots and the latch's pivot nut into the rear block's
      side slot. Set the rail on the bay floor over its slots and fit four M3 × 10 up from below. Snug them with the
      rail fully forward.
@@ -281,13 +281,26 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    over the plate's window, and fit its two far-end bottom case screws from below, through the plate and the pad.
 4. **Body bus leads.** Plug each from below through the window (the leg's +y plug) and lay it inward in its groove
    under the servo.
-5. **Under the top plate.** The arm pad's four nuts into the pockets under the pad, taped in: they hold the arm
-   base (see [The SO-101](#the-so-101)) and are hard to reach once the plate is on. The four deck-post nuts into
-   the bosses' side slots.
-6. **Top plate.** Lower it onto the six servo tops and the walls, its hub holes over the horn splines. Thread each
-   body lead's free plug up through it as it goes down: the middle legs' through the window by the centre, the
-   corner legs' through the openings on the side strips. Bolt it to the walls from above, twelve M3 × 8, and fit
-   each servo's two far-end top case screws.
+5. **Under the top plate.** Set it upside down on the bench, on its top face, walls up (as it printed).
+   - The arm pad's four nuts into the pockets under the pad, taped in: they hold the arm base (see
+     [The SO-101](#the-so-101)) and are hard to reach once the plate is on.
+   - The four deck-post nuts into the side slots of the bosses under the plate, at the posts' holes.
+   - A nut into each of the walls' 26 foot bosses, slid into its slot from the boss's open side, and taped over:
+     the plate goes on walls down.
+   - Each W4 (the battery bay's walls) has three more bosses under the plate, over its foot bolts. They are spares
+     for a later deck bolted down onto the plate and take no nuts now.
+6. **Top plate.** Turn it walls down and lower it square over the laid leads, onto the six servo tops and the
+   bottom plate, its hub holes over the horn splines and the walls' feet onto the plate.
+   - Keep it level as it goes down: the gaps are tight by design. The bay walls (W4) arch 0.5 mm over the rear
+     legs' servo pads, and the side boxes' outer walls (W5, W6) pass 0.42 mm beside the corner legs' pads. If a
+     wall rubs at a pad, most likely at the rear pads, lift the plate off and dress that wall with a file rather
+     than force it.
+   - Thread each body lead's free plug up through its opening as it goes: the middle legs' through their risers in
+     the main box, the corner legs' through the openings in the side boxes. The fuse's lead to the kill switch and
+     the bucks' leads go up through the battery leads' pass beside the fuse.
+   - No bolts go in from above. Fit the walls' 26 foot bolts up from below, M3 × 10 through the bottom plate's
+     counterbored holes into the nuts. Leave them a little loose until the legs are on (step 11).
+   - Fit each servo's two far-end top case screws.
 7. **Coxa horns** onto their splines through the top plate, servos centred, no centre screws.
 8. **Deck, on the bench.**
    - The mast: four M3 × 10 up through the deck into the foot's nut pockets (drop the nuts in from above).
@@ -302,7 +315,7 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      the mast's seat 4 mm), or the board's own standoffs. Their length depends on the board's mounting thickness,
      which isn't known yet, so they aren't in the BOM. Check both patterns against your boards first.
 9. **Deck onto the body.** Plug the six body leads into the servo adapter (see [Electronics](#electronics)), lay
-   the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 35 from the
+   the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 40 from the
    top into the nuts under the top plate.
 10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
     below, through the window. Bring it out onto the plate beside the servo's -y side, run it along the servo and tie it
@@ -310,8 +323,8 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
     slack loop in front of the servo. Then slide the bracket on at zero yaw, toward the body: its hub through the top
     plate's slot onto the horn, its bearing arm under the bottom plate. Fit the M3 × 10 axle from below, then the
     joint order above.
-11. **Tighten the spacer walls' bottom bolts** once all six brackets turn freely: the bottom plate isn't keyed to
-    the servos, so it settles where the six axles put it.
+11. **Tighten the walls' foot bolts** from below once all six brackets turn freely: the bottom plate isn't keyed
+    to the servos or the walls, so it settles where the six axles put it.
 12. **The arm** (below).
 13. **Battery** (below).
 
@@ -501,6 +514,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   old Nano dev kit's. Check it before printing the deck.
 - **LDROBOT D500:** a box; its scan height (`D500_SCAN_H`, 24 mm) and hole pattern are estimates.
 - **Buck converters:** no part chosen; their boxes are envelopes.
+- **The battery leads' pass** through the top plate (`BATT_LEAD_PASS`, 20 × 10 mm, beside the fuse): sized for the
+  fuse's lead to the kill switch and the bucks' leads with their plugs, which aren't chosen yet. Check your plugs
+  pass before printing the top plate.
 - **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): they decide whether the
   pan's ±104° holds with its leads plugged in. Check by hand before powering ([The SO-101](#the-so-101)).
 - **The arm's servos:** modelled as the legs' 12 V STS3215 (spec D3); see [Electronics](#electronics) for the
@@ -529,10 +545,10 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 ## Changing params.py
 
 - **Derived values follow by themselves.** A value whose comment gives a formula is computed from it in
-  `params.py`: for example `PITCH_HUB_D`, `PITCH_ARM_T`, `ARM_PAD_HALF`, `ARM_PAD_RIB_Y`, `BODY_FRONT_TAB_Y`, the arm
-  pad's walls in `BODY_SPACERS`, `DECK_POST_D`, `BUS_CABLE_W`, `BATT_RAIL_TRAVEL` and the yaw stack's heights. The
-  part counts (`PART_COUNTS`) come from `LEG_NAMES` and `BODY_SPACERS`, and the screws and nuts from each part, so
-  the print list and the BOM follow too.
+  `params.py`: for example `PITCH_HUB_D`, `PITCH_ARM_T`, `ARM_PAD_HALF`, `ARM_PAD_RIB_Y` and `BODY_FRONT_TAB_Y`
+  (from the walls' table, `BODY_WALLS`), `BODY_WALL_BOSS_H`, `DECK_POST_D`, `BUS_CABLE_W`, `BATT_RAIL_TRAVEL` and the
+  yaw stack's heights. The part counts (`PART_COUNTS`) come from `LEG_NAMES`, and the screws and nuts from each
+  part, so the print list and the BOM follow too.
 - **Measured values are outputs stored as inputs.** When one stops holding, the row that guards it prints the value
   to set:
 

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from build123d import Plane
 
-from cad import arm, body, body_stiffness, checks, mass_report
+from cad import arm, body, body_stiffness, body_walls, checks, mass_report
 from cad import params as P
 from cad.parts import body_bottom
 from hexapod.config import LEG_NAMES
@@ -18,9 +18,16 @@ def _cell(grid, x: float, y: float) -> tuple[int, int]:
     return int((x - grid.origin[0]) // grid.h), int((y - grid.origin[1]) // grid.h)
 
 
-def test_wall_lines_today_are_the_spacer_walls():
-    lines = body.wall_lines()
-    assert [line.label for line in lines] == [f"body_spacer_{i}" for i in range(len(P.BODY_SPACERS))]
+def test_wall_lines_are_the_walls():
+    """One line per body_walls.walls() entry, on its centre line end to end, held by the top plate's solid; each sampled
+    WALL_SAMPLE_PAST past its faces (Ruling 13), each named once."""
+    walls, lines = body_walls.walls(), body.wall_lines()
+    assert len(lines) == len(walls) and len({line.name for line in lines}) == len(lines)
+    for w, line in zip(walls, lines):
+        assert line.label == "body_top"
+        ends = ((w.x0, w.line), (w.x1, w.line)) if w.along_x else ((w.line, w.y0), (w.line, w.y1))
+        assert tuple(line.a) + tuple(line.b) == pytest.approx(ends[0] + ends[1])
+        assert line.half == pytest.approx(P.BODY_WALL_T / 2 + body.WALL_SAMPLE_PAST)
 
 
 def test_plate_grids_read_the_cad():

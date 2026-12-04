@@ -24,7 +24,7 @@ Sweeps (the brief's, Task 13):
   its range met a corner neighbour at its across-the-leg extreme (R34); R36 narrowed the range to +-42 below that.
 - legs vs body: each leg over the same coxa sweep and at every pose the gait asks for at the stance's height
   (`gait_poses`: cad.body.gait_angles, the sim's and the brief's reaches, the stride's ends along and across the
-  leg and the top of a step), against the whole body (`body_obstacles`): plates, spacers and pads, the six coxa
+  leg and the top of a step), against the whole body (`body_obstacles`): plates, walls and pads, the six coxa
   STS3215s, every Task 12 component and keep-out, the Task 11 per-hip cable keep-outs, the battery's parts at both
   ends of its rail and the latch open. A leg's cable keep-outs don't count against the body's keep-outs at its own
   hip (one cable running on).
@@ -96,11 +96,12 @@ What stays in the tests of Tasks 4-12, and why:
   test_bus_keep_outs_at_both_pitch_joints, test_keep_outs_are_posed_with_their_links); and the body
   (test_coxa_servo_on_hip_axis, test_arm_pad_hole_pattern, test_plates_at_the_yaw_stack,
   test_plates_one_piece_each, test_body_solids_labels, test_coxa_lead_keep_outs_per_hip,
-  test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_spacer_bolts_line_up,
-  test_component_positions, test_heights_match_the_yaw_stack, test_battery_follows_battery_x,
-  test_rail_fixing_slots_in_the_floor, test_latch_holds_the_pack_and_releases_from_the_rear,
-  test_deck_on_posts_over_the_top_plate, test_deck_bridges_the_bay, test_lidar_mast_height,
-  test_top_plate_nuts_counted).
+  test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_walls_join_the_plates,
+  test_wall_bolts_line_up, test_top_plate_lowers_into_place, test_wall_nut_channels_open_to_free_space,
+  test_wall_bolts_clear_of_the_idler_arms, test_component_positions, test_heights_match_the_yaw_stack,
+  test_battery_follows_battery_x, test_rail_fixing_slots_in_the_floor,
+  test_latch_holds_the_pack_and_releases_from_the_rear, test_deck_on_posts_over_the_top_plate,
+  test_deck_bridges_the_bay, test_lidar_mast_height, test_top_plate_nuts_counted).
 """
 from __future__ import annotations
 
