@@ -94,7 +94,7 @@ some slop and plan to reprint the femurs and brackets.
 ### 2.1 Centre of mass without the arm: limit raised to 15 mm; the fuse stays by the battery (R38, R39)
 
 **Measured (mass report):**
-- **Robot without the arm:** 4.33 kg, centre of mass **10.5 mm behind** the body centre (4.52 kg and 10.1 mm
+- **Robot without the arm:** 4.34 kg, centre of mass **10.5 mm behind** the body centre (4.52 kg and 10.1 mm
   when this was written, before the leg redesign).
 - **With the 1 kg arm:** **26.2 mm ahead** with the battery forward, 21.7 mm ahead with it fully back.
 - **Stability margin:** in every case the centre of mass stays 99–113 mm inside the tripod's support
@@ -164,10 +164,10 @@ then need to pass again. This is also the fix if a femur ever cracks there.
 **What the plan used:** a fixed 33 N foot force, derived from the sim's old 4.2 kg estimate.
 
 **What the check uses now:** the larger of that 33 N and the heaviest foot's static load × 2 for shock.
-- The heaviest foot is worked out from the CAD robot (4.33 kg since the leg redesign) with the arm on, at both
+- The heaviest foot is worked out from the CAD robot (4.34 kg since the leg redesign) with the arm on, at both
   battery positions and both stances.
 - On 2026-11-26 (4.52 kg, the 1 kg arm) that was the left-middle foot: 21.9 N, × 2 = **43.7 N**. Since the leg
-  redesign it is 38.9 N (section 7).
+  redesign it is 39.0 N (section 7).
 - The result passes either way. This only makes the check honest.
 
 ### 2.4 Mass file check: hash must match, numbers reported (Task 14 review)
@@ -185,7 +185,7 @@ must pass for the build to pass.
 ### 2.5 Four sim tests now test the estimate path (R40)
 
 Four sim tests asserted the old 4.2 kg estimate against the default config. With the CAD masses loaded,
-the default was then 4.52 kg (4.33 since the leg redesign). They were pinned to
+the default was then 4.52 kg (4.34 since the leg redesign). They were pinned to
 `RobotConfig(mass_props=None)`, as their sibling tests already are, with the assertions unchanged.
 
 Also, the plan's own box-inertia test had a unit slip (6e-6, a volume in m³). It was corrected to the
@@ -267,7 +267,7 @@ its findings. Now the build passes **112 of 112** must-pass checks; the full sui
 - **`params.py` computes the values derived from other values (R49).** Every value is unchanged (258
   checked). Change the arm bolt pattern, for example, and the pad, ribs and spacer walls follow. The
   README has a new "Changing params.py" section.
-- **Main README updated.** The sim now takes its masses from the CAD (4.33 kg since the leg redesign; 4.52
+- **Main README updated.** The sim now takes its masses from the CAD (4.34 kg since the leg redesign; 4.52
   then); `total_mass` and `com_forward` apply only in estimate mode.
 - **Sim payload:** the default payload sits on top of the CAD body box, which means above the lidar. It
   was hidden inside the box before.
@@ -381,17 +381,18 @@ redesign's (2026-12-04), in [section 7](#7-the-leg-redesign-r51r64).
 | R55 | The gripped knee servo's housing counts in torsion; the LC2 sideways row is judged with it ([7.5](#75-the-knee-servos-housing-counted-in-torsion-r55)). |
 | R56 | Stiffness: unit-load deflection, stations in series, stress at the weakest sample ([7.6](#76-the-stiffness-method-r56)). |
 | R57 | The LC2 gate takes the plate fused over its anchored span; the ear-only lower bound is reported ([7.7](#77-the-lc2-gates-model-and-its-bracket-r57)). |
-| R58 | Belly plate retention at LC3 by end bearing; its named thin walls ([7.8](#78-the-belly-plates-retention-at-lc3-and-its-thin-walls-r58)). |
+| R58 | Belly plate retention at LC3 by end bearing; its named thin walls; the ear's crush ribs crush 0.1 mm, so the rebate's stop holds even if its root takes all ([7.8](#78-the-belly-plates-retention-at-lc3-and-its-thin-walls-r58)). |
 | R59 | The femur's neck stays the peak; the plate can't reach it. Supersedes R43. Since bar A (R64) it passes LC3 by ×2.34 ([7.9](#79-the-femurs-neck-stays-the-peak-r59-supersedes-r43)). |
 | R60 | Crush ribs hold the knee servo, the STS3250 and the coxa servo (a two-cheek cradle). Closes R48 ([7.10](#710-how-the-servos-are-held-r60-closes-r48)). |
 | R61 | Tibia departures from the spec: a slimmer lattice, a 6.2 mm end block, 62° idler-face diagonals, nut channels print-up ([7.11](#711-the-tibia-where-the-build-departs-from-the-spec-r61)). |
-| R62 | Coxa bracket: a pentagon roof window, 76.9 g against the spec's 73, the buttress's edges square ([7.12](#712-the-coxa-bracket-r62)). |
-| R63 | Mass: 31.2 g less per leg, against the spec's goal of about 50 ([7.13](#713-mass-against-the-specs-goal-r63)). |
+| R62 | Coxa bracket: a pentagon roof window, 76.9 g against the spec's 73 (77.6 with R65), the buttress's edges square ([7.12](#712-the-coxa-bracket-r62)). |
+| R63 | Mass: 30.5 g less per leg, against the spec's goal of about 50 ([7.13](#713-mass-against-the-specs-goal-r63)). |
 | R64 | Your call: bar A, a 3.5 mm bar closing the knee's plug window below; the neck's LC3 margin ×1.00 → ×2.34 for 0.3 g ([7.14](#714-your-call-bar-a-under-the-plug-window-r64)). |
+| R65 | Your call: the coxa bracket's corner filleted under the horn arm (option A) and its case screws made the stiff path; its weakest spot ×0.46 / ×0.63 → ×0.57 / ×0.79 for 0.7 g ([7.15](#715-your-call-the-coxa-brackets-corner-and-its-case-screws-r65)). |
 
 ---
 
-## 7. The leg redesign (R51–R64)
+## 7. The leg redesign (R51–R65)
 
 Date: 2026-12-04. Branch: `leg-redesign`. Companion to the leg redesign's spec
 (`2026-12-02-leg-redesign-design.md`) and plan (`../plans/2026-12-02-leg-redesign.md`).
@@ -404,7 +405,7 @@ gives what was decided and why, and what it costs if it is wrong.
 **Status:**
 - `python -m cad.build` passes 142 of 142 must-pass checks, and 33 of 36 reported rows. The three misses are the
   known ones: battery travel 34 of 60 mm, ground clearance 74 mm at the low stance, the arm's pan servo plugs.
-- The full test suite gives 920 passed, 3 skipped (with bar A, R64, 2026-12-04).
+- The full test suite gives 924 passed, 3 skipped (with R65 and the ear's lighter crush, 2026-12-05).
 - Nothing is merged or pushed; that's your call.
 
 **The old leg and the new, on the same model.** The old leg's figures are Task 3's baseline, measured before any
@@ -412,7 +413,7 @@ part changed (spec §5's hand figures in brackets). Each leg is loaded with its 
 
 | | Old leg | New leg | Criterion |
 |---|---|---|---|
-| The governing foot force (R41) | 40.4 N | 38.9 N | |
+| The governing foot force (R41) | 40.4 N | 39.0 N | |
 | LC1 foot deflection, walk / low | 0.157 / 0.266 mm | 0.311 / 0.280 mm | ≤ 1 mm, hard; target ≤ 0.5 |
 | LC2 sideways, the knee servo's housing counted | — (nothing grips it) | 1.56 / 1.67 mm | ≤ 2 mm target, reported |
 | LC2 sideways, not counted | 6.40 / 5.67 mm (6.07 / 5.38) | 5.56 / 5.18 mm | |
@@ -422,8 +423,8 @@ part changed (spec §5's hand figures in brackets). Each leg is loaded with its 
 | LC3 peak, tibia | 4.12 / 4.07 MPa | 4.55 / 4.55 MPa | 9.33, across the layers |
 | Lattice buckling at LC3 × 1.5 | — | ×5.2 (chords), ×6.2 and ×7.6 (diagonals) | the Euler load over LC3 × 1.5 ≥ 1, hard |
 | Shank joint at LC3 | — | the nuts bear 24.6 MPa | 31.33, hard |
-| Printed per leg | 279.7 g | 248.5 g (−31.2) | about 50 g less |
-| The robot without the arm | 4518.8 g | 4334.6 g (−184.2) | |
+| Printed per leg | 279.7 g | 249.2 g (−30.5) | about 50 g less |
+| The robot without the arm | 4518.8 g | 4339.1 g (−179.7) | |
 
 ### 7.1 Load cases and allowables (R51)
 
@@ -620,17 +621,30 @@ End bearing holds the plate along x, not friction: the screw's clamp alone gives
 | The ear's ends, bearing | 1.2 MPa (+x), 0.7 (−x) | 31.3 MPa |
 | The groove's +x stop, 1.5 mm of wall before the hub slot: shear-out, its y-load bearing into the wall behind it | σ_eq 7.1 MPa (×1.31) | 9.33 MPa, across the layers |
 | The groove's +x stop's face: its side's whole y-bearing, 65 N on 3.0 mm² (it closes first, so it can take more than its area's 16.7 N) | 21.6 MPa | 31.3 MPa, along the layers |
-| The rebate's +x stop, 2.3 mm before the plug window: since bar A (R64) the end of the bar under the window, held by its root and by the bar. The ear's 22.0 N and its two crush ribs' standing preload, 75.9 N (2 × 0.759 mm² crushed × 50 MPa, unrelaxed), its root taking 0.56 and 0.72 of them by stiffness | σ_eq 8.7 MPa (×1.08); 2.3 without the preload | 9.33 MPa |
-| The bar under the plug window: the stop's x-loads whole, and its face's 27.5 N of the couple in bending | 4.7 MPa | 31.3 MPa, along the layers |
+| The rebate's +x stop, 2.3 mm before the plug window: since bar A (R64) the end of the bar under the window, held by its root and by the bar. The ear's 22.0 N and its two crush ribs' standing preload, 42.7 N (2 × 0.427 mm² crushed 0.1 mm × 50 MPa, unrelaxed), its root taking 0.56 and 0.76 of them by stiffness | σ_eq 5.8 MPa (×1.61); 2.3 without the preload | 9.33 MPa |
+| The same stop, its root taking every x-load (none along the bar): the bound on that stiffness share | σ_eq 8.4 MPa (×1.11) | 9.33 MPa |
+| The bar under the plug window: the stop's x-loads whole, and its face's 27.5 N of the couple in bending | 3.4 MPa | 31.3 MPa, along the layers |
 
 - **The crush ribs' preload is counted** (the final review, F1): each rib's crushed area, measured on its section in
   the face's plane, at `CRUSH_RIB_FLOW_MPA` 50, about printed PETG's yield (an estimate; creep relaxes it). Before
-  bar A the stop was a stub held by its root alone: 6.0 MPa without the preload, 17.2 with it, a miss.
+  bar A the stop was a stub held by its root alone: 6.0 MPa without the preload, 17.6 with it, a miss (both with
+  that state's 13.7 N of the couple on its face).
 - **How the stop is modelled now.** The bar joins the stop's whole +x face, so the stop is no longer a cantilever.
   The ear's end and the ribs push on it; its root and the bar share the push by stiffness (the root a cantilever
   whose end the bar keeps from turning, in shear and bending; the bar along its length). That gives the root 0.56
-  of the ear's push and 0.72 of the ribs'. A 2D plane-stress check (scratch) gave 0.34 and 0.46, with almost no
+  of the ear's push and 0.76 of the ribs'. A 2D plane-stress check (scratch) gave 0.34 and 0.46, with almost no
   bending at the root, so the row errs safe. The bar is also checked as if it took all of both.
+- **The ribs on the rebate's ends crush 0.1 mm, not 0.2** (`BELLY_EAR_CRUSH`, Task 12, 2026-12-04). At 0.2 their
+  preload was 75.9 N and the stop read ×1.08 on the stiffness share above, which is a hand model: with the root
+  taking everything it read 12.7 MPa, and with its end free to turn 11.7, both misses, and the share's own figure
+  failed at a flow pressure of about 55 MPa (the final re-review). At 0.1 the preload is 42.7 N: ×1.61 on the share
+  (failing past about 97 MPa), and the row now holds the stop to the bound as well, the root taking every x-load
+  (8.4 MPa, ×1.11, failing past about 60 MPa). With the share but the stop's end free to turn it reads 7.7 (failing
+  past about 68 MPa). Only both at once, the root taking all with its end free, as with the window open below, would
+  miss (11.3); the bar rules that out. Each rib still stands 0.1 mm into the ear's end across its 0.15 mm slip, so
+  the ear is held along x without play; the crush check stays exact. A root fillet was not added: the ribs run the
+  rebate's full 2.6 mm height to its ceiling (a rib needs more than its 2 mm lead-in), so a fillet there would bury
+  their bearing ends.
 - **The figure is nominal.** Stresses in `cad/` carry no stress-concentration factor, and the root meets the
   rebate's ceiling in a sharp inside corner.
 - The plate's in-plane couple is taken as y-bearing either side of the screw. The 45° hinge faces are left out,
@@ -660,7 +674,8 @@ the leg's peak in every case.
 wall to fix it to. So the sections leave the plate out past x 106, and the neck is as before. Task 4's top-edge
 chamfer stops short of the neck so as not to tip it.
 
-The hard LC3 row passes, by about 0.4 % at walk. The femur prints flat, so the neck bends along the layers.
+Before bar A the hard LC3 row passed by about 0.4 % at walk; with it, by ×2.34 (the update below). The femur
+prints flat, so the neck bends along the layers.
 
 **Next:** a separate neck-strengthening option will be put to you after this plan. Until then, any change that
 weakens the neck fails the hard LC3 row.
@@ -721,10 +736,12 @@ redesign.
 ### 7.12 The coxa bracket (R62)
 
 - **Its roof window is a pentagon,** not triangles: as triangles it would bridge 17.29 mm, over the 17 mm rule.
-- **It weighs 76.9 g,** down from 85.5, against the spec's hand estimate of about 73. Its test's limit is 78.
+- **It weighs 76.9 g,** down from 85.5, against the spec's hand estimate of about 73. Its test's limit is 78. With
+  R65's fillet and case-screw fix, 77.6 g.
 - **The buttress's sloping edges stay square.** An R3 round would remove material the spine-and-buttress test
   probes, and the spine and buttress are the bracket's unmodelled load path. Cost: a cosmetic edge.
-- **Its strength isn't modelled,** as before: no load case reaches the spine, the buttress or the roof.
+- **Its strength isn't modelled,** as before: no load case reaches the spine, the buttress or the roof. A study
+  since has measured it once ([R65](#715-your-call-the-coxa-brackets-corner-and-its-case-screws-r65)).
 - Its windows and ribs are drawn from the STS3250's placeholder: final once you measure it.
 
 ### 7.13 Mass against the spec's goal (R63)
@@ -736,21 +753,21 @@ tibia about the knee.
 |---|---|---|---|
 | femur | 110.6 | 99.7 | about 97 |
 | belly plate | — | 4.5 | about 4 |
-| coxa bracket | 85.5 | 76.9 | about 73 |
+| coxa bracket | 85.5 | 77.6 | about 73 |
 | tibia (the yoke) | 77.9 | 38.4 | about 57 for both pieces |
 | tibia shank | — | 23.3 | |
 | foot cap, TPU | 5.8 | 5.7 | |
-| **Printed, per leg** | **279.7** | **248.5** | |
-| Per leg with its servos (the mass file's coxa, femur and tibia links) | 409.2 | 378.0 | |
-| The robot without the arm | 4518.8 | 4334.6 | |
+| **Printed, per leg** | **279.7** | **249.2** | |
+| Per leg with its servos (the mass file's coxa, femur and tibia links) | 409.2 | 378.7 | |
+| The robot without the arm | 4518.8 | 4339.1 | |
 
 The parts are rounded to 0.1 g; the totals are the mass file's.
 
-- **The goal is missed.** Each leg is 31.2 g lighter, not about 50: 18.8 g short (bar A, R64, put 0.3 g back on
-  the femur). The robot loses 184 g, not about 0.3 kg: 187 g off the legs, less the 3.3 g the body's
-  six cradles add.
+- **The goal is missed.** Each leg is 30.5 g lighter, not about 50: 19.5 g short (bar A, R64, put 0.3 g back on
+  the femur, and R65's fillet and screw fix 0.7 g on the bracket). The robot loses 180 g, not about 0.3 kg: 183 g
+  off the legs, less the 3.3 g the body's six cradles add.
 - **Where it went:** every part came out heavier than the spec's hand estimates. The femur, tibia and bracket weigh
-  238.3 g against the spec's about 225 (274.0 before), and the plate adds 4.5 g.
+  239.0 g against the spec's about 225 (274.0 before), and the plate adds 4.5 g.
 - **The tibia's swing** (the yoke and shank about the knee) is 0.750 of the old one's: 25 % less, against the spec's
   "about 30 %". Its test asks for no more than 0.8.
 - **The stiffness targets are met:** LC1 0.31 / 0.28 mm (target 0.5); LC2 sideways 1.56 / 1.67 mm with the housing
@@ -799,7 +816,8 @@ pointwise.
   7.91 low, unchanged). All pass.
 - **The belly plate's rebate stop** is now the bar's end, held by its root and the bar
   ([R58](#78-the-belly-plates-retention-at-lc3-and-its-thin-walls-r58)): with the ear's crush ribs' preload counted
-  at full flow pressure it reads ×1.08, where as a stub it would miss.
+  at full flow pressure it read ×1.08, where as a stub it would miss. Since their crush was halved to 0.1 mm (Task
+  12) it reads ×1.61, and ×1.11 with its root taking every x-load.
 - **A test pins it:** the window's bottom closed by the bar (its extent and volume, the window above it empty), so it
   can't be reopened silently.
 - **The spec's note is superseded:** spec §5 said the window "stays open below until the plate goes on". The plug
@@ -809,3 +827,68 @@ pointwise.
 
 **Cost if wrong:** if a plug won't go on, the bar is the change to undo: `FEMUR_PLUG_BAR_T` and one line in
 `femur.py`'s window cut; the neck then goes back to ×1.00.
+
+### 7.15 Your call: the coxa bracket's corner and its case screws (R65)
+
+**The question** (the final review's minor; R62 left the bracket's strength unmodelled): the neck study's hand check
+read the windowed bracket at about ×0.42 at LC2 in its spine. A study (2026-12-04) checked that two ways, on this
+branch's bracket and on main's old one, under this branch's load cases:
+- **2-D slices:** Prandtl torsion and bending on cuts through the spine and the box, at the 3-D model's support
+  heights.
+- **3-D voxel FE:** 0.5 mm hexahedra (about 0.47 M), the walls' skin only (5 × 0.42 mm), isotropic PETG, solved on
+  a GPU (about 17 minutes a variant); stress averaged over a 2.1 mm cube, judged across the layers (the bracket
+  prints on its plate face, its layers y-planes) and along them. A local FE of the STS3250's roof strip besides.
+
+"×" is the allowable over the stress (LC2 ÷ 3, LC3 ÷ 1.5 of PETG's 14 MPa across the layers).
+
+| Weakest spot (3-D FE) | This branch's bracket | Main's old bracket | A (built) |
+|---|---|---|---|
+| Across the layers, LC2 / LC3 | ×0.46 / ×0.63 | ×0.47 / ×0.64 | **×0.57 / ×0.79** |
+| Along the layers, LC2 | ×0.85 | ×0.82 | ×1.07 |
+| Mass | 76.9 g | 85.5 g | 77.6 g |
+
+- **The weakest spot is not the windows:** it is the inside corner where the horn arm's underside meets the spine,
+  on its print-top edge, in both brackets (main's has the same corner). The interlayer shear comes from the arm's
+  own bending and twist. The windows cost the spine and the box some margin but didn't make the weakest spot.
+- **Real factors at the corner** (the strength over the stress) with A: about 1.7 walking (LC2) and 1.2 at stall
+  (LC3), against the 3 and 1.5 asked. Before it, about 1.4 and 0.95.
+- **No option tested reached ×1.15.** B (the upper spine windows filled, 80.7 g) read ×0.55 / ×0.76; C (B and a
+  full-depth buttress, 84.5 g) ×0.63 / ×0.80. With the fillet the peak moves out along the horn arm's edge (x about
+  31): the arm's size, set by the femur and servo stack, is the remaining limit.
+- **No build row checks the bracket's strength.** The FE takes about 17 minutes on a GPU, so these are the study's
+  figures, on the STS3250's placeholder geometry (UNVERIFIED).
+
+**Decided (your call, 2026-12-04: "A with screw fix"),** not the heavier C and not a study of a thicker horn arm:
+- **A, the fillet** (`COXA_HORN_FILLET_R` 10, `COXA_HORN_FILLET_DROP` 6): a concave R10 fillet under the horn arm,
+  tangent to its underside, down the spine's inner face to 6 mm below the arm (z 32.15; the coxa lead leaves the face
+  at z 30.75). It is kept outside r = `COXA_SPINE_X` of the yaw axis, the body's nose disc's clearance, so it is
+  nothing at y = 0 and grows toward the two edges, where the hot spots are. The arm's edge round and bed chamfer
+  are filled back over it. It prints without supports (its steepest new overhang 39.5°). Its first layer, as built
+  with the snug holes: 1605.9 mm² (today's 1553.1; the test asks 1500).
+- **The screw fix** (the study's §6). The STS3250's crush ribs sit on the roof's end strip, and that strip is weak
+  if a rib carries the servo's reaction (108 N at LC2, 136 at LC3): ×0.23 / ×0.36 at today's rib, 58 N/mm stiff.
+  So the four case screws, all at the far end, are made the stiff path:
+  - **Snug holes,** 2.2 mm (`COXA_CASE_SCREW_HOLE`; were the shared 2.4). Ruling: 2.2 nominal, since a printed hole
+    comes out about 0.1 under and the supplied M2 self-tapper's 2.0 thread still clears it, so the screw doesn't
+    thread into the bracket and stop its head clamping; the play that let the rib carry the reaction is gone.
+  - **4 mm of print under each head** (`COXA_CASE_SCREW_GRIP`; was the shared `SERVO_SCREW_GRIP` 3, which the arm
+    base, the top plate, the servo pads and the femur keep): the head's bearing ×1.01 → ×1.35. On the plate that is
+    its whole 4 mm, so those two heads sit on its outer face, not counterbored.
+  - With the screw group about 1.4 × 10⁶ N·mm/rad against the strip's 58–362 N/mm, the rib takes about 5–25 % of
+    the reaction and the strip holds at least ×2.4 at LC2, either torque direction (hand estimates).
+  - The ribs' own standing crush preload (as on the belly plate's stop, R58) is left out of that strip check. The
+    strip bounds it: 0.2 mm of crush against 58 N/mm is about 12 N, against the servo's 108 N.
+  - The extra 1 mm of grip takes 1 mm of each screw's engagement in the servo's case, and the supplied screws'
+    length is unverified (R13). The README's bracket step says: check each still bites about 3 mm into the case; if
+    not, use M2 self-tappers 1 mm longer.
+- **Mass:** 77.6 g (+0.74), under the bracket test's 78.
+- **Checked:** every bracket test (the femur's insertion path and range, the servo sliding in, the ribs' grip, the
+  coxa servo, the body's envelope, the print pose, the windows' supports and bridges, the counterbores' walls), and
+  the body, coxa-lead and adjacent-leg sweeps. New tests pin the fillet near both edges (open on the bracket before
+  it), its lowest point, the holes' 2.2 mm and the grip under each head.
+- **Print one first:** the README asks you to print one bracket, fit its servos and femur and lever the femur hard by
+  hand, looking for whitening or a crack at that corner, before printing the other five.
+
+**Cost if wrong:** a bracket cracking at the corner under the horn arm; the fix then is a thicker horn arm, which
+the femur and servo stack sets, or C's extra 7 g. If a printed hole grips its screw's thread, the head won't clamp:
+open it with a 2.2 mm drill.

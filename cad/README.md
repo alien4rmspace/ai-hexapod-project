@@ -103,6 +103,10 @@ ignored for the box; the build warns, naming the file.
 - **Print one tibia shank first.** Its lattice's diagonals on the idler face (up in the print) are flat bridges of
   up to 16.9 mm, at the 17 mm the new parts allow (`PRINT_BRIDGE_MAX`). Check that they print clean before you
   print the other five.
+- **Print one coxa bracket first,** fit its servos and femur, and lever the femur hard by hand up, down and
+  sideways; look for whitening or a crack at the inside corner under the top arm before printing the other five.
+  That corner is the bracket's weakest spot, filleted (R65) but still short of the margins the legs' other parts
+  have, and no build row checks the bracket's strength.
 - **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). PETG warps on a sheet
   that size: use a brim of 3 mm at most (a wider one, such as a 5 mm automatic brim, runs past the 256 mm bed), and
   an enclosure or a draft shield.
@@ -125,7 +129,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |
 |---|---|---|---|---|---|---|
 | femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 99.7 | `femur_x6.step` |
-| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 76.9 | `coxa_bracket_x6.step` |
+| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 77.6 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.4 | `tibia_x6.step` |
 | tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.1 x 95.2 x 26.1 | 23.3 | `tibia_shank_x6.step` |
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.7 | `foot_cap_x6.step` |
@@ -142,7 +146,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.8 | `arm_base_collar_x1.step` |
 
-Filament for one robot, from the mass model: 2048 g of PETG, 34 g of TPU (add some for brims and purging).
+Filament for one robot, from the mass model: 2053 g of PETG, 34 g of TPU (add some for brims and purging).
 
 ### Fasteners
 
@@ -253,6 +257,10 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 1. **Coxa bracket.** Thread a zip tie through the bracket's tie pair at the knee lead's exit (it runs behind the
    arm, in the 3 mm gap the servo closes). Slide the STS3250 in from the open end and fit its four case screws; horn
    on, no centre screw; the femur axle's nut into the arm's slot from the open end.
+   - The case screws carry the servo's reaction here (R65), so their holes are snug (2.2 mm) and each head has 4 mm
+     of bracket under it, 1 mm more than elsewhere. Check each screw still bites about 3 mm into the servo's case;
+     if not, use M2 self-tappers 1 mm longer. Each should turn freely in the bracket's hole and pull its head down:
+     if one threads into the bracket instead, open that hole with a 2.2 mm drill.
 2. **The STS3250's leads.** Plug both on through the bracket's window. Lay them into the slot along the bracket's
    outer (-y) face: the knee lead runs toward the spine under the tie pair and leaves the slot just past it; close
    the tie over it. The coxa lead runs on through the spine's slot and is tied to the spine's inner face at its two
@@ -263,8 +271,9 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    ceiling. Left proud, it stops the plate's ear seating.
 4. **The knee lead on the femur**, with the knee servo still out: from the bracket, up the femur's -y face just
    past the hip box, along its top face (tied through the three tie pairs), over the edge into the last bay,
-   through the far-end wall's slot, and into the arm's groove from inside the servo pocket, the plug end out through
-   the window. No plug passes a closed hole: every slot is open on one side for laying the lead in.
+   through the far-end wall's slot, and into the arm's groove from inside the servo pocket, its plug end lying in
+   the window (it goes on in step 5; nothing passes through the window). No plug passes a closed hole: every slot is
+   open on one side for laying the lead in.
 5. **Knee servo.** Slide the knee STS3215 into the femur from its open end, over the crush ribs under the top
    flange; four case screws; horn on, no centre screw; the knee axle's nut into the arm's slot from below. Plug the
    knee lead on through the window. The window is closed below by a bar (bar A); nothing passes through it: the lead
@@ -490,14 +499,16 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
     (R57).
 - **Left out:** the bracket's and the servos' give (taken as rigid, but for the knee servo's housing below), shear
   except in the femur's truss web and the lattice, the TPU cap and the joints' play. The coxa bracket's strength and
-  the body cradle's aren't modelled.
+  the body cradle's aren't modelled; the bracket's figures are a one-off study's (R65): its weakest spot, the inside
+  corner under the horn arm, now filleted, holds about 1.7 times its walking load and 1.2 times the stall load
+  across the layers, short of the 3 and 1.5 asked.
 - **How the servos sit** (R60): crush ribs now grip each servo, where the old leg held it only by its far-end case
   screws. The knee servo sits between ribs under the femur's top flange and on the belly plate, the STS3250 on ribs
   in the bracket's pocket, and the coxa servo's output end in its cradle under the top plate. Of the three, only the
   knee servo's housing counts in the figures, and only where said below.
 - **Three load cases** (`cad/loads.py`, R51), each at the walk and the low stance:
   - **LC1, standing and walking:** the heaviest foot's share of the robot's weight with the SO-101 stowed on it,
-    × 2 for shock (`SHOCK_FACTOR`), or the brief's 33 N if that were larger: 38.9 N, straight down. The foot must
+    × 2 for shock (`SHOCK_FACTOR`), or the brief's 33 N if that were larger: 39.0 N, straight down. The foot must
     deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.31 mm at walk, 0.28 low.
   - **LC2, bumpy ground:** LC1 plus 16.3 N sideways, twice the sim's peak. The stress must stay under the fatigue
     allowable (hard): the femur's peak is 11.3 MPa at walk and 10.7 low, of 15.7; the tibia's 2.2 and 2.1, of 4.7
@@ -531,9 +542,10 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
   - The hard LC3 row guards it: a change that weakens the neck fails the build, and a test pins the bar.
 - **The belly plate's hold** (R58, reported). At the stall envelope, the knee box's twist pushes 22 N along each of
   the plate's edges. The lip's and the ear's ends carry it by bearing on the femur (18.1 MPa at worst, of 31.3). The
-  two +x stops they bear on are thin walls, 1.5 and 2.3 mm: σ_eq 7.1 and 8.7 MPa, of 9.3 across the layers. The
-  rebate's carries the ear's crush ribs' standing preload too, 76 N at full flow pressure; since bar A it is the end
-  of the bar under the plug window, which takes part of it. The screw's clamp alone would hold 20 N.
+  two +x stops they bear on are thin walls, 1.5 and 2.3 mm: σ_eq 7.1 and 5.8 MPa, of 9.3 across the layers. The
+  rebate's carries the ear's crush ribs' standing preload too, 43 N at full flow pressure (they crush 0.1 mm,
+  `BELLY_EAR_CRUSH`, half the servos' ribs); since bar A it is the end of the bar under the plug window, which takes
+  part of it. Were its root to take all of it, σ_eq 8.4. The screw's clamp alone would hold 20 N.
 
 ## Thin walls on purpose
 
@@ -590,12 +602,13 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **Estimated masses** in `VENDOR`: the Jetson, ESP32, servo adapter, both bucks, BNO085, kill switch, fuse and
   XT60. The servo adapter's ports, the IMU's holes and the bus plug and lead sizes are estimates too.
 - **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths
-  aren't checked.
+  aren't checked. The coxa bracket's case screws have 4 mm of bracket under their heads (R65): see its assembly
+  step for the length check.
 - **The torsion model** is checked against textbook sections, not against a printed part. A sideways push on the
   first printed leg (a luggage scale at the foot, a dial gauge) would confirm the 2 mm under LC2.
 - **Not analysed:** the deck's rear overhang (about 89 mm, carrying the mast, the lidar and the kill switch), the
   coxa lead's slack loop at the front hips, which nothing holds in (its room is only kept free), and the strength of
-  the coxa bracket and of the body's cradle cheeks.
+  the body's cradle cheeks. The coxa bracket's is a one-off study's (R65), not a build check.
 
 ## MuJoCo
 

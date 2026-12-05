@@ -270,7 +270,7 @@ FEMUR_PLUG_BAR_T = FEMUR_KNEE_UNDER - BUS_PLUG_WINDOW[1] / 2
                            # 2026-12-04, from the neck study): the window is cut at its nominal BUS_PLUG_WINDOW
                            # (z +-12) instead of open through the arm's underside, so the arm under it is a frame and
                            # the neck (x 107.5 to 110.45, where the hub slot meets the window) has a bottom chord. LC3
-                           # neck x1.00 -> x2.34 (x2.11 with the study's corrected shear) for +0.28 g; the plugs go on
+                           # neck x1.00 -> x2.34 (x2.00 with its shear 20 % up, R56's bias) for +0.28 g; the plugs go on
                            # along their pins through the window's sides. It ties the rebate's +x stop to the arm
                            # past the window (belly_plate.stub_root). Prints as a 9 mm flat bridge (the femur prints
                            # upside down): a pointed roof won't fit, the plug comes within 1.9 mm of it
@@ -316,8 +316,10 @@ FEMUR_EDGE_R = 3.0         # the bottom flange's long edges, print-top (the hip 
 FEMUR_BED_CHAMFER = 1.0    # 45 deg, the flat top's outer edges, so the first layer doesn't flare
 FEMUR_NECK_X = (104.0, 114.0)  # x the edge treatments leave whole: the neck (spec s7.1, R42/R43: the knee plate's hub
                                # slot meets the arm's plug window, x 107.5 to 110.45), which the leg redesign's Task
-                               # 10's belly plate can't anchor (BELLY_GROOVE_END_X). Its LC3 row passes by 0.35 % (s
-                               # 110.25); the bed chamfer over it tipped it (31.38 MPa against 31.33)
+                               # 10's belly plate can't anchor (BELLY_GROOVE_END_X). With bar A (FEMUR_PLUG_BAR_T) its
+                               # LC3 rows read 13.39 / 11.83 MPa walk / low (x2.34 / x2.65, s 110.25), LC2 x1.39 /
+                               # x1.46. History: before the bar its LC3 row passed by 0.35 %, and a bed chamfer over
+                               # it had tipped it (31.38 MPa against 31.33), hence these x
 FEMUR_KNEE_CORNER_R = 12.0  # the knee box's lower front corner, side view (spec: >= 8): from the underside (z
                             # -FEMUR_KNEE_UNDER) into the round end (FEMUR_HALF_H about the knee axis), meeting it 44 deg
                             # below the axis. The round starts 3.6 mm past the axis, so the axle nut channel (M3_NUT_AF
@@ -474,8 +476,8 @@ COXA_RIB_L = 5.0           # each rib's length along the STS3250's slide-in (cox
                            # mid-height (servo z -body[2] / 2), its lead-in at the +x end, where the housing enters.
                            # It prints lying down (the bracket prints on its plate face), so its apex is skewed
                            # CRUSH_RIB_SKEW toward print-up (coxa -y)
-# The bracket's corner fillet and its case-screw fix (R65: the owner's choice 2026-12-04, "A with screw fix"; the bracket
-# study's option A and its s6)
+# The bracket's corner fillet and its case-screw fix (R65: the owner's choice 2026-12-04, "A with screw fix"; the
+# bracket study's option A and its s6)
 COXA_HORN_FILLET_R = 10.0  # a concave fillet under the horn arm where it meets the spine's inner face, tangent to the
                            # arm's underside (its toe has no corner): the study's 3-D FE put the bracket's weakest spot
                            # in that corner (x0.46 LC2 / x0.63 LC3 across the layers; x0.57 / x0.79 with it). Kept

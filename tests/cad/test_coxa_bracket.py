@@ -267,7 +267,8 @@ def test_case_screws_are_snug_with_4_mm_under_their_heads(bracket):
             assert solid.is_inside(_at(loc, x + r_head, y, face + up * depth)) == inside, (x, y, z, depth)
         if abs(face_out - face) > grip:
             counterbored.append(top)
-            assert not solid.is_inside(_at(loc, x + P.SERVO_SCREW_CBORE_D / 2 - d, y, (face + up * grip + face_out) / 2))
+            mid = (face + up * grip + face_out) / 2                               # in the counterbore
+            assert not solid.is_inside(_at(loc, x + P.SERVO_SCREW_CBORE_D / 2 - d, y, mid))
         else:
             assert face_out - face == pytest.approx(grip)                         # the plate: its outer face
     assert counterbored == [False, False]                                     # the arm's pair only

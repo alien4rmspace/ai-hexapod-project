@@ -293,7 +293,8 @@ plate's hub slot from below. A floor printed with the femur fails on two counts:
   - **The neck at x 107.5–110.5 (R42/R43):** on the arm side the plate bridges under the plug
     window, screwed either side of it. That gives the neck a bottom flange again. The window keeps
     its size (`BUS_PLUG_WINDOW`) and stays open below until the plate goes on, so the plug still
-    passes on insertion.
+    passes on insertion. *(Superseded 2026-12-04 by bar A, R64 in the decisions doc: a 3.5 mm bar
+    closes the window below, and the plug goes on along its pins through the window's sides.)*
   - The plate-side hub slot stays as it is. The plug overlaps the hub slot by about 1.5 mm, so no
     window that lets the plug through can stop short of it.
 - **Crush ribs** (R48, the arm-grip form, `FIT_CRUSH`), my call on where:

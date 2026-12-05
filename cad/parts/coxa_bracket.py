@@ -482,10 +482,10 @@ def _bare() -> BuiltPart:
 
     # --- the corner under the horn arm (R65, the bracket study's option A): a concave fillet COXA_HORN_FILLET_R from
     # the arm's underside (tangent there) down the spine's inner face, cut off COXA_HORN_FILLET_DROP below the underside
-    # (the coxa lead runs up the face below it) and kept outside r = COXA_SPINE_X of the yaw axis (the body's nose disc's
-    # clearance), so it grows from nothing at y = 0 toward the edges. Across the full width; the underside's edge round
-    # (print-top) and bed chamfer are filled back over it, each running out at 45 deg in plan past its toe instead of
-    # ending in a step ---
+    # (the coxa lead runs up the face below it) and kept outside r = COXA_SPINE_X of the yaw axis (the body's nose
+    # disc's clearance), so it grows from nothing at y = 0 toward the edges. Across the full width; the underside's edge
+    # round (print-top) and bed chamfer are filled back over it, each running out at 45 deg in plan past its toe
+    # instead of ending in a step ---
     r_f, drop = P.COXA_HORN_FILLET_R, P.COXA_HORN_FILLET_DROP
     x_toe, z_arc = x_spine - r_f, z_horn_in - r_f     # its toe on the underside; its arc's centre (x_toe, z_arc)
     z_low = z_horn_in - drop
