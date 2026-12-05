@@ -136,11 +136,12 @@ def test_link_stations_cover_the_links():
 
 def test_femur_neck_is_found():
     """R42: the femur's weakest section is the neck where the knee plate's hub hole meets the arm's plug window
-    (x 107.5 .. 110.45), far weaker than the 27,074 mm^4 the stations alone found at 102.5: its stations' stress rows
-    take it, and their deflection counts it over its own length (Task 3's ruling)."""
+    (x 107.5 .. 110.45): its stations' stress rows take it, and their deflection counts it over its own length (Task
+    3's ruling). It was under 5,000 mm^4 with the window open below; bar A (FEMUR_PLUG_BAR_T, R64) closes it, which
+    gives the neck a bottom chord: about 18,400, still the femur's weakest, under the 27,000 just past it."""
     w = stiffness.weakest_sections()["femur"]
-    assert 107.5 <= w.s <= 111.0 and w.i < 5000.0
-    assert sum(st.i < 5000.0 for st in stiffness.link_beams()["femur"]) == 2      # the two stations either side of 110
+    assert 107.5 <= w.s <= 111.0 and 15000.0 < w.i < 20000.0
+    assert sum(st.i < 20000.0 for st in stiffness.link_beams()["femur"]) == 2     # the two stations either side of 110
 
 
 def test_femur_channel_is_all_skin():
@@ -452,8 +453,8 @@ def test_rows_bend_as_their_samples_in_series_and_stress_at_the_weakest():
 
 def test_rows_twist_as_their_torsion_samples_in_series_and_shear_at_the_weakest():
     """j is the series mean of Prandtl solves at samples at most TORSION_STEP apart, each standing for its share of
-    the station; tau is the weakest sample's own solve. The femur's station at 112.5 has the neck's last 0.45 mm
-    (J 1,354) at its weakest sample and about 4,150 mm^4 beyond."""
+    the station; tau is the weakest sample's own solve. The femur's station at 112.5 has the neck's last 0.45 mm at its
+    weakest sample (J 1,354 mm^4 before bar A), under half the station's J."""
     beam = stiffness.link_beams()["femur"]
     picked = [stiffness._torsion_samples(st) for st in beam]
     assert all(sum(ds for _, ds in p) == pytest.approx(st.ds) for p, st in zip(picked, beam))

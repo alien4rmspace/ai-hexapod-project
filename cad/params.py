@@ -265,6 +265,15 @@ FEMUR_HALF_H = 17.0        # hip cheek radius; the femur's top is flat at z = +1
 FEMUR_KNEE_UNDER = abs(STS3215_GEOM.case_holes[0][1]) + SERVO_SCREW_CBORE_D / 2 + MIN_WALL
                            # = 15.5: knee holder underside below the knee axis, MIN_WALL below the
                            # lower case-screw counterbores (housing at 12.35)
+FEMUR_PLUG_BAR_T = FEMUR_KNEE_UNDER - BUS_PLUG_WINDOW[1] / 2
+                           # = 3.5: the bar closing the knee's bus-plug window below (bar A, the owner's choice
+                           # 2026-12-04, from the neck study): the window is cut at its nominal BUS_PLUG_WINDOW
+                           # (z +-12) instead of open through the arm's underside, so the arm under it is a frame and
+                           # the neck (x 107.5 to 110.45, where the hub slot meets the window) has a bottom chord. LC3
+                           # neck x1.00 -> x2.34 (x2.11 with the study's corrected shear) for +0.28 g; the plugs go on
+                           # along their pins through the window's sides. It ties the rebate's +x stop to the arm
+                           # past the window (belly_plate.stub_root). Prints as a 9 mm flat bridge (the femur prints
+                           # upside down): a pointed roof won't fit, the plug comes within 1.9 mm of it
 FEMUR_END_WALL_T = 4.0     # far-end wall behind the knee servo
 FEMUR_BRIDGE_T = 4.0       # wall joining the hip cheeks, from x = PITCH_CLEVIS_R
 FEMUR_HIP_BOX_END = 40.0   # x where the closed box joining the hip cheeks ends (MIN_WALL end wall)
@@ -648,6 +657,11 @@ CRUSH_RIB_SKEW = CRUSH_RIB_H * math.tan(math.radians(PRINT_OVERHANG_DEG)) - CRUS
                            # toward print-up (crush_rib.Rib.skew), so its down-facing flank drops CRUSH_RIB_H over
                            # CRUSH_RIB_H, PRINT_OVERHANG_DEG from vertical; centred, it would be atan(0.7 / 0.5) =
                            # 54.5 deg. Its width at every height is the centred rib's, so its crush is too
+CRUSH_RIB_FLOW_MPA = 50.0  # MPa: the pressure a crushed PETG rib stands at on the face it was flattened against, so
+                           # its standing preload is its crushed area (crush_rib.contact) x this (crush_rib.preload). An
+                           # estimate, the final review's figure: about printed PETG's tensile yield (the Prusament
+                           # datasheet v1.1: 47 +- 2 MPa horizontal, 50 +- 1 vertical). A wedge flattened under
+                           # constraint can stand somewhat higher; creep relaxes it over time. PLATE_ROW counts it
 ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan servo's horns turn with the shoulder:
                            # the sweep leaves its STEP out within this of the axis above ARM_PAN_HORN_UNDER and below
                            # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact

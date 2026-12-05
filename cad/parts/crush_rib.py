@@ -5,13 +5,14 @@ on. Not a part of its own. A rib is CRUSH_RIB_W across its root: a deliberate MI
 design. A rib that prints lying down (the coxa bracket's, along the STS3250's slide-in) skews its apex CRUSH_RIB_SKEW
 toward print-up (Rib.skew), so its lower flank is within PRINT_OVERHANG_DEG; unskewed is the default. A rib standing
 across another fit's gap than SERVO_CLEAR (the belly plate's ear, FIT_SLIP / 2 off the femur's rebate) says so
-(Rib.gap): it stands that gap and FIT_CRUSH off its wall.
+(Rib.gap): it stands that gap and FIT_CRUSH off its wall. Crushed flat, a rib stands at CRUSH_RIB_FLOW_MPA on its
+crushed area (`contact`): its standing preload (`preload`), an estimate.
 """
 from __future__ import annotations
 
 from typing import NamedTuple
 
-from build123d import Align, Box, Edge, Face, Location, Part, Plane, Shape, Shell, Solid, Wire, extrude
+from build123d import Align, Box, Edge, Face, Location, Part, Plane, Shape, Shell, Solid, Vector, Wire, extrude
 
 from cad import params as P
 from cad.parts.femur import _OVER
@@ -63,6 +64,21 @@ def designed_crush(r: Rib) -> float:
     past = Box(r.length + 2 * _OVER, P.CRUSH_RIB_W + 2 * _OVER, P.FIT_CRUSH + _OVER,
                align=(Align.MIN, Align.CENTER, Align.MIN))
     return hits(solid(r), past.moved(r.plane.location * Location((-_OVER, 0, r.gap))))
+
+
+def contact(r: Rib) -> tuple[float, Vector]:
+    """(mm^2, its centre) of the rib's section in its mating face's nominal plane (local z r.gap): the patch it bears
+    on once crushed flat to that face (its width CRUSH_RIB_W (1 - gap / apex) wherever its apex stands past the gap)."""
+    face = Face.make_rect(r.length + 2 * _OVER, P.CRUSH_RIB_W + 2 * _OVER,
+                          Plane(r.plane.location * Location((r.length / 2, 0, r.gap))))
+    patch = solid(r) & face
+    return patch.area, patch.center()
+
+
+def preload(r: Rib) -> float:
+    """N, the rib's standing preload once crushed as designed: its crushed area (`contact`) at CRUSH_RIB_FLOW_MPA (an
+    estimate, before creep relaxes it)."""
+    return contact(r)[0] * P.CRUSH_RIB_FLOW_MPA
 
 
 CRUSH_TOL = 0.1    # crush_problems: each rib's overlap with its servo within this fraction of its designed crush (G1's

@@ -68,9 +68,10 @@ Both pitch joints share one axial stack (`pitch_stack`, servo-frame z; see the p
     on the arm's servo-side face (BellySeat.boss_y, inside the housing's back gap; its print-down end at
     PRINT_OVERHANG_DEG), so a skin of BellySeat.skin (the link's walls, 2.1 mm) stands round the insert's outside
     (HEAT_SET_INSERT_OD) in y on both sides, and 3.5 mm to the counterbore and to the plug window in x.
-  Named thin-wall exceptions (the user's ruling): the rebate's +x end leaves 2.3 mm of arm before the plug window; the
-  pad trim leaves 1.45 mm under the plate-side case screw's through-hole; the groove's top comes 1.2 mm (diagonally)
-  off that screw's counterbore; the groove's +x stop is 1.5 mm of wall before the hub slot. cad.stiffness's sections
+  Named thin-wall exceptions (the user's ruling): the rebate's +x end leaves 2.3 mm of arm before the plug window (its
+  lower part joined to the bar closing the window below, FEMUR_PLUG_BAR_T, bar A); the pad trim leaves 1.45 mm under
+  the plate-side case screw's through-hole; the groove's top comes 1.2 mm (diagonally) off that screw's counterbore;
+  the groove's +x stop is 1.5 mm of wall before the hub slot. cad.stiffness's sections
   take the plate fused on over the groove's span (`link_solid`): past it, at the neck, nothing anchors the plate.
 
 Print pose (R14): on the flat top face (z = +17), without supports. Horizontal holes of
@@ -781,19 +782,20 @@ def _bare() -> BuiltPart:
 
     # hub slot in the plate, open downward for the tibia (R19; in print it opens upward). Past
     # the point where the round end's prong beside it would drop below MIN_WALL, the prong ends
-    # square. Bus-plug window in the arm (open below), where the plug goes on with the servo
-    # seated; the lead turns off it into a groove FEMUR_CABLE_GROOVE deep in the arm's servo-side
-    # face (R25: under MIN_WALL of arm, away from the tibia's idler cheek), which runs open to
-    # the housing back, so no sliver of the case-screw pads is left beside it, and on through the
-    # far-end wall. There it is a slot open to the +y side (R28: the lead, plugs crimped on both
-    # ends, lays in from the channel; the groove from the servo cavity, before the servo goes in)
+    # square. Bus-plug window in the arm, closed below by a FEMUR_PLUG_BAR_T bar (bar A: the
+    # neck), where the plug goes on with the servo seated; the lead turns off it into a groove
+    # FEMUR_CABLE_GROOVE deep in the arm's servo-side face (R25: under MIN_WALL of arm, away from
+    # the tibia's idler cheek), which runs open to the housing back, so no sliver of the case-screw
+    # pads is left beside it, and on through the far-end wall. There it is a slot open to the +y
+    # side (R28: the lead, plugs crimped on both ends, lays in from the channel; the groove from
+    # the servo cavity, before the servo goes in)
     body -= hub_slot(sk, knee, P.KNEE_INSERT_DIR)
     r_slot = sk.plate_hole_d / 2
     t_end = math.sqrt(H ** 2 - (r_slot + T) ** 2)
     body -= _box(L + r_slot, L + H + _OVER, yk(-_EPS), yk(sk.plate_out + _OVER), -H - _OVER, -t_end)
     xc = L - gk.cable_exit[0]
     wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
-    body -= _box(xc - wx, xc + wx, yk(sk.arm_in + _OVER), yk(sk.arm_out - _OVER), -H - _OVER, wy)
+    body -= _box(xc - wx, xc + wx, yk(sk.arm_in + _OVER), yk(sk.arm_out - _OVER), z_under + P.FEMUR_PLUG_BAR_T, wy)
     # groove and slot section (y, z): BUS_CABLE_W tall at the floor, its print-up side (-z) rising
     # at PRINT_OVERHANG_DEG by FEMUR_GROOVE_CHAMFER, so its flat ceiling overhangs only from there
     groove_floor = sk.arm_in - P.FEMUR_CABLE_GROOVE

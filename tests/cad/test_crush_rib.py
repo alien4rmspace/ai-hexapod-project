@@ -1,5 +1,7 @@
 """cad.parts.crush_rib (G1 of the 2026-12-02 grip and STS3250 design): a rib's form and its designed crush (main's rib
 test from tests/cad/test_arm_base.py, needing no arm part), and the leg redesign's Task 7 crush_problems."""
+import math
+
 import pytest
 from build123d import Align, Box, Location, Plane, Vector
 
@@ -39,6 +41,26 @@ def test_a_rib_stands_its_own_gap():
     full = 0.5 * P.CRUSH_RIB_W * P.FIT_CRUSH ** 2 / h                    # the tip's section past the gap
     assert full * (20.0 - P.CRUSH_RIB_LEAD) < crush_rib.designed_crush(r) < full * 20.0
 
+
+def test_a_ribs_contact_is_its_section_on_the_mating_face():
+    """crush_rib.contact (the final review, F1): the rib's section in its mating face's plane (local z = gap), the
+    patch it bears on once crushed flat, which stands at CRUSH_RIB_FLOW_MPA (its standing preload, crush_rib.preload).
+    By hand: its width W (1 - g / a) wherever the apex a stands past g, so W (L (1 - g / h) - (g lead / h) ln(h / g))
+    in all; its centre on the rib's centre line, nearer its full end than its lead-in's. The belly plate's ear's rib
+    (FIT_SLIP / 2 off its face, 2.6 long) and a servo's."""
+    r = _test_rib(2.6)._replace(gap=P.FIT_SLIP / 2)
+    g, h, lead, w, length = r.gap, r.gap + P.FIT_CRUSH, P.CRUSH_RIB_LEAD, P.CRUSH_RIB_W, r.length
+    area, centre = crush_rib.contact(r)
+    assert area == pytest.approx(w * (length * (1 - g / h) - g * lead / h * math.log(h / g)), rel=1e-4)
+    t0 = lead * g / h                                                   # where the lead-in's apex passes the gap
+    moment = (w * (1 - g / h) * (length ** 2 - lead ** 2) / 2
+              + w * ((lead ** 2 - t0 ** 2) / 2 - g * lead / h * (lead - t0)))
+    assert tuple(centre) == pytest.approx((moment / area, 0.0, g), abs=1e-4)
+    assert crush_rib.preload(r) == pytest.approx(area * P.CRUSH_RIB_FLOW_MPA)
+    assert P.CRUSH_RIB_FLOW_MPA == 50.0
+    assert crush_rib.contact(_test_rib())[0] == pytest.approx(P.CRUSH_RIB_W * (
+        20.0 * (1 - P.SERVO_CLEAR / P.CRUSH_RIB_H)
+        - P.SERVO_CLEAR * P.CRUSH_RIB_LEAD / P.CRUSH_RIB_H * math.log(P.CRUSH_RIB_H / P.SERVO_CLEAR)), rel=1e-4)
 
 
 # --- the skewed section (the leg redesign's Task 8: the coxa bracket's ribs print lying down) ---

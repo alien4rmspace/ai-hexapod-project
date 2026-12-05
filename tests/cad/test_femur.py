@@ -239,6 +239,32 @@ def test_knee_lead_groove():
     assert femur_mod.knee_groove_problems() == []
 
 
+def test_plug_window_is_closed_below_by_the_bar(femur):
+    """Bar A (the owner's choice, 2026-12-04, from the neck study): the knee's bus-plug window is cut at its nominal
+    BUS_PLUG_WINDOW, 9 x 24 mm about the plug (z +-12), open to both faces of the arm, and a FEMUR_PLUG_BAR_T bar closes
+    it below, the arm's full thickness from the window's one side to the other, so the neck has a bottom chord. Reopen
+    the window below and this fails."""
+    seat = femur_mod.belly_seat()
+    x0, x1 = seat.stops[1], seat.stops[1] + P.BUS_PLUG_WINDOW[0]
+    z_bar = seat.z_under + P.FEMUR_PLUG_BAR_T
+    assert P.FEMUR_PLUG_BAR_T == pytest.approx(3.5) and z_bar == pytest.approx(-P.BUS_PLUG_WINDOW[1] / 2)
+    assert (x0, x1) == pytest.approx((101.45, 110.45)) and (seat.arm_y, seat.out_y) == pytest.approx((17.5, 24.5))
+
+    def solid(*box):
+        common = femur.solid & femur_mod._box(*box)
+        return 0.0 if common is None else common.volume
+    bar = (x1 - x0) * (seat.out_y - seat.arm_y) * P.FEMUR_PLUG_BAR_T
+    assert solid(x0, x1, seat.arm_y, seat.out_y, seat.z_under, z_bar) == pytest.approx(bar, rel=1e-6)   # the bar
+    assert solid(x0, x1, seat.arm_y - 0.5, seat.out_y + 0.5, z_bar, -z_bar) == pytest.approx(0.0, abs=1e-6)  # window
+    for x in (x0 + 0.1, (x0 + x1) / 2, x1 - 0.1):
+        for y in (seat.arm_y + 0.1, seat.out_y - 0.1):
+            assert femur.solid.is_inside(Vector(x, y, z_bar - 0.1))
+            assert not femur.solid.is_inside(Vector(x, y, z_bar + 0.1))
+            assert not femur.solid.is_inside(Vector(x, y, -z_bar - 0.1))
+    for x in (x0 - 0.1, x1 + 0.1):                     # the window's ends, the arm beside them (above the lead groove)
+        assert femur.solid.is_inside(Vector(x, (seat.arm_y + seat.out_y) / 2, -z_bar - 1.0))
+
+
 def test_bus_lead_tie_slots_through_the_top_flange(femur):
     """R28: the knee lead runs along the femur's top face, tied through FEMUR_TIE_SLOT pairs in the
     top flange at FEMUR_TIE_SLOTS (into the channel's bays, clear of the ribs). The web has no cable hole: its truss

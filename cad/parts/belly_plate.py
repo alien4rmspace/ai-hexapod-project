@@ -39,8 +39,9 @@ PLATE_ROW, reported) sets the box's Bredt shear flow at LC3, along each edge ove
 lip's and the ear's end bearing (measured on the solids), the in-plane couple of the two edges' reactions as y-bearing
 either side of the screw (on every face each edge bears on, the arm past the plug window included; the +y edge's
 measured on the solids, `arm_faces`), the groove's +x stop's face under its side's whole y-bearing (it closes first),
-each +x stop under the loads it carries at once (the rebate's a stub held by its root alone: `stub_root`), and the
-screw's clamp friction at the ear.
+each +x stop under the loads it carries at once (the rebate's the end of the bar closing the plug window below, held
+by its root and by the bar, `stub_root`, under the ear's crush ribs' standing preload too), the bar along the layers,
+and the screw's clamp friction at the ear.
 """
 from __future__ import annotations
 
@@ -319,11 +320,12 @@ class YFace(NamedTuple):
 
 class Stop(NamedTuple):
     """A +x stop under the loads it carries at once (`retention`): its end's bearing along x and, in the same sign of
-    the torque, its face's y-bearing."""
+    the torque, its face's y-bearing; the rebate's also the ear's crush ribs' standing preload."""
     where: str
     fx: float                   # N along x: the lip's or the ear's end on it (edge_n)
-    fy: float                   # N along y: its face's y-load (the groove's its side's whole, the stub's its share)
-    mm2: float                  # its shear planes (the groove's) or its root (the rebate's stub)
+    fy: float                   # N along y: its face's y-load (the groove's its side's whole, the rebate's its share)
+    preload: float              # N along x: the crush ribs on its face, crushed as designed (crush_rib.preload)
+    mm2: float                  # its shear planes (the groove's) or its root (the rebate's)
     tau: float                  # MPa, the mean shear over them
     sigma: float                # MPa, bending across the layers at the root's worst corner (0: held on three planes)
     eq: float                   # MPa, von Mises: sqrt(sigma^2 + 3 tau^2), against the allowable across the layers
@@ -340,6 +342,7 @@ class Retention(NamedTuple):
     ends: tuple[Bearing, ...]   # each end of the lip and of the ear bearing on its stop, edge_n on it (`_end_bearing`)
     stops: tuple[Stop, Stop]    # the groove's and the rebate's +x stops under the loads each carries at once
     groove_face: Bearing        # the groove's +x stop's face under its side's whole y-bearing (it closes first)
+    bar: Bearing                # the bar under the plug window, along the layers (`bar_stress`)
     lever_y: float              # mm along y between the lip's and the ear's bearings
     couple_nmm: float           # the in-plane couple of the two edges' reactions: edge_n x lever_y
     couples: tuple[Couple, Couple]   # its y-bearing pair for either sign of the torque
@@ -371,8 +374,9 @@ class Retention(NamedTuple):
 
     @property
     def ok(self) -> bool:
-        """Every bearing within the allowable, every stop's von Mises within the allowable across the layers."""
-        bearings = list(self.ends) + [b for c in self.couples for b in (c.lip, c.arm)] + [self.groove_face]
+        """Every bearing and the bar under the plug window within the allowable, every stop's von Mises within the
+        allowable across the layers."""
+        bearings = list(self.ends) + [b for c in self.couples for b in (c.lip, c.arm)] + [self.groove_face, self.bar]
         return (all(b.mpa <= self.allowable for b in bearings)
                 and all(s.eq <= self.across_allowable for s in self.stops))
 
@@ -404,20 +408,27 @@ def _end_bearing(x_end: float, toward: float, gap: float) -> float:
 def arm_faces() -> tuple[YFace, ...]:
     """The faces the plate's +y edges bear on in y, measured on the solids (as `_end_bearing`): the plate's slab
     _PROBE_D thick inside each +y edge beside the ear (short of it, on the arm-side pad; past it, to the plate's end),
-    pressed FIT_SLIP / 2 + _PROBE_D toward +y into the femur without its ribs, each connected patch a face: the pad's,
-    the rebate's +x stop's and the arm's past the plug window."""
+    pressed FIT_SLIP / 2 + _PROBE_D toward +y into the femur without its ribs, each connected patch a face: the pad's
+    short of the ear; past it one face, the plug window closed below by its bar (FEMUR_PLUG_BAR_T), taken in its three
+    parts along x pro rata (one band, one height): the rebate's +x stop's, the bar's under the window and the arm's
+    past it."""
     seat, c = femur_mod.belly_seat(), P.FIT_SLIP / 2
     bb = _plate(c).bounding_box()
-    names = (("the pad",), (f"the {_rebate_stop()}", "the arm past the plug window"))
+    x_win = (seat.stops[1], seat.stops[1] + P.BUS_PLUG_WINDOW[0])
+    names = (("the pad",), (f"the {_rebate_stop()}", _BAR, "the arm past the plug window"))
     out = []
     for (y, x0, x1), where in zip(((seat.pad[0] - c, seat.x0 + c, seat.rebate[0] + c),
                                    (seat.arm_y - c, seat.rebate[1] - c, P.BELLY_PLATE_X[1])), names):
         region = _box(x0, x1, y - _PROBE_D, y, bb.min.Z - _OVER, bb.max.Z + _OVER)
-        patches = sorted(_probe(region, (0.0, c + _PROBE_D, 0.0)).solids(), key=lambda s: s.center().X)
-        if len(patches) != len(where):
-            raise ValueError(f"the plate's +y edge at y {y:g} bears on {len(patches)} faces, not {len(where)}")
-        out += [YFace(w, s.bounding_box().min.X, s.bounding_box().max.X, s.volume / _PROBE_D, s.center().X)
-                for w, s in zip(where, patches)]
+        patches = _probe(region, (0.0, c + _PROBE_D, 0.0)).solids()
+        if len(patches) != 1:
+            raise ValueError(f"the plate's +y edge at y {y:g} bears on {len(patches)} faces, not one")
+        f = patches[0]
+        lo, hi, mm2 = f.bounding_box().min.X, f.bounding_box().max.X, f.volume / _PROBE_D
+        cuts = [lo] + [x for x in x_win if lo < x < hi][:len(where) - 1] + [hi]
+        if len(cuts) != len(where) + 1:
+            raise ValueError(f"the plate's +y edge's face at y {y:g} ({lo:.2f} to {hi:.2f}) doesn't span the window")
+        out += [YFace(w, a, b, mm2 * (b - a) / (hi - lo), (a + b) / 2) for w, a, b in zip(where, cuts, cuts[1:])]
     return tuple(out)
 
 
@@ -445,30 +456,90 @@ def _arm_h() -> float:
     return _overlap((P.BELLY_PLATE_Z + P.FEMUR_BED_CHAMFER, seat.z_top), (seat.z_under, seat.z_top))
 
 
+_BAR = "the bar under the plug window"
+
+
 def _rebate_stop() -> str:
     seat = femur_mod.belly_seat()
     return f"rebate's +x stop ({seat.stops[1] - seat.rebate[1]:g} mm before the plug window)"
 
 
-def stub_root() -> tuple[float, float, float, float]:
-    """The rebate's +x stop (`retention`), a stub under the arm held only by its root, the layer plane of the rebate's
-    ceiling (seat.z_top): the rebate is open on its -x side, the plug window on its +x side from the underside up, the
-    servo's back gap and the outside on its sides. (mm): its root along x (the rebate's end to the window) and along y
-    (the arm's thickness); the ear's end's lever below it (its bearing's centroid, over the stub's height from the knee
-    box's underside) and the plate's +y edge's (over `_arm_h`)."""
-    seat = femur_mod.belly_seat()
-    return (seat.stops[1] - seat.rebate[1], seat.out_y - seat.arm_y,
-            (seat.z_top - max(seat.z_under, P.BELLY_PLATE_Z)) / 2, _arm_h() / 2)
+class Stub(NamedTuple):
+    """The rebate's +x stop (`stub_root`): its root, its loads' levers under it and the bar it joins (mm)."""
+    lx: float                   # its root along x: the rebate's end to the plug window
+    ly: float                   # along y: the arm's thickness
+    hx: float                   # the ear's end's bearing's centre, measured (`_end_patch`)
+    hy: float                   # the plate's +y edge's: the middle of its band (`_arm_h`)
+    ribs: int                   # the ear's crush ribs on its face (femur.belly_ribs)
+    rib_mm2: float              # each one's crushed area (crush_rib.contact)
+    rib_h: float                # their crushed areas' centre
+    bar_mm2: float              # the bar under the plug window (FEMUR_PLUG_BAR_T): its section, measured (0: open)
+    bar_l: float                # its length, the window's along x
+
+    @property
+    def preload(self) -> float:
+        """N, the ribs' standing preload on it: rib count x crushed area x CRUSH_RIB_FLOW_MPA (crush_rib.preload)."""
+        return self.ribs * self.rib_mm2 * P.CRUSH_RIB_FLOW_MPA
+
+    def share(self, h: float) -> float:
+        """The part of an x-load at h under the root that the root takes, the rest going along the bar: their
+        stiffnesses in parallel, the stop's a cantilever from its root with its end's turning held by the bar (guided:
+        12 E I / h^3, in series with its shear, 5/6 G A / h), the bar's E A / L along it to the arm past the window. The
+        root's held stiffer than it is (a 2D check, scratch, put it at 0.34 of the ear's end's load, 0.46 of the ribs'),
+        so its share is high. 1 with no bar."""
+        if self.bar_mm2 <= 0.0:
+            return 1.0
+        bend, shear = 12 * P.PETG_E * self.ly * self.lx ** 3 / 12, 5 / 6 * P.PETG_G * self.lx * self.ly
+        root = 1.0 / (h ** 3 / bend + h / shear)
+        return root / (root + P.PETG_E * self.bar_mm2 / self.bar_l)
 
 
-def stub_stress(fx: float, fy: float) -> tuple[float, float, float]:
-    """(tau, sigma, eq) MPa at the stub's root (`stub_root`) under fx along x (the ear's end) and fy along y (the
-    plate's +y edge): tau the mean shear of their resultant over the root, sigma the bending of both moments at its
-    worst corner (across the layers: the root is a layer plane), eq von Mises."""
-    lx, ly, hx, hy = stub_root()
-    tau = math.hypot(fx, fy) / (lx * ly)
-    sigma = fx * hx / (ly * lx ** 2 / 6) + fy * hy / (lx * ly ** 2 / 6)
+@functools.cache
+def stub_root() -> Stub:
+    """The rebate's +x stop (`retention`), probed on the solids. Under the plate's top it stands from the rebate's end
+    to the plug window, held by its root, the layer plane of the rebate's ceiling (seat.z_top), and, the window closed
+    below (FEMUR_PLUG_BAR_T, bar A), joined along its whole +x face to the bar under the window, which runs on into
+    the arm past it: the end of the arm's bottom flange, not a stub. Its root along x (the rebate's end to the window)
+    and along y (the arm's thickness); its loads' levers under it: the ear's end's (its bearing's centre, measured), the
+    plate's +y edge's (the middle of `_arm_h`) and the ear's crush ribs' on its face (their crushed areas' centre, each
+    measured on its rib: crush_rib.contact); the bar's section (the femur's at the window's middle, under it) and
+    length."""
+    seat, c = femur_mod.belly_seat(), P.FIT_SLIP / 2
+    ribs = [r for r in femur_mod.belly_ribs() if abs(r.plane.origin.X - seat.rebate[1]) < _FLOAT]
+    contacts = [crush_rib.contact(r) for r in ribs]
+    area = sum(a for a, _ in contacts)
+    x_mid = seat.stops[1] + P.BUS_PLUG_WINDOW[0] / 2
+    under = femur_mod.without_ribs() & _box(x_mid - _PROBE_D / 2, x_mid + _PROBE_D / 2, seat.arm_y - _OVER,
+                                            seat.out_y + _OVER, seat.z_under - _OVER, 0.0)
+    bar = 0.0 if under is None else Part(under.wrapped).volume / _PROBE_D
+    return Stub(seat.stops[1] - seat.rebate[1], seat.out_y - seat.arm_y,
+                seat.z_top - _end_patch(seat.rebate[1] - c, 1.0, c).center().Z, _arm_h() / 2, len(ribs),
+                area / len(ribs), seat.z_top - sum(a * p.Z for a, p in contacts) / area, bar, P.BUS_PLUG_WINDOW[0])
+
+
+def stub_stress(fx: float, fy: float, preload: float = 0.0) -> tuple[float, float, float]:
+    """(tau, sigma, eq) MPa at the rebate's +x stop's root (`stub_root`) under fx along x (the ear's end), fy along y
+    (the plate's +y edge) and the crush ribs' preload along x: of each x-load its share (`Stub.share`, at its lever),
+    tau the mean shear of their resultant with fy over the root, sigma the bending of their moments at its worst corner
+    (across the layers: the root is a layer plane), eq von Mises. Held by the bar, the stop's end doesn't turn, so an
+    x-load's moment at the root is its share x half its lever (a guided cantilever); the 2D check put it lower still.
+    fy is taken whole, on a free cantilever (the bar carries its own share: `bar_stress`)."""
+    s = stub_root()
+    held = 0.5 if s.bar_mm2 > 0.0 else 1.0
+    vx, vp = s.share(s.hx) * fx, s.share(s.rib_h) * preload
+    tau = math.hypot(vx + vp, fy) / (s.lx * s.ly)
+    sigma = held * (vx * s.hx + vp * s.rib_h) / (s.ly * s.lx ** 2 / 6) + fy * s.hy / (s.lx * s.ly ** 2 / 6)
     return tau, sigma, math.sqrt(sigma ** 2 + 3 * tau ** 2)
+
+
+def bar_stress(fx: float, fy: float, preload: float = 0.0) -> float:
+    """MPa along the bar under the plug window (`stub_root`), along the layers: the whole of the stop's x-loads (the
+    ear's end and the ribs' preload) in compression over its section, as if its root took none, and the plate's +y
+    edge's y-bearing on its face, fy spread along it, in bending across its thickness (fixed at both ends:
+    w L^2 / 12)."""
+    s = stub_root()
+    t = s.bar_mm2 / s.ly
+    return (fx + preload) / s.bar_mm2 + fy * s.bar_l / 12 / (t * s.ly ** 2 / 6)
 
 
 def retention() -> Retention:
@@ -492,8 +563,12 @@ def retention() -> Retention:
       and, in that sign of the torque, its face's y-bearing (the ear on its +x stop pairs with the arm past the screw,
       the lip on its own with the lip side past it): the groove's, a plug of the wall held on three planes (the
       groove's floor, top and hinge face run on to the hub slot), shears out on them under the x-load; its y-load
-      presses it into the wall behind it, a bearing. The rebate's is a stub held only by its root (`stub_stress`):
-      shear and bending under both. Each is judged by von Mises across the layers.
+      presses it into the wall behind it, a bearing. The rebate's is the end of the bar under the plug window
+      (`stub_root`): the ear's end's x-load and the ear's crush ribs' standing preload on its face, at full flow
+      pressure (unrelaxed: `Stub.preload`), go part into its root, part along the bar, by their stiffnesses
+      (`Stub.share`); its root under its share of them and its face's y-bearing, in shear and bending
+      (`stub_stress`). Each is judged by von Mises across the layers. The bar takes the x-loads whole along the layers,
+      and its own face's y-bearing in bending (`bar_stress`), against the allowable along them.
     - The screw's clamp friction alone, which acts at the ear only (the +y edge), is set beside them.
     The neck, past the span, isn't anchored."""
     from cad import loads, stiffness                     # they import cad.leg, which imports this module
@@ -551,9 +626,11 @@ def retention() -> Retention:
     fy_groove = couples[0].newtons                         # its face closes first: its side's whole y-bearing
     groove_face = bearing(f"the {groove_stop}'s face", (seat.stops[0] - seat.x1) * wall, fy_groove)
     tau = edge / groove                                                    # its y-load bears into the wall behind it
-    fy_rebate = dict(couples[1].shares)[f"the {_rebate_stop()}"]
-    lx, ly, _, _ = stub_root()
-    stops = (Stop(groove_stop, edge, fy_groove, groove, tau, 0.0, math.sqrt(3) * tau),
-             Stop(_rebate_stop(), edge, fy_rebate, lx * ly, *stub_stress(edge, fy_rebate)))
-    return Retention(name, t, area, q, span, edge, ends, stops, groove_face, lever_y, couple, tuple(couples),
+    shares = dict(couples[1].shares)
+    fy_rebate, stub = shares[f"the {_rebate_stop()}"], stub_root()
+    bar = Bearing(_BAR, stub.bar_mm2, bar_stress(edge, shares[_BAR], stub.preload))
+    stops = (Stop(groove_stop, edge, fy_groove, 0.0, groove, tau, 0.0, math.sqrt(3) * tau),
+             Stop(_rebate_stop(), edge, fy_rebate, stub.preload, stub.lx * stub.ly,
+                  *stub_stress(edge, fy_rebate, stub.preload)))
+    return Retention(name, t, area, q, span, edge, ends, stops, groove_face, bar, lever_y, couple, tuple(couples),
                      P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION, allowable, across)
