@@ -1085,19 +1085,68 @@ def _fingers(deg: float) -> tuple[list[np.ndarray], list[np.ndarray]]:
     return t[JAWS[0]][1:], t[JAWS[1]][1:]
 
 
+SMALL_R_MM = 2.0           # _touch: a facet whose circumradius is over this is "big" and paired by its box, not its centroid
+PAIR_CHUNK = 2000          # _touch tests this many facets' boxes at once against the other mesh's
+
+
+def _boxes_meet(lo_a, hi_a, lo_b, hi_b, rows: np.ndarray, cols: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The (row, col) facet pairs, rows of mesh a against cols of mesh b, whose boxes meet, in chunks."""
+    out_r, out_c = [], []
+    for k in range(0, len(rows), PAIR_CHUNK):
+        r = rows[k:k + PAIR_CHUNK]
+        ok = ((lo_a[r, None] <= hi_b[None, cols]) & (hi_a[r, None] >= lo_b[None, cols])).all(2)
+        i, j = np.nonzero(ok)
+        out_r.append(r[i])
+        out_c.append(cols[j])
+    return np.concatenate(out_r), np.concatenate(out_c)
+
+
 def _touch(a: np.ndarray, b: np.ndarray) -> bool:
     """Whether two triangle meshes (n, 3, 3) touch or cross: cad.finray_fit.mesh_distance(a, b) == 0, but quicker on the
-    servo's and palm's tens of thousands of facets. Facets touching lie inside the overlap of the meshes' boxes, so each
-    mesh is cut to the facets whose boxes meet the other's (a few rounds, the boxes shrinking), and False if nothing is
-    left."""
-    from cad.finray_fit import mesh_distance
+    servo's and palm's tens of thousands of facets, and as exact. Facets touching lie inside the overlap of the meshes'
+    boxes, so each mesh is first cut to the facets whose boxes meet the other's (a few rounds, the boxes shrinking).
+    Then a pair of facets that touch has its centroids within the sum of their circumradii (centroid to farthest
+    corner): the small facets (SMALL_R_MM) are paired by a cKDTree search of their centroids at twice that radius, then
+    cut to those pairs' own sums; a big facet is paired with every facet of the other mesh whose box meets its own. The
+    pairs left are measured with cad.finray_fit._tri_distance, 0 where they touch."""
+    from scipy.spatial import cKDTree
+
+    from cad.finray_fit import _tri_distance
     for _ in range(4):
         lo_a, hi_a, lo_b, hi_b = a.min(1), a.max(1), b.min(1), b.max(1)
         a = a[((lo_a <= hi_b.max(0)) & (hi_a >= lo_b.min(0))).all(1)]
         b = b[((lo_b <= hi_a.max(0)) & (hi_b >= lo_a.min(0))).all(1)] if len(a) else b[:0]
         if not len(a) or not len(b):
             return False
-    return mesh_distance(a, b) == 0.0
+    lo_a, hi_a, lo_b, hi_b = a.min(1), a.max(1), b.min(1), b.max(1)
+    ca, cb = a.mean(1), b.mean(1)
+    ra, rb = np.linalg.norm(a - ca[:, None], axis=2).max(1), np.linalg.norm(b - cb[:, None], axis=2).max(1)
+    sa, sb = np.flatnonzero(ra <= SMALL_R_MM), np.flatnonzero(rb <= SMALL_R_MM)
+    ba, bb = np.flatnonzero(ra > SMALL_R_MM), np.flatnonzero(rb > SMALL_R_MM)
+    pa, pb = [], []
+    if len(sa) and len(sb):
+        near = cKDTree(ca[sa]).sparse_distance_matrix(cKDTree(cb[sb]), 2 * SMALL_R_MM, output_type="ndarray")
+        i, j = sa[near["i"]], sb[near["j"]]
+        keep = near["v"] <= ra[i] + rb[j]
+        pa.append(i[keep])
+        pb.append(j[keep])
+    for rows, cols in ((ba, np.arange(len(b))), (sa, bb)):
+        if len(rows) and len(cols):
+            i, j = _boxes_meet(lo_a, hi_a, lo_b, hi_b, rows, cols)
+            pa.append(i)
+            pb.append(j)
+    if not pa:
+        return False
+    pa, pb = np.concatenate(pa), np.concatenate(pb)
+    meet = ((lo_a[pa] <= hi_b[pb]) & (hi_a[pa] >= lo_b[pb])).all(1)
+    pa, pb = pa[meet], pb[meet]
+    for k in range(0, len(pa), 200_000):
+        d = _tri_distance(a[pa[k:k + 200_000]], b[pb[k:k + 200_000]])
+        if np.isnan(d).any():
+            raise ValueError("_touch: a facet pair's distance came out NaN")
+        if (d == 0.0).any():
+            return True
+    return False
 
 
 def finger_gap_mm(deg: float) -> float:
@@ -1108,13 +1157,22 @@ def finger_gap_mm(deg: float) -> float:
     return min(mesh_distance(x, y) for x in a for y in b)
 
 
-def _outside_band(tris: np.ndarray) -> np.ndarray:
-    """The triangles (gripper frame) cut to the parts outside the gear band (band_y()): the two slabs either side."""
+@functools.cache
+def _band_pieces(jaw: str) -> tuple[np.ndarray, np.ndarray]:
+    """The jaw with its two blades (triangles, its mesh frame) cut to the parts outside the gear band (band_mesh_z():
+    the band is fixed in the jaws' mesh z at every angle): the part below it and the part above, each cut once."""
     from cad.finray_fit import _clip_z
-    low, high = band_y()
-    swap = tris[:, :, [0, 2, 1]]          # y as z, for _clip_z
-    pieces = [_clip_z(swap, -1e9, low), _clip_z(swap, high, 1e9)]
-    return np.vstack(pieces)[:, :, [0, 2, 1]]
+    mesh = _meshes()
+    whole = np.vstack([mesh[jaw]] + [_moved(mesh["blade"], shared._pose(np.asarray(pos, dtype=float), quat))
+                                     for pos, quat in P.TWIN_PLATE_POSES[jaw]])
+    low, high = band_mesh_z()
+    return _clip_z(whole, -1e9, low), _clip_z(whole, high, 1e9)
+
+
+def _outside_band(jaw: str, deg: float) -> np.ndarray:
+    """The jaw's parts outside the gear band, placed at gripper angle deg (gripper frame)."""
+    frame = mesh_frames(deg)[jaw]
+    return np.vstack([_moved(piece, frame) for piece in _band_pieces(jaw)])
 
 
 @functools.cache
@@ -1134,7 +1192,7 @@ def jaw_clash(deg: float) -> str:
                 use = mine[seat] if jaw == JAWS[0] and k == 0 and part == "servo" else mine
                 if len(use) and _touch(use, theirs):
                     return f"{names[jaw]}{'' if k == 0 else ' blade'} against the {part}"
-    a, b = (_outside_band(np.vstack(tris[jaw])) for jaw in JAWS)
+    a, b = (_outside_band(jaw, deg) for jaw in JAWS)
     if len(a) and len(b) and _touch(a, b):
         return "jaw A against jaw B"
     return ""
@@ -1170,11 +1228,17 @@ def tip_z_mm() -> float:
     return min(float(t[:, :, 2].min()) for jaw_blades in _fingers(0.0) for t in jaw_blades)
 
 
+TIP_EDGE_TOL = 1e-4        # mm: the blade's vertices this near its greatest z make up its tip edge
+
+
 def _tip_point(deg: float, jaw: str) -> np.ndarray:
-    """The jaw's finger's tip point in the gripper frame: the midpoint of its two blades' furthest points along their
-    own +z (the blade's tip direction, its local z), placed."""
+    """The jaw's finger's tip point in the gripper frame: the midpoint of its two blades' tips, each blade's the midpoint
+    of its tip edge (the middle of the box of its vertices at the greatest local z, to TIP_EDGE_TOL; the edge runs across the
+    blade's thickness, so one end of it would put the point off by half the thickness, and on opposite sides for
+    the two jaws' blades), placed."""
     verts = _meshes()["blade"].reshape(-1, 3)
-    far = np.append(verts[np.argmax(verts[:, 2])], 1.0)
+    edge = verts[verts[:, 2] >= verts[:, 2].max() - TIP_EDGE_TOL]
+    far = np.append((edge.min(axis=0) + edge.max(axis=0)) / 2, 1.0)
     return np.mean([(t @ far)[:3] for t in _blade_frames(deg)[jaw]], axis=0)
 
 

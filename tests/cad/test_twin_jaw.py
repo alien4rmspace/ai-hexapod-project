@@ -784,7 +784,20 @@ def test_jaw_gaps_open_with_the_gripper():
 
 @needs_all
 def test_tip_height_and_gaps_are_the_measured():
-    """The blades' lowest z at gripper 0, and at 10 deg the tip gap and the slab gap 5.6 mm back (a hand-checked run)."""
+    """The blades' lowest z at gripper 0, and the tip gap and the slab gap 5.6 mm back, pinned to the measured: at 0 deg
+    the tips stand 25.657 mm apart, at 10 deg 57.145 (each tip the midpoint of its blades' tip edges, so the gap is the
+    tips' distance across x alone: it reads 0 where they meet, not 10 mm)."""
     assert twin_jaw.tip_z_mm() == approx(-113.375, abs=0.01)
+    assert twin_jaw.jaw_gaps_mm(0.0, 5.6)[0] == approx(25.657, abs=0.01)
     tip, slab = twin_jaw.jaw_gaps_mm(10.0, 5.6)
-    assert (tip, slab) == approx((58.013, 48.015), abs=0.01)
+    assert (tip, slab) == approx((57.145, 48.015), abs=0.01)
+
+
+@needs_all
+def test_tip_points_mirror_through_the_plane():
+    """Each finger's tip point is the other's reflected through x = mirror_x(), at every angle: nothing along the hinge
+    axis (y) or the approach axis separates them."""
+    x0 = twin_jaw.mirror_x()
+    for deg in (-4.8, 0.0, 10.0, 37.5, 96.0):
+        a, b = (twin_jaw._tip_point(deg, jaw) for jaw in twin_jaw.JAWS)
+        assert b == approx(a * (-1, 1, 1) + (2 * x0, 0, 0), abs=0.01), deg
