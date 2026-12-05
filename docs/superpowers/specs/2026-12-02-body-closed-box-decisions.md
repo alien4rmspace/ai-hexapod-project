@@ -218,5 +218,6 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
 
 - **BR47:** the top plate carries the leg redesign's coxa servo cradles (two cheeks hanging free at each hip, 3.0 g
   of ASA; no wall stands within 24.2 mm of a hip axis to take their place), and the README's body and fresh-clone
-  figures (383.5 g, 29.05 N·m/deg) were measured again with them: R66 in `2026-11-26-hexapod-cad-decisions.md`
-  (section 7.16) gives why and the cost if wrong.
+  figures (383.5 g, 29.05 N·m/deg) were measured again with them, the fresh-clone pair in one process with
+  `vendor_parts.VENDOR_DIR` pointed at an empty folder (not in a separate checkout, as BR46's were): R66 in
+  `2026-11-26-hexapod-cad-decisions.md` (section 7.16) gives why and the cost if wrong.

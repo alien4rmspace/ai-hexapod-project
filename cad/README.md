@@ -53,10 +53,11 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 15 minutes, most
 It ends with a PASS/FAIL table. **Hard** rows must pass; the others report a number. If a hard check fails, the
 build names it (the row names the part), stops after the checks and exits with 1, writing nothing but the URDF and
 MJCF the URDF row wrote into `cad/urdf/`. A part that can't be built, or a check that raises, is a failing hard row
-too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Three
+too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Four
 reported rows read FAIL today and don't stop anything: the battery's travel against the first 60 mm target, the
-ground clearance in the low stance, and the arm's pan servo plugs against its shoulder, which rest on an unmeasured
-plug size (see [The arm](#the-arm)).
+ground clearance in the low stance, the arm's pan servo plugs against its shoulder, which rest on an unmeasured plug
+size (see [The arm](#the-arm)), and the body's structure mass against its 15 % cut, which the user traded for twist
+(see [Strength and stiffness](#strength-and-stiffness)).
 
 `python -m cad.build --checks-only` runs the checks and stops: it writes only what the checks write, the URDF and MJCF
 in `cad/urdf/`. `python -m cad.checks` prints the same table on its own (and writes the same). Each module also has

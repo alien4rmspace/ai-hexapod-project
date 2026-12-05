@@ -948,14 +948,19 @@ points here.
   - **The shell model sees the cheeks.** The body's stiffness model samples the top plate over `ARM_PAD_T` (8 mm) down
     from its top face, so each cheek's top 4 mm counts as plate in its cells, as the hip pads do. The body's rows
     barely move: the twist 29.07 N·m/deg, the worst hip 0.43, the arm pad 0.15 and the battery floor 0.53 read as on
-    main; the peak stress 8.3 → 8.0 MPa; the structure 382.9 → 385.9 g (383.5 g and 29.05 N·m/deg on a fresh clone,
-    was 380.6 and 29.04), still the reported miss the user chose (twist over mass).
-- **The tests that met it.** Main's test that lowers the top plate over the servos takes the plate less its ribs
-  against the coxa servos (the ribs stand into them by design; `cradle_problems` checks them seated). The yaw-stack
-  test now checks that round every hip, within the lobe's collar, only the two cheeks' volume stands down from the
-  plate (Task 9's minor: the bottom plate's check mirrored). New tests pin each cheek's root over plate material and
-  every wall and boss clear of the cradles. The collar test takes the collar's cylinder, not an 80 mm box, which
-  now takes in walls.
+    main; the structure 382.9 → 385.9 g, the cradles' 3.0 g, still the reported miss the user chose (twist over
+    mass). The fresh-clone figures, 383.5 g and 29.05 N·m/deg (380.6 and 29.04 before), were measured in one process
+    with `vendor_parts.VENDOR_DIR` pointed at an empty folder, not in a separate checkout as BR46's were.
+  - **The peak stress, 8.3 → 8.0 MPa, is the lighter legs', not the cheeks'.** The body model is linear and takes
+    its peak at the real load, the governing foot force (`cad/body_stiffness.py`'s cases), which fell from main's
+    39.8 N to 38.4 N with the merged robot's lighter legs: 8.3 × 38.4 / 39.8 = 8.0.
+- **The tests that met it.** Main's test that lowers the top plate over the servos lets the whole plate stand into
+  each coxa servo by no more than its two ribs' designed crush and `CLEAR_VOL`, at every height (the ribs stand into
+  the housing by design; `cradle_problems` checks them seated). The yaw-stack test now checks that round every hip,
+  within the lobe's collar, only the two cheeks' volume stands down from the plate (Task 9's minor: the bottom plate's
+  check mirrored). New tests pin each cheek's root over plate material, every wall and boss clear of the cradles, and
+  the plate without its ribs following a cleared and rebuilt plate (a clear error if it can't). The collar test takes
+  the collar's cylinder, not an 80 mm box, which now takes in walls.
 - **The leg against main's body:** every leg-body check passes at all three stances: the coxa 0.15 mm (the bracket
   to its own coxa servo), the femur 4.95 mm, the leads' keep-outs 2.90 mm, the R27 boundary pose 7.75 mm, the
   neighbouring legs 11.95 mm. The bracket's plate-side case-screw heads (R65: 2 mm proud of the plate's outer face)
