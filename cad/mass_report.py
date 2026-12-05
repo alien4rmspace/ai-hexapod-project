@@ -33,7 +33,7 @@ from build123d import Location, Shape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 
-from cad import arm, assembly, body, leg, so101, vendor_parts
+from cad import arm, assembly, body, leg, so101, twin_jaw, vendor_parts
 from cad import params as P
 from cad.part import effective_density          # R1: it lives in cad.part (the render CLI uses it); used from here
 from cad.parts import PART_COUNTS, build_all
@@ -390,6 +390,8 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         f"**Total {props.total_mass / KG_PER_G:.0f} g** without the arm. The arm adds {arm_g:.0f} g: its base "
         f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials, with "
         f"the STS3250's extra {lift_g:.1f} g on the shoulder, and the twin-jaw gripper links' `TWIN_INERTIALS`).", "",
+        f"The gripper: {twin_jaw.gripper_mass_g():.1f} g (palm, jaws, blades, screws, pin stack) against the "
+        f"{P.TWIN_MASS_TARGET_G:g} g of the Fin-Ray parts it replaces (spec G7).", "",
         "## Centre of mass at the walk stance", "",
         "Every coxa at 0. Tripod margin: the CoM's distance inside the nearer edge of either tripod's support triangle "
         f"(negative outside). The battery rail runs BATT_X {P.BATT_X_MIN:g} .. {P.BATT_X_MAX:g}.", "",

@@ -1035,7 +1035,6 @@ def test_mass_target_is_what_it_replaces():
     assert P.TWIN_MASS_TARGET_G == approx(114.6, abs=0.05)
 
 
-@needs_all
 def test_link_masses_add_up():
     """The three links hold the three parts, four blades, the bolts and the pin stack, and the STS3215. The params
     round each part to 0.1 g, so the sums can differ by about 0.35 g; a missing bolt set (6.4 g) or the pin stack
@@ -1044,7 +1043,6 @@ def test_link_masses_add_up():
     assert total == approx((twin_jaw.gripper_mass_g() + P.STS3215_MASS_G) / 1000, abs=5e-4)
 
 
-@needs_all
 def test_pin_stack_mass_is_the_hardware():
     """The pin bolt (M3x20, the stocked length that grips the stack: 1.6 g), a nyloc (0.5 g) and two washers (0.12 g
     each): 2.34 g."""
@@ -1084,3 +1082,44 @@ def test_link_inertials_literals():
     assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 42.6 + 2.2, abs=1.0)
     assert got[twin_jaw.MOVING].mass * 1000 == approx(20.4 + 15.8 + 6.4, abs=1.0)
     assert got[so101.JAW_B].mass * 1000 == approx(19.7 + 15.8 + 6.4, abs=1.0)
+
+
+# --- the checks rows and the mass report's line (spec G6, G7, G10) ---
+
+def _rows() -> dict:
+    return {r.name: r for r in checks.gripper_checks()}
+
+
+def test_gripper_rows():
+    assert checks.gripper_checks in checks.CHECKS
+    assert checks.CHECKS.index(checks.gripper_checks) == checks.CHECKS.index(checks.arm_pick_checks) + 1
+    names = (checks.GRIPPER_HOLD_ROW, checks.GRIPPER_TEETH_ROW, checks.GRIPPER_RANGE_ROW, checks.GRIPPER_MASS_ROW)
+    assert names == ("gripper hold: friction margin on the 150 g item (G6)",
+                     "gripper teeth: Lewis stress at the servo's full stall (G6, D2)",
+                     "gripper range (G5)",
+                     "gripper mass vs the 114.6 g it replaces (G7)")
+    rows = _rows()
+    assert list(rows) == list(names)
+    assert [rows[n].hard for n in names] == [True, True, False, False]
+    assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok
+    assert "-4.8" in rows[names[2]].value and "96.0" in rows[names[2]].value and "25" in rows[names[2]].value
+    assert not rows[names[3]].ok            # reported, not a stop (G7): 129.44 g is over the 114.6 g it replaces
+    assert "129.4 g" in rows[names[3]].value and "114.6" in rows[names[3]].value
+
+
+def test_teeth_row_reports_the_share():
+    """Both jaws bearing, each carries half the stall: the full stall's 45.9 MPa halves to about 22.9."""
+    value = _rows()[checks.GRIPPER_TEETH_ROW].value
+    full = tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.teeth_torque_nm())
+    share = tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.jaw_b_torque_nm())
+    assert f"{share:.1f}" in value
+    assert full == approx(45.9, abs=0.05) and share == approx(22.9, abs=0.05)
+    assert "both jaws bearing (half each): 22.9 MPa" in value
+    assert "45.9" in value
+
+
+def test_gripper_rows_need_no_files(monkeypatch):
+    """The rows read params and the committed XML: with the meshes hidden the sim model builds on boxes alone."""
+    monkeypatch.setattr(so101, "assets_present", lambda: False)
+    rows = _rows()
+    assert rows[checks.GRIPPER_HOLD_ROW].ok and rows[checks.GRIPPER_TEETH_ROW].ok

@@ -51,7 +51,9 @@ servos, plugs, lay-ins, riders, insertions), robot_checks (the sweeps above), ar
 shoulder sweep over its pan range on the arm base, the pan servo's lead among its obstacles, and its plugs reported,
 spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks
 (the pick zone, spec D6: reach, clearance, the item's torque, the CoM, the shadow while picking and the heaviest
-item), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness:
+item), gripper_checks (the twin-jaw gripper, spec G6, G7, G10: the hold's friction margin and the teeth's stress, hard;
+its range and its mass against the Fin-Ray parts it replaces, reported; all from params and cad.twin_jaw's functions, no
+files), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness:
 the foot's deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of
 its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report, cad.stiffness, cad.urdf) that the part
 tests call too, so a test and its run_all row can't drift apart.
@@ -124,7 +126,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, assembly, body, leg, mass_report, so101, stiffness, urdf, vendor_parts
+from cad import arm, assembly, body, leg, mass_report, so101, stiffness, twin_jaw, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
@@ -1498,8 +1500,47 @@ def urdf_checks() -> list[CheckResult]:
     return [CheckResult("URDF compiles in MuJoCo", ok, text, False)]
 
 
+GRIPPER_HOLD_ROW = "gripper hold: friction margin on the 150 g item (G6)"
+GRIPPER_TEETH_ROW = "gripper teeth: Lewis stress at the servo's full stall (G6, D2)"
+GRIPPER_RANGE_ROW = "gripper range (G5)"
+GRIPPER_MASS_ROW = "gripper mass vs the 114.6 g it replaces (G7)"
+
+
+def gripper_checks() -> list[CheckResult]:
+    """The twin-jaw gripper's rows (spec G5, G6, G7, G10), read from params and cad.twin_jaw's functions with no files
+    (the hold's friction comes from the sim model built on boxes alone when the meshes are missing). Hard: the squeeze's
+    friction holds the item P.TWIN_HOLD_MARGIN times over at the servo's torque cap (G6); the teeth's Lewis stress at the
+    servo's whole stall stays within P.PETG_YIELD_MPA (G6, D2). Reported: the range and the pick opening (G5); the
+    gripper's mass against the Fin-Ray parts it replaces (G7: over it is not a stop)."""
+    margin = twin_jaw.hold_margin()
+    full = twin_jaw.tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.teeth_torque_nm())
+    share = twin_jaw.tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.jaw_b_torque_nm())
+    lo, hi = P.TWIN_GRIPPER_RANGE_DEG
+    total = twin_jaw.gripper_mass_g()
+    parts = ", ".join(f"{n.removeprefix('gripper_').replace('_', ' ')} {g:g}" for n, g in P.TWIN_PART_MASSES_G.items())
+    return [
+        CheckResult(GRIPPER_HOLD_ROW, margin >= P.TWIN_HOLD_MARGIN,
+                    f"{margin:.2f}x (TWIN_HOLD_MARGIN {P.TWIN_HOLD_MARGIN:g}): mu {twin_jaw.item_friction():g} at the "
+                    f"servo's torque cap {twin_jaw.gripper_torque_cap():.3f} N*m, lever TWIN_HOLD_LEVER "
+                    f"{P.TWIN_HOLD_LEVER:g} mm, {P.ARM_ITEM_MASS_G:g} g", True),
+        CheckResult(GRIPPER_TEETH_ROW, full <= P.PETG_YIELD_MPA,
+                    f"{full:.1f} MPa at {twin_jaw.teeth_torque_nm():.2f} N*m (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}): "
+                    f"module {P.TWIN_MODULE:g}, {P.TWIN_TEETH} teeth, face {P.TWIN_FACE:g}, shift "
+                    f"{twin_jaw.profile_shift(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_PITCH_R):.3f}, pitch radius "
+                    f"{P.TWIN_PITCH_R:g} mm; the mirror plane {twin_jaw.mirror_x():+.1f} mm from the twist axis (G2); "
+                    f"both jaws bearing (half each): {share:.1f} MPa", True),
+        CheckResult(GRIPPER_RANGE_ROW, True,
+                    f"{lo:.1f} .. {hi:.1f} deg (TWIN_GRIPPER_RANGE_DEG); the pick opens "
+                    f"{math.degrees(arm.shared.PICK_OPEN):g} deg (PICK_OPEN)", False),
+        CheckResult(GRIPPER_MASS_ROW, total <= P.TWIN_MASS_TARGET_G,
+                    f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts}, four blades "
+                    f"{4 * P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]:.1f}, {P.FINRAY_BOLTS} bolts "
+                    f"{P.FINRAY_BOLTS * P.M3X20_MASS_G:.1f}, pin stack {twin_jaw.pin_stack_g():.2f}", False)]
+
+
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
                                                  robot_checks, arm_checks, arm_stow_checks, arm_pick_checks,
+                                                 gripper_checks,
                                                  mass_checks, stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 
