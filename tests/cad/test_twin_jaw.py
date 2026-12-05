@@ -1102,7 +1102,7 @@ def test_gripper_rows():
     assert list(rows) == list(names)
     assert [rows[n].hard for n in names] == [True, True, False, False]
     assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok
-    assert "-4.8" in rows[names[2]].value and "96.0" in rows[names[2]].value and "25" in rows[names[2]].value
+    assert "-4.8" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 25 deg" in rows[names[2]].value
     assert not rows[names[3]].ok            # reported, not a stop (G7): 129.44 g is over the 114.6 g it replaces
     assert "129.4 g" in rows[names[3]].value and "114.6" in rows[names[3]].value
 
@@ -1118,8 +1118,18 @@ def test_teeth_row_reports_the_share():
     assert "45.9" in value
 
 
-def test_gripper_rows_need_no_files(monkeypatch):
-    """The rows read params and the committed XML: with the meshes hidden the sim model builds on boxes alone."""
+@pytest.fixture
+def no_meshes(monkeypatch):
+    """The meshes hidden, the sim model (cached) built afresh on boxes alone, and rebuilt on the real files after."""
+    twin_jaw._sim_model.cache_clear()
     monkeypatch.setattr(so101, "assets_present", lambda: False)
+    yield
+    twin_jaw._sim_model.cache_clear()
+
+
+def test_gripper_rows_need_no_files(no_meshes):
+    """The rows read params and the committed XML: with the meshes hidden the sim model builds on boxes alone (no mesh
+    assets in it), and the hold and teeth rows are still there and ok."""
+    assert twin_jaw._sim_model().nmesh == 0
     rows = _rows()
     assert rows[checks.GRIPPER_HOLD_ROW].ok and rows[checks.GRIPPER_TEETH_ROW].ok
