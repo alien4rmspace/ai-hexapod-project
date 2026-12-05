@@ -865,6 +865,10 @@ branch's bracket and on main's old one, under this branch's load cases:
   nothing at y = 0 and grows toward the two edges, where the hot spots are. The arm's edge round and bed chamfer
   are filled back over it. It prints without supports (its steepest new overhang 39.5°). Its first layer, as built
   with the snug holes: 1605.9 mm² (today's 1553.1; the test asks 1500).
+- **A thin flap, kept** (the Task 12 review): fused after the windows, the fillet closes the top 3 mm (z 32.15 to
+  35.15) of the upper spine window's inner opening, the spine open behind it: a flap 0.6–2.8 mm thick over y 7–21,
+  under `MIN_WALL`. Named as a deliberate thin wall: it is the solid the study's FE judged, it carries no corner load
+  (the solid spine and the window's frame back its edges), and it prints as a vertical fin.
 - **The screw fix** (the study's §6). The STS3250's crush ribs sit on the roof's end strip, and that strip is weak
   if a rib carries the servo's reaction (108 N at LC2, 136 at LC3): ×0.23 / ×0.36 at today's rib, 58 N/mm stiff.
   So the four case screws, all at the far end, are made the stiff path:

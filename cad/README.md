@@ -570,6 +570,11 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   - the groove's +x stop, 1.5 mm of wall before the hub slot, and the rebate's +x stop, 2.3 mm of arm before the plug
     window (tied below to the bar under the window). These two carry the plate along x, so the "belly plate:
     retention at LC3" row checks them.
+- **The coxa bracket's fillet over its upper spine window** (R65), named in the bracket's docstring: fused after the
+  windows, the fillet under the horn arm closes the top 3 mm of the window's inner opening (z 32.15 to 35.15), the
+  spine open behind it: a flap 0.6 to 2.8 mm thick over y 7 to 21. It stays: it is the solid the study's FE judged,
+  it carries no corner load (the solid spine and the window's frame back its edges), and it prints as a vertical
+  fin.
 
 ## Assumptions
 

@@ -24,8 +24,13 @@ about +z.
   (COXA_HORN_FILLET_R, tangent to the underside) runs COXA_HORN_FILLET_DROP down the face, above
   the coxa lead, kept outside r = COXA_SPINE_X of the yaw axis like the spine, so it grows from
   nothing at y = 0 toward the two edges; the underside's edge round and bed chamfer are filled back
-  over it (R65, the owner's option A). Wherever the femur sweeps, the bracket stays inside
-  PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR of the femur axis (`_clevis_keepout`).
+  over it (R65, the owner's option A). Deliberate thin wall (R65, the Task 12 review): fused after the windows, the
+  fillet closes the top of the flat-topped upper spine window's inner opening (z 32.15 to its top at 35.15,
+  COXA_WINDOW_FRAME under the arm) with the spine open behind it, a flap 0.6 to 2.8 mm thick along x over y 7 to 21
+  (the arc's depth, trimmed toward y 7 by the yaw-axis cut). Kept: it is the solid the study's FE judged, it carries
+  no corner load (the solid spine above and the window's frame back its edges), and it prints as a vertical fin.
+  Wherever the femur sweeps, the bracket stays inside PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR of the femur axis
+  (`_clevis_keepout`).
 - Assembly (R19): the plate's hub hole is a slot open toward the near end, so the femur slides
   on along HIP_INSERT_DIR; the near end stops square where the prongs beside the slot would drop
   below MIN_WALL. The yaw hub has the centre_hole_d hole through it, so the coxa horn's centre
@@ -494,7 +499,11 @@ def _bare() -> BuiltPart:
     body += fillet - _zcyl(x_spine, z_low - _OVER, z_horn_in + _OVER)
     for d, side in ((P.COXA_EDGE_R, up), (P.COXA_BED_CHAMFER, -up)):          # the print-top round, the bed chamfer
         y_face, y_in = side * half_w, side * (half_w - d)
-        y_out = y_face + side * _EPS if side == up else y_face                 # past the print-top face by _EPS
+        # The print-top fill stands _EPS past its face, as the study's patch had it (kept: the solid its FE judged).
+        # It isn't there for a clean fuse: flush, the solid is as valid and its STL as manifold at 0.1 and 0.01 mm
+        # (checked, the Task 12 review), with 2 faces fewer. It leaves a pad 0.01 mm proud over about 7 x 3 mm, under
+        # any layer height. The bed side stays flush, so the bed face stays flat
+        y_out = y_face + side * _EPS if side == up else y_face
         body += _plan_prism([(x_toe, y_in), (x_spine, y_in), (x_spine, y_out), (x_toe + d, y_out)],
                             z_horn_in - _EPS, z_horn_in + d)
     for r in _ribs(hip):
