@@ -354,10 +354,13 @@ def test_top_plate_lowers_into_place(solids):
     is placed before it: from 45 mm up to home, 5 mm at a time, it meets none of the bottom plate, the coxa servos and
     their pads, the BNO085, the fuse, the battery rail and latch, or the body leads (each *_body_lead, and each
     *_deck_lead up to the top plate's top face) by CLEAR_VOL. The plugs go up through their openings
-    (deck_lead_problems). Against the coxa servos, the plate less its cradles' crush ribs (body_top.without_ribs, R66):
-    the ribs stand FIT_CRUSH into the housings and slide down their flat sides by design, and cradle_problems checks
-    them seated."""
-    top, bare = body_top.build().solid, body_top.without_ribs()
+    (deck_lead_problems). Against each coxa servo the whole plate, its cradle's crush ribs on, by no more than those
+    ribs' designed crush (crush_rib.designed_crush) and CLEAR_VOL at every height (R66): the ribs stand FIT_CRUSH into
+    the housing's flat sides and slide down them by design. A rib moved (CRADLE_RIB_X, _Z) onto anything standing
+    proud of those sides, the top cover or a tab, would stand further in at some height and fail here; one moved onto
+    a chamfer or off the housing's end crushes less, which cradle_problems (seated) catches."""
+    top = body_top.build().solid
+    crush = {n: sum(crush_rib.designed_crush(r) for r in body_top.cradle_ribs(n)) for n in LEG_NAMES}
     placed = [(label, s) for label, s, _ in solids
               if label in ("body_bottom", "bno085", "fuse", "battery_rail", "battery_latch")
               or label.startswith(("coxa_servo_", "body_servo_pad_"))]
@@ -366,10 +369,10 @@ def test_top_plate_lowers_into_place(solids):
     placed += [(k.name, k.shape & below) for k in body.component_keep_outs() if k.name.endswith("_deck_lead")]
     assert len(placed) == 5 + 4 * len(LEG_NAMES)
     for d in range(0, 50, 5):
-        moved, moved_bare = top.moved(Location((0, 0, d))), bare.moved(Location((0, 0, d)))
+        moved = top.moved(Location((0, 0, d)))
         for label, s in placed:
-            plate = moved_bare if label.startswith("coxa_servo_") else moved
-            assert hits(plate, s) < P.CLEAR_VOL, (d, label)
+            allowed = crush[label.removeprefix("coxa_servo_")] if label.startswith("coxa_servo_") else 0.0
+            assert hits(moved, s) < allowed + P.CLEAR_VOL, (d, label)
 
 
 def test_wall_nut_channels_open_to_free_space():
@@ -596,6 +599,29 @@ def test_cradle_fused_on_and_left_out_of_the_fits():
             assert not bare.is_inside(mid + r.plane.z_dir * 0.3)                             # nothing but the rib
             extra += rib.volume - hits(bare, rib)
     assert extra > 0 and top.volume - bare.volume == pytest.approx(extra, rel=1e-3)
+
+
+def test_without_ribs_follows_a_rebuilt_plate():
+    """R66: the closed box's window and wall searches rebuild the plate with build.cache_clear(), so without_ribs must
+    give the rebuilt plate's solid before its ribs, never the old plate's."""
+    old = body_top.build()
+    old_bare = body_top.without_ribs()
+    body_top.build.cache_clear()
+    new = body_top.build()
+    new_bare = body_top.without_ribs()
+    assert new is not old and new_bare is not old_bare
+    assert [(built is new, solid is new_bare) for built, solid in body_top._WITHOUT_RIBS] == [(True, True)]
+    assert new.solid.volume - new_bare.volume == pytest.approx(old.solid.volume - old_bare.volume, rel=1e-6)
+    assert new.solid.volume > new_bare.volume
+
+
+def test_without_ribs_says_when_it_has_no_plate(monkeypatch):
+    """A broken invariant (no rib-less solid kept for the current build()) raises a clear error, not a bare
+    StopIteration."""
+    body_top.build()
+    monkeypatch.setattr(body_top, "_WITHOUT_RIBS", [])
+    with pytest.raises(RuntimeError, match="no rib-less solid kept for the current build"):
+        body_top.without_ribs()
 
 
 @needs_servo_step

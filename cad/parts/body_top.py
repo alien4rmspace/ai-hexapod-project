@@ -225,7 +225,11 @@ def without_ribs() -> Part:
     the coxa servos by design, and `cradle_problems` checks them). The current build()'s, so a cleared and rebuilt
     plate brings its own."""
     top = build()
-    return next(solid for built, solid in _WITHOUT_RIBS if built is top)
+    bare = next((solid for built, solid in _WITHOUT_RIBS if built is top), None)
+    if bare is None:
+        raise RuntimeError("body_top.without_ribs: no rib-less solid kept for the current build() (its cache was "
+                           "filled without build() running, or _WITHOUT_RIBS was changed)")
+    return bare
 
 
 def cradle_problems() -> list[str]:
