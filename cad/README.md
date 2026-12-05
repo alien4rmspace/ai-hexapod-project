@@ -89,6 +89,9 @@ ignored for the box; the build warns, naming the file.
 - **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
   below: the legs 5 walls and 40 % infill, the frame parts 3 walls and 20 %, the feet 3 walls and 15 %. The mass
   model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
+- **The legs need their 5 walls for strength too.** The strength checks count only the 5 × 0.42 mm skin. At 4 walls
+  the femur's neck reads 32.6 MPa at LC3, over the 31.3 allowed (measured at ff186a8), so 5 walls of 0.42 mm lines
+  is required, not only assumed.
 - **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG at the frame settings. The base prints on its
   flange, the collar on its underside. The rest of the SO-101 is printed or bought as its kit, but not its stock
   base.
@@ -153,7 +156,7 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 | M3 x 35 | 6 | deck 4, arm_base 2 |
 | M3 hex nut | 81 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 8, body_top 8, body_spacer 24, battery_rail 5, lidar_mast 4, arm_base 2 |
 | M3 washer | 12 | tibia 12 |
-| M3 heat-set insert (M3 x 4) | 6 | femur 6 |
+| M3 heat-set insert, OD 5 x 4 mm | 6 | femur 6 |
 
 Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
 
@@ -270,20 +273,22 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      of medium threadlocker on each bolt's thread (not on the plastic): PETG creeps under a bolt's preload. The
      slots take a plain 2.4 mm nut; a nyloc nut is too tall for them.
 
-   A short 2.5 mm L key reaches the bolts, its short arm out the open back.
+   A short 2.5 mm L key reaches the bolts, its short arm out the open back. Tighten each snug, then stop: an M3
+   driven hard crushes the PETG round its nut's slot, and the threadlocker, not the torque, keeps it from backing off.
 7. **Foot.** Slide the cap bolt's nut into the slot in the shank's spigot, press the TPU cap onto the spigot until
    its rim meets the shoulder, and fit the cross-bolt through the cap into the nut.
 8. **Knee.** The tibia, shank and cap on, slides on from below at knee 90°, then the joint order above. The femur
    carries the knee axle.
-9. **Belly plate,** with the tibia on. It closes the knee box under the servo and is the servo's floor.
+9. **Belly plate,** with the tibia on and the knee at 90° or more (step 8 leaves it at 90°). Folded tighter, the
+   tibia is in the plate's way as it goes on. The plate closes the knee box under the servo and is the servo's floor.
    - Tilt the plate about 10°, its ear's edge down, and hook its lip (the other long edge) into the groove along
      the inside of the femur's knee plate.
    - Swing it up into its seat: the ear goes into the rebate in the arm's underside, and the crush ribs on the
      rebate's ends press on the ear's ends.
    - The lip's ends meet the groove's stops line to line. If a print runs long and the lip won't go in, shave its
      ends.
-   - Fit the M3 × 6 up through the ear's counterbore into the insert. The key's long arm goes straight up to it with
-     the knee at about 60° or more (90° is fine); folded tighter, the tibia is in the way.
+   - Fit the M3 × 6 up through the ear's counterbore into the insert. The key's long arm goes straight up to it.
+   - Tighten it snug, then stop. Driven hard, it can turn the insert in its 2.1 mm wall of PETG or crush the ear.
 10. **Hip.** The femur slides onto the bracket, level, then the joint order above. The knee lead between the
     bracket's tie and the femur's first tie is the hip's slack loop: leave it free.
 
@@ -452,17 +457,18 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
   - The robot's CoM with it is at (1.73, 0.34, 48.36) mm at the walk stance, and the tripod's stability margin is
     120.3 mm (112.6 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
-    touches nothing.
+    touches nothing (measured before the leg redesign changed the legs' masses; not re-run since).
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
   at the walk stance with all six feet down.
   - All 25 points of a 5 × 5 grid over it are reachable, the tool point 20 mm over the ground and the gripper
     leaning at most 20° from straight down (30 allowed).
-  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of the STS3215's sustained 0.970 (0.890 in the sim).
+  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of the STS3215's sustained 0.970 (0.890 in the sim,
+    measured before the leg redesign).
     The heaviest item it can hold at the zone's far corners is 174 g.
   - The CoM stays 207 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
     (2 required; only the jaws may touch the ground).
   - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 1.05 mm at most and tilts less than 0.1°
-    (5 mm and 2° allowed).
+    (5 mm and 2° allowed). These were measured before the leg redesign changed the legs' masses, and not re-run since.
 - **Lidar shadow (D4): reported, not solved.** The shoulder is in the lidar's scan plane in every arm pose, so the
   arm blocks 18.7° of the lidar's view straight ahead when stowed, and 19.3° at worst while picking. Keeping the scan
   plane clear would take a mast about 36 mm taller with the arm stowed stretched out forward, 340 mm ahead of the front

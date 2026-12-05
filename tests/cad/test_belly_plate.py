@@ -245,6 +245,16 @@ def test_plate_seats_and_swings_in_on_its_lip():
     assert -corner[0] * math.sin(a) + corner[1] * math.cos(a) - corner[1] == pytest.approx(0.12, abs=0.005)
 
 
+def test_plate_goes_on_with_the_tibia_at_the_fitting_knee():
+    """The final review (F3): cad/README's step 9 fits the plate with the knee at BELLY_FIT_KNEE_DEG or more, where
+    step 8 leaves it: its straight approach from below, its tilt and slide-in and its swing clear the tibia link there
+    (belly_plate.tibia_overlaps, in BELLY_FIT_ROW). Folded tighter they don't: at 60 deg the approach meets it (the
+    review's rv_swing: 30 to 60 deg hit, at 75 a far approach grazes it)."""
+    assert P.BELLY_FIT_KNEE_DEG == 90.0
+    assert belly_plate.tibia_overlaps() == []
+    assert any("below" in where for where, _ in belly_plate.tibia_overlaps(60.0))
+
+
 def test_screw_head_clears_the_tibia():
     """The head stands 2.1 mm under the plate (z -18): over KNEE_RANGE_DEG the tibia passes 3.0 mm off it at nearest,
     folded (the idler cheek beside it, knee 28 to 47 deg; 8.0 mm under it at 28 deg)."""
@@ -264,7 +274,9 @@ def test_bom_one_insert_and_one_screw_per_leg():
     row = next(line for line in text.splitlines() if line.startswith("| M3 x 6 |"))
     assert f"| M3 x 6 | {legs + others} |" in row and f"belly_plate {legs}" in row
     assert "| M3 x 5 |" not in text
-    assert f"| M3 heat-set insert (M3 x {P.HEAT_SET_INSERT_L:g}) | {legs} | femur {legs} |" in text
+    insert = f"M3 heat-set insert, OD {P.HEAT_SET_INSERT_OD:g} x {P.HEAT_SET_INSERT_L:g} mm"
+    assert f"| {insert} | {legs} | femur {legs} |" in text
+    assert "| M3 heat-set insert, OD 5 x 4 mm |" in text                      # the user's inserts (the final review)
 
 
 # --- the link (ruling 6) and the rows (ruling 5) ---
@@ -288,8 +300,10 @@ def test_plate_row():
     +x end is the key's section inside the groove (0.85 mm wide, 1.85 tall at the mouth and 1.0 at its floor), its -x
     end that and the strip beside it on the far-end wall; the ear's ends the arm's (7 mm by the rebate's 2.6) and the
     arm's and the pad's (12.1 mm). The in-plane couple's y-bearing pairs on every face each edge bears on, the +x stops
-    under the loads each carries at once (fix round 2), the friction at the ear only; the neck isn't anchored."""
-    seat, r = femur_mod.belly_seat(), belly_plate.retention()
+    under the loads each carries at once (fix round 2), the friction at the ear only; the neck isn't anchored. The
+    final review: the +y edge's faces are measured on the solids (`arm_faces`), and the groove's +x stop's face, which
+    closes first, takes its side's whole y-bearing."""
+    seat, r, d = femur_mod.belly_seat(), belly_plate.retention(), belly_plate._PROBE_D
     assert r.edge_n == pytest.approx(r.shear_flow * (r.span[1] - r.span[0]))
     assert r.shear_flow == pytest.approx(r.torque / (2 * r.area))
     ends = {b.where: b for b in r.ends}
@@ -303,11 +317,18 @@ def test_plate_row():
     assert r.across_allowable == pytest.approx(14.0 / 1.5)
     assert r.lever_y == pytest.approx(21.0 + 20.925) and r.couple_nmm == pytest.approx(r.edge_n * r.lever_y)
     # the couple, by hand: (mm^2, x of its centre) of each face; the keys' faces 0.85 tall, the lip's 0.55 (on the
-    # groove's floor and the wall over it), the groove's +x stop's and the arm's 2.0 (above the plate's bed chamfer)
+    # groove's floor and the wall over it), the groove's +x stop's 2.0; the +y edge's, measured, 2.0 + d / 2 (above
+    # the edge's bed chamfer, whose top rises across the probe's slab)
+    h = 2.0 + d / 2
     lip_past = [(0.95 * 0.55, 95.925), (9.6 * 0.85, 101.2), (1.5 * 2.0, 106.75)]     # x 95.45 to 107.5
-    pad = [(7.1 * 2.0, 88.2)]                                                         # x 84.65 to 91.75
+    pad = [(7.1 * h, 88.2)]                                                           # x 84.65 to 91.75
     lip_short = [(1.1 * 0.85, 85.05), (9.85 * 0.55, 90.525)]                         # x 84.5 to 95.45
-    arm_past = [(2.3 * 2.0, 100.3), (5.55 * 2.0, 113.225)]          # the rebate's stop, the arm past the window
+    arm_past = [(2.3 * h, 100.3), (5.55 * h, 113.225)]    # the rebate's stop, the arm past the window (x 110.45-116)
+    faces = belly_plate.arm_faces()
+    assert [f.where for f in faces] == ["the pad", "the " + r.stops[1].where, "the arm past the plug window"]
+    for f, (x0, x1), (m, x) in zip(faces, ((84.65, 91.75), (99.15, 101.45), (110.45, 116.0)), pad + arm_past):
+        assert (f.x0, f.x1) == pytest.approx((x0, x1), abs=1e-3)
+        assert f.mm2 == pytest.approx(m, abs=1e-3) and f.x == pytest.approx(x, abs=1e-3)
 
     def patch(faces):
         a = sum(m for m, _ in faces)
@@ -315,25 +336,28 @@ def test_plate_row():
     past, short = r.couples
     for cp, lip, arm in ((past, lip_past, pad), (short, lip_short, arm_past)):
         (al, xl), (aa, xa) = patch(lip), patch(arm)
-        assert cp.lip.mm2 == pytest.approx(al) and cp.arm.mm2 == pytest.approx(aa)
-        assert cp.lever == pytest.approx(abs(xa - xl)) and cp.newtons == pytest.approx(r.couple_nmm / cp.lever)
-        assert cp.lip.mpa == pytest.approx(cp.newtons / al) and cp.arm.mpa == pytest.approx(cp.newtons / aa)
+        assert cp.lip.mm2 == pytest.approx(al) and cp.arm.mm2 == pytest.approx(aa, abs=1e-3)
+        assert cp.lever == pytest.approx(abs(xa - xl), abs=1e-3)
+        assert cp.newtons == pytest.approx(r.couple_nmm / cp.lever)
+        assert cp.lip.mpa == pytest.approx(cp.newtons / al) and cp.arm.mpa == pytest.approx(cp.newtons / aa, rel=1e-3)
         assert sum(n for _, n in cp.shares) == pytest.approx(2 * cp.newtons)
     shares = dict(short.shares)
-    assert shares["the arm past the plug window"] == pytest.approx(short.newtons * 11.1 / 15.7)
+    assert shares["the arm past the plug window"] == pytest.approx(short.newtons * 5.55 / 7.85, rel=1e-3)
     # the stops under both loads at once: the groove's held on three planes, the rebate's a stub on its root alone
     groove, stub = r.stops
-    fy_groove = past.newtons * 3.0 / patch(lip_past)[0]
-    fy_stub = short.newtons * 4.6 / 15.7
+    fy_stub = short.newtons * 2.3 / 7.85
     assert (groove.fx, stub.fx) == pytest.approx((r.edge_n, r.edge_n))
-    assert groove.fy == pytest.approx(fy_groove) and stub.fy == pytest.approx(fy_stub)
+    assert groove.fy == pytest.approx(past.newtons) and stub.fy == pytest.approx(fy_stub, rel=1e-3)
+    assert dict(past.shares)["the " + groove.where] < groove.fy              # its area's share, the row's old load
+    assert r.groove_face.mm2 == pytest.approx(1.5 * 2.0) and r.groove_face.mpa == pytest.approx(past.newtons / 3.0)
+    assert r.groove_face.mpa < r.allowable
     assert groove.mm2 == pytest.approx(1.5 * (1.15 + 1.0 + math.sqrt(2)))       # its floor, top and hinge face
     assert groove.tau == pytest.approx(r.edge_n / groove.mm2) and groove.sigma == 0.0
     assert groove.eq == pytest.approx(math.sqrt(3) * groove.tau)
     assert belly_plate.stub_root() == pytest.approx((2.3, 7.0, 1.3, 1.0))
     assert stub.mm2 == pytest.approx(2.3 * 7.0)
-    assert stub.tau == pytest.approx(math.hypot(r.edge_n, fy_stub) / (2.3 * 7.0))
-    sigma = r.edge_n * 1.3 / (7.0 * 2.3 ** 2 / 6) + fy_stub * 1.0 / (2.3 * 7.0 ** 2 / 6)
+    assert stub.tau == pytest.approx(math.hypot(r.edge_n, stub.fy) / (2.3 * 7.0))
+    sigma = r.edge_n * 1.3 / (7.0 * 2.3 ** 2 / 6) + stub.fy * 1.0 / (2.3 * 7.0 ** 2 / 6)
     assert stub.sigma == pytest.approx(sigma) and stub.eq == pytest.approx(math.sqrt(sigma ** 2 + 3 * stub.tau ** 2))
     assert max(groove.eq, stub.eq) <= r.across_allowable
     # round 1's patch (the stub alone past the screw, 87 N of the couple on it) overloads it: the re-review's finding
@@ -348,6 +372,7 @@ def test_plate_row():
     assert "at the ear (the +y edge) only" in row.value and "couple" in row.value
     assert "the arm past the plug window" in row.value and "a stub held only by its root" in row.value
     assert f"sigma_eq {stub.eq:.1f}" in row.value and f"sigma_eq {groove.eq:.1f}" in row.value
+    assert "closes first" in row.value and f"{r.groove_face.mpa:.1f} MPa" in row.value
     assert checks.PLATE_ROW in {x.name for x in checks.stiffness_checks()}
 
 
@@ -381,12 +406,14 @@ def test_the_rebate_stop_is_a_stub_and_the_arm_past_the_window_is_not():
 
 def test_plate_row_fails_on_a_miss(monkeypatch):
     """The row's ok is every bearing within its allowable and every stop's von Mises within the allowable across the
-    layers: an end, a couple's side or either stop over it fails the row."""
+    layers: an end, a couple's side, the groove's +x stop's face (its side's whole y-bearing) or either stop over it
+    fails the row."""
     r = belly_plate.retention()
     over, past = r.allowable * 1.01, r.across_allowable * 1.01
     c = r.couples[1]
     misses = [r._replace(ends=(r.ends[0], r.ends[1]._replace(mpa=over)) + tuple(r.ends[2:])),
               r._replace(couples=(r.couples[0], c._replace(arm=c.arm._replace(mpa=over)))),
+              r._replace(groove_face=r.groove_face._replace(mpa=over)),
               r._replace(stops=(r.stops[0]._replace(eq=past), r.stops[1])),
               r._replace(stops=(r.stops[0], r.stops[1]._replace(eq=past)))]
     assert r.ok and not any(m.ok for m in misses)

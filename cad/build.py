@@ -193,8 +193,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     if washer_count(parts):
         lines.append(f"| M3 washer | {washer_count(parts)} | {_used_in(washer_in)} |")
     if insert_count(parts):
-        lines.append(f"| M3 heat-set insert (M3 x {P.HEAT_SET_INSERT_L:g}) | {insert_count(parts)} | "
-                     f"{_used_in(insert_in)} |")
+        lines.append(f"| M3 heat-set insert, OD {P.HEAT_SET_INSERT_OD:g} x {P.HEAT_SET_INSERT_L:g} mm | "
+                     f"{insert_count(parts)} | {_used_in(insert_in)} |")    # the OD the femur's hole is sized for
     lines += ["",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
               f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange. `arm_base_collar`'s "

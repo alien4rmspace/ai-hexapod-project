@@ -974,9 +974,10 @@ BELLY_FIT_ROW = "belly plate: seat, swing, ribs and screw (R48)"
 def belly_fit_row() -> CheckResult:
     """R48, hard (the leg redesign's Task 10): the belly plate in the femur (belly_plate.fit_problems). Seated, it
     clears the femur; the crush ribs on the arm's rebate crush the ear's ends as designed; it goes on lip first and
-    swings up clear of it; its own crush ribs crush as designed against the knee servo's STEP; its screw is reached
-    from below with the tibia on and its head clears the tibia. Its ribs are set against the STEP's measured housing,
-    so without it the row fails naming the file, as knee_rib_row does."""
+    swings up clear of it and, the knee at BELLY_FIT_KNEE_DEG, of the tibia; its own crush ribs crush as designed
+    against the knee servo's STEP; its screw is reached from below with the tibia on and its head clears the tibia.
+    Its ribs are set against the STEP's measured housing, so without it the row fails naming the file, as
+    knee_rib_row does."""
     from cad.parts import belly_plate, femur
     if not vendor_parts.load("sts3215").from_step:
         return CheckResult(BELLY_FIT_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
@@ -985,8 +986,10 @@ def belly_fit_row() -> CheckResult:
     d, k = belly_plate.head_clearance()
     return CheckResult(BELLY_FIT_ROW, not h,
                        f"{n} ribs under the servo and {e} on the ear's ends, FIT_CRUSH {P.FIT_CRUSH:g} mm; lip first, "
-                       f"tilted {P.BELLY_SWING_DEG:g} deg; one M3 x {belly_plate.screw_length()} into a heat-set "
-                       f"insert, its head {d:.1f} mm off the tibia at nearest (knee {k:g} deg): {_listed(h)}", True)
+                       f"tilted {P.BELLY_SWING_DEG:g} deg, clear of the femur and, at knee "
+                       f"{P.BELLY_FIT_KNEE_DEG:g} deg, of the tibia; one M3 x {belly_plate.screw_length()} into a "
+                       f"heat-set insert, its head {d:.1f} mm off the tibia at nearest (knee {k:g} deg): "
+                       f"{_listed(h)}", True)
 
 
 def fit_checks() -> list[CheckResult]:
@@ -1526,14 +1529,16 @@ def plate_row() -> CheckResult:
     """Reported (the leg redesign's Task 10, ruling 5): the box's shear flow at LC3 along each of the belly plate's
     edges over the span where it is anchored (belly_plate.retention), against the bearing on each end of its lip and
     of its ear (measured on the solids); the in-plane couple of the two edges' reactions as y-bearing either side of
-    the screw, on every face each edge bears on; each +x stop under the loads it carries at once (its end's x-bearing
-    and its face's share of the couple), the rebate's a stub held by its root alone (belly_plate.stub_root); and the
+    the screw, on every face each edge bears on (the +y edge's measured on the solids); the groove's +x stop's face
+    under its side's whole y-bearing (it closes first); each +x stop under the loads it carries at once (its end's
+    x-bearing and its face's y-bearing), the rebate's a stub held by its root alone (belly_plate.stub_root); and the
     screw's clamp friction alone, at the ear. ok: every bearing within the allowable along the layers, every stop's
     von Mises within the allowable across the layers."""
     from cad.parts import belly_plate
     r = belly_plate.retention()
     lx, ly, hx, hy = belly_plate.stub_root()
     groove, stub = r.stops
+    share = dict(r.couples[0].shares)[f"the {groove.where}"]
     ends = ", ".join(f"{b.where} {b.mpa:.1f} MPa on {b.mm2:.2f} mm^2" for b in r.ends)
     couples = "; ".join(f"{c.where}, {c.lever:.1f} mm apart: {c.newtons:.0f} N, lip side {c.lip.mpa:.1f} MPa on "
                         f"{c.lip.mm2:.1f} mm^2, arm side {c.arm.mpa:.1f} MPa on {c.arm.mm2:.1f} mm^2 ("
@@ -1545,12 +1550,14 @@ def plate_row() -> CheckResult:
                        f"both parts). The in-plane couple, {r.edge_n:.1f} N x {r.lever_y:.1f} mm = {r.couple_nmm:.0f} "
                        f"N.mm, as y-bearing either side of the screw, each side at one pressure (the ear's rebate is "
                        f"open in y; the 45 deg hinge faces left out; every face FIT_SLIP / 2 = {P.FIT_SLIP / 2:g} mm "
-                       f"off the plate's edge, so of a side's faces one further from the screw closes no later): "
-                       f"{couples}. The +x stops under "
+                       f"off the plate's edge, so of a side's faces one further from the screw closes no later; the "
+                       f"+y edge's faces measured on the solids): {couples}. The {groove.where}'s face closes first, "
+                       f"so it may take more than its area's {share:.1f} N, up to its side's whole {groove.fy:.0f} N: "
+                       f"{r.groove_face.mpa:.1f} MPa on {r.groove_face.mm2:.1f} mm^2. The +x stops under "
                        f"both loads at once (von Mises, allowable {r.across_allowable:.1f} across the layers): the "
                        f"{groove.where}, {groove.fx:.1f} N along x, shear-out {groove.tau:.1f} MPa on its three planes "
-                       f"({groove.mm2:.2f} mm^2, held along them: no lever), its {groove.fy:.1f} N of the couple "
-                       f"pressing it into the wall behind it, sigma_eq {groove.eq:.1f}; the {stub.where}, a stub held "
+                       f"({groove.mm2:.2f} mm^2, held along them: no lever), its {groove.fy:.0f} N in y pressing it "
+                       f"into the wall behind it, sigma_eq {groove.eq:.1f}; the {stub.where}, a stub held "
                        f"only by its root ({lx:g} x {ly:g} mm, a layer plane), {stub.fx:.1f} N along x {hx:g} mm under "
                        f"it and {stub.fy:.1f} N of the couple {hy:g} mm under it: shear {stub.tau:.1f} MPa, bending "
                        f"{stub.sigma:.1f} across the layers, sigma_eq {stub.eq:.1f}. The screw's clamp friction alone, "

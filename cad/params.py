@@ -380,6 +380,10 @@ BELLY_FRICTION = 0.2        # PETG on PETG, the ear on the rebate's ceiling, for
                             # +y edge only
 BELLY_SWING_DEG = 10.0      # the plate goes on lip first, tilted this far (its +y side down, clear of the arm and the
                             # pad from about 5 deg), and swings up into its seat: belly_plate.swing_overlaps checks it
+BELLY_FIT_KNEE_DEG = 90.0   # the knee angle the plate goes on at, the tibia on (cad/README's assembly step 9; step 8
+                            # leaves the knee here): its approach from below, tilt, slide-in and swing clear the tibia
+                            # (belly_plate.tibia_overlaps). The final review: at 30 to 60 deg they hit it, at 75 a far
+                            # approach grazes it
 
 # --- Print pose (Task 7, R14) ---
 PRINT_OVERHANG_DEG = 45.0  # steepest unsupported overhang, from vertical
