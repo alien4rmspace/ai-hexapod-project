@@ -12,7 +12,8 @@ Each entry gives:
 
 The ruling numbers (R36…) match the build log, so any of them can be traced.
 
-**Status:** Tasks 0–17 are done on branch `cad`.
+**Status on 2026-11-26** (sections 1–6; the leg redesign's current figures are in
+[section 7](#7-the-leg-redesign-r51r63)'s status): Tasks 0–17 are done on branch `cad`.
 - Each task was reviewed, then a final whole-branch review and one fix round followed.
 - `python -m cad.build` passes 112 of 112 must-pass checks.
 - The full test suite gives 570 passed, 3 skipped.
@@ -93,7 +94,8 @@ some slop and plan to reprint the femurs and brackets.
 ### 2.1 Centre of mass without the arm: limit raised to 15 mm; the fuse stays by the battery (R38, R39)
 
 **Measured (mass report):**
-- **Robot without the arm:** 4.52 kg, centre of mass **10.1 mm behind** the body centre.
+- **Robot without the arm:** 4.33 kg, centre of mass **10.5 mm behind** the body centre (4.52 kg and 10.1 mm
+  when this was written, before the leg redesign).
 - **With the 1 kg arm:** **26.2 mm ahead** with the battery forward, 21.7 mm ahead with it fully back.
 - **Stability margin:** in every case the centre of mass stays 99–113 mm inside the tripod's support
   triangle.
@@ -161,9 +163,10 @@ then need to pass again. This is also the fix if a femur ever cracks there.
 **What the plan used:** a fixed 33 N foot force, derived from the sim's old 4.2 kg estimate.
 
 **What the check uses now:** the larger of that 33 N and the heaviest foot's static load × 2 for shock.
-- The heaviest foot is worked out from the CAD robot (4.52 kg) with the 1 kg arm on, at both battery
-  positions and both stances.
-- Today that is the left-middle foot: 21.9 N, × 2 = **43.7 N**.
+- The heaviest foot is worked out from the CAD robot (4.33 kg since the leg redesign) with the arm on, at both
+  battery positions and both stances.
+- On 2026-11-26 (4.52 kg, the 1 kg arm) that was the left-middle foot: 21.9 N, × 2 = **43.7 N**. Since the leg
+  redesign it is 38.9 N (section 7).
 - The result passes either way. This only makes the check honest.
 
 ### 2.4 Mass file check: hash must match, numbers reported (Task 14 review)
@@ -181,8 +184,8 @@ must pass for the build to pass.
 ### 2.5 Four sim tests now test the estimate path (R40)
 
 Four sim tests asserted the old 4.2 kg estimate against the default config. With the CAD masses loaded,
-the default is now 4.52 kg. They were pinned to `RobotConfig(mass_props=None)`, as their sibling tests
-already are, with the assertions unchanged.
+the default was then 4.52 kg (4.33 since the leg redesign). They were pinned to
+`RobotConfig(mass_props=None)`, as their sibling tests already are, with the assertions unchanged.
 
 Also, the plan's own box-inertia test had a unit slip (6e-6, a volume in m³). It was corrected to the
 mass, 6e-3 kg.
@@ -263,8 +266,8 @@ its findings. Now the build passes **112 of 112** must-pass checks; the full sui
 - **`params.py` computes the values derived from other values (R49).** Every value is unchanged (258
   checked). Change the arm bolt pattern, for example, and the pad, ribs and spacer walls follow. The
   README has a new "Changing params.py" section.
-- **Main README updated.** The sim now takes its masses from the CAD (4.52 kg); `total_mass` and
-  `com_forward` apply only in estimate mode.
+- **Main README updated.** The sim now takes its masses from the CAD (4.33 kg since the leg redesign; 4.52
+  then); `total_mass` and `com_forward` apply only in estimate mode.
 - **Sim payload:** the default payload sits on top of the CAD body box, which means above the lidar. It
   was hidden inside the box before.
 - **Servo bus IDs:** none were defined anywhere, so the README defines them. They follow the sim's
@@ -480,9 +483,9 @@ knee box from below. It goes on last: servo, plug and lead, tibia, then the plat
 - (c) a snap-in plate, no fasteners.
 
 **What was built, and where it departs from (a) as offered:**
-- **One insert, not two.** Two Ø4 holes don't fit in the arm between the arm-side case screw's counterbore and the
-  plug window: only centres at x 94.45–98.12 keep the walls, so two would overlap. One insert sits at x 95.45,
-  y 19.9. A local boss on the arm's servo-side face leaves 2.1 mm of skin round it.
+- **One insert, not two, agreed with you at the gate.** Two Ø4 holes don't fit in the arm between the arm-side
+  case screw's counterbore and the plug window: only centres at x 94.45–98.12 keep the walls, so two would overlap.
+  One insert sits at x 95.45, y 19.9. A local boss on the arm's servo-side face leaves 2.1 mm of skin round it.
 - **Your hardware** (your parts sheet):
   - The insert is modelled as yours: M3, 5 mm across, 4 mm long (`HEAT_SET_INSERT_OD`, `HEAT_SET_INSERT_L`). The
     skin round it is measured from its 5 mm outside, which the brass fills once set.
@@ -549,13 +552,24 @@ the foot, a dial gauge) would confirm the 2 mm; it is a follow-up.
 - **The torsion solver's two test tolerances were loosened** against the textbook formulas: peak shear to 20 %,
   open-channel J to 30 %. Both misses shrink as the raster gets finer. A higher τ errs safe, and only open sections
   (the old tibia) are affected.
+- **Inside the femur's plate couples** (the hip clevis, s 0–20, and the beam, s 40–80.5) a row takes the couple's
+  J and its plates' in-plane shear, 1.5 T / (h A) on the thinner plate (the final review: it took none). That shear
+  is about 0.6 MPa at LC3; with it those rows read under 3 MPa of 31.3. Not counted: the plates' in-plane bending,
+  about 1.0 MPa at the clevis's root and 1.6 at the beam's ends by hand. A station joins a couple by its centre,
+  while its stress is taken at its weakest sample, so one straddling a couple's end mixes the two.
 
 **Why:** deflection is an integral, springs in series; strength is a local peak. Under the first rule, every row its
 weakest sample, one low spot's J stood for a whole 5 mm. The old leg's LC2 sideways then read 8.64 / 7.64 mm, 42 %
 over the spec's hand figure. In series it reads 6.40 / 5.67, 5 % over.
 
-**Cost if wrong:** the hard LC1 row reads 20–40 % lower than R42's rule did: the old leg's 0.16 / 0.27 mm against
-0.19 / 0.38. The limit is 1 mm. Going back is a few lines in `cad/stiffness.py`.
+**Cost if wrong:**
+- Stations in series: the hard LC1 row reads 20–40 % lower than R42's rule did: the old leg's 0.16 / 0.27 mm
+  against 0.19 / 0.38. The limit is 1 mm. Going back is a few lines in `cad/stiffness.py`.
+- The unit-load method in the hard LC1 row: it reads about 0.1 mm differently from the old method. Cheap to revert.
+- The LC2 tests: if the housing split is wrong, one test moves back (the without-housing test, now Task 10's).
+- The torsion tolerances: the solver over-states an open channel's J by up to about 25 %. That matters only for
+  open sections (the old tibia), and makes the old leg's LC2 baseline slightly stiff.
+- The sideways row judged with the housing: flip one flag.
 
 ### 7.7 The LC2 gate's model and its bracket (R57)
 
@@ -593,14 +607,16 @@ End bearing holds the plate along x, not friction: the screw's clamp alone gives
 |---|---|---|
 | The lip's ends, bearing | 18.1 MPa (+x end), 14.7 (−x) | 31.3 MPa, along the layers |
 | The ear's ends, bearing | 1.2 MPa (+x), 0.7 (−x) | 31.3 MPa |
-| The groove's +x stop, 1.5 mm of wall before the hub slot: shear-out and its share of the couple | σ_eq 7.1 MPa (×1.31) | 9.33 MPa, across the layers |
+| The groove's +x stop, 1.5 mm of wall before the hub slot: shear-out, its y-load bearing into the wall behind it | σ_eq 7.1 MPa (×1.31) | 9.33 MPa, across the layers |
+| The groove's +x stop's face: its side's whole y-bearing, 65 N on 3.0 mm² (it closes first, so it can take more than its area's 16.7 N) | 21.6 MPa | 31.3 MPa, along the layers |
 | The rebate's +x stop, a 2.3 mm stub before the plug window, held by its root alone | σ_eq 6.0 MPa (×1.55) | 9.33 MPa |
 
 - **The stub's figure is nominal.** Stresses in `cad/` carry no stress-concentration factor, and the stub's tension
   face meets the rebate's ceiling in a sharp inside corner. Any crush preload the ear's ribs leave on it isn't
   counted either: about 14 N more would use up its margin.
 - The plate's in-plane couple is taken as y-bearing either side of the screw. The 45° hinge faces are left out,
-  which errs safe.
+  which errs safe. The faces the plate's +y edge bears on (the pad's, the stub's and the arm's past the plug window)
+  are measured on the solids, as the ends are.
 
 **Named thin walls** (in the femur's and the plate's docstrings):
 - 1.45 mm under the plate-side lower case screw's through-hole, where its pad is trimmed to the plate's top;
@@ -654,7 +670,8 @@ ribs and the belly plate. The ribs are the arm-grip work's form (`cad/parts/crus
   plate's ear), the STS3250's 2 and the cradles' 12, each within 10 % of its designed crush.
 
 **Cost if wrong:** a reprint of the part whose ribs come out loose or tight. The STS3250's measurements still gate
-the final hip box, the bracket's windows and its ribs.
+the final hip box, the bracket's windows and its ribs. If the coxa servo's two open cheeks don't hold it, a cradle
+redesign.
 
 ### 7.11 The tibia: where the build departs from the spec (R61)
 
