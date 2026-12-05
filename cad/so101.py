@@ -69,6 +69,12 @@ JAW_B = "jaw_b"         # the twin-jaw gripper's second moving jaw's link (spec 
 # (TWIN_FETCH), into ASSETS_DIR, gitignored; the CAD builds their solids from cad.parts (cad.arm.mesh_solid).
 TWIN_MESHES = ("gripper_palm", "gripper_jaw_a", "gripper_jaw_b")
 TWIN_FETCH = "run python -m cad.twin_jaw (it builds the gripper's parts from the SO-101 STEPs)"
+# The wrist camera's parts (spec C1 of the 2026-12-03 wrist-camera design): the Orbbec Gemini 336 (cad.wrist_camera
+# writes its STL from Orbbec's STEP) and its printed bracket. Both STLs are gitignored, in ASSETS_DIR.
+CAMERA_MESHES = ("gemini_336", "wrist_cam_bracket")
+CAMERA_FETCH = ("save Orbbec's `[3D][STP]Gemini 336 Asm with FOV_V2.0_20241107.stp` (in Gemini336_CAD_Files_V2.0.zip, "
+                "from Orbbec's 'Download CAD Files (Gemini 330 Series)' page; ask the user first) as "
+                "cad/vendor/gemini_336.step, then run python -m cad.wrist_camera")
 _TWIN_FOR_STOCK = {"wrist_roll_follower_so101_v1": "gripper_palm", "moving_jaw_so101_v1": "gripper_jaw_a"}
 _JAW_B_FOR_STOCK = {"moving_jaw_so101_v1": "gripper_jaw_b"}  # on JAW_B, at the stock moving jaw's mesh pose
 
@@ -315,6 +321,11 @@ def assets_missing() -> str:
     if missing & set(FINRAY_MESHES):
         out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
     return "; ".join(out)
+
+
+def camera_present() -> bool:
+    """The wrist camera's two STLs (CAMERA_MESHES) are in ASSETS_DIR."""
+    return all((ASSETS_DIR / f"{name}.stl").is_file() for name in CAMERA_MESHES)
 
 
 def finray_present() -> bool:

@@ -110,7 +110,7 @@ def test_still_nothing_below_body_floor(battery_x):
 
 def test_component_positions(solids):
     """COMPONENT_POS covers every bought part but the servos, and body_solids puts each VENDOR part there."""
-    assert set(P.COMPONENT_POS) == set(P.VENDOR) - set(SERVOS)
+    assert set(P.COMPONENT_POS) == set(P.VENDOR) - set(SERVOS) - {"gemini_336"}
     s = _by_label(solids)
     from cad import vendor_parts
     for name, (x, y, z, yaw) in P.COMPONENT_POS.items():

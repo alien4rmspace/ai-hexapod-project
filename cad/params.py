@@ -207,7 +207,29 @@ VENDOR: dict[str, VendorSpec] = {
     "kill_switch": VendorSpec("", (30.0, 22.0, 25.0), 20.0, _NO_ALIGN, "estimate"),
     "fuse": VendorSpec("", (40.0, 15.0, 15.0), 10.0, _NO_ALIGN, "estimate"),
     "xt60": VendorSpec("", (16.0, 8.0, 16.0), 4.0, _NO_ALIGN, "estimate"),
+    # The wrist camera is on the arm, not the body. file="" (R1): cad.wrist_camera owns its STEP, whose 20 solids
+    # (FOV markers included, in some versions) vendor_parts would otherwise fuse on every mass report.
+    "gemini_336": VendorSpec("", (90.0, 25.0, 30.7), 99.0, _NO_ALIGN,
+                             "Orbbec's store and Seeed's wiki: 90 x 25 x 30.7 mm, 99 g; geometry from Orbbec's STEP, "
+                             "read by cad.wrist_camera"),
 }
+
+
+# --- The wrist camera: the Orbbec Gemini 336 (spec C1 of the 2026-12-03 wrist-camera design) ---
+# Camera frame (the STEP's): +z the optical axis, out of the front window; x the length, the USB-C receptacle toward +x;
+# y the height. The measured values are read from Orbbec's STEP by cad.wrist_camera (mm); tests keep them equal.
+CAMERA_HOUSING = (89.46, 25.02, 30.65)   # measured: the kept solids' bounding-box size (Orbbec's drawing: 89.5 x 25 x 30.7)
+CAMERA_RGB_LENS = (11.0, 0.0, 12.0)      # measured: the RGB lens's centre on the front window (z 12.0; edge radius 5.2)
+CAMERA_DEPTH_LENSES = ((-25.0, 0.0, 12.0), (25.0, 0.0, 12.0))   # measured: the depth imagers' centres, -x first (radius 7.0)
+CAMERA_BACK_HOLES = ((-22.5, 0.0, -18.65), (22.5, 0.0, -18.65))  # measured: the two mounting holes' axes on the back face (45.0 apart, radius 1.32)
+CAMERA_HOLE_THREAD = 3.0                 # mm: the back holes' thread (M3; Orbbec's drawing)
+CAMERA_USB_PORT = (32.5, 0.0, -13.54)    # measured: the USB-C receptacle's mouth, facing +x; recessed in the +x end's notch
+CAMERA_RGB_FOV_DEG = (86.0, 55.0)        # datasheet: the RGB imager's field of view along camera x, then y
+CAMERA_DEPTH_FOV_DEG = (90.0, 65.0)      # datasheet: the depth imagers' field of view along camera x, then y
+CAMERA_DEPTH_MIN = 100.0                 # mm: the depth range's near limit (datasheet)
+CAMERA_PLUG = (25.0, 12.0, 7.0)          # mm: estimate: the USB-C plug's overmould, length out of the end face, width, thickness
+CAMERA_CABLE_D = 4.5                     # mm: estimate: the USB-C cable's diameter
+CAMERA_CABLE_BEND_R = 25.0               # mm: estimate: the cable's smallest bend radius
 
 
 # --- Pitch joints (Task 7) ---
