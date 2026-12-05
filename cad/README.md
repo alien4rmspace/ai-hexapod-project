@@ -122,9 +122,9 @@ ignored for the box; the build warns, naming the file.
 - **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 237.6 × 246.5 ×
   42 mm. The walls stiffen its sheet against curl, but the enclosed printer matters most here: ASA warps
   more than PETG, and this plate stands about 42 mm tall, walls up. The brim advice still applies. It takes about
-  188 g of ASA (the BOM's body_top row) against the old flat top plate's 129.7 g of PETG, and 42 mm of layers instead
-  of 8: expect roughly twice that plate's print time, or more (your slicer gives the real figure). The bottom plate
-  prints on its top face, as before.
+  191 g of ASA (the BOM's body_top row, 3 g of it the coxa servos' cradles) against the old flat top plate's 129.7 g
+  of PETG, and 42 mm of layers instead of 8: expect roughly twice that plate's print time, or more (your slicer gives
+  the real figure). The bottom plate prints on its top face, as before.
 - **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
   are short bridges.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
@@ -145,12 +145,14 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 | Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |
 |---|---|---|---|---|---|---|
-| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 110.6 | `femur_x6.step` |
-| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.1 x 50.0 | 85.5 | `coxa_bracket_x6.step` |
-| tibia | 6 | PETG | 5 walls, 40% infill | 192.1 x 65.2 x 24.4 | 77.9 | `tibia_x6.step` |
-| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.8 | `foot_cap_x6.step` |
+| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 99.7 | `femur_x6.step` |
+| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 77.6 | `coxa_bracket_x6.step` |
+| tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.4 | `tibia_x6.step` |
+| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.1 x 95.2 x 26.1 | 23.3 | `tibia_shank_x6.step` |
+| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.7 | `foot_cap_x6.step` |
+| belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 4.5 | `belly_plate_x6.step` |
 | body_bottom | 1 | ASA | 3 walls, 20% infill | 249.0 x 246.5 x 8.0 | 173.7 | `body_bottom_x1.step` |
-| body_top | 1 | ASA | 3 walls, 20% infill | 237.6 x 246.5 x 42.0 | 188.2 | `body_top_x1.step` |
+| body_top | 1 | ASA | 3 walls, 20% infill | 237.6 x 246.5 x 42.0 | 191.2 | `body_top_x1.step` |
 | body_servo_pad | 6 | ASA | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.7 | `body_servo_pad_x6.step` |
 | battery_rail | 1 | ASA | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 18.5 | `battery_rail_x1.step` |
 | battery_latch | 1 | ASA | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
@@ -161,7 +163,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.9 | `arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 11.0 | `fuse_panel_x1.step` |
 
-Filament for one robot, from the mass model: 1680 g of PETG, 35 g of TPU, 497 g of ASA (add some for brims and purging).
+Filament for one robot, from the mass model: 1497 g of PETG, 34 g of TPU, 500 g of ASA (add some for brims and purging).
 
 ### Fasteners
 
@@ -169,11 +171,15 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 
 | Item | Count | Goes in |
 |---|---|---|
-| M3 x 10 | 60 | femur 6, coxa_bracket 6, tibia 6, body_bottom 34, battery_rail 4, kill_cradle 4 |
+| M3 x 6 | 6 | belly_plate 6 |
+| M3 x 10 | 60 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 34, battery_rail 4, kill_cradle 4 |
 | M3 x 12 | 9 | battery_latch 1, arm_base 4, fuse_panel 4 |
+| M3 x 16 | 12 | tibia 12 |
 | M3 x 35 | 2 | arm_base 2 |
 | M3 x 40 | 4 | deck 4 |
-| M3 hex nut | 75 | femur 6, coxa_bracket 6, tibia 6, body_bottom 12, body_top 34, battery_rail 5, kill_cradle 4, arm_base 2 |
+| M3 hex nut | 87 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 34, battery_rail 5, kill_cradle 4, arm_base 2 |
+| M3 washer | 12 | tibia 12 |
+| M3 heat-set insert, OD 5 x 4 mm | 6 | femur 6 |
 
 Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
 
@@ -527,8 +533,8 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   - Its foremost point is at x 157.5 mm, behind the front feet at 232.9, and it stays within |y| ≤ 35.5 mm (60
     allowed).
   - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
-  - The robot's CoM with it is at (3.47, 0.34, 45.43) mm at the walk stance, and the tripod's stability margin is
-    118.8 mm (114.1 without the arm).
+  - The robot's CoM with it is at (3.61, 0.35, 47.48) mm at the walk stance, and the tripod's stability margin is
+    118.7 mm (113.8 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
     touches nothing (measured before the leg redesign changed the legs' masses; not re-run since).
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
@@ -539,7 +545,7 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
     measured before the leg redesign).
     The heaviest item it can hold at the zone's far corners is 705 g, limited by `elbow_flex` at its STS3215's
     sustained 0.970.
-  - The CoM stays 206 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
+  - The CoM stays 205 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
     (2 required; only the jaws may touch the ground).
   - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 1.05 mm at most and tilts less than 0.1°
     (5 mm and 2° allowed). These were measured before the leg redesign changed the legs' masses, and not re-run since.
@@ -572,10 +578,10 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   knee servo's housing counts in the figures, and only where said below.
 - **Three load cases** (`cad/loads.py`, R51), each at the walk and the low stance:
   - **LC1, standing and walking:** the heaviest foot's share of the robot's weight with the SO-101 stowed on it,
-    × 2 for shock (`SHOCK_FACTOR`), or the brief's 33 N if that were larger: 39.0 N, straight down. The foot must
+    × 2 for shock (`SHOCK_FACTOR`), or the brief's 33 N if that were larger: 38.4 N, straight down. The foot must
     deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.31 mm at walk, 0.28 low.
   - **LC2, bumpy ground:** LC1 plus 16.3 N sideways, twice the sim's peak. The stress must stay under the fatigue
-    allowable (hard): the femur's peak is 11.3 MPa at walk and 10.7 low, of 15.7; the tibia's 2.2 and 2.1, of 4.7
+    allowable (hard): the femur's peak is 11.3 MPa at walk and 10.7 low, of 15.7; the tibia's 2.1 at both, of 4.7
     (across the layers, in its cheeks). The foot's sideways deflection has a 2 mm target (reported): 1.56 mm at
     walk, 1.67 low.
   - **LC3, the stall envelope:** both pitch servos at stall in all four sign pairs, plus the coxa's side-load cap
@@ -625,11 +631,11 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
 - **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 29.07 N*m/deg,
   3.63 x the baseline 8.00 (goal 3 x); the worst hip 0.43 of its baseline (RM walk), the arm pad 0.15 (pick) and the
   battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
-  rows: the build fails if any is softer than its goal. The peak stress is 8.3 MPa (body_top, hip RM low) against
-  `ASA_STRENGTH_MPA` 30. The structure is 382.9 g in ASA against the goal of at most 346.5 g (15 % under the PETG
-  baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 382.9 g and the 29.07 N*m/deg need the
+  rows: the build fails if any is softer than its goal. The peak stress is 8.0 MPa (body_top, hip RM low) against
+  `ASA_STRENGTH_MPA` 30. The structure is 385.9 g in ASA against the goal of at most 346.5 g (15 % under the PETG
+  baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 385.9 g and the 29.07 N*m/deg need the
   STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads are trimmed to it
-  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 380.6 g and 29.04. Without the arm's STEPs the arm pad
+  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 383.5 g and 29.05. Without the arm's STEPs the arm pad
   isn't measured, and its row reads "skipped" and is reported. Twist and mass could not both be met, and the user
   chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
   Polymaker ASA.
@@ -740,7 +746,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
   they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (5017.8 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (4837.8 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 
