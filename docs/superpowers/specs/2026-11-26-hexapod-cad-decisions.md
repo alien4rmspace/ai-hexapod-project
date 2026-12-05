@@ -19,7 +19,7 @@ Each entry gives:
 The ruling numbers (R36…) match the build log, so any of them can be traced.
 
 **Status on 2026-11-26** (sections 1–6; the leg redesign's current figures are in
-[section 7](#7-the-leg-redesign-r51r64)'s status): Tasks 0–17 are done on branch `cad`.
+[section 7](#7-the-leg-redesign-r51r66)'s status): Tasks 0–17 are done on branch `cad`.
 - Each task was reviewed, then a final whole-branch review and one fix round followed.
 - `python -m cad.build` passes 112 of 112 must-pass checks.
 - The full test suite gives 570 passed, 3 skipped.
@@ -32,7 +32,7 @@ The three reported rows that read FAIL are known, information-only shortfalls:
 - ground clearance at the low stance, 74 mm.
 
 **The one thing to read before printing:** section 2.0, how the servos are held. The leg redesign closed it
-(2026-12-04): see [section 7](#7-the-leg-redesign-r51r64), the redesign's decisions.
+(2026-12-04): see [section 7](#7-the-leg-redesign-r51r66), the redesign's decisions.
 
 ---
 
@@ -100,8 +100,8 @@ some slop and plan to reprint the femurs and brackets.
 ### 2.1 Centre of mass without the arm: limit raised to 15 mm; the fuse stays by the battery (R38, R39)
 
 **Measured (mass report):**
-- **Robot without the arm:** 4.34 kg, centre of mass **10.5 mm behind** the body centre (4.52 kg and 10.1 mm
-  when this was written, before the leg redesign).
+- **Robot without the arm:** 4.24 kg, centre of mass **9.2 mm behind** the body centre (4.52 kg and 10.1 mm
+  when this was written, before the leg redesign and the closed-box body).
 - **With the 1 kg arm:** **26.2 mm ahead** with the battery forward, 21.7 mm ahead with it fully back.
 - **Stability margin:** in every case the centre of mass stays 99–113 mm inside the tripod's support
   triangle.
@@ -170,10 +170,10 @@ then need to pass again. This is also the fix if a femur ever cracks there.
 **What the plan used:** a fixed 33 N foot force, derived from the sim's old 4.2 kg estimate.
 
 **What the check uses now:** the larger of that 33 N and the heaviest foot's static load × 2 for shock.
-- The heaviest foot is worked out from the CAD robot (4.34 kg since the leg redesign) with the arm on, at both
-  battery positions and both stances.
+- The heaviest foot is worked out from the CAD robot (4.24 kg since the leg redesign and the closed-box body) with
+  the arm on, at both battery positions and both stances.
 - On 2026-11-26 (4.52 kg, the 1 kg arm) that was the left-middle foot: 21.9 N, × 2 = **43.7 N**. Since the leg
-  redesign it is 39.0 N (section 7).
+  redesign and the closed-box body it is 38.4 N (section 7).
 - The result passes either way. This only makes the check honest.
 
 ### 2.4 Mass file check: hash must match, numbers reported (Task 14 review)
@@ -273,8 +273,8 @@ its findings. Now the build passes **112 of 112** must-pass checks; the full sui
 - **`params.py` computes the values derived from other values (R49).** Every value is unchanged (258
   checked). Change the arm bolt pattern, for example, and the pad, ribs and spacer walls follow. The
   README has a new "Changing params.py" section.
-- **Main README updated.** The sim now takes its masses from the CAD (4.34 kg since the leg redesign; 4.52
-  then); `total_mass` and `com_forward` apply only in estimate mode.
+- **Main README updated.** The sim now takes its masses from the CAD (4.24 kg since the leg redesign and the
+  closed-box body; 4.52 then); `total_mass` and `com_forward` apply only in estimate mode.
 - **Sim payload:** the default payload sits on top of the CAD body box, which means above the lidar. It
   was hidden inside the box before.
 - **Servo bus IDs:** none were defined anywhere, so the README defines them. They follow the sim's
@@ -336,8 +336,8 @@ its findings. Now the build passes **112 of 112** must-pass checks; the full sui
 ## 6. Every ruling, one line each
 
 R36–R50 were made while you were away. Section 1 and section 2 above give each one's cost and how to
-undo it. R1–R35 came earlier, and their main ones were shown at checkpoints 1 and 2. R51–R64 are the leg
-redesign's (2026-12-04), in [section 7](#7-the-leg-redesign-r51r64).
+undo it. R1–R35 came earlier, and their main ones were shown at checkpoints 1 and 2. R51–R66 are the leg
+redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66).
 
 | # | Decision |
 |---|---|
@@ -395,10 +395,11 @@ redesign's (2026-12-04), in [section 7](#7-the-leg-redesign-r51r64).
 | R63 | Mass: 30.5 g less per leg, against the spec's goal of about 50 ([7.13](#713-mass-against-the-specs-goal-r63)). |
 | R64 | Your call: bar A, a 3.5 mm bar closing the knee's plug window below; the neck's LC3 margin ×1.00 → ×2.34 for 0.3 g ([7.14](#714-your-call-bar-a-under-the-plug-window-r64)). |
 | R65 | Your call: the coxa bracket's corner filleted under the horn arm (option A) and its case screws made the stiff path; its weakest spot ×0.46 / ×0.63 → ×0.57 / ×0.79 for 0.7 g ([7.15](#715-your-call-the-coxa-brackets-corner-and-its-case-screws-r65)). |
+| R66 | Main merged in (your call); the coxa servo's cradle ported unchanged onto the closed-box top plate, its cheeks hanging free (no wall within 24.2 mm of a hip axis), 3.0 g of ASA; this branch's crush-rib module builds main's arm ribs identically ([7.16](#716-main-merged-in-the-coxa-servos-cradle-on-the-closed-box-body-r66)). |
 
 ---
 
-## 7. The leg redesign (R51–R65)
+## 7. The leg redesign (R51–R66)
 
 Date: 2026-12-04. Branch: `leg-redesign`. Companion to the leg redesign's spec
 (`2026-12-02-leg-redesign-design.md`) and plan (`../plans/2026-12-02-leg-redesign.md`).
@@ -409,28 +410,32 @@ under three load cases. Entries marked "your call" are your decisions; the rest 
 gives what was decided and why, and what it costs if it is wrong.
 
 **Status:**
-- `python -m cad.build` passes 142 of 142 must-pass checks, and 33 of 36 reported rows. The three misses are the
-  known ones: battery travel 34 of 60 mm, ground clearance 74 mm at the low stance, the arm's pan servo plugs.
-- The full test suite gives 924 passed, 3 skipped (with R65 and the ear's lighter crush, 2026-12-05).
-- Nothing is merged or pushed; that's your call.
+- `python -m cad.build` passes 148 of 148 must-pass checks, and 37 of 41 reported rows (with main merged in, R66,
+  2026-12-05). The four misses are the known ones: battery travel 34 of 60 mm, ground clearance 74 mm at the low
+  stance, the arm's pan servo plugs, and the closed-box body's structure mass (385.9 g against at most 346.5; the
+  user chose twist over mass).
+- The full test suite gives 1057 passed, 2 skipped, no warnings (2026-12-05).
+- Main is merged into this branch; nothing is merged into main or pushed; that's your call.
 
 **The old leg and the new, on the same model.** The old leg's figures are Task 3's baseline, measured before any
-part changed (spec §5's hand figures in brackets). Each leg is loaded with its own robot's governing force.
+part changed (spec §5's hand figures in brackets). Each leg is loaded with its own robot's governing force. Since
+main's merge (R66) the new leg's robot is the one on the closed-box body; on the old body the new leg read 39.0 N,
+LC1 0.311 / 0.280 mm and the tibia's LC2 peak 2.15 / 2.07 MPa, the rest as here.
 
 | | Old leg | New leg | Criterion |
 |---|---|---|---|
-| The governing foot force (R41) | 40.4 N | 39.0 N | |
-| LC1 foot deflection, walk / low | 0.157 / 0.266 mm | 0.311 / 0.280 mm | ≤ 1 mm, hard; target ≤ 0.5 |
+| The governing foot force (R41) | 40.4 N | 38.4 N | |
+| LC1 foot deflection, walk / low | 0.157 / 0.266 mm | 0.306 / 0.276 mm | ≤ 1 mm, hard; target ≤ 0.5 |
 | LC2 sideways, the knee servo's housing counted | — (nothing grips it) | 1.56 / 1.67 mm | ≤ 2 mm target, reported |
 | LC2 sideways, not counted | 6.40 / 5.67 mm (6.07 / 5.38) | 5.56 / 5.18 mm | |
 | LC2 peak, femur, walk / low | 12.65 / 14.17 MPa, the neck | 11.30 / 10.72 MPa, the neck | 15.67, hard |
-| LC2 peak, tibia | 1.48 / 1.28 MPa | 2.15 / 2.07 MPa | 4.67, across the layers |
+| LC2 peak, tibia | 1.48 / 1.28 MPa | 2.14 / 2.06 MPa | 4.67, across the layers |
 | LC3 peak, femur | 31.22 / 30.55 MPa, the neck | 13.39 / 11.83 MPa, the neck | 31.33, hard |
 | LC3 peak, tibia | 4.12 / 4.07 MPa | 4.55 / 4.55 MPa | 9.33, across the layers |
 | Lattice buckling at LC3 × 1.5 | — | ×5.2 (chords), ×6.2 and ×7.6 (diagonals) | the Euler load over LC3 × 1.5 ≥ 1, hard |
 | Shank joint at LC3 | — | the nuts bear 24.6 MPa | 31.33, hard |
 | Printed per leg | 279.7 g | 249.2 g (−30.5) | about 50 g less |
-| The robot without the arm | 4518.8 g | 4339.1 g (−179.7) | |
+| The robot without the arm | 4518.8 g (4422.2 on the closed-box body) | 4242.1 g on the closed-box body (−180.0) | |
 
 ### 7.1 Load cases and allowables (R51)
 
@@ -765,13 +770,14 @@ tibia about the knee.
 | foot cap, TPU | 5.8 | 5.7 | |
 | **Printed, per leg** | **279.7** | **249.2** | |
 | Per leg with its servos (the mass file's coxa, femur and tibia links) | 409.2 | 378.7 | |
-| The robot without the arm | 4518.8 | 4339.1 | |
+| The robot without the arm, on the closed-box body (R66) | 4422.2 | 4242.1 | |
 
 The parts are rounded to 0.1 g; the totals are the mass file's.
 
 - **The goal is missed.** Each leg is 30.5 g lighter, not about 50: 19.5 g short (bar A, R64, put 0.3 g back on
   the femur, and R65's fillet and screw fix 0.7 g on the bracket). The robot loses 180 g, not about 0.3 kg: 183 g
-  off the legs, less the 3.3 g the body's six cradles add.
+  off the legs, less the 3.0 g of ASA the body's six cradles add (on the old body, 4518.8 → 4339.1 g, the cradles
+  3.3 g of PETG).
 - **Where it went:** every part came out heavier than the spec's hand estimates. The femur, tibia and bracket weigh
   239.0 g against the spec's about 225 (274.0 before), and the plate adds 4.5 g.
 - **The tibia's swing** (the yoke and shank about the knee) is 0.750 of the old one's: 25 % less, against the spec's
@@ -902,3 +908,67 @@ branch's bracket and on main's old one, under this branch's load cases:
 **Cost if wrong:** a bracket cracking at the corner under the horn arm; the fix then is a thicker horn arm, which
 the femur and servo stack sets, or C's extra 7 g. If a printed hole grips its screw's thread, the head won't clamp:
 open it with a 2.2 mm drill.
+
+### 7.16 Main merged in; the coxa servo's cradle on the closed-box body (R66)
+
+**What happened** (your call, 2026-12-05: "Merge main first"): main (d928911) came into this branch by one merge
+commit, not a rebase. It brought the closed-box body in Polymaker ASA (walls hung from the top plate in place of the
+spacer walls), the lidar off (its mast's foot kept as the kill switch's cradle), the hip lobes' cable-loop fan off
+(the plates 249 × 246.5 mm), the arm's STS3250 shoulder lift with crush ribs holding its pan servo, and the servos'
+rotor inertia 0.028 kg·m². The body's own rulings are BR1–BR47 in `2026-12-02-body-closed-box-decisions.md`; BR47
+points here.
+
+- **Who owns what.** The body (plates, walls, lobes, fuse panel, kill cradle), the arm and the sim follow main; the
+  leg's parts and checks follow this branch. No constant was changed on both sides: the two sides' `params.py`
+  changes touch different names, and both blocks of new crush-rib constants were kept (this branch's
+  `CRUSH_RIB_SKEW` and `CRUSH_RIB_FLOW_MPA`, main's arm rib positions; `FIT_CRUSH`, `CRUSH_RIB_W`, `_H` and `_LEAD`
+  were added alike on both). Where a file differed on both sides, each took its owner's lines: the top README's and
+  `hexapod/config.py`'s text main's, with the merged build's figures; `PART_COUNTS` main's body parts and this
+  branch's leg parts; the checks both sides' rows.
+- **One crush-rib module.** Both sides grew `cad/parts/crush_rib.py` from the same G1 design. This branch's is the
+  superset (a rib's gap, crush and skew; its contact patch and preload; `crush_problems`). With its defaults (gap
+  `SERVO_CLEAR`, crush `FIT_CRUSH`, no skew) it builds main's 14 arm ribs to the same solids (0 mm³ apart) and the
+  same designed crush: `arm_base` and its collar weigh what main's do (23.2 and 12.9 g), and main's arm tests pass
+  unchanged.
+- **The cradle on main's walls.** Main's walls and their bosses stand 24.2 mm or more from every hip axis (the
+  nearest, a foot boss on W4 by each rear hip); a cheek reaches r 17.4. So no wall stands where a cheek would, and
+  none could carry a rib in a cheek's place. The cradle is Task 9's, unchanged (R60): at every hip two cheeks,
+  `CRADLE_WALL` thick, 8 mm along the servo and 8 mm deep, hanging free from the plate's underside, a crush rib on
+  each; 12 ribs, each crushing its designed 0.2 mm (`FIT_CRUSH`), as before. The plate's outline, walls, windows and
+  lobes are main's, as built.
+  - **Its build on main's plate:** the cheeks fuse on after main's last cut (the walls' bolts); `build()` is the
+    plate's one cache again. Main's window and wall searches and its tests rebuild the plate by clearing that
+    cache, and the plate without its ribs had a cache of its own that they didn't clear, so it could go stale; it
+    now comes with each build. The STS3215's measured half-width the ribs stand off has a name of its own
+    (`STS3215_STEP_HALF_W`, = `ARM_PAN_HOUSING[1]`, 12.4).
+  - **Mass:** body_top 188.2 → 191.2 g of ASA, +3.0 g for the six cradles (3.3 g of PETG on the old plate).
+  - **ASA.** The cradle prints in ASA with the plate. Its ribs keep G1's form and `FIT_CRUSH`; no ASA figure was made
+    up for them. No check applies `CRUSH_RIB_FLOW_MPA` (a PETG estimate) to an ASA part: only the belly plate's ear
+    ribs, on the PETG femur, use it. How much an ASA rib relaxes is as unknown as a PETG one's.
+  - **The shell model sees the cheeks.** The body's stiffness model samples the top plate over `ARM_PAD_T` (8 mm) down
+    from its top face, so each cheek's top 4 mm counts as plate in its cells, as the hip pads do. The body's rows
+    barely move: the twist 29.07 N·m/deg, the worst hip 0.43, the arm pad 0.15 and the battery floor 0.53 read as on
+    main; the peak stress 8.3 → 8.0 MPa; the structure 382.9 → 385.9 g (383.5 g and 29.05 N·m/deg on a fresh clone,
+    was 380.6 and 29.04), still the reported miss the user chose (twist over mass).
+- **The tests that met it.** Main's test that lowers the top plate over the servos takes the plate less its ribs
+  against the coxa servos (the ribs stand into them by design; `cradle_problems` checks them seated). The yaw-stack
+  test now checks that round every hip, within the lobe's collar, only the two cheeks' volume stands down from the
+  plate (Task 9's minor: the bottom plate's check mirrored). New tests pin each cheek's root over plate material and
+  every wall and boss clear of the cradles. The collar test takes the collar's cylinder, not an 80 mm box, which
+  now takes in walls.
+- **The leg against main's body:** every leg-body check passes at all three stances: the coxa 0.15 mm (the bracket
+  to its own coxa servo), the femur 4.95 mm, the leads' keep-outs 2.90 mm, the R27 boundary pose 7.75 mm, the
+  neighbouring legs 11.95 mm. The bracket's plate-side case-screw heads (R65: 2 mm proud of the plate's outer face)
+  clear the body by 1.18 mm at the closest, body_bottom with LR at coxa 42°, as on the old body, and their
+  neighbours' parts by 6.2 mm at worst (the tall stance).
+- **Figures from the merged build** (148 of 148 hard checks, 37 of 41 reported rows): the robot 4242.1 g without the
+  arm (4422.2 on main: 183.0 g off the legs, 3.0 g on for the cradles) and 4837.8 g with it; its CoM (−9.21, 0.22,
+  24.82) mm without the arm, (3.61, 0.35, 47.48) with it stowed; the tripod margin 113.8 mm, 118.7 with the arm; the
+  governing foot force 38.4 N (LM, 19.2 N × 2), 39.0 on the old body. The leg's own figures follow it (LC1
+  0.31 / 0.28 mm at 38.4 N; LC2 sideways 1.56 / 1.67 mm with the housing, 5.56 / 5.18 without; the femur's LC2 peak
+  11.3 / 10.7 MPa, the tibia's 2.1 / 2.1; LC3 13.4 / 11.8 and 4.5; the lattice ×5.2, the shank joint 24.6 MPa: section
+  7's table). The sim's figures (the stow at speed, the pick's 0.897 N·m and drift) weren't re-run.
+
+**Cost if wrong:** if the cheeks were wanted on main's walls, there are none near enough: a wall that close would
+cross the coxa lead's loop (`COXA_LOOP_R`). If a cheek's ASA rib holds the servo less well than PETG would, a reprint
+of the top plate with a different `FIT_CRUSH`, as for any rib. The merge itself: one merge commit in the history.

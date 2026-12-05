@@ -6,9 +6,9 @@ Date: 2026-12-04. Branch: `feat/body-closed-box`. Companion to the design
 This page lists every call made while the closed-box body was built: first the user's own decisions, then each
 ruling made along the way. Each ruling gives what was decided, why, and what it costs if it was wrong.
 
-The ruling labels are **BR1** to **BR46** ("body ruling"), numbered as in the build log
+The ruling labels are **BR1** to **BR47** ("body ruling"), numbered as in the build log
 (`.superpowers/sdd/2026-12-02-body-closed-box/progress.md`, not in git; BR46 is from the fan removal's,
-`../plans/2026-12-04-hip-fan-removal.md`). The code, the tests and `cad/README.md`
+`../plans/2026-12-04-hip-fan-removal.md`, and BR47 from the leg redesign's merge, R66). The code, the tests and `cad/README.md`
 cite them by these labels. They are not the R-numbers of `2026-11-26-hexapod-cad-decisions.md` (R21, R28, R42 and
 so on, which the code still cites for the yaw stack, the nut slots and the rest), nor the R-A labels of
 `2026-12-02-so101-arm-decisions.md`.
@@ -213,3 +213,10 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
   If wrong: the user wanted the 224 mm width, and the body-side tie goes.
   The README's fresh-clone figures were measured again for it (BR45's stand no longer): 380.6 g and
   29.04 N·m/deg, in a checkout of the branch without `cad/vendor/STS3215_03a.step`.
+
+### The leg redesign's merge (2026-12-05)
+
+- **BR47:** the top plate carries the leg redesign's coxa servo cradles (two cheeks hanging free at each hip, 3.0 g
+  of ASA; no wall stands within 24.2 mm of a hip axis to take their place), and the README's body and fresh-clone
+  figures (383.5 g, 29.05 N·m/deg) were measured again with them: R66 in `2026-11-26-hexapod-cad-decisions.md`
+  (section 7.16) gives why and the cost if wrong.
