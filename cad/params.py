@@ -960,14 +960,21 @@ BODY_LEAD_EXIT_X = -42.0   # the body bus lead (plug 1) runs inward in a groove 
 # The leg redesign's Task 9 (spec s7.4, R48): a cradle round each coxa STS3215's output end under the top plate
 # (cad.parts.body_top.cradle_ribs): a cheek hanging from the plate's underside beside each of the housing's flat side
 # faces (servo +-y), a crush rib on each (cad.parts.crush_rib, G1). Each rib's plane lies SERVO_CLEAR off the housing's
-# face as the STS3215 STEP measures it (ARM_PAN_HOUSING[1] = 12.4, as the femur's knee ribs), so each crushes FIT_CRUSH.
+# face as the STS3215 STEP measures it (STS3215_STEP_HALF_W), so each crushes FIT_CRUSH.
 # Each runs along the plate's way down onto the servos (the README lowers the plate onto the servo tops), so it prints
 # upright, its lead-in on top. Open toward the output end: the plate's hub slot (plate_hole_d 25 wide) runs out over it,
-# so a wall across that end would start in mid-air in the print, a 25 mm bridge, over PRINT_BRIDGE_MAX
+# so a wall across that end would start in mid-air in the print, a 25 mm bridge, over PRINT_BRIDGE_MAX.
+# On the closed-box body since main merged in (R66): its walls (BODY_WALLS) and their bosses stand 24.2 mm or more from
+# every hip axis, so none stands where a cheek does, and the cheeks hang free from the plate as before. They print in
+# ASA with it (BODY_MATERIAL); FIT_CRUSH and the rib's form are unchanged, and no check applies CRUSH_RIB_FLOW_MPA (a
+# PETG estimate) to them
+STS3215_STEP_HALF_W = ARM_PAN_HOUSING[1]   # = 12.4, measured (STS3215 STEP): the housing's flat side faces off its
+                           # centre plane (servo +-y). The same servo as the arm's pan servo, so the same measurement
+                           # (ARM_PAN_HOUSING); named for the STEP where a leg's or the body's STS3215 takes it
 CRADLE_RIB_X = -3.0        # servo x (0 on the output axis, + toward the far end) of the ribs' centre lines: at the
                            # output end, on the flat faces (STEP: flat from x -7.25, past the output end's 45 deg corner
-                           # chamfers, to the far end), the cheeks (CRADLE_CHEEK_W) inside the coxa lead's slack loop
-                           # (COXA_LOOP_R[0]; their outer corners at r 17.4 on the loop's side, servo +y)
+                           # chamfers, to the far end), the cheeks (CRADLE_CHEEK_W) inside COXA_LOOP_R[0] of the hip
+                           # axis, clear of the coxa lead's loop (their outer corners at r 17.4, servo +y)
 CRADLE_RIB_Z = -3.0        # servo z of each rib's upper end, toward the plate: 0.4 below the housing's top face at the
                            # output end (STEP: z -2.6 out to the side faces from the chamfers to x 5; the top cover, z
                            # -1.1 to 0, starts at x 6), so the whole rib bears on the flat

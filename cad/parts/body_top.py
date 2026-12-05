@@ -36,7 +36,9 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
   screws no longer carry its sideways load alone: a cheek hanging from the plate's underside beside each of the
   housing's flat side faces, a crush rib on each (`cradle_ribs`, cad.parts.crush_rib) running along the plate's way
   down onto the servo, its lead-in at the lower end. The ribs are fused on after every cut (`build`, `without_ribs`).
-  Open toward the output end, where the hub slot runs out; inside the coxa lead's slack loop (COXA_LOOP_R[0]).
+  Open toward the output end, where the hub slot runs out; inside COXA_LOOP_R[0] of the hip axis, clear of the coxa
+  lead's loop. On the closed box since R66: no wall or boss stands within 24 mm of a hip axis, so none stands where a
+  cheek does, and the cheeks hang free from the sheet as on the spacer-wall body. They print in ASA with the plate.
 Print pose: on its top face, walls up, without supports: the pads, the walls and their bosses and the
 pad's nut pockets open upward; the arches' roofs and the foot bosses' shoulders slope at
 PRINT_OVERHANG_DEG, and the nut slots' roofs and the counterbores' steps are short bridges. The cradles' cheeks stand
@@ -182,11 +184,11 @@ def cradle_ribs(leg_name: str) -> list[crush_rib.Rib]:
     """The coxa STS3215's crush ribs at the hip `leg_name` (spec s7.4, R48; cad.parts.crush_rib), body frame: one on
     each of the housing's flat side faces (servo +-y) at CRADLE_RIB_X along it (its output end), placed from the frame
     the plate's pads and cuts at the hip take (body.coxa_servo_location). Each plane lies SERVO_CLEAR off the housing's
-    face as the STS3215 STEP measures it (ARM_PAN_HOUSING[1]), so each crushes FIT_CRUSH. Each runs up the servo
+    face as the STS3215 STEP measures it (STS3215_STEP_HALF_W), so each crushes FIT_CRUSH. Each runs up the servo
     (servo +z), CRADLE_RIB_L long to CRADLE_RIB_Z, from its lead-in at the lower end, where the housing enters as the
     plate is lowered on. In the print pose (on the plate's top face) that stands it upright: no skew."""
     servo = body.coxa_servo_location(leg_name)
-    s, y = Plane(servo), P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR
+    s, y = Plane(servo), P.STS3215_STEP_HALF_W + P.SERVO_CLEAR
     out = []
     for side, label in ((1.0, "+y"), (-1.0, "-y")):
         origin = _at(servo, P.CRADLE_RIB_X, side * y, P.CRADLE_RIB_Z - P.CRADLE_RIB_L)
@@ -202,19 +204,28 @@ def _cheek(r: crush_rib.Rib) -> Part:
     return _box(0.0, h, -w, w, -P.CRADLE_WALL, 0.0).moved(r.plane.location)
 
 
+_WITHOUT_RIBS: list[tuple[BuiltPart, Part]] = []    # build()'s plate and its solid before the ribs (`without_ribs`)
+
+
 @functools.cache
 def build() -> BuiltPart:
     """The plate: every cut made and the cradles' cheeks on (`_bare`), then the coxa servos' crush ribs
-    (`cradle_ribs`) fused on."""
+    (`cradle_ribs`) fused on. The plate's one cache (R66): the closed box's window and wall searches
+    (cad.body_stiffness) and its tests rebuild the plate by clearing it (build.cache_clear), so the solid before the
+    ribs is kept here, with the plate it belongs to, not in a cache of its own that they wouldn't clear."""
     bare = _bare()
     ribs = [crush_rib.solid(r) for n in body.LEG_NAMES for r in cradle_ribs(n)]
-    return dataclasses.replace(bare, solid=Part((bare.solid + ribs).wrapped))
+    top = dataclasses.replace(bare, solid=Part((bare.solid + ribs).wrapped))
+    _WITHOUT_RIBS[:] = [(top, bare.solid)]
+    return top
 
 
 def without_ribs() -> Part:
     """The plate's solid before its crush ribs are fused on: what body.body_solid_overlaps takes (the ribs stand into
-    the coxa servos by design, and `cradle_problems` checks them)."""
-    return _bare().solid
+    the coxa servos by design, and `cradle_problems` checks them). The current build()'s, so a cleared and rebuilt
+    plate brings its own."""
+    top = build()
+    return next(solid for built, solid in _WITHOUT_RIBS if built is top)
 
 
 def cradle_problems() -> list[str]:
@@ -227,9 +238,9 @@ def cradle_problems() -> list[str]:
     return out
 
 
-@functools.cache
 def _bare() -> BuiltPart:
-    """The plate with every cut made and the cradles' cheeks on, before its crush ribs are fused on (`build`)."""
+    """The plate with every cut made and the cradles' cheeks on, before its crush ribs are fused on (`build`, which
+    caches both)."""
     zi, zo = body.top_z()
     solid = body.prism(_sheet(), zi, zo)
     a = P.ARM_PAD_HALF

@@ -2,7 +2,7 @@ import dataclasses
 import math
 
 import pytest
-from build123d import Align, Box, GeomType, Kind, Location, Plane, Vector, offset
+from build123d import Align, Box, Cylinder, GeomType, Kind, Location, Plane, Vector, offset
 
 from cad import body, body_walls, checks, leg
 from cad import params as P
@@ -181,8 +181,9 @@ def test_body_solids_labels(solids):
 def test_plates_at_the_yaw_stack():
     """The plates are flat sheets at the stack's heights: the bottom plate is the holder arm (z -11.85 ..
     -4.85) with the stack's spacer bosses under it (to boss_end), the top plate the holder plate
-    (33.15 .. 37.15); its arm pad thickens it downward, and its walls hang from it to the bottom plate's top face, the
-    coxa servos' cradles (the leg redesign's Task 9) beside them."""
+    (33.15 .. 37.15); its arm pad thickens it downward, and its walls hang from it to the bottom plate's top face. Round
+    each hip axis (within the lobe's collar, BODY_HIP_COLLAR_R) only the coxa servo's cradle (the leg redesign's Task
+    9) stands down from it: its two cheeks' volume exactly, as only the bosses stand under the bottom plate."""
     bottom = body_bottom.build().solid
     bb = bottom.bounding_box()
     assert (bb.min.Z, bb.max.Z) == pytest.approx((P.COXA_SERVO_Z + S.boss_end, Z_BOT_IN))
@@ -191,6 +192,11 @@ def test_plates_at_the_yaw_stack():
     assert below.volume == pytest.approx(6 * boss, rel=1e-3)                   # only the six bosses
     bb = body_top.build().solid.bounding_box()
     assert (bb.min.Z, bb.max.Z) == pytest.approx((Z_BOT_IN, Z_TOP_OUT))
+    cheeks = 2 * P.CRADLE_CHEEK_W * P.CRADLE_WALL * (P.CRADLE_RIB_L - P.CRADLE_RIB_Z)   # a hip's two, under the plate
+    collar = Cylinder(P.BODY_HIP_COLLAR_R, Z_TOP_IN - Z_BOT_IN, align=(Align.CENTER, Align.CENTER, Align.MAX))
+    for n in LEG_NAMES:                                                          # the ribs aside (without_ribs)
+        below = body_top.without_ribs() & collar.moved(body.hip_location(n) * Location((0, 0, Z_TOP_IN)))
+        assert below.volume == pytest.approx(cheeks, rel=1e-3), n                 # only the cradle's cheeks
 
 
 def test_plates_one_piece_each():
@@ -348,8 +354,10 @@ def test_top_plate_lowers_into_place(solids):
     is placed before it: from 45 mm up to home, 5 mm at a time, it meets none of the bottom plate, the coxa servos and
     their pads, the BNO085, the fuse, the battery rail and latch, or the body leads (each *_body_lead, and each
     *_deck_lead up to the top plate's top face) by CLEAR_VOL. The plugs go up through their openings
-    (deck_lead_problems)."""
-    top = body_top.build().solid
+    (deck_lead_problems). Against the coxa servos, the plate less its cradles' crush ribs (body_top.without_ribs, R66):
+    the ribs stand FIT_CRUSH into the housings and slide down their flat sides by design, and cradle_problems checks
+    them seated."""
+    top, bare = body_top.build().solid, body_top.without_ribs()
     placed = [(label, s) for label, s, _ in solids
               if label in ("body_bottom", "bno085", "fuse", "battery_rail", "battery_latch")
               or label.startswith(("coxa_servo_", "body_servo_pad_"))]
@@ -358,9 +366,10 @@ def test_top_plate_lowers_into_place(solids):
     placed += [(k.name, k.shape & below) for k in body.component_keep_outs() if k.name.endswith("_deck_lead")]
     assert len(placed) == 5 + 4 * len(LEG_NAMES)
     for d in range(0, 50, 5):
-        moved = top.moved(Location((0, 0, d)))
+        moved, moved_bare = top.moved(Location((0, 0, d))), bare.moved(Location((0, 0, d)))
         for label, s in placed:
-            assert hits(moved, s) < P.CLEAR_VOL, (d, label)
+            plate = moved_bare if label.startswith("coxa_servo_") else moved
+            assert hits(plate, s) < P.CLEAR_VOL, (d, label)
 
 
 def test_wall_nut_channels_open_to_free_space():
@@ -556,7 +565,7 @@ def test_cradle_keeps_the_body_checks():
 def test_cradle_ribs_from_the_plates_servo_frame(leg_name):
     """Two opposed ribs at each hip, on the coxa STS3215's flat faces either side (servo +-y) at CRADLE_RIB_X, placed
     from the frame the plate's pads and cuts at the hip take (body.coxa_servo_location): each plane SERVO_CLEAR off the
-    STEP's measured housing face (ARM_PAN_HOUSING[1]), facing the servo, running up it (servo +z: the plate is lowered
+    STEP's measured housing face (STS3215_STEP_HALF_W), facing the servo, running up it (servo +z: the plate is lowered
     onto the servos) from its lead-in at the lower end, where the housing enters, to CRADLE_RIB_Z. Unskewed: they print
     upright (`test_cradle_prints_upright`)."""
     servo = body.coxa_servo_location(leg_name)
@@ -567,7 +576,7 @@ def test_cradle_ribs_from_the_plates_servo_frame(leg_name):
         o = (servo.inverse() * Location(tuple(r.plane.origin))).position              # in the servo frame
         side = math.copysign(1.0, o.Y)
         assert (o.X, abs(o.Y), o.Z) == pytest.approx(
-            (P.CRADLE_RIB_X, P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR, P.CRADLE_RIB_Z - P.CRADLE_RIB_L))
+            (P.CRADLE_RIB_X, P.STS3215_STEP_HALF_W + P.SERVO_CLEAR, P.CRADLE_RIB_Z - P.CRADLE_RIB_L))
         assert tuple(r.plane.x_dir) == pytest.approx(tuple(s.z_dir))                   # up the servo, lead-in below
         assert tuple(r.plane.z_dir) == pytest.approx(tuple(s.y_dir * -side))           # toward the servo
         assert r.length == P.CRADLE_RIB_L and r.skew == 0.0 and leg_name in r.label
@@ -599,15 +608,39 @@ def test_the_body_overlaps_leave_the_ribs_out():
 
 @pytest.mark.parametrize("leg_name", LEG_NAMES)
 def test_cradle_inside_the_hip_collar(leg_name):
-    """The cradle stays inside the coxa lead's slack loop (COXA_LOOP_R[0] of the hip axis), so inside the closed-box
-    body's hip collar (r about 22): nothing of the top plate standing further down than the arm pad (ARM_PAD_T) within
-    40 mm of the hip reaches past it."""
+    """The cradle stays inside COXA_LOOP_R[0] of the hip axis, clear of the coxa lead's loop, so inside the closed-box
+    body's hip collar (BODY_HIP_COLLAR_R): of the top plate within the collar, what stands further down than the arm
+    pad (ARM_PAD_T) is the cradle, and it reaches no further out than COXA_LOOP_R[0]."""
     hip = body.hip_location(leg_name)
     z_in = Z_TOP_OUT - P.ARM_PAD_T - 0.5
-    near = Box(80, 80, 20, align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(hip * Location((0, 0, z_in)))
-    bb = (body_top.build().solid & near).moved(hip.inverse()).bounding_box()
+    near = Cylinder(P.BODY_HIP_COLLAR_R, z_in - Z_BOT_IN, align=(Align.CENTER, Align.CENTER, Align.MAX))
+    bb = (body_top.build().solid & near.moved(hip * Location((0, 0, z_in)))).moved(hip.inverse()).bounding_box()
     assert bb.min.Z == pytest.approx(Z_TOP_IN + P.CRADLE_RIB_Z - P.CRADLE_RIB_L)            # the cradle is there
     assert max(math.hypot(x, y) for x in (bb.min.X, bb.max.X) for y in (bb.min.Y, bb.max.Y)) < P.COXA_LOOP_R[0]
+
+
+@pytest.mark.parametrize("leg_name", LEG_NAMES)
+def test_no_wall_where_a_cheek_stands(leg_name):
+    """R66: the closed box's walls and their bosses stand clear of every cradle (24.2 mm from a hip axis at the nearest,
+    the cheeks' outer corners at r 17.4), so the cheeks hang free from the plate, none doubling a wall."""
+    hip = body.hip_location(leg_name).position
+    for w in list(body_walls.walls()) + list(body_walls.bosses()):
+        dx, dy = max(w.x0 - hip.X, 0.0, hip.X - w.x1), max(w.y0 - hip.Y, 0.0, hip.Y - w.y1)
+        assert math.hypot(dx, dy) > P.BODY_HIP_COLLAR_R, w
+
+
+def test_cradle_cheeks_hang_from_plate_material():
+    """Task 9's minor, for the closed box's plate: each cheek's root stands on the plate's material, not under its hub
+    slot, a window or an opening. The plate less its ribs is solid 0.5 mm above the underside over every corner of each
+    cheek's top face (0.2 mm in from its edges)."""
+    bare, zi = body_top.without_ribs(), body.top_z()[0]
+    w = P.CRADLE_CHEEK_W / 2
+    for n in LEG_NAMES:
+        for r in body_top.cradle_ribs(n):
+            up = zi - r.plane.origin.Z + 0.5                       # along the rib (up the servo), into the plate
+            for y in (-w + 0.2, w - 0.2):
+                for z in (-P.CRADLE_WALL + 0.2, -0.2):             # z: out of the cheek's face, behind the rib
+                    assert bare.is_inside((r.plane.location * Location((up, y, z))).position), (r.label, y, z)
 
 
 def test_cradle_prints_upright():
