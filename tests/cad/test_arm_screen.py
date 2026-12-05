@@ -1,6 +1,7 @@
 """cad.arm_screen, the stow screen's vectorised kernel (spec D5): its forward kinematics and statics pinned to
 hexapod.arm on random poses within the joint ranges (a fixed seed), its boxes to ARM_COLLISION, and its
 separating-axis test and self pairs on cases worked by hand. No STEP needed."""
+import itertools
 import math
 
 import numpy as np
@@ -107,29 +108,50 @@ def test_obb_apart_by_hand():
 
 def test_self_pairs_skip_links_that_share_a_joint():
     """The self pairs are every pair of boxes on two links that share no joint (neither is the other's parent, nor
-    are they the twin jaws, which the gripper joint turns both of), each once. The wrist pairs with each jaw link: the
-    sim and the MJCF exclude those pairs (hexapod.arm.WRIST_JAW_EXCLUDES), the screen doesn't."""
+    are they the twin jaws, which the gripper joint turns both of) and aren't the wrist with a jaw link (ruling S32: the
+    sim's excludes, test_self_pairs_are_the_sims), each once."""
     links = [b[0] for b in arm_screen.collision_boxes()]
     parent = {l.name: l.parent for l, *_ in harm._chain()}
     twins = {"moving_jaw_so101_v1", "jaw_b"}
+    wrist_jaws = ({"wrist", "moving_jaw_so101_v1"}, {"wrist", "jaw_b"})
     pi, pj = arm_screen.self_pairs()
     got = {(int(i), int(j)) for i, j in zip(pi, pj)}
     want = {(i, j) for i in range(len(links)) for j in range(i + 1, len(links))
             if links[i] != links[j] and parent[links[i]] != links[j] and parent[links[j]] != links[i]
-            and {links[i], links[j]} != twins}
+            and {links[i], links[j]} != twins and {links[i], links[j]} not in wrist_jaws}
     assert got == want and len(got) == len(pi)
     named = {(links[i], links[j]) for i, j in got}
-    assert ("upper_arm", "wrist") in named
-    assert {("wrist", "moving_jaw_so101_v1"), ("wrist", "jaw_b")} <= named
-    assert not any({links[i], links[j]} in ({"upper_arm", "lower_arm"}, twins) for i, j in got)
+    assert ("upper_arm", "wrist") in named and ("upper_arm", "jaw_b") in named
+    assert not any({links[i], links[j]} in ({"upper_arm", "lower_arm"}, twins, *wrist_jaws) for i, j in got)
+
+
+def test_self_pairs_are_the_sims():
+    """Ruling S32: the screen counts exactly the arm's own pairs the sim counts. Every arm-arm exclude the sim's model
+    adds beyond hexapod.arm.adjacent's (the wrist with each jaw link: WRIST_JAW_EXCLUDES, whose meshes clear by 1 mm or
+    more over the wrist roll's window, S31) is left out of self_pairs(), and every other pair of boxed links that don't
+    share a joint is in it."""
+    from hexapod.model_builder import load_model
+    m = load_model()
+    body = {f"arm_{l.name}": l.name for l in so101.links()}
+    excluded = set()
+    for signature in m.exclude_signature:
+        a, b = (m.body(int(k)).name for k in divmod(int(signature), 1 << 16))
+        if a in body and b in body:
+            excluded.add(frozenset((body[a], body[b])))
+    beyond = {pair for pair in excluded if not harm.adjacent(*pair)}
+    assert beyond == {frozenset(("wrist", "moving_jaw_so101_v1")), frozenset(("wrist", "jaw_b"))}
+    links = [b[0] for b in arm_screen.collision_boxes()]
+    kept = {frozenset((links[i], links[j])) for i, j in zip(*arm_screen.self_pairs())}
+    boxed = sorted(set(links))
+    assert not kept & beyond
+    assert kept == {frozenset((a, b)) for a, b in itertools.combinations(boxed, 2) if not harm.adjacent(a, b)} - beyond
 
 
 def test_many_match_the_shared_with_a_mimic_link():
     """With jaw B's link on the arm (so101.links(), a mimic of the gripper joint), at 3 random poses: the vectorised
     FK, statics and CoM height are hexapod.arm's per pose to 1e-12, jaw B's frame, its turn at minus the gripper's angle
-    and its mass among them. Its boxes pair with those of links that share no joint with it (the wrist's: the sim
-    excludes that pair, hexapod.arm.WRIST_JAW_EXCLUDES, but the screen keeps it), never with the moving jaw's: one
-    joint turns both."""
+    and its mass among them. Its boxes pair with those of links that share no joint with it (the lower arm's), never
+    with the moving jaw's (one joint turns both) or the wrist's (an exclude of the sim's, ruling S32)."""
     q = _poses(3)
     frames = arm_screen.link_transforms_many(q)
     tau, z = arm_screen.holding_torques_many(frames), arm_screen.com_z_many(frames)
@@ -146,5 +168,6 @@ def test_many_match_the_shared_with_a_mimic_link():
         assert z[k] == pytest.approx(want, abs=1e-12)
     links = [b[0] for b in arm_screen.collision_boxes()]
     pairs = {frozenset((links[i], links[j])) for i, j in zip(*arm_screen.self_pairs())}
-    assert "jaw_b" in links and frozenset(("wrist", "jaw_b")) in pairs
+    assert "jaw_b" in links and frozenset(("lower_arm", "jaw_b")) in pairs
+    assert frozenset(("wrist", "jaw_b")) not in pairs
     assert frozenset(("moving_jaw_so101_v1", "jaw_b")) not in pairs and frozenset(("gripper", "jaw_b")) not in pairs

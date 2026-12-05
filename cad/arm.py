@@ -1073,11 +1073,11 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     """The stow search's cheap screen (spec D5): (CoM z in mm, q in deg) of each grid pose whose ARM_COLLISION boxes
     (each round its link's meshes) keep D5's box, need at most ARM_STOW_TORQUE_FRAC of each joint's sustained torque (exact:
     the statics need no solids) and come no nearer than ARM_STOW_CLEAR to the robot's items (their oriented boxes) or
-    to each other (cad.arm_screen.self_clear: links that don't share a joint), by the separating axes. The boxes hold
-    the solids, so a pose it keeps may still fail the exact rules (stow_passes), and one it drops breaks them or comes
-    within the boxes' slack of breaking them. The pan at STOW_PAN_DEG, the gripper closed, the wrist roll at
-    STOW_ROLLS_DEG; the shoulder's boxes aren't held to the robot (they don't move: the exact report has them). Sorted
-    by the CoM's height."""
+    to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't share a joint and aren't excluded), by
+    the separating axes. The boxes hold the solids, so a pose it keeps may still fail the exact rules (stow_passes),
+    and one it drops breaks them or comes within the boxes' slack of breaking them. The pan at STOW_PAN_DEG, the
+    gripper closed, the wrist roll at STOW_ROLLS_DEG; the shoulder's boxes aren't held to the robot (they don't move:
+    the exact report has them). Sorted by the CoM's height."""
     lift, elbow, flex = stow_grid()
     clear, front, limits = P.ARM_STOW_CLEAR, stow_front_x(), stow_torque_limits()
     olo, ohi, oc, oa, oh = _screen_obstacles()
