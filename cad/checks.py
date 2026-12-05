@@ -985,7 +985,8 @@ def belly_fit_row() -> CheckResult:
     n, e, h = len(belly_plate.ribs()), len(femur.belly_ribs()), belly_plate.fit_problems()
     d, k = belly_plate.head_clearance()
     return CheckResult(BELLY_FIT_ROW, not h,
-                       f"{n} ribs under the servo and {e} on the ear's ends, FIT_CRUSH {P.FIT_CRUSH:g} mm; lip first, "
+                       f"{n} ribs under the servo, FIT_CRUSH {P.FIT_CRUSH:g} mm, and {e} on the ear's ends, "
+                       f"BELLY_EAR_CRUSH {P.BELLY_EAR_CRUSH:g} mm; lip first, "
                        f"tilted {P.BELLY_SWING_DEG:g} deg, clear of the femur and, at knee "
                        f"{P.BELLY_FIT_KNEE_DEG:g} deg, of the tibia; one M3 x {belly_plate.screw_length()} into a "
                        f"heat-set insert, its head {d:.1f} mm off the tibia at nearest (knee {k:g} deg): "
@@ -1533,14 +1534,16 @@ def plate_row() -> CheckResult:
     under its side's whole y-bearing (it closes first); each +x stop under the loads it carries at once (its end's
     x-bearing and its face's y-bearing), the rebate's the end of the bar closing the plug window below
     (FEMUR_PLUG_BAR_T, bar A), held by its root and by the bar by their stiffnesses (belly_plate.stub_root), under
-    the ear's crush ribs' standing preload too, unrelaxed; the bar along the layers; and the screw's clamp friction
-    alone, at the ear. ok: every bearing and the bar within the allowable along the layers, every stop's von Mises
-    within the allowable across the layers."""
+    the ear's crush ribs' standing preload too (BELLY_EAR_CRUSH), unrelaxed, and with its root taking every x-load
+    (the bound on that hand share, Stop.bound) and its end free to turn (the full lever, reported); the bar along the
+    layers; and the screw's clamp friction alone, at the ear. ok: every bearing and the bar within the allowable along
+    the layers, every stop's von Mises and its bound within the allowable across the layers."""
     from cad.parts import belly_plate
     r = belly_plate.retention()
     st = belly_plate.stub_root()
     groove, stub = r.stops
     without = belly_plate.stub_stress(stub.fx, stub.fy)[2]
+    free = belly_plate.stub_stress(stub.fx, stub.fy, stub.preload, guided=False)[2]
     bar_fy = dict(r.couples[1].shares)[r.bar.where]
     share = dict(r.couples[0].shares)[f"the {groove.where}"]
     ends = ", ".join(f"{b.where} {b.mpa:.1f} MPa on {b.mm2:.2f} mm^2" for b in r.ends)
@@ -1566,11 +1569,15 @@ def plate_row() -> CheckResult:
                        f"root ({st.lx:g} x {st.ly:g} mm, a layer plane) and by the bar, so not a stub: {stub.fx:.1f} "
                        f"N along x {st.hx:.2f} mm under its root (the ear's end, measured), the ear's {st.ribs} crush "
                        f"ribs' standing preload on its face, {stub.preload:.1f} N ({st.ribs} x {st.rib_mm2:.3f} mm^2 "
-                       f"crushed x CRUSH_RIB_FLOW_MPA {P.CRUSH_RIB_FLOW_MPA:g}, an estimate, unrelaxed) {st.rib_h:.2f} "
-                       f"mm under it, the root taking {st.share(st.hx):.2f} and {st.share(st.rib_h):.2f} of them by "
-                       f"stiffness (its end held from turning by the bar: half the lever), and {stub.fy:.1f} N of the "
-                       f"couple {st.hy:g} mm under it: shear {stub.tau:.1f} MPa, bending {stub.sigma:.1f} across the "
-                       f"layers, sigma_eq {stub.eq:.1f} ({without:.1f} without the preload); the bar, the x-loads "
+                       f"crushed BELLY_EAR_CRUSH {P.BELLY_EAR_CRUSH:g} mm x CRUSH_RIB_FLOW_MPA "
+                       f"{P.CRUSH_RIB_FLOW_MPA:g}, an estimate, unrelaxed) {st.rib_h:.2f} mm under it, the root taking "
+                       f"{st.share(st.hx):.2f} and {st.share(st.rib_h):.2f} of them by stiffness (its end held from "
+                       f"turning by the bar: half the lever), and {stub.fy:.1f} N of the couple {st.hy:g} mm under it: "
+                       f"shear {stub.tau:.1f} MPa, bending {stub.sigma:.1f} across the layers, sigma_eq {stub.eq:.1f} "
+                       f"(x{r.across_allowable / stub.eq:.2f}; {without:.1f} without the preload); the root taking "
+                       f"every x-load, none along the bar (the bound on that share), sigma_eq {stub.bound:.1f} "
+                       f"(x{r.across_allowable / stub.bound:.2f}); with the shares but its end free to turn (the full "
+                       f"lever), {free:.1f}; the bar, the x-loads "
                        f"whole and its face's {bar_fy:.1f} N of the couple: {r.bar.mpa:.1f} MPa along the layers "
                        f"(allowable {r.allowable:.1f}). The screw's clamp friction alone, "
                        f"at the ear (the +y edge) only: {r.friction_n:.0f} N (BELLY_SCREW_PRELOAD_N "

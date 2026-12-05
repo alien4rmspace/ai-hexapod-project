@@ -13,10 +13,10 @@ Fixing (the user's choice (a), 2026-12-04, as ruled), into the femur's seat (fem
   print it within PRINT_OVERHANG_DEG. The groove leaves BELLY_LIP_PLAY over the lip and the keys: the plate goes on
   lip first, tilted BELLY_SWING_DEG, and swings up into its seat about the groove's mouth (`swing_overlaps`).
 - The ear. On its +y edge the plate fills the arm's rebate less FIT_SLIP; crush ribs on the rebate's end faces
-  (femur.belly_ribs) stand across that slip into the ear's ends, so they lock it along x without play too. Its outer
-  face is 0.4 below the arm, flush with the arm's outer face. One M3 (ISO 4762, `screw_length`) goes up through it into
-  the femur's heat-set insert. Its head is counterbored BELLY_SCREW_CBORE into the ear and stands under the plate to
-  z -18 (`head_clearance`: the tibia's nearest pass).
+  (femur.belly_ribs) stand across that slip and BELLY_EAR_CRUSH into the ear's ends, so they lock it along x without
+  play too. Its outer face is 0.4 below the arm, flush with the arm's outer face. One M3 (ISO 4762, `screw_length`)
+  goes up through it into the femur's heat-set insert. Its head is counterbored BELLY_SCREW_CBORE into the ear and
+  stands under the plate to z -18 (`head_clearance`: the tibia's nearest pass).
 - Elsewhere the plate stands FIT_SLIP / 2 off the femur: its -x end off the far-end wall, its +y edge off the arm,
   notched round the arm-side case-screw pad.
 Crush ribs on its top at KNEE_RIB_X (`ribs`, cad.parts.crush_rib's G1 form) oppose the top flange's (femur.knee_ribs):
@@ -40,8 +40,9 @@ lip's and the ear's end bearing (measured on the solids), the in-plane couple of
 either side of the screw (on every face each edge bears on, the arm past the plug window included; the +y edge's
 measured on the solids, `arm_faces`), the groove's +x stop's face under its side's whole y-bearing (it closes first),
 each +x stop under the loads it carries at once (the rebate's the end of the bar closing the plug window below, held
-by its root and by the bar, `stub_root`, under the ear's crush ribs' standing preload too), the bar along the layers,
-and the screw's clamp friction at the ear.
+by its root and by the bar, `stub_root`, under the ear's crush ribs' standing preload too, which their light crush,
+BELLY_EAR_CRUSH, keeps within its root even if it took every x-load), the bar along the layers, and the screw's clamp
+friction at the ear.
 """
 from __future__ import annotations
 
@@ -329,6 +330,9 @@ class Stop(NamedTuple):
     tau: float                  # MPa, the mean shear over them
     sigma: float                # MPa, bending across the layers at the root's worst corner (0: held on three planes)
     eq: float                   # MPa, von Mises: sqrt(sigma^2 + 3 tau^2), against the allowable across the layers
+    bound: float                # MPa, eq with the root taking every x-load, none along the bar (the bound on
+                                # `Stub.share`, the unverified part, stub_stress(shared=False)); eq where nothing is
+                                # shared (the groove's)
 
 
 class Retention(NamedTuple):
@@ -375,10 +379,10 @@ class Retention(NamedTuple):
     @property
     def ok(self) -> bool:
         """Every bearing and the bar under the plug window within the allowable, every stop's von Mises within the
-        allowable across the layers."""
+        allowable across the layers, its bound (the root taking every x-load) too."""
         bearings = list(self.ends) + [b for c in self.couples for b in (c.lip, c.arm)] + [self.groove_face, self.bar]
         return (all(b.mpa <= self.allowable for b in bearings)
-                and all(s.eq <= self.across_allowable for s in self.stops))
+                and all(max(s.eq, s.bound) <= self.across_allowable for s in self.stops))
 
 
 def _probe(region: Part, shift: tuple[float, float, float]) -> Part:
@@ -517,16 +521,19 @@ def stub_root() -> Stub:
                 area / len(ribs), seat.z_top - sum(a * p.Z for a, p in contacts) / area, bar, P.BUS_PLUG_WINDOW[0])
 
 
-def stub_stress(fx: float, fy: float, preload: float = 0.0) -> tuple[float, float, float]:
+def stub_stress(fx: float, fy: float, preload: float = 0.0, shared: bool = True,
+                guided: bool = True) -> tuple[float, float, float]:
     """(tau, sigma, eq) MPa at the rebate's +x stop's root (`stub_root`) under fx along x (the ear's end), fy along y
     (the plate's +y edge) and the crush ribs' preload along x: of each x-load its share (`Stub.share`, at its lever),
     tau the mean shear of their resultant with fy over the root, sigma the bending of their moments at its worst corner
     (across the layers: the root is a layer plane), eq von Mises. Held by the bar, the stop's end doesn't turn, so an
     x-load's moment at the root is its share x half its lever (a guided cantilever); the 2D check put it lower still.
-    fy is taken whole, on a free cantilever (the bar carries its own share: `bar_stress`)."""
+    fy is taken whole, on a free cantilever (the bar carries its own share: `bar_stress`). The bounds (the final
+    re-review's): not `shared`, the root takes every x-load, none going along the bar; not `guided`, the stop's end
+    turns freely, each x-load's moment its whole lever (as with the window open below)."""
     s = stub_root()
-    held = 0.5 if s.bar_mm2 > 0.0 else 1.0
-    vx, vp = s.share(s.hx) * fx, s.share(s.rib_h) * preload
+    held = 0.5 if guided and s.bar_mm2 > 0.0 else 1.0
+    vx, vp = (s.share(s.hx) * fx, s.share(s.rib_h) * preload) if shared else (fx, preload)
     tau = math.hypot(vx + vp, fy) / (s.lx * s.ly)
     sigma = held * (vx * s.hx + vp * s.rib_h) / (s.ly * s.lx ** 2 / 6) + fy * s.hy / (s.lx * s.ly ** 2 / 6)
     return tau, sigma, math.sqrt(sigma ** 2 + 3 * tau ** 2)
@@ -567,8 +574,9 @@ def retention() -> Retention:
       (`stub_root`): the ear's end's x-load and the ear's crush ribs' standing preload on its face, at full flow
       pressure (unrelaxed: `Stub.preload`), go part into its root, part along the bar, by their stiffnesses
       (`Stub.share`); its root under its share of them and its face's y-bearing, in shear and bending
-      (`stub_stress`). Each is judged by von Mises across the layers. The bar takes the x-loads whole along the layers,
-      and its own face's y-bearing in bending (`bar_stress`), against the allowable along them.
+      (`stub_stress`), and, the share being a hand stiffness model, under all of them too (`Stop.bound`; the ribs crush
+      BELLY_EAR_CRUSH, light, so it holds). Each is judged by von Mises across the layers. The bar takes the x-loads
+      whole along the layers, and its own face's y-bearing in bending (`bar_stress`), against the allowable along them.
     - The screw's clamp friction alone, which acts at the ear only (the +y edge), is set beside them.
     The neck, past the span, isn't anchored."""
     from cad import loads, stiffness                     # they import cad.leg, which imports this module
@@ -629,8 +637,9 @@ def retention() -> Retention:
     shares = dict(couples[1].shares)
     fy_rebate, stub = shares[f"the {_rebate_stop()}"], stub_root()
     bar = Bearing(_BAR, stub.bar_mm2, bar_stress(edge, shares[_BAR], stub.preload))
-    stops = (Stop(groove_stop, edge, fy_groove, 0.0, groove, tau, 0.0, math.sqrt(3) * tau),
+    stops = (Stop(groove_stop, edge, fy_groove, 0.0, groove, tau, 0.0, math.sqrt(3) * tau, math.sqrt(3) * tau),
              Stop(_rebate_stop(), edge, fy_rebate, stub.preload, stub.lx * stub.ly,
-                  *stub_stress(edge, fy_rebate, stub.preload)))
+                  *stub_stress(edge, fy_rebate, stub.preload),
+                  stub_stress(edge, fy_rebate, stub.preload, shared=False)[2]))
     return Retention(name, t, area, q, span, edge, ends, stops, groove_face, bar, lever_y, couple, tuple(couples),
                      P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION, allowable, across)

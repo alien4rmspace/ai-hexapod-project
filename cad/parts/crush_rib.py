@@ -5,8 +5,9 @@ on. Not a part of its own. A rib is CRUSH_RIB_W across its root: a deliberate MI
 design. A rib that prints lying down (the coxa bracket's, along the STS3250's slide-in) skews its apex CRUSH_RIB_SKEW
 toward print-up (Rib.skew), so its lower flank is within PRINT_OVERHANG_DEG; unskewed is the default. A rib standing
 across another fit's gap than SERVO_CLEAR (the belly plate's ear, FIT_SLIP / 2 off the femur's rebate) says so
-(Rib.gap): it stands that gap and FIT_CRUSH off its wall. Crushed flat, a rib stands at CRUSH_RIB_FLOW_MPA on its
-crushed area (`contact`): its standing preload (`preload`), an estimate.
+(Rib.gap): it stands that gap and FIT_CRUSH off its wall, or a lighter crush where it says so too (Rib.crush: the ear's,
+BELLY_EAR_CRUSH, on a thin wall). Crushed flat, a rib stands at CRUSH_RIB_FLOW_MPA on its crushed area (`contact`):
+its standing preload (`preload`), an estimate.
 """
 from __future__ import annotations
 
@@ -24,12 +25,14 @@ class Rib(NamedTuple):
     (the lead-in's); its x_dir runs along the rib away from that end, its z_dir out of the wall toward the servo.
     skew: the apex's offset from the root's centre along the plane's y_dir (0, centred; CRUSH_RIB_SKEW toward print-up
     for a rib that prints lying down). gap: the mating face's nominal distance off the wall (SERVO_CLEAR for a servo);
-    the apex stands FIT_CRUSH past it."""
+    the apex stands `crush` past it (FIT_CRUSH; less where a thin wall takes the rib's standing preload, the belly
+    plate ear's BELLY_EAR_CRUSH)."""
     label: str
     plane: Plane
     length: float
     skew: float = 0.0
     gap: float = P.SERVO_CLEAR
+    crush: float = P.FIT_CRUSH
 
 
 def _local(length: float, skew: float = 0.0, h: float = P.CRUSH_RIB_H) -> Part:
@@ -51,17 +54,17 @@ def _local(length: float, skew: float = 0.0, h: float = P.CRUSH_RIB_H) -> Part:
 
 def solid(r: Rib) -> Part:
     """The rib where its plane puts it: a triangular prism, CRUSH_RIB_W across its root on the wall and its apex
-    r.gap + FIT_CRUSH off it (CRUSH_RIB_H for a servo's; r.skew along y from the root's centre), r.length long. Over
+    r.gap + r.crush off it (CRUSH_RIB_H for a servo's; r.skew along y from the root's centre), r.length long. Over
     CRUSH_RIB_LEAD at the entry end its apex rises from the wall (the section shrinks in height only), so the mating
     part starts square. A skewed section is as wide at every height as the centred one, so it holds the same volume and
     crush."""
-    return _local(r.length, r.skew, r.gap + P.FIT_CRUSH).moved(r.plane.location)
+    return _local(r.length, r.skew, r.gap + r.crush).moved(r.plane.location)
 
 
 def designed_crush(r: Rib) -> float:
     """mm^3 of the rib past the housing's nominal face (local z r.gap, SERVO_CLEAR for a servo's): what the servo
     flattens."""
-    past = Box(r.length + 2 * _OVER, P.CRUSH_RIB_W + 2 * _OVER, P.FIT_CRUSH + _OVER,
+    past = Box(r.length + 2 * _OVER, P.CRUSH_RIB_W + 2 * _OVER, r.crush + _OVER,
                align=(Align.MIN, Align.CENTER, Align.MIN))
     return hits(solid(r), past.moved(r.plane.location * Location((-_OVER, 0, r.gap))))
 

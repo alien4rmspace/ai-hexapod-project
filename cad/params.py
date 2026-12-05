@@ -370,6 +370,11 @@ BELLY_EAR_HALF = 3.7        # the arm's rebate the plate's ear fills, half its l
                             # -x end MIN_WALL (3.02) off the arm-side lower case-screw counterbore at the plate's top,
                             # its +x end 2.3 mm of arm short of the plug window (a named thin-wall exception, femur.py).
                             # The ear's ends stand FIT_SLIP / 2 off the rebate's, where crush ribs hold them
+BELLY_EAR_CRUSH = 0.1       # those ribs' crush into the ear's ends (femur.belly_ribs; Rib.crush), half of FIT_CRUSH:
+                            # their standing preload (crush_rib.preload) bears on the rebate's +x stop, 2.3 mm of arm
+                            # across its layer line, and at 0.2 it held x1.08 (PLATE_ROW, the final re-review). At 0.1
+                            # each still stands across the ear's FIT_SLIP / 2 into it, so the ear is held along x
+                            # without play
 HEAT_SET_INSERT_L = 4.0     # the user's M3 heat-set inserts (their parts list: M3, 5 mm across, 4 mm long). Short, so
                             # MIN_WALL of arm stays between its hole and the knee lead groove's ceiling (3.4)
 HEAT_SET_INSERT_OD = 5.0    # their outside diameter (the user's parts list): the brass fills the hole out to it once

@@ -42,14 +42,34 @@ def test_a_rib_stands_its_own_gap():
     assert full * (20.0 - P.CRUSH_RIB_LEAD) < crush_rib.designed_crush(r) < full * 20.0
 
 
+def test_a_rib_takes_its_own_crush():
+    """Task 12: a rib may crush less than FIT_CRUSH (Rib.crush: the belly plate's ear's BELLY_EAR_CRUSH, half of it,
+    for the thin stop its preload bears on): its apex stands its gap and that crush off its wall, its designed crush is
+    its tip past the gap, and a holder seating it so crushes as designed (crush_problems, exact). FIT_CRUSH is the
+    default (every servo's rib)."""
+    assert _test_rib().crush == P.FIT_CRUSH and P.BELLY_EAR_CRUSH == pytest.approx(P.FIT_CRUSH / 2)
+    gap, crush = P.FIT_SLIP / 2, P.BELLY_EAR_CRUSH
+    r = _test_rib()._replace(gap=gap, crush=crush)
+    h = gap + crush
+    assert crush_rib.solid(r).bounding_box().size.Z == pytest.approx(h)
+    assert crush_rib.solid(r).volume == pytest.approx(0.5 * P.CRUSH_RIB_W * h * (20.0 - P.CRUSH_RIB_LEAD / 2), rel=1e-6)
+    full = 0.5 * P.CRUSH_RIB_W * crush ** 2 / h                          # the tip's section past the gap
+    assert full * (20.0 - P.CRUSH_RIB_LEAD) < crush_rib.designed_crush(r) < full * 20.0
+    rib, holder = _held(gap, design=gap, crush=crush)
+    assert crush_rib.crush_problems([rib], SERVO, holder) == []
+    heavy, holder = _held(gap, design=gap)               # printed to FIT_CRUSH: past the light design, in the servo
+    problems = crush_rib.crush_problems([heavy._replace(crush=crush)], SERVO, holder)
+    assert any("the holder less its ribs" in p for p in problems)
+
+
 def test_a_ribs_contact_is_its_section_on_the_mating_face():
     """crush_rib.contact (the final review, F1): the rib's section in its mating face's plane (local z = gap), the
     patch it bears on once crushed flat, which stands at CRUSH_RIB_FLOW_MPA (its standing preload, crush_rib.preload).
     By hand: its width W (1 - g / a) wherever the apex a stands past g, so W (L (1 - g / h) - (g lead / h) ln(h / g))
     in all; its centre on the rib's centre line, nearer its full end than its lead-in's. The belly plate's ear's rib
-    (FIT_SLIP / 2 off its face, 2.6 long) and a servo's."""
-    r = _test_rib(2.6)._replace(gap=P.FIT_SLIP / 2)
-    g, h, lead, w, length = r.gap, r.gap + P.FIT_CRUSH, P.CRUSH_RIB_LEAD, P.CRUSH_RIB_W, r.length
+    (FIT_SLIP / 2 off its face, 2.6 long, crushing BELLY_EAR_CRUSH) and a servo's."""
+    r = _test_rib(2.6)._replace(gap=P.FIT_SLIP / 2, crush=P.BELLY_EAR_CRUSH)
+    g, h, lead, w, length = r.gap, r.gap + r.crush, P.CRUSH_RIB_LEAD, P.CRUSH_RIB_W, r.length
     area, centre = crush_rib.contact(r)
     assert area == pytest.approx(w * (length * (1 - g / h) - g * lead / h * math.log(h / g)), rel=1e-4)
     t0 = lead * g / h                                                   # where the lead-in's apex passes the gap
@@ -103,11 +123,13 @@ def test_a_rib_apex_stays_over_its_root():
 
 # --- crush_problems (the leg redesign's Task 7) ---
 
-def _held(gap: float, wall_into: float = 0.0, skew: float = 0.0):
+def _held(gap: float, wall_into: float = 0.0, skew: float = 0.0, design: float = P.SERVO_CLEAR,
+          crush: float = P.FIT_CRUSH):
     """A 10 mm rib on a wall's face `gap` under SERVO's -z face, along -x from its lead-in at x 8, its apex `skew` off
-    centre, and its holder: the wall, 3 thick, standing wall_into into the servo, with the rib fused on."""
+    centre, designed to stand across a gap of `design` and crush `crush`, and its holder: the wall, 3 thick, standing
+    wall_into into the servo, with the rib fused on."""
     rib = crush_rib.Rib(f"rib {gap:g} off", Plane(origin=(8.0, 0, -5.0 - gap), x_dir=(-1, 0, 0), z_dir=(0, 0, 1)), 10.0,
-                        skew)
+                        skew, design, crush)
     wall = Box(30, 20, 3, align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(Location((0, 0, -5.0 - gap + wall_into)))
     return rib, wall + crush_rib.solid(rib)
 

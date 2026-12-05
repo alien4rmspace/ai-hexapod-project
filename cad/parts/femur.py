@@ -589,15 +589,16 @@ def knee_ribs() -> list[crush_rib.Rib]:
 def belly_ribs() -> list[crush_rib.Rib]:
     """The belly plate's ear's crush ribs (the leg redesign's Task 10, cad.parts.crush_rib's G1 form): two on each of
     the arm's rebate's end faces (`belly_seat`), at the arm's quarter widths, bearing on the ear's ends, which stand
-    FIT_SLIP / 2 off them, so each crushes FIT_CRUSH (Rib.gap) and the ear is held along x without play. Each runs up
-    the rebate's height from the arm's underside, its lead-in there, where the ear swings up in. Upside down in the
-    femur's print they stand upright."""
+    FIT_SLIP / 2 off them (Rib.gap), so each crushes BELLY_EAR_CRUSH (Rib.crush: half of FIT_CRUSH, for the rebate's +x
+    stop, which takes their standing preload) and the ear is held along x without play. Each runs up the rebate's
+    height from the arm's underside, its lead-in there, where the ear swings up in. Upside down in the femur's print
+    they stand upright."""
     from cad.parts import crush_rib        # not at the top: cad.parts.crush_rib imports this module
     seat = belly_seat()
     q = (seat.out_y - seat.arm_y) / 4
     return [crush_rib.Rib(f"rebate x {x:g}, y {y:g}", Plane(origin=(x, y, seat.z_under), x_dir=(0, 0, 1),
                                                             z_dir=(toward, 0, 0)),
-                          seat.z_top - seat.z_under, gap=P.FIT_SLIP / 2)
+                          seat.z_top - seat.z_under, gap=P.FIT_SLIP / 2, crush=P.BELLY_EAR_CRUSH)
             for x, toward in ((seat.rebate[0], 1.0), (seat.rebate[1], -1.0)) for y in (seat.arm_y + q, seat.out_y - q)]
 
 

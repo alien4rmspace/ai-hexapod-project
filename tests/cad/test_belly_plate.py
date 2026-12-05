@@ -158,8 +158,9 @@ def test_ear_fills_the_rebate_and_locks_along_x():
     """Ruling 2: the ear fills the arm's rebate (2.6 mm, up to the plate's top) less FIT_SLIP, its outer face 0.4 below
     the arm; arm stands at both of the rebate's ends, so the ear's ends lock the plate along x. Fix round 1: two crush
     ribs (G1) on each of the rebate's end faces, at the arm's quarter widths, stand across the ear's FIT_SLIP / 2 and
-    crush its ends FIT_CRUSH, as designed, so the ear is held without play; upright in the femur's print, their
-    lead-ins at the arm's underside, where the ear swings in."""
+    crush its ends, as designed, so the ear is held without play; upright in the femur's print, their lead-ins at the
+    arm's underside, where the ear swings in. Task 12: they crush BELLY_EAR_CRUSH (0.1), half of FIT_CRUSH, for the
+    rebate's +x stop (PLATE_ROW), still standing across the ear's FIT_SLIP / 2 into it."""
     seat, femur, plate = femur_mod.belly_seat(), femur_mod.build().solid, belly_plate.build().solid
     (x0, x1), c, y = seat.rebate, P.FIT_SLIP / 2, (seat.arm_y + seat.out_y) / 2
     assert seat.z_top - seat.z_under == pytest.approx(2.6) and x1 - x0 == pytest.approx(2 * P.BELLY_EAR_HALF)
@@ -176,6 +177,8 @@ def test_ear_fills_the_rebate_and_locks_along_x():
         [(x0, seat.arm_y + q), (x0, seat.out_y - q), (x1, seat.arm_y + q), (x1, seat.out_y - q)])
     for r in ribs:
         assert r.gap == c and r.length == pytest.approx(seat.z_top - seat.z_under) and r.skew == 0.0
+        assert r.crush == P.BELLY_EAR_CRUSH == 0.1
+        assert crush_rib.solid(r).bounding_box().size.X == pytest.approx(c + 0.1)                # its apex
         assert r.plane.origin.Z == pytest.approx(seat.z_under) and tuple(r.plane.x_dir) == pytest.approx((0, 0, 1))
         assert paths.hits(crush_rib.solid(r), plate) == pytest.approx(crush_rib.designed_crush(r), rel=0.01)
         assert paths.hits(crush_rib.solid(r), femur) == pytest.approx(crush_rib.solid(r).volume, rel=1e-3)  # fused on
@@ -304,7 +307,8 @@ def test_plate_row():
     final review: the +y edge's faces are measured on the solids (`arm_faces`), and the groove's +x stop's face, which
     closes first, takes its side's whole y-bearing. Bar A: past the ear the +y edge's face runs on unbroken under the
     plug window, and the rebate's +x stop is the bar's end, held by its root and by the bar, under the ear's crush ribs'
-    unrelaxed preload too."""
+    unrelaxed preload too. Task 12: the ribs crush BELLY_EAR_CRUSH, so the stop holds x1.3 or more under the row's
+    guided model and passes with its root taking every x-load too (the bound on the hand share)."""
     seat, r, d = femur_mod.belly_seat(), belly_plate.retention(), belly_plate._PROBE_D
     assert r.edge_n == pytest.approx(r.shear_flow * (r.span[1] - r.span[0]))
     assert r.shear_flow == pytest.approx(r.torque / (2 * r.area))
@@ -365,7 +369,7 @@ def test_plate_row():
     st, c = belly_plate.stub_root(), P.FIT_SLIP / 2
     assert (st.lx, st.ly, st.hx, st.hy, st.ribs) == pytest.approx((2.3, 7.0, 1.3, 1.0, 2), abs=1e-4)
     assert (st.bar_mm2, st.bar_l) == pytest.approx((3.5 * 7.0, 9.0), abs=1e-4)      # bar A, measured
-    w, g, hr, length, lead = P.CRUSH_RIB_W, c, c + P.FIT_CRUSH, 2.6, P.CRUSH_RIB_LEAD
+    w, g, hr, length, lead = P.CRUSH_RIB_W, c, c + P.BELLY_EAR_CRUSH, 2.6, P.CRUSH_RIB_LEAD
     rib = w * (length * (1 - g / hr) - g * lead / hr * math.log(hr / g))
     t0 = lead * g / hr
     moment = (w * (1 - g / hr) * (length ** 2 - lead ** 2) / 2
@@ -379,12 +383,26 @@ def test_plate_row():
         return root / (root + P.PETG_E * 3.5 * 7.0 / 9.0)
     vx, vp = share(1.3) * r.edge_n, share(st.rib_h) * stub.preload
     assert (st.share(1.3), st.share(st.rib_h)) == pytest.approx((share(1.3), share(st.rib_h)))
-    assert 0.5 < share(1.3) < share(st.rib_h) < 0.75             # above the 2D check's 0.34 and 0.46 (scratch)
+    assert 0.5 < share(1.3) < share(st.rib_h) < 0.8              # above the 2D check's 0.34 and 0.46 (scratch); the
+    # ribs' lighter crush (BELLY_EAR_CRUSH) puts their preload nearer the root, which so takes more of it
     assert stub.tau == pytest.approx(math.hypot(vx + vp, stub.fy) / (2.3 * 7.0))
     sigma = (vx * 1.3 + vp * st.rib_h) / 2 / (7.0 * 2.3 ** 2 / 6) + stub.fy * 1.0 / (2.3 * 7.0 ** 2 / 6)
     assert stub.sigma == pytest.approx(sigma) and stub.eq == pytest.approx(math.sqrt(sigma ** 2 + 3 * stub.tau ** 2))
     without = belly_plate.stub_stress(stub.fx, stub.fy)[2]
     assert groove.eq <= r.across_allowable and without < stub.eq <= r.across_allowable and r.ok
+    # Task 12: x1.3 or more under the guided model; the bounds (the final re-review's), by hand: the root taking every
+    # x-load (none along the bar) passes, the row's verdict holding it too; with the shares but its end free to turn
+    # (the full lever) it passes as well (reported)
+    assert stub.eq * 1.3 <= r.across_allowable
+    tau_all = math.hypot(r.edge_n + stub.preload, stub.fy) / (2.3 * 7.0)
+    sigma_all = ((r.edge_n * 1.3 + stub.preload * st.rib_h) / 2 / (7.0 * 2.3 ** 2 / 6)
+                 + stub.fy * 1.0 / (2.3 * 7.0 ** 2 / 6))
+    assert stub.bound == pytest.approx(math.sqrt(sigma_all ** 2 + 3 * tau_all ** 2)) and stub.bound > stub.eq
+    assert stub.bound <= r.across_allowable and groove.bound == groove.eq
+    sigma_free = (vx * 1.3 + vp * st.rib_h) / (7.0 * 2.3 ** 2 / 6) + stub.fy * 1.0 / (2.3 * 7.0 ** 2 / 6)
+    free = belly_plate.stub_stress(stub.fx, stub.fy, stub.preload, guided=False)[2]
+    assert free == pytest.approx(math.sqrt(sigma_free ** 2 + 3 * stub.tau ** 2))
+    assert stub.eq < free <= r.across_allowable
     # without the bar (the window open below, a stub on its root alone) the ribs' preload would overload it (F1)
     alone = math.hypot(r.edge_n + stub.preload, stub.fy) / (2.3 * 7.0), (
         (r.edge_n * 1.3 + stub.preload * st.rib_h) / (7.0 * 2.3 ** 2 / 6) + stub.fy * 1.0 / (2.3 * 7.0 ** 2 / 6))
@@ -407,6 +425,9 @@ def test_plate_row():
     assert f"sigma_eq {stub.eq:.1f}" in row.value and f"sigma_eq {groove.eq:.1f}" in row.value
     assert "closes first" in row.value and f"{r.groove_face.mpa:.1f} MPa" in row.value
     assert f"{stub.preload:.1f} N" in row.value and f"{without:.1f} without the preload" in row.value
+    assert f"BELLY_EAR_CRUSH {P.BELLY_EAR_CRUSH:g} mm" in row.value and "(the bound on that share)" in row.value
+    assert f"sigma_eq {stub.bound:.1f} (x{r.across_allowable / stub.bound:.2f})" in row.value
+    assert f"(x{r.across_allowable / stub.eq:.2f};" in row.value and f"the full lever), {free:.1f}" in row.value
     assert checks.PLATE_ROW in {x.name for x in checks.stiffness_checks()}
 
 
@@ -444,7 +465,8 @@ def test_the_rebate_stop_is_the_bars_end_and_the_arm_past_the_window_stands_whol
 def test_plate_row_fails_on_a_miss(monkeypatch):
     """The row's ok is every bearing within its allowable and every stop's von Mises within the allowable across the
     layers: an end, a couple's side, the groove's +x stop's face (its side's whole y-bearing), the bar under the plug
-    window or either stop over it fails the row."""
+    window or either stop over it fails the row, and so does the rebate's stop's bound (its root taking every
+    x-load)."""
     r = belly_plate.retention()
     over, past = r.allowable * 1.01, r.across_allowable * 1.01
     c = r.couples[1]
@@ -453,7 +475,8 @@ def test_plate_row_fails_on_a_miss(monkeypatch):
               r._replace(groove_face=r.groove_face._replace(mpa=over)),
               r._replace(bar=r.bar._replace(mpa=over)),
               r._replace(stops=(r.stops[0]._replace(eq=past), r.stops[1])),
-              r._replace(stops=(r.stops[0], r.stops[1]._replace(eq=past)))]
+              r._replace(stops=(r.stops[0], r.stops[1]._replace(eq=past))),
+              r._replace(stops=(r.stops[0], r.stops[1]._replace(bound=past)))]
     assert r.ok and not any(m.ok for m in misses)
     for m in misses:
         monkeypatch.setattr(belly_plate, "retention", lambda m=m: m)
