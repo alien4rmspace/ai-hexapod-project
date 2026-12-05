@@ -48,7 +48,7 @@ deflection, its samples in series: their second moments about the joint axis (in
 in-plane axis square to it (sideways bending), and the torsion constants of Prandtl solves on their skins (cad.torsion)
 at most TORSION_STEP apart, except where the femur's plate couples carry its torsion
 (cad.parts.femur.torsion_couples). For the stress, its weakest sample: its farthest fibres, section moduli and the
-peak shear of its own Prandtl solve. At each row
+peak shear of its own Prandtl solve (inside a plate couple, its plates' in-plane shear). At each row
 `section_loads` takes the foot forces' moment about the section (in-plane, sideways and the torque) at its point in the
 leg plane (`link_point`); the unit-load method (`link_deflection`) sums the foot's deflection along the in-plane force
 and sideways, and each row's sigma_eq = sqrt((sigma_in + sigma_lat)^2 + 3 tau^2) is judged against
@@ -398,9 +398,12 @@ def _stress_s(r: Row) -> float:
 
 
 def _in_couple(r: Row, couples: Sequence) -> Row:
-    """The row with its j from the plate couple whose span holds it (and no shear stress of its own), if any."""
+    """The row with its j and its peak shear per N.mm from the plate couple whose span holds it, if any (the couple's
+    plates' in-plane shear, femur.torsion_couples). Membership is by the station's centre (r.s), while its bending
+    stress is taken at its weakest sample (s_stress): a station straddling a couple's end takes the couple's tau with
+    a sample's moduli from either side of it. The plates' in-plane bending isn't counted (femur.torsion_couples)."""
     c = next((c for c in couples if c.s0 <= r.s < c.s1), None)
-    return r if c is None else r._replace(j=c.j, tau=0.0, source="couple")
+    return r if c is None else r._replace(j=c.j, tau=c.tau, source="couple")
 
 
 def _series(values: Sequence[float]) -> float:
@@ -488,7 +491,7 @@ def link_tables(housing: bool = False) -> dict[str, tuple[Row, ...]]:
       (femur.torsion_couples), which set j; the femur's rows inside its truss web's span (femur.web_ga) take the
       web's shear stiffness ga;
     - for the stress, its weakest sample (the smallest in-plane I), at its own s (s_stress): its farthest fibres,
-      section moduli and the peak shear of its own Prandtl solve (none inside a couple).
+      section moduli and the peak shear of its own Prandtl solve (inside a couple, its plates' in-plane shear).
     The tibia's rows whose stress sample is short of TIBIA_KNEE_R (in its cheeks) bend across the layers. Between its
     shank's two blocks the tibia's rows are its lattice's (`_lattice_rows`, source "lattice": no sections, so no
     stress sample; the stress is the chords' M c / I and the diagonals' shear per N.mm). housing: count the knee

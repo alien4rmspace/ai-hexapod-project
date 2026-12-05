@@ -297,6 +297,11 @@ FEMUR_WEB_DIAG_W = 6.0     # diagonal width in the web plane
 FEMUR_WINDOW_FILLET = 3.0  # every window's inside fillets; where a fillet would overhang in the print pose its arc
                            # stops at PRINT_OVERHANG_DEG and runs on straight to a point
 FEMUR_FRAME_W = 3.0        # ring ribs' and hip-box frames' frame round their windows
+FEMUR_SIDE_WINDOW_GAP = 0.2  # the hip cheeks' side windows end this far short of the bridge wall's hollow face
+                           # (x PITCH_CLEVIS_R + FEMUR_BRIDGE_T), so the cheek past each window overlaps the wall:
+                           # ending on that face, the two met on a line, a knife edge (the final review: an STL edge
+                           # shared by four triangles, non-manifold to a slicer). Short of it, not past: the window
+                           # shrinks
 FEMUR_EDGE_R = 3.0         # the bottom flange's long edges, print-top (the hip box's end to the far-end wall: past
                            # it the knee box's walls hold the case-screw counterbores, MIN_WALL off its underside)
 FEMUR_BED_CHAMFER = 1.0    # 45 deg, the flat top's outer edges, so the first layer doesn't flare

@@ -363,11 +363,13 @@ def _web_windows() -> list[list[tuple[float, float]]]:
 
 def _hip_side_window() -> list[tuple[float, float]]:
     """(x, z) outline of each hip cheek's window: its middle third of height, from MIN_WALL off the hub (PITCH_HUB_D,
-    the largest boss round the hip axis) to the bridge wall's hollow face. The cheeks it is cut through sit where
-    `_hip_span` (pitch_stack(STS3250_GEOM)) puts them: STS3250_GEOM is a placeholder seeded from the STS3215, every
-    value unverified."""
+    the largest boss round the hip axis) to FEMUR_SIDE_WINDOW_GAP short of the bridge wall's hollow face (ending on it,
+    the cheek past the window met the wall on a line: the final review's knife edge). The cheeks it is cut through sit
+    where `_hip_span` (pitch_stack(STS3250_GEOM)) puts them: STS3250_GEOM is a placeholder seeded from the STS3215,
+    every value unverified."""
     H = P.FEMUR_HALF_H
-    return _pointed(P.PITCH_HUB_D / 2 + P.MIN_WALL, P.PITCH_CLEVIS_R + P.FEMUR_BRIDGE_T, -H / 3, H / 3)
+    return _pointed(P.PITCH_HUB_D / 2 + P.MIN_WALL, P.PITCH_CLEVIS_R + P.FEMUR_BRIDGE_T - P.FEMUR_SIDE_WINDOW_GAP,
+                    -H / 3, H / 3)
 
 
 class _Window(NamedTuple):
@@ -517,7 +519,11 @@ def torsion_couples() -> list[torsion.Couple]:
       cantilever).
     - The beam, FEMUR_HIP_BOX_END to the knee box's far-end wall (its outer face): the top and bottom flanges, MIN_WALL
       thick by the beam's width, h their centres apart at mid-span, between the hip box and the knee box (the truss
-      web's windows leave the flanges whole)."""
+      web's windows leave the flanges whole).
+    Each couple's plates carry the torque T as in-plane shear, T / h each, its peak 1.5 T / (h A) on a plate's section
+    A (a rectangle's; the thinner cheek's, less its window): its tau per N.mm, which replaces the cut sections' (the
+    final review). Not counted: the plates' in-plane bending under that shear, about 1.0 MPa at the clevis's root and
+    1.6 at the beam's ends at LC3's 2606 N.mm by hand, against rows (s 0 to 80.5) that read under 3 MPa of 31.3."""
     from cad import torsion          # not at the top: cad.torsion imports cad.stiffness, which imports this module
     sh, tall, t = pitch_stack(P.STS3250_GEOM), 2 * P.FEMUR_HALF_H, P.MIN_WALL
     h_cheeks = abs(sh.horn_cheek_in + sh.horn_cheek_out - sh.idler_cheek_in - sh.idler_cheek_out) / 2
@@ -525,12 +531,14 @@ def torsion_couples() -> list[torsion.Couple]:
     plate = tall ** 3 - (max(zs) - min(zs)) ** 3                          # the cheek less its window, x 12 / thickness
     clevis = torsion.couple_j(P.PITCH_CLEVIS_R, h_cheeks, P.PITCH_CHEEK_T * plate / 12,
                               P.PITCH_IDLER_CHEEK_T * plate / 12, cantilever=True)
+    cheek_a = min(P.PITCH_CHEEK_T, P.PITCH_IDLER_CHEEK_T) * (tall - (max(zs) - min(zs)))
     x0, (_, x1) = P.FEMUR_HIP_BOX_END, _far_wall()
     y_lo, y_hi = _beam_faces()
     flange = t * (y_hi - y_lo) ** 3 / 12
     h_flanges = (P.FEMUR_HALF_H - t / 2) - (underside_z((x0 + x1) / 2) + t / 2)
-    return [torsion.Couple(0.0, P.PITCH_CLEVIS_R, clevis),
-            torsion.Couple(x0, x1, torsion.couple_j(x1 - x0, h_flanges, flange, flange))]
+    return [torsion.Couple(0.0, P.PITCH_CLEVIS_R, clevis, 1.5 / (h_cheeks * cheek_a)),
+            torsion.Couple(x0, x1, torsion.couple_j(x1 - x0, h_flanges, flange, flange),
+                           1.5 / (h_flanges * t * (y_hi - y_lo)))]
 
 
 class TiePair(NamedTuple):

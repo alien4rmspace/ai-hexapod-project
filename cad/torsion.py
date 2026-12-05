@@ -119,3 +119,5 @@ class Couple(NamedTuple):
     s0: float   # mm along the link where the plate couple starts
     s1: float   # mm where it ends
     j: float    # mm^4, the plate-couple J that replaces the link's cut J between s0 and s1
+    tau: float = 0.0   # MPa per N.mm of torque: its plates' peak in-plane shear (each carries the torque over their
+                       # distance apart), which replaces the cut sections' between s0 and s1

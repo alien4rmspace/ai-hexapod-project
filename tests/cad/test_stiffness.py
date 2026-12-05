@@ -389,10 +389,13 @@ def test_lc1_shear_is_the_ga_rows(stance):
 
 
 def test_femur_couples_override_their_spans():
+    """Inside a couple's span (by the station's centre) a row takes the couple's j and its plates' peak shear (the
+    final review, F5: it carried none)."""
     rows = stiffness.link_tables()["femur"]
     for c in femur_mod.torsion_couples():
         inside = [r for r in rows if c.s0 <= r.s < c.s1]
         assert inside and all(r.j == pytest.approx(c.j) and r.source == "couple" for r in inside)
+        assert c.tau > 0 and all(r.tau == c.tau for r in inside)
 
 
 def test_rows_carry_the_layer_direction():
@@ -474,13 +477,28 @@ def test_every_station_has_finite_stiffness():                          # Review
 
 
 def test_strength_rows_use_the_conservative_tables(monkeypatch):        # Review Focus 2
-    seen = []
+    """The hard strength rows read the results without the knee servo's housing, the sideways row those with it. The
+    housing adds to the femur's j alone, in its zone alone, and the stresses are statically determinate, so both give
+    the same stresses and a swap can't be seen in them (the final review, F8: this test's old form couldn't fail).
+    So the housed results are poisoned here, their peaks x 10 and their sideways deflections 10 mm more: the strength
+    rows must still pass on the housing-free figures and the sideways row must read the poisoned ones."""
     real = stiffness.case_results
-    monkeypatch.setattr(stiffness, "case_results", lambda housing=False: seen.append(housing) or real(housing))
+
+    def poisoned(housing=False):
+        out = real(housing)
+        return out if not housing else tuple(r._replace(lateral_mm=r.lateral_mm + 10.0, peaks={
+            k: p._replace(mpa=10 * p.mpa) for k, p in r.peaks.items()}) for r in out)
+    monkeypatch.setattr(stiffness, "case_results", poisoned)
     rows = {r.name: r for r in checks.stiffness_checks()}
     assert rows[checks.LC2_STRENGTH_ROW].hard and rows[checks.LC3_STRENGTH_ROW].hard
-    assert not rows[checks.LC2_SIDEWAYS_ROW].hard
-    assert False in seen and seen.count(True) <= 1                    # the sideways row may also ask with it
+    assert rows[checks.LC2_STRENGTH_ROW].ok and rows[checks.LC3_STRENGTH_ROW].ok
+    side = rows[checks.LC2_SIDEWAYS_ROW]
+    assert not side.hard and not side.ok
+    assert all(f"{r.case.stance} {r.lateral_mm:.2f} mm" in side.value for r in poisoned(True) if r.case.kind == "LC2")
+    lo, hi = femur_mod.housing_zone()                                 # the housing: j alone, in its zone alone
+    for link in ("femur", "tibia"):
+        for a, b in zip(stiffness.link_tables(False)[link], stiffness.link_tables(True)[link], strict=True):
+            assert a._replace(j=b.j) == b and (b.j > a.j) == (link == "femur" and lo <= a.s < hi)
 
 
 def test_todays_leg_passes_the_strength_rows():
@@ -550,13 +568,17 @@ def test_tibia_sections_are_square_to_its_bowed_axis():
 def test_femur_couples_come_from_its_layout():
     """The hip clevis (s 0 to PITCH_CLEVIS_R, cantilever) and the beam (FEMUR_HIP_BOX_END to the knee box's far-end
     wall), near the spec's working model: cheeks 6 x 34 less their middle-third windows (the leg redesign's Task 4),
-    57 apart, 20 long, /4; flanges 49 x 3, 31 apart, 41 long."""
+    57 apart, 20 long, /4; flanges 49 x 3, 31 apart, 41 long. The final review (F5): each plate carries the torque
+    over the plates' distance as in-plane shear, 1.5 V / A at its peak (a rectangle's), the thinner cheek's (the horn
+    cheek, 5 thick by 34 less its window) and a flange's (3 by 49), per N.mm."""
     clevis, beam = femur_mod.torsion_couples()
     assert (clevis.s0, clevis.s1) == (0.0, P.PITCH_CLEVIS_R)
     assert beam.s0 == P.FEMUR_HIP_BOX_END and beam.s1 == pytest.approx(80.5)
     cheek, flange = 6 * (34**3 - (34 / 3)**3) / 12, 3 * 49**3 / 12
     assert clevis.j == pytest.approx(torsion.couple_j(20.0, 57.0, cheek, cheek, cantilever=True), rel=0.05)
     assert beam.j == pytest.approx(torsion.couple_j(41.0, 31.0, flange, flange), rel=0.10)
+    assert clevis.tau == pytest.approx(1.5 / (57.15 * 5.0 * (34 - 34 / 3)), rel=1e-3)
+    assert beam.tau == pytest.approx(1.5 / (30.32 * 3.0 * 49.0), rel=1e-3)
 
 
 def test_strength_and_sideways_rows_name_their_numbers():

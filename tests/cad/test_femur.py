@@ -1,8 +1,11 @@
+import copy
 import dataclasses
 import math
+from collections import Counter
 
+import numpy as np
 import pytest
-from build123d import Location, Vector
+from build123d import Location, Vector, export_stl
 
 from cad import checks, mass_report, stiffness, vendor_parts
 from cad import params as P
@@ -307,6 +310,33 @@ def test_edges_rounded_and_chamfered(femur):
 
 def test_prints_without_supports_or_long_bridges(femur):
     assert overhangs(femur, bridge=P.PRINT_BRIDGE_MAX) == []
+
+
+def _stl_edges(solid, tolerance: float, path) -> Counter:
+    """How many triangles share each edge of the solid's (binary) STL at `tolerance`, its vertices merged at 1e-4 mm
+    (the final review's rv_manifold)."""
+    export_stl(solid, str(path), tolerance=tolerance)
+    data = path.read_bytes()
+    n = int(np.frombuffer(data[80:84], np.uint32)[0])
+    record = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+    keys = np.round(np.frombuffer(data[84:84 + 50 * n], dtype=record)["v"].astype(float) / 1e-4).astype(np.int64)
+    edges: Counter = Counter()
+    for a, b, c in (tuple(map(tuple, t)) for t in keys):
+        edges.update(tuple(sorted(e)) for e in ((a, b), (b, c), (c, a)))
+    return edges
+
+
+@pytest.mark.parametrize("tolerance", (0.1, 0.01))
+def test_no_knife_edges(femur, tolerance, tmp_path):
+    """The final review (F2): every edge of the femur's tessellation is shared by exactly two triangles. A knife edge,
+    two bodies of the solid meeting on a line (shared by four), reads as non-manifold in a slicer: the hip cheeks'
+    side windows ended on the bridge wall's hollow face (x 24), so the cheek past each window met the wall on a line;
+    they end FEMUR_SIDE_WINDOW_GAP short of it. A copy is meshed: the cached solid keeps the meshes other tests leave
+    on it (the overhang scan's), which a coarser export only adds to, cracked (cad.arm's shadow meshes do the same).
+    The build writes STEP, which a slicer meshes afresh."""
+    edges = _stl_edges(copy.deepcopy(femur.solid), tolerance, tmp_path / "femur.stl")
+    assert {e: n for e, n in edges.items() if n != 2} == {}
+    assert len(edges) > 10000
 
 
 def test_femur_is_lighter():
