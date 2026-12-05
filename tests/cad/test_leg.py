@@ -54,6 +54,14 @@ def test_link_solids():
     assert len(leg.posed(WALK.sim_angles_deg())) == 8
 
 
+def test_every_leg_solid_has_a_render_colour():
+    """The renders colour each solid by its label: a new part without one crashes the build there."""
+    for items in leg.link_solids().values():
+        for label, _ in items:
+            rgba = leg.colour(label)
+            assert len(rgba) == 4 and all(0.0 <= c <= 1.0 for c in rgba), label
+
+
 # --- self-collision ---
 
 def _gait_grid():

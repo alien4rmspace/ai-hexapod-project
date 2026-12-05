@@ -639,7 +639,7 @@ def rom_report(step_deg: float = 10) -> dict[str, float]:
 # --- renders and rom.json ---
 
 _COLOURS = {"coxa_bracket": (0.55, 0.65, 0.8, 1.0), "sts3250": (0.15, 0.15, 0.18, 1.0),
-            "femur": (0.9, 0.6, 0.25, 1.0), "sts3215": (0.15, 0.15, 0.18, 1.0),
+            "femur": (0.9, 0.6, 0.25, 1.0), "belly_plate": (0.9, 0.6, 0.25, 1.0), "sts3215": (0.15, 0.15, 0.18, 1.0),
             "tibia": (0.8, 0.3, 0.3, 1.0), "tibia_shank": (0.8, 0.3, 0.3, 1.0), "foot_cap": (0.2, 0.2, 0.2, 1.0)}
 _KEEP_OUT_RGBA = (0.1, 0.8, 0.9, 0.7)
 

@@ -99,8 +99,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (5.09 kg
-from the CAD with the arm, 4.52 kg without, so `--payload 1.0` makes a 6.09 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.91 kg
+from the CAD with the arm, 4.33 kg without, so `--payload 1.0` makes a 5.91 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the lidar's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
@@ -140,7 +140,7 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.52 kg without the arm). The arm adds its printed base, from the
+and bought parts (4.33 kg without the arm). The arm adds its printed base, from the
 same file, and the SO-101's links, from its official model (576 g in all). After
 changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
