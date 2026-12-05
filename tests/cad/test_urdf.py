@@ -351,6 +351,52 @@ def test_export_without_the_meshes(urdf_path, monkeypatch, tmp_path):
         assert not _mesh_geoms(m, name)
 
 
+def test_mimic_joint_in_the_urdf(jaw_b_link, urdf_path, monkeypatch, tmp_path):
+    """jaw B's link (tests/conftest.py) on its own joint, arm_jaw_b, a <mimic> of arm_gripper at -1 (R6): limited to
+    its own range, the Fin-Ray gripper's (-16.5, 100) deg mirrored, with the gripper servo's effort and velocity.
+    MuJoCo compiles the mimic as one joint equality, and write_mjcf excludes the two jaws' contact (siblings that one
+    joint turns: MuJoCo's parent-child filter doesn't see them). Without the SO-101 meshes, the URDF's own copied
+    beside it (as test_export_without_the_meshes)."""
+    monkeypatch.setattr(so101, "assets_present", lambda: False)
+    text = urdf.urdf_text()
+    (tmp_path / "meshes").mkdir()
+    for p in (urdf_path.parent / "meshes").glob("*.stl"):
+        if p.stem.endswith(("_visual", "_collision")):
+            shutil.copy(p, tmp_path / "meshes" / p.name)
+    path = tmp_path / urdf.URDF_NAME
+    path.write_text(text, encoding="utf-8")
+    joint = next(j for j in ET.parse(path).getroot().iter("joint") if j.get("name") == "arm_jaw_b")
+    assert joint.find("mimic").attrib == {"joint": "arm_gripper", "multiplier": "-1", "offset": "0"}
+    assert (joint.find("parent").get("link"), joint.find("child").get("link")) == ("arm_gripper", "arm_jaw_b")
+    lim, servo = joint.find("limit"), arm_servo("gripper")
+    assert (float(lim.get("lower")), float(lim.get("upper"))) == pytest.approx(np.radians((-100.0, 16.5)), abs=1e-11)
+    assert float(lim.get("effort")) == pytest.approx(servo.stall_torque)
+    assert float(lim.get("velocity")) == pytest.approx(servo.no_load_speed)
+    m = mujoco.MjModel.from_xml_path(str(path))
+    assert m.njnt == LEG_JOINTS + 7 and m.neq == 1 and m.eq_type[0] == mujoco.mjtEq.mjEQ_JOINT
+    assert (m.joint(m.eq_obj1id[0]).name, m.joint(m.eq_obj2id[0]).name) == ("arm_jaw_b", "arm_gripper")
+    assert list(m.eq_data[0][:5]) == [0.0, -1.0, 0.0, 0.0, 0.0]
+    mjcf = mujoco.MjModel.from_xml_path(str(write_mjcf(path)))
+    excluded = {tuple(sorted(mjcf.body(b).name for b in divmod(int(x), 1 << 16))) for x in mjcf.exclude_signature}
+    assert excluded == BASE_COXA | {BASE_SHOULDER, ("arm_jaw_b", "arm_moving_jaw_so101_v1")}
+
+
+def test_self_contacts_set_the_mimic_joint(jaw_b_link, monkeypatch):
+    """self_contacts poses the mimic joints too (hexapod.arm.mimic_angles): its mj_forward sees arm_jaw_b (on jaw B's
+    link, tests/conftest.py) at minus the gripper's angle. The model is the sim's (load_model), whose joints are named
+    as the URDF's."""
+    model = load_model()
+    seen, real = [], mujoco.mj_forward
+
+    def spy(m, d):
+        seen.append(float(d.qpos[m.joint("arm_jaw_b").qposadr[0]]))
+        real(m, d)
+
+    monkeypatch.setattr(mujoco, "mj_forward", spy)
+    urdf.self_contacts(model, None, (10.0, -20.0, 30.0, -40.0, 50.0, 25.0))
+    assert seen == [pytest.approx(np.radians(-25.0), abs=1e-15)]
+
+
 def test_foot_sphere(model):
     """The foot's one collision geom is a FOOT_R sphere on its body's origin (the foot centre)."""
     for n in LEG_NAMES:

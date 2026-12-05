@@ -242,6 +242,31 @@ def test_jaw_b_pose_mirrors_the_moving_jaw():
     assert quat == mj.quat == (0.707107, 0.707107, -1.85362e-08, 1.85362e-08)
 
 
+def test_jaw_b_link():
+    """jaw B's link (spec G1, ruling R6) from the fitted moving jaw: on the gripper at jaw_b_pose, its own joint JAW_B
+    about the moving jaw's axis, following the gripper joint at -1, so its range is the moving jaw's mirrored: the
+    Fin-Ray's (-16.5, 100) deg (P.FINRAY_GRIPPER_RANGE_DEG) as (-100, 16.5). The inertial and meshes are the ones
+    given."""
+    moving = next(l for l in so101.links() if l.name == "moving_jaw_so101_v1")
+    inertial = Inertial(*P.TWIN_INERTIALS["jaw_b"])
+    mesh = so101.Mesh("gripper_jaw_b", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0), False)
+    link = so101.jaw_b_link(moving, inertial, (mesh,))
+    assert (link.name, link.parent, link.joint, link.axis) == ("jaw_b", "gripper", "jaw_b", (0.0, 0.0, 1.0))
+    assert link.mimic == ("gripper", -1.0)
+    assert link.range_rad == pytest.approx((math.radians(-100.0), math.radians(16.5)), abs=1e-12)
+    assert link.pos == pytest.approx((-0.0212, 0.0188, -0.0234), abs=1e-12)
+    assert link.quat == (0.707107, 0.707107, -1.85362e-08, 1.85362e-08)
+    assert link.inertial == inertial and link.meshes == (mesh,)
+    assert so101.jaw_b_link(moving, inertial).meshes == ()
+    assert moving.mimic is None and all(l.mimic is None for l in so101.official_links())
+
+
+def test_joint_names_leave_out_mimic_joints(jaw_b_link):
+    """joint_names() are the servos' joints: jaw B's (a mimic of the gripper's) is on a link, not among them."""
+    assert jaw_b_link.joint in [l.joint for l in so101.links()]
+    assert so101.joint_names() == ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
+
+
 def test_twin_lookups_name_a_missing_link(monkeypatch):
     """jaw_b_pose and twin_meshes read the official moving jaw's link: without it, a ValueError that names it."""
     real = so101.official_links()

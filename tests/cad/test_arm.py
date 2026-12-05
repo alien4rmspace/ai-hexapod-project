@@ -32,6 +32,15 @@ def _solids(q_deg):
     return out
 
 
+# --- a mimic link (twin-jaw G9). First in the file: its fixture empties cad.arm's caches, which nothing has filled yet
+
+def test_link_joints_follow_a_mimic(jaw_b_link):
+    """The lidar shadow poses each link by the joints its frame depends on: jaw B's (tests/conftest.py) are the moving
+    jaw's, all six, since its own joint follows the gripper's."""
+    assert arm._link_joints()["jaw_b"] == arm._link_joints()["moving_jaw_so101_v1"] == (0, 1, 2, 3, 4, 5)
+    assert arm._link_joints()["gripper"] == (0, 1, 2, 3, 4)
+
+
 # --- the stowed pose (D5) ---
 
 @needs_steps

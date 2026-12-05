@@ -3,10 +3,11 @@ poses at once, numpy arrays in and out. cad.arm.stow_screen runs it over a grid 
 STEP solids.
 
 The kinematics and statics are hexapod.arm's (link_transforms, holding_torques) vectorised over a leading axis of
-poses: the same chain (hexapod.arm._chain), the same Rodrigues turn about each joint's axis, the same sums;
-test_arm_screen pins them to it. The boxes are ARM_COLLISION's (mm in each link's frame, any rotation: the Fin-Ray fingers' are turned).
-Oriented boxes are (centre, axes as columns, half sizes); `obb_apart` is the separating-axis test on 15 axes with a
-margin. Units: frames in m (as hexapod.arm), boxes and their placements in mm.
+poses: the same chain (hexapod.arm._chain, a mimic link turning at its multiplier times its followed joint's angle),
+the same Rodrigues turn about each joint's axis, the same sums; test_arm_screen pins them to it. The boxes are
+ARM_COLLISION's (mm in each link's frame, any rotation: the Fin-Ray fingers' are turned). Oriented boxes are (centre,
+axes as columns, half sizes); `obb_apart` is the separating-axis test on 15 axes with a margin. Units: frames in m (as
+hexapod.arm), boxes and their placements in mm.
 
 It imports neither cad.arm nor cad.checks: cad.arm imports it.
 """
@@ -41,26 +42,26 @@ def link_transforms_many(q_rad: np.ndarray) -> dict[str, np.ndarray]:
     m."""
     q_rad = np.asarray(q_rad, dtype=float)
     out: dict[str, np.ndarray] = {}
-    for link, fixed, j in shared._chain():
+    for link, fixed, j, mult in shared._chain():
         t = (np.broadcast_to(shared.mount_transform(), (len(q_rad), 4, 4)) if link.parent is None
              else out[link.parent]) @ fixed
-        out[link.name] = t if j is None else t @ turns(link.axis, q_rad[:, j])
+        out[link.name] = t if j is None else t @ turns(link.axis, mult * q_rad[:, j])
     return out
 
 
 def holding_torques_many(frames: dict[str, np.ndarray]) -> np.ndarray:
     """hexapod.arm.holding_torques (no item) for each pose of frames (link_transforms_many's): (n, 6), N*m."""
     loads = {l.name: (l.inertial.mass, np.einsum("nij,j->ni", frames[l.name][:, :3, :3], np.asarray(l.inertial.com))
-                      + frames[l.name][:, :3, 3]) for l, _, _ in shared._chain()}
+                      + frames[l.name][:, :3, 3]) for l, *_ in shared._chain()}
     tau = np.zeros((len(next(iter(frames.values()))), len(shared.ARM_JOINTS)))
-    for link, _, j in shared._chain():
+    for link, _, j, mult in shared._chain():
         if j is None:
             continue
         f = frames[link.name]
         axis, anchor = f[:, :3, :3] @ np.asarray(link.axis, dtype=float), f[:, :3, 3]
         for name in shared._subtrees()[link.name]:
             m, c = loads[name]
-            tau[:, j] += m * shared.GRAVITY * np.cross(axis, c - anchor)[:, 2]
+            tau[:, j] += mult * m * shared.GRAVITY * np.cross(axis, c - anchor)[:, 2]
     return tau
 
 
@@ -68,7 +69,7 @@ def com_z_many(frames: dict[str, np.ndarray]) -> np.ndarray:
     """The turning links' CoM height (m, torso frame; the official inertials, with the STS3250's extra 19.5 g on the
     shoulder: so101.links) for each pose of frames: (n,)."""
     total, s = 0.0, 0.0
-    for l, _, j in shared._chain():
+    for l, _, j, _ in shared._chain():
         if j is None:
             continue
         f = frames[l.name]
@@ -125,17 +126,12 @@ def place_obb(centre: np.ndarray, axes_rows: np.ndarray, half: np.ndarray,
     return r @ centre + t, r @ np.asarray(axes_rows).T, np.asarray(half)
 
 
-@functools.cache
-def _parents() -> dict[str, str | None]:
-    return {link.name: link.parent for link, _, _ in shared._chain()}
-
-
 def self_pairs() -> tuple[np.ndarray, np.ndarray]:
-    """The collision_boxes pairs (indices i, j) whose links don't share a joint: the arm's own pairs that count, as in
-    the sim."""
-    links, par = [b[0] for b in collision_boxes()], _parents()
+    """The collision_boxes pairs (indices i, j) whose links don't share a joint (hexapod.arm.adjacent: not one link, a
+    parent and its child, or two links one joint turns): the arm's own pairs that count, as in the sim."""
+    links = [b[0] for b in collision_boxes()]
     pairs = [(i, j) for i in range(len(links)) for j in range(i + 1, len(links))
-             if links[i] != links[j] and par[links[i]] != links[j] and par[links[j]] != links[i]]
+             if not shared.adjacent(links[i], links[j])]
     return np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs])
 
 

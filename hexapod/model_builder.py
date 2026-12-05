@@ -7,10 +7,12 @@ they give the DC-motor torque-speed line: full stall torque at rest, zero
 torque at the datasheet no-load speed.
 
 The arm (cfg.arm, spec D9): the SO-101's base fixed on the torso at the mount, then the official chain from cad.so101
-(links, joints, inertials, the gripperframe site), its joints on the same servo model (arm_servo, one per joint). Its actuators
-and sensors follow the legs' (actuators 18-23). Its collision shapes are the ARM_COLLISION primitives, and the official
-meshes are its visuals when they're present. cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the
-start, that Simulation.set_grasp turns on.
+(links, joints, inertials, the gripperframe site), its joints on the same servo model (arm_servo, one per joint). Its
+actuators and sensors follow the legs' (actuators 18-23). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns
+on a joint with no servo: a joint equality holds it at its multiplier times the joint it follows, and that servo's
+armature is shared by the two (R8). Its collision shapes are the ARM_COLLISION primitives, and the official meshes are
+its visuals when they're present. cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the start, that
+Simulation.set_grasp turns on.
 """
 
 from __future__ import annotations
@@ -232,15 +234,20 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
 
     meshes = so101.assets_present()
     limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))  # the pan clipped to ARM_PAN_RANGE_DEG
+    followed = {link.mimic[0] for link in _arm_links() if link.mimic is not None}
     bodies = {"arm_base": base}
     for link in _arm_links():
         body = bodies[f"arm_{link.name}"] = ET.SubElement(bodies[f"arm_{link.parent}"], "body",
                                                           name=f"arm_{link.name}", pos=_fmt(*link.pos),
                                                           quat=_fmt(*link.quat))
-        lo, hi = limits[link.joint]
-        servo = arm_servo(link.joint)
+        if link.mimic is not None:  # no servo: its own range, no damping, half its followed servo's armature (R8)
+            (lo, hi), damping, armature = link.range_rad, 0.0, cfg.servo_armature / 2
+        else:  # a servo's, its armature halved when a mimic joint shares it
+            (lo, hi), servo = limits[link.joint], arm_servo(link.joint)
+            damping = servo.stall_torque / servo.no_load_speed
+            armature = cfg.servo_armature / (2 if link.joint in followed else 1)
         ET.SubElement(body, "joint", name=f"arm_{link.joint}", axis=_fmt(*link.axis), range=_fmt(lo, hi),
-                      damping=_fmt(servo.stall_torque / servo.no_load_speed), armature=_fmt(cfg.servo_armature))
+                      damping=_fmt(damping), armature=_fmt(armature))
         _inertial(body, link.inertial)
         for shape in P.ARM_COLLISION[link.name]:  # drawn only when the meshes aren't there
             _add_arm_primitive(body, shape, group="3" if meshes else "0")
@@ -263,17 +270,38 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
                   rgba="1 0 1 1")
 
 
+def _equality(root: ET.Element) -> ET.Element:
+    """The model's one <equality> (made on first use): the arm's mimic joints and the item's grasp weld share it."""
+    equality = root.find("equality")
+    return equality if equality is not None else ET.SubElement(root, "equality")
+
+
+def _add_arm_mimics(root: ET.Element, cfg: RobotConfig) -> None:
+    """Each mimic link's joint held at its multiplier times the joint it follows (ruling R6): a joint equality named
+    for it, MuJoCo's joint1 = polycoef[0] + polycoef[1] joint2 + ..., so "0 <mult> 0 0 0", its solref time constant two
+    timesteps (MuJoCo's least) and critically damped."""
+    for link in _arm_links():
+        if link.mimic is not None:
+            followed, mult = link.mimic
+            ET.SubElement(_equality(root), "joint", name=f"arm_{link.joint}", joint1=f"arm_{link.joint}",
+                          joint2=f"arm_{followed}", polycoef=_fmt(0, mult, 0, 0, 0), solref=_fmt(2 * cfg.timestep, 1))
+
+
 def _add_arm_contacts(root: ET.Element, cfg: RobotConfig) -> None:
     """Contacts left out (spec D9): the torso (a crude ground shape; the CAD checks the arm's clearance to the body)
-    and the payload block (a notional mass on top, where the stowed arm stands) with every arm body, and each arm body
-    with its parent (the arm base with the shoulder too: neighbours' primitives overlap at their joints). Every other
-    arm-arm and arm-leg pair collides (_ARM_COLLISION)."""
+    and the payload block (a notional mass on top, where the stowed arm stands) with every arm body, and each pair of
+    arm bodies that share a joint (hexapod.arm.adjacent: each with its parent, the arm base with the shoulder too, and
+    two links one joint turns, the moving jaw and jaw B: their primitives overlap at their joints). Every other arm-arm
+    and arm-leg pair collides (_ARM_COLLISION)."""
     contact = ET.SubElement(root, "contact")
-    for link in so101.links():
+    links = so101.links()
+    for link in links:
         for body in ("torso", "payload") if cfg.payload_mass > 0 else ("torso",):
             ET.SubElement(contact, "exclude", body1=body, body2=f"arm_{link.name}")
-    for link in _arm_links():
-        ET.SubElement(contact, "exclude", body1=f"arm_{link.parent}", body2=f"arm_{link.name}")
+    for i, a in enumerate(links):
+        for b in links[i + 1:]:
+            if harm.adjacent(a.name, b.name):
+                ET.SubElement(contact, "exclude", body1=f"arm_{a.name}", body2=f"arm_{b.name}")
 
 
 def _add_item(world: ET.Element, root: ET.Element, cfg: RobotConfig) -> None:
@@ -283,9 +311,8 @@ def _add_item(world: ET.Element, root: ET.Element, cfg: RobotConfig) -> None:
     ET.SubElement(item, "freejoint", name="item")
     ET.SubElement(item, "geom", name="item", type="box", size=_fmt(*half), mass=_fmt(cfg.arm_item_mass),
                   rgba=_ITEM_RGBA, **_ITEM_COLLISION)
-    equality = ET.SubElement(root, "equality")
     # No relpose: Simulation.set_grasp writes the item's pose relative to the gripper when it turns the weld on.
-    ET.SubElement(equality, "weld", name="grasp", body1=f"arm_{so101.site(harm.TOOL_SITE)[0]}", body2="item",
+    ET.SubElement(_equality(root), "weld", name="grasp", body1=f"arm_{so101.site(harm.TOOL_SITE)[0]}", body2="item",
                   active="false")
 
 
@@ -349,6 +376,7 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
         _add_leg(torso, cfg, mount, i)
     if cfg.arm:
         _add_arm(torso, cfg)
+        _add_arm_mimics(root, cfg)
         _add_arm_contacts(root, cfg)
     if cfg.arm_item is not None:
         _add_item(world, root, cfg)
@@ -367,13 +395,16 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
         for name, (lo, hi) in zip(harm.ACTUATORS, harm.joint_limits()):
             _add_servo(actuator, sensor, name, arm_servo(name.removeprefix("arm_")), lo, hi, cfg)
 
-    # Standing on the neutral stance, the arm stowed, the item resting where it was put, unturned.
+    # Standing on the neutral stance, the arm stowed (its mimic joints where their joints put them, after the six:
+    # links() lists jaw B last, so MuJoCo's depth-first body order puts its joint after theirs), the item resting where
+    # it was put, unturned.
     pose = stand_pose(cfg, gait_params)
-    arm = [*harm.stow_pose()] if cfg.arm else []
+    stow = [*harm.stow_pose()] if cfg.arm else []
+    arm = [*stow, *harm.mimic_angles(stow)] if cfg.arm else []
     item = [] if cfg.arm_item is None else [*cfg.arm_item, P.ARM_ITEM_SIZE[2] / 2 / _MM, 1, 0, 0, 0]
     keyframe = ET.SubElement(root, "keyframe")
     ET.SubElement(keyframe, "key", name="stand", qpos=_fmt(0, 0, spawn_z, 1, 0, 0, 0, *pose, *arm, *item),
-                  ctrl=_fmt(*pose, *arm))
+                  ctrl=_fmt(*pose, *stow))
 
     ET.indent(root)
     return ET.tostring(root, encoding="unicode")

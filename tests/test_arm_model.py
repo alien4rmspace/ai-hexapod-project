@@ -109,7 +109,9 @@ def test_estimate_mode_with_arm():
     assert load_model(cfg).body("arm_base").mass[0] == pytest.approx(P.ARM_BASE_EST_G / 1000)
 
 
-def test_arm_joints_use_the_servo_model():
+def test_arm_joints_use_the_servo_model(jaw_b_link):
+    """Each servo's joint, its actuator and its sensors; with jaw B's link (tests/conftest.py) on, the gripper servo's
+    armature is shared by the two jaws it turns (R8): half on each."""
     cfg = RobotConfig()
     m = load_model(cfg)
     for joint, (lo, hi) in zip(harm.ARM_JOINTS, harm.joint_limits()):
@@ -118,10 +120,56 @@ def test_arm_joints_use_the_servo_model():
         assert a.forcerange == pytest.approx([-s.stall_torque, s.stall_torque])
         assert a.gainprm[0] == pytest.approx(s.stall_torque / math.radians(cfg.servo_stall_error_deg))
         assert m.dof_damping[j.dofadr[0]] == pytest.approx(s.stall_torque / s.no_load_speed)
-        assert m.dof_armature[j.dofadr[0]] == pytest.approx(cfg.servo_armature)
+        armature = cfg.servo_armature / 2 if joint == "gripper" else cfg.servo_armature
+        assert m.dof_armature[j.dofadr[0]] == pytest.approx(armature)
         for kind in ("pos", "vel", "load"):
             assert m.sensor(f"arm_{joint}_{kind}").id >= 0
     assert m.joint("arm_shoulder_pan").range[1] == pytest.approx(math.radians(P.ARM_PAN_RANGE_DEG))
+
+
+def test_mimic_joint_in_the_sim(jaw_b_link):
+    """jaw B's link (tests/conftest.py) turns on its own hinge, arm_jaw_b, which a joint equality named for it holds
+    at minus arm_gripper (R6; MuJoCo's joint1 = polycoef[0] + polycoef[1] joint2, its solref's time constant two
+    timesteps): no actuator or sensor of its own, its range the Fin-Ray gripper's (-16.5, 100) deg mirrored, no
+    damping (the gripper servo's damps the pair through the equality) and half the servo's armature, as the gripper's
+    (R8). Its contacts with its parent and with the moving jaw (the one joint turns both) are left out, and the stand
+    keyframe has it at minus the stowed gripper."""
+    cfg = RobotConfig()
+    m = load_model(cfg)
+    j = m.joint("arm_jaw_b")
+    assert m.nu == 24 and j.id not in m.actuator_trnid[:, 0]
+    assert mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, "arm_jaw_b") == -1
+    assert not [m.sensor(i).name for i in range(m.nsensor) if m.sensor(i).name.startswith("arm_jaw_b")]
+    assert j.range == pytest.approx(np.radians((-100.0, 16.5)), abs=1e-9)        # the MJCF's 10 digits
+    assert m.dof_damping[j.dofadr[0]] == 0.0
+    for name in ("arm_jaw_b", "arm_gripper"):
+        assert m.dof_armature[m.joint(name).dofadr[0]] == pytest.approx(cfg.servo_armature / 2), name
+    eq = m.equality("arm_jaw_b").id
+    assert m.eq_type[eq] == mujoco.mjtEq.mjEQ_JOINT and m.eq_active0[eq]
+    assert (m.joint(m.eq_obj1id[eq]).name, m.joint(m.eq_obj2id[eq]).name) == ("arm_jaw_b", "arm_gripper")
+    assert list(m.eq_data[eq][:5]) == [0.0, -1.0, 0.0, 0.0, 0.0]
+    assert m.eq_solref[eq] == pytest.approx([2 * cfg.timestep, 1.0])
+    pairs = {frozenset((m.body(m.exclude_signature[i] >> 16).name, m.body(m.exclude_signature[i] & 0xFFFF).name))
+             for i in range(m.nexclude)}
+    assert {frozenset(("arm_moving_jaw_so101_v1", "arm_jaw_b")), frozenset(("arm_gripper", "arm_jaw_b"))} <= pairs
+    assert frozenset(("arm_wrist", "arm_jaw_b")) not in pairs
+    d = _stand(m)
+    assert d.joint("arm_jaw_b").qpos[0] == pytest.approx(-harm.stow_pose()[5], abs=1e-9)
+    assert [d.joint(f"arm_{j}").qpos[0] for j in harm.ARM_JOINTS] == pytest.approx(harm.stow_pose(), abs=1e-9)
+
+
+def test_jaw_b_follows_the_gripper_in_the_sim(jaw_b_link):
+    """Driven from the stow to open at 0.5 rad, the gripper gets there within 1 s and jaw B, which no servo drives,
+    follows it through the equality to 1e-3 rad: at minus its angle."""
+    sim = Simulation()
+    stowed = sim.data.joint("arm_gripper").qpos[0]
+    target = sim.arm_targets.copy()
+    target[5] = 0.5
+    sim.set_arm_targets(target)
+    _run(sim, 1.0)
+    gripper, jaw_b = sim.data.joint("arm_gripper").qpos[0], sim.data.joint("arm_jaw_b").qpos[0]
+    assert stowed < 0.0 and gripper == pytest.approx(0.5, abs=0.02)
+    assert abs(jaw_b + gripper) <= 1e-3, (gripper, jaw_b)
 
 
 def test_arm_contacts_excluded():

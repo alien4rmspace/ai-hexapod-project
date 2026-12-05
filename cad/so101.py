@@ -91,6 +91,8 @@ class Link:
     range_rad: tuple[float, float] | None
     inertial: Inertial                       # about the CoM, in this body's frame
     meshes: tuple[Mesh, ...]
+    mimic: tuple[str, float] | None = None   # (followed joint, multiplier): the joint turns at multiplier x the
+                                             # followed one's angle, with no servo of its own (jaw_b_link; R6)
 
 
 _ORIGIN = (0.0, 0.0, 0.0)
@@ -259,8 +261,20 @@ def jaw_b_pose() -> tuple[tuple[float, float, float], tuple[float, float, float,
     return (mj.pos[0] - 2 * P.TWIN_PITCH_R / 1000, mj.pos[1], mj.pos[2]), mj.quat
 
 
+def jaw_b_link(moving: Link, inertial: Inertial, meshes: tuple[Mesh, ...] = ()) -> Link:
+    """The twin-jaw gripper's JAW_B link (spec G1 of the 2026-12-03 twin-jaw design), from the moving jaw's link: on
+    its parent (the gripper) at jaw_b_pose(), on its own joint JAW_B about the moving jaw's axis that follows the moving
+    jaw's joint at -1 (mimic; ruling R6: the gears turn jaw B at minus the gripper's angle), so its range is the moving
+    jaw's mirrored, (-hi, -lo). inertial and meshes are jaw B's own."""
+    pos, quat = jaw_b_pose()
+    lo, hi = moving.range_rad
+    return Link(JAW_B, moving.parent, pos, quat, JAW_B, moving.axis, (-hi, -lo), inertial, meshes,
+                mimic=(moving.joint, -1.0))
+
+
 def joint_names() -> tuple[str, ...]:
-    return tuple(l.joint for l in links() if l.joint is not None)
+    """The servos' joints, links() order: every link's joint but a mimic's (it has no servo)."""
+    return tuple(l.joint for l in links() if l.joint is not None and l.mimic is None)
 
 
 def official_site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float, float, float]]:

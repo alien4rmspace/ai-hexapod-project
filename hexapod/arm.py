@@ -8,6 +8,11 @@ placement is params': the official `base` frame is level, a translation only (`m
 `shoulder` frame (the pan output, its z axis down the pan axis) at (ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z). At pan
 0 the arm faces +x.
 
+A link may follow another link's joint (a mimic: jaw B of the twin-jaw gripper turns at minus the gripper's angle,
+ruling R6). It turns at its multiplier times that joint's angle and has no servo, so ARM_JOINTS, joint_limits() and
+holding_torques() stay the six servos' (its torque goes to the joint it follows); mimic_angles() gives its angle and
+adjacent() counts it with the link that joint turns.
+
 The tool point is the `gripperframe` site on the gripper body, on the fixed finger's ridged face, `FINRAY_GRIP_DEPTH`
 back from its tip (cad.so101.site moves the official site there for the Fin-Ray gripper: P.FINRAY_TOOL_POS, spec F4
 of the Fin-Ray design). The site's x axis is the approach axis: it points out of the jaws, along the gripper body's -z
@@ -96,11 +101,15 @@ def _turn(axis: Sequence[float], rad: float) -> np.ndarray:
 
 
 @functools.cache
-def _chain() -> tuple[tuple[so101.Link, np.ndarray, int | None], ...]:
-    """Per official link, base first: the link, its frame in its parent's at joint angle 0, and its joint's index in
-    ARM_JOINTS (None for the base)."""
-    return tuple((l, _pose(l.pos, l.quat), None if l.joint is None else ARM_JOINTS.index(l.joint))
-                 for l in so101.links())
+def _chain() -> tuple[tuple[so101.Link, np.ndarray, int | None, float], ...]:
+    """Per link of so101.links(), base first: the link, its frame in its parent's at joint angle 0, the ARM_JOINTS
+    index of the joint that turns it (None for the base; a mimic link's the followed joint's) and the multiplier on
+    that joint's angle (1.0, or the mimic's): the link turns by mult * q[j]."""
+    out = []
+    for l in so101.links():
+        driver, mult = l.mimic if l.mimic is not None else (l.joint, 1.0)
+        out.append((l, _pose(l.pos, l.quat), None if driver is None else ARM_JOINTS.index(driver), float(mult)))
+    return tuple(out)
 
 
 def _angles(q: Sequence[float]) -> np.ndarray:
@@ -111,8 +120,9 @@ def _angles(q: Sequence[float]) -> np.ndarray:
 
 
 def joint_limits() -> np.ndarray:
-    """(6, 2) rad, ARM_JOINTS order: the official ranges, the pan's clipped to +-ARM_PAN_RANGE_DEG."""
-    lim = np.array([l.range_rad for l, _, j in _chain() if j is not None])
+    """(6, 2) rad, ARM_JOINTS order: the official ranges, the pan's clipped to +-ARM_PAN_RANGE_DEG. A mimic link's
+    joint has no servo, so no row: it follows its joint's."""
+    lim = np.array([l.range_rad for l, _, j, _ in _chain() if j is not None and l.mimic is None])
     pan = math.radians(P.ARM_PAN_RANGE_DEG)
     lim[0] = max(lim[0, 0], -pan), min(lim[0, 1], pan)
     return lim
@@ -122,21 +132,39 @@ def mount_transform(pan_z_mm: float | None = None) -> np.ndarray:
     """The official `base` frame in the torso frame (4x4, m): a translation that puts the `shoulder` frame (the pan
     output) at (ARM_PAD_X, 0, BODY_TOP_Z + pan_z_mm), pan_z_mm defaulting to ARM_BASE_PAN_Z."""
     pan_z = P.ARM_BASE_PAN_Z if pan_z_mm is None else float(pan_z_mm)
-    shoulder = next(l for l, _, _ in _chain() if l.parent == "base")
+    shoulder = next(l for l, *_ in _chain() if l.parent == "base")
     t = np.eye(4)
     t[:3, 3] = np.array([P.ARM_PAD_X, 0.0, P.BODY_TOP_Z + pan_z]) / _MM - np.array(shoulder.pos)
     return t
 
 
 def link_transforms(q: Sequence[float], pan_z_mm: float | None = None) -> dict[str, np.ndarray]:
-    """Each official link's frame in the torso frame (4x4, m), base first, at the joint angles q (rad, ARM_JOINTS
-    order, the gripper's too); the base at mount_transform(pan_z_mm)."""
+    """Each link's frame in the torso frame (4x4, m), so101.links() order, base first, at the joint angles q (rad,
+    ARM_JOINTS order, the gripper's too; a mimic link turns at its multiplier times its followed joint's angle); the
+    base at mount_transform(pan_z_mm)."""
     q = _angles(q)
     out: dict[str, np.ndarray] = {}
-    for link, fixed, j in _chain():
+    for link, fixed, j, mult in _chain():
         t = (mount_transform(pan_z_mm) if link.parent is None else out[link.parent]) @ fixed
-        out[link.name] = t if j is None else t @ _turn(link.axis, q[j])
+        out[link.name] = t if j is None else t @ _turn(link.axis, mult * q[j])
     return out
+
+
+def mimic_angles(q: Sequence[float]) -> np.ndarray:
+    """The mimic links' joint angles (rad) at q (ARM_JOINTS order), in so101.links() order: each its multiplier times
+    its followed joint's angle (jaw B's minus the gripper's: R6). The sim's keyframe and the URDF's self-contact poses
+    set them so."""
+    q = _angles(q)
+    return np.array([mult * q[j] for l, _, j, mult in _chain() if l.mimic is not None])
+
+
+def adjacent(a: str, b: str) -> bool:
+    """Whether links a and b (names) share a joint, so their contact isn't checked (in the sim, the URDF's MJCF, the
+    stow screen and the CAD's sweeps): one link, a parent and its child, or two links one joint turns (the moving jaw
+    and jaw B, whose joint follows the gripper's: R6)."""
+    by = {l.name: (l.parent, j) for l, _, j, _ in _chain()}
+    (pa, ja), (pb, jb) = by[a], by[b]
+    return a == b or pa == b or pb == a or (ja is not None and ja == jb)
 
 
 @functools.cache
@@ -162,28 +190,29 @@ def _tilt_deg(tool: np.ndarray) -> float:
 def _subtrees() -> dict[str, frozenset[str]]:
     """Each link's name -> its own and its descendants' (the bodies its joint carries)."""
     out: dict[str, frozenset[str]] = {}
-    for link, _, _ in reversed(_chain()):          # links() lists every parent before its children
-        out[link.name] = frozenset([link.name]).union(*(out[c.name] for c, _, _ in _chain() if c.parent == link.name))
+    for link, *_ in reversed(_chain()):            # links() lists every parent before its children
+        out[link.name] = frozenset([link.name]).union(*(out[c.name] for c, *_ in _chain() if c.parent == link.name))
     return out
 
 
 def holding_torques(q: Sequence[float], item_kg: float = 0.0) -> np.ndarray:
     """The static torque (N*m) each of the 6 joints holds at q against gravity (-z, GRAVITY), the body level, an item
-    of item_kg at the tool point: MuJoCo's sign (qfrc_bias, the torque the actuator applies)."""
+    of item_kg at the tool point: MuJoCo's sign (qfrc_bias, the torque the actuator applies). A mimic link's joint
+    torque goes to the joint it follows, times its multiplier (virtual work: it turns mult times as far)."""
     frames = link_transforms(q)
     body, site = _site()
     loads = [(l.inertial.mass, frames[l.name][:3, :3] @ l.inertial.com + frames[l.name][:3, 3], l.name)
-             for l, _, _ in _chain()]
+             for l, *_ in _chain()]
     if item_kg:
         loads.append((float(item_kg), (frames[body] @ site)[:3, 3], body))
     tau = np.zeros(len(ARM_JOINTS))
-    for link, _, j in _chain():
+    for link, _, j, mult in _chain():
         if j is None:
             continue
         frame, carried = frames[link.name], _subtrees()[link.name]
         axis, anchor = frame[:3, :3] @ np.asarray(link.axis, dtype=float), frame[:3, 3]
-        tau[j] = sum(mass * GRAVITY * np.cross(axis, point - anchor)[2] for mass, point, owner in loads
-                     if owner in carried)
+        tau[j] += mult * sum(mass * GRAVITY * np.cross(axis, point - anchor)[2] for mass, point, owner in loads
+                             if owner in carried)
     return tau
 
 

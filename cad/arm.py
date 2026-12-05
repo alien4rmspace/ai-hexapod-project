@@ -846,14 +846,7 @@ def _mesh(item_name: str) -> str:
     return label_mesh(*item_name.split(" ", 1))
 
 
-@functools.cache
-def _parents() -> dict[str, str | None]:
-    return {link.name: link.parent for link in so101.links()}
-
-
-def _adjacent(a: str, b: str) -> bool:
-    """Links that share a joint (or one link): their contact isn't checked, as in the sim."""
-    return a == b or _parents()[a] == b or _parents()[b] == a
+_adjacent = shared.adjacent     # links that share a joint (or one link): their contact isn't checked, as in the sim
 
 
 @functools.cache
@@ -1135,9 +1128,10 @@ def stow_search() -> tuple[float, ...]:
 
 @functools.cache
 def _link_joints() -> dict[str, tuple[int, ...]]:
-    """Each link's joints (ARM_JOINTS indices): its own and its ancestors', the angles its frame depends on."""
+    """Each link's joints (ARM_JOINTS indices): its own (a mimic link's, the one it follows) and its ancestors', the
+    angles its frame depends on."""
     out: dict[str, tuple[int, ...]] = {}
-    for link, _, j in shared._chain():
+    for link, _, j, _ in shared._chain():
         out[link.name] = (out[link.parent] if link.parent else ()) + (() if j is None else (j,))
     return out
 
@@ -1272,15 +1266,16 @@ def held_item_point(q_rad: Sequence[float]) -> np.ndarray:
 
 def item_torques(q_rad: Sequence[float], kg: float, point: Sequence[float]) -> np.ndarray:
     """The torque (N*m, hexapod.arm.holding_torques' sign) each joint holds for an item of kg at point (torso frame,
-    m) carried by the gripper body (the joints whose links carry it)."""
+    m) carried by the gripper body (the joints whose links carry it; a mimic link's into the joint it follows, times
+    its multiplier, as holding_torques)."""
     frames, body = shared.link_transforms(q_rad), shared._site()[0]
     tau = np.zeros(len(shared.ARM_JOINTS))
-    for link, _, j in shared._chain():
+    for link, _, j, mult in shared._chain():
         if j is None or body not in shared._subtrees()[link.name]:
             continue
         f = frames[link.name]
         axis = f[:3, :3] @ np.asarray(link.axis, dtype=float)
-        tau[j] = kg * shared.GRAVITY * np.cross(axis, np.asarray(point, dtype=float) - f[:3, 3])[2]
+        tau[j] += mult * kg * shared.GRAVITY * np.cross(axis, np.asarray(point, dtype=float) - f[:3, 3])[2]
     return tau
 
 

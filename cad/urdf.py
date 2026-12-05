@@ -27,7 +27,9 @@ The arm (spec D9), named as the sim names it (hexapod.model_builder): the offici
 mount (hexapod.arm.mount_transform), with the official model's inertials plus the STS3250's extra 19.5 g on the
 shoulder (so101.links, spec S1). Limits are hexapod.arm.joint_limits() (the pan narrowed to ARM_PAN_RANGE_DEG, spec
 D2), effort and velocity each joint's own servo's (hexapod.config.arm_servo: the STS3250 on the shoulder lift, the
-legs' STS3215 model on the rest).
+legs' STS3215 model on the rest). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns on a joint of its own
+that `<mimic>`s the joint it follows (its multiplier, offset 0; MuJoCo compiles it as a joint equality), limited to
+its own range, with the followed servo's effort and velocity.
 `arm_tool`, a frame without mass fixed to the gripper at the tool point (so101.site's `gripperframe`: on the Fin-Ray
 fixed finger's ridged face, FINRAY_GRIP_DEPTH back from its tip), is the sim's arm_tool site. Each link collides as its
 ARM_COLLISION boxes, as in the sim; its visuals are the official meshes (their visual-class ones, in m) copied from
@@ -50,7 +52,9 @@ parent-child filter doesn't apply. A URDF can't exclude a contact (MuJoCo ignore
 so `write_mjcf` adds the base_link-{LEG}_coxa excludes to the MJCF: in MuJoCo, load hexapod_cad.xml (the URDF says so
 in its header). The arm base is a piece of its own ("arm_base"); the shoulder turns on its pan servo, so the
 base_link-arm_shoulder contact is excluded the same way. The other arm links collide with base_link, the legs and each
-other (MuJoCo's parent-child filter leaves out each link and its neighbour, as the sim's excludes do).
+other (MuJoCo's parent-child filter leaves out each link and its neighbour, as the sim's excludes do); `write_mjcf`
+also excludes two siblings that one joint turns (hexapod.arm.adjacent: the moving jaw and jaw B), which that filter
+misses.
 
 The <mujoco> element sets MuJoCo's compiler: meshdir, the visual geoms kept (discardvisual false), inertias balanced
 and the static foot bodies kept (fusestatic false, for the tests); and strippath, so MuJoCo finds a mesh as meshdir
@@ -283,14 +287,17 @@ def self_contacts(model, angles_deg: Sequence[float] | None = None,
                   arm_deg: Sequence[float] | None = None) -> list[tuple[str, str]]:
     """The pairs of bodies (names, sorted) in contact in the compiled model (mujoco.MjModel) with every leg at
     angles_deg (the sim's (coxa, femur, tibia), deg; None: every joint at 0) and the arm's joints at arm_deg (deg,
-    hexapod.arm.ARM_JOINTS order; None: at 0)."""
+    hexapod.arm.ARM_JOINTS order; None: at 0), its mimic joints where those put them (hexapod.arm.mimic_angles)."""
     import mujoco
     data = mujoco.MjData(model)
     for n in LEG_NAMES:
         for j, a in zip(JOINT_NAMES, angles_deg or (0.0, 0.0, 0.0)):
             data.qpos[model.joint(f"{n}_{j}").qposadr[0]] = math.radians(a)
-    for j, a in zip(harm.ARM_JOINTS, [0.0] * len(harm.ARM_JOINTS) if arm_deg is None else arm_deg):
-        data.qpos[model.joint(f"arm_{j}").qposadr[0]] = math.radians(a)
+    q = np.radians([0.0] * len(harm.ARM_JOINTS) if arm_deg is None else arm_deg)
+    for j, a in zip(harm.ARM_JOINTS, q):
+        data.qpos[model.joint(f"arm_{j}").qposadr[0]] = a
+    for link, a in zip([link for link in arm_links() if link.mimic is not None], harm.mimic_angles(q)):
+        data.qpos[model.joint(f"arm_{link.joint}").qposadr[0]] = a
     mujoco.mj_forward(model, data)
     return sorted({tuple(sorted(model.body(model.geom_bodyid[g]).name for g in (c.geom1, c.geom2)))
                    for c in data.contact[:data.ncon]})
@@ -370,8 +377,9 @@ def _arm_box(link: ET.Element, use: str, shape: tuple) -> None:
 
 def _arm(robot: ET.Element, cfg: RobotConfig, meshes: bool) -> None:
     """The SO-101's links and joints (as the sim's, hexapod.model_builder._add_arm) and the tool frame, ARM_TOOL. The
-    shoulder's joint is on base_link at the mount (a translation: the official base frame is level). Each link's
-    visuals are its official meshes (meshes/<name>.stl, in m) with meshes, else its collision boxes."""
+    shoulder's joint is on base_link at the mount (a translation: the official base frame is level). A mimic link's
+    joint <mimic>s the one it follows, limited to its own range, with that joint's servo's effort and velocity. Each
+    link's visuals are its official meshes (meshes/<name>.stl, in m) with meshes, else its collision boxes."""
     mount = harm.mount_transform()[:3, 3]
     limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))
     for link in arm_links():
@@ -379,10 +387,13 @@ def _arm(robot: ET.Element, cfg: RobotConfig, meshes: bool) -> None:
         el = _joint(robot, f"arm_{link.joint}", "revolute", arm_body(link.parent), arm_body(link.name),
                     np.add(link.pos, mount) if on_base else link.pos, quat_rpy(link.quat))
         ET.SubElement(el, "axis", xyz=_v(*link.axis))
-        lo, hi = limits[link.joint]
-        servo = arm_servo(link.joint)
+        followed, mult = link.mimic if link.mimic is not None else (link.joint, None)
+        lo, hi = limits[link.joint] if link.mimic is None else link.range_rad
+        servo = arm_servo(followed)
         ET.SubElement(el, "limit", lower=_v(lo), upper=_v(hi), effort=_v(servo.stall_torque),
                       velocity=_v(servo.no_load_speed))
+        if link.mimic is not None:
+            ET.SubElement(el, "mimic", joint=f"arm_{followed}", multiplier=_v(mult), offset="0")
         el = ET.SubElement(robot, "link", name=arm_body(link.name))
         _inertial(el, link.inertial)
         if meshes:
@@ -483,8 +494,10 @@ def write_urdf(out_dir: Path = URDF_DIR) -> Path:
 
 def write_mjcf(urdf_path: Path) -> Path:
     """Compile the URDF in MuJoCo, save MuJoCo's XML of it beside it as hexapod_cad.xml with a contact exclude between
-    base_link and each {LEG}_coxa (R44: what the URDF can't say) and between base_link and the arm link on the
-    pan joint (arm_shoulder), and return its path."""
+    base_link and each {LEG}_coxa (R44: what the URDF can't say), between base_link and the arm link on the pan joint
+    (arm_shoulder), and between two arm links that share a joint but aren't parent and child (hexapod.arm.adjacent: the
+    moving jaw and jaw B, both turned by the gripper joint; MuJoCo's parent-child filter has the others), and return
+    its path."""
     import mujoco                                                   # mujoco only for the MJCF
     urdf_path = Path(urdf_path)
     model = mujoco.MjModel.from_xml_path(str(urdf_path))
@@ -494,20 +507,26 @@ def write_mjcf(urdf_path: Path) -> Path:
     contact = root.find("contact")
     if contact is None:
         contact = ET.SubElement(root, "contact")
-    on_base = [arm_body(link.name) for link in arm_links() if arm_body(link.parent) == "base_link"]
+    links = arm_links()
+    on_base = [arm_body(link.name) for link in links if arm_body(link.parent) == "base_link"]
     for name in [f"{n}_coxa" for n in LEG_NAMES] + on_base:
         ET.SubElement(contact, "exclude", body1="base_link", body2=name)
+    for i, a in enumerate(links):
+        for b in links[i + 1:]:
+            if harm.adjacent(a.name, b.name) and a.name != b.parent and b.name != a.parent:
+                ET.SubElement(contact, "exclude", body1=arm_body(a.name), body2=arm_body(b.name))
     ET.indent(root)
     path.write_text(ET.tostring(root, encoding="unicode") + "\n", encoding="utf-8")
     return path
 
 
 def check(out_dir: Path | None = None) -> tuple[bool, str]:
-    """Write the URDF and the MJCF into out_dir (default URDF_DIR) and load both in MuJoCo: whether each has the 24
-    joints (the legs' and the arm's), no actuators and the CAD's mass with the arm (R-C: mass_report's total, the arm
-    base and the SO-101's links; the MJCF to the 6 significant digits mj_saveLastXML writes) and the MJCF no
-    self-contact at qpos 0 and the stances, the arm's joints at 0 and stowed (ARM_STOW_DEG, as the robot walks), and a
-    line saying so with each of its own meshes' triangle count. Without mujoco nothing is written."""
+    """Write the URDF and the MJCF into out_dir (default URDF_DIR) and load both in MuJoCo: whether each has the
+    joints (the legs' 18 and one per arm link that turns, a mimic link's too: 24 without one), no actuators and the
+    CAD's mass with the arm (R-C: mass_report's total, the arm base and the SO-101's links; the MJCF to the 6
+    significant digits mj_saveLastXML writes) and the MJCF no self-contact at qpos 0 and the stances, the arm's joints
+    at 0 and stowed (ARM_STOW_DEG, as the robot walks), and a line saying so with each of its own meshes' triangle
+    count. Without mujoco nothing is written."""
     try:
         import mujoco
     except ImportError:
@@ -520,7 +539,8 @@ def check(out_dir: Path | None = None) -> tuple[bool, str]:
                   MJCF_NAME: (mujoco.MjModel.from_xml_path(str(write_mjcf(urdf))), 1e-5)}
     except (OSError, ValueError) as e:
         return False, str(e)
-    ok = all(m.njnt == len(LEG_NAMES) * len(JOINT_NAMES) + len(harm.ARM_JOINTS) and m.nu == 0
+    joints = len(LEG_NAMES) * len(JOINT_NAMES) + len([link for link in arm_links() if link.joint])
+    ok = all(m.njnt == joints and m.nu == 0
              and math.isclose(m.body_mass.sum(), want, rel_tol=rel) for m, rel in models.values())
     poses = {"qpos 0": None, **{s: st.sim_angles_deg() for s, st in STANCES.items()}}
     arms = {"at 0": None, "stowed": P.ARM_STOW_DEG}

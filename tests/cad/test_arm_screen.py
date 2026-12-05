@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from cad import arm_screen
+from cad import arm_screen, so101
 from cad import params as P
 from hexapod import arm as harm
 
@@ -38,7 +38,7 @@ def test_com_z_is_the_links():
     """The turning links' CoM height: their official inertials where hexapod.arm puts them."""
     q = _poses(20)
     z = arm_screen.com_z_many(arm_screen.link_transforms_many(q))
-    links = [l for l, _, j in harm._chain() if j is not None]
+    links = [l for l, _, j, _ in harm._chain() if j is not None]
     for k, row in enumerate(q):
         f = harm.link_transforms(row)
         want = sum(l.inertial.mass * (f[l.name][:3, :3] @ np.array(l.inertial.com) + f[l.name][:3, 3])[2]
@@ -109,7 +109,7 @@ def test_self_pairs_skip_links_that_share_a_joint():
     """The self pairs are every pair of boxes on two links that share no joint (neither is the other's parent), each
     once."""
     links = [b[0] for b in arm_screen.collision_boxes()]
-    parent = {l.name: l.parent for l, _, _ in harm._chain()}
+    parent = {l.name: l.parent for l, *_ in harm._chain()}
     pi, pj = arm_screen.self_pairs()
     got = {(int(i), int(j)) for i, j in zip(pi, pj)}
     want = {(i, j) for i in range(len(links)) for j in range(i + 1, len(links))
@@ -117,3 +117,28 @@ def test_self_pairs_skip_links_that_share_a_joint():
     assert got == want and len(got) == len(pi)
     assert ("upper_arm", "wrist") in {(links[i], links[j]) for i, j in got}
     assert not any({links[i], links[j]} == {"upper_arm", "lower_arm"} for i, j in got)
+
+
+def test_many_match_the_shared_with_a_mimic_link(jaw_b_link):
+    """With jaw B's link (tests/conftest.py), at 3 random poses: the vectorised FK, statics and CoM height are
+    hexapod.arm's per pose to 1e-12, jaw B's frame, its turn at minus the gripper's angle and its mass among them. Its
+    boxes pair with those of links that share no joint with it (the wrist's), never with the moving jaw's: one joint
+    turns both."""
+    q = _poses(3)
+    frames = arm_screen.link_transforms_many(q)
+    tau, z = arm_screen.holding_torques_many(frames), arm_screen.com_z_many(frames)
+    turning = [l for l in so101.links() if l.parent is not None]
+    assert "jaw_b" in frames and "jaw_b" in [l.name for l in turning]
+    for k, row in enumerate(q):
+        f = harm.link_transforms(row)
+        assert list(f) == list(frames)
+        for link, t in f.items():
+            assert np.abs(frames[link][k] - t).max() <= 1e-12, link
+        assert np.abs(tau[k] - harm.holding_torques(row)).max() <= 1e-12, row
+        want = sum(l.inertial.mass * (f[l.name][:3, :3] @ np.array(l.inertial.com) + f[l.name][:3, 3])[2]
+                   for l in turning) / sum(l.inertial.mass for l in turning)
+        assert z[k] == pytest.approx(want, abs=1e-12)
+    links = [b[0] for b in arm_screen.collision_boxes()]
+    pairs = {frozenset((links[i], links[j])) for i, j in zip(*arm_screen.self_pairs())}
+    assert "jaw_b" in links and frozenset(("wrist", "jaw_b")) in pairs
+    assert frozenset(("moving_jaw_so101_v1", "jaw_b")) not in pairs and frozenset(("gripper", "jaw_b")) not in pairs
