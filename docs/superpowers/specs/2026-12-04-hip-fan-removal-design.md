@@ -26,6 +26,9 @@ coxa lead is zip-tied instead of running in a loop covered by the plates.
   spine (`COXA_TIE_Z`). The slack between them hangs free. Its space (`COXA_LOOP_R` × `COXA_LOOP_DEG`) stays a
   keep-out, so the checks still catch any body or leg part placed there.
 - Expected: plates 249 × 224 mm (from 249 × 249), about 33 g lighter for both (estimate before the rebuild).
+- Built (builder's note): 249 × 246.5 mm. Every hip has the same bracket, so the tie is on the same side of each
+  leg; at LR and RF that side faces straight out, and their tabs reach 11 mm past the collars. Dropping the
+  body-side tie would give 224 mm but leave the servo's plug as the lead's only strain relief.
 
 ## Goals and limits
 

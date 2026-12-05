@@ -12,9 +12,9 @@ the leg frame at zero yaw, so the bracket's datums (`coxa_servo`, `coxa_axle`, .
 joint's body-fixed parts.
 
 Plates (`plate_outline`, one sheet each, inside the bed): the rectangle through the hips, a slim lobe
-round each hip (`hip_nose`: a collar of BODY_HIP_COLLAR_R round the hip axis and a fan over the coxa
-lead's slack loop out to r = COXA_SPINE_X - BODY_LEG_CLEAR, its concave corners rounded to
-BODY_LOBE_FILLET_R; `hip_keep` follows it), a tab ahead of the front hips for the arm pad and a
+round each hip (`hip_nose`: a collar of BODY_HIP_COLLAR_R round the hip axis and a tab round the coxa
+lead's tie, `hip_tie_tab`, their concave corners rounded to BODY_LOBE_FILLET_R; no fan over the lead's slack
+loop since 2026-12-04; `hip_keep` follows it), a tab ahead of the front hips for the arm pad and a
 tongue behind the rear hips for the battery bay's floor, less every leg's swept footprint (the bracket
 and STS3250 between the plates, the femur near the hip and its hip loop; plan view, over
 COXA_RANGE_DEG, grown by BODY_LEG_CLEAR). Nothing of the plates stands proud where a bracket's horn
@@ -26,11 +26,13 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
 - plug 0 carries the coxa lead: it turns in the window, runs out along the servo's -y flank
   (COXA_LEAD_Y, the side the spine carries it on) on the plate's top, is tied there through the plate
   past the servo's near end (COXA_LEAD_TIE_X, the strap flush in the plate's underside), and rises
-  into a slack loop: the annular sector COXA_LOOP_R x COXA_LOOP_DEG between the plates, outside the
-  coxa servo and inside the spine's sweep. On the bracket the lead comes up the spine's inner face to
-  z 30.75 (cad.leg "coxa_lead"); `coxa_lead_exit` is its run off the spine into the loop, moving with
-  the bracket. Nothing of the body enters the loop, and the bracket never does (it stays outside
-  COXA_SPINE_X), so the lead's slack has the whole sector over the coxa range.
+  into a slack loop: the annular sector COXA_LOOP_R x COXA_LOOP_DEG at the plates' height, outside the
+  coxa servo and inside the spine's sweep. The plates don't cover it (no fan, the user's choice of
+  2026-12-04): the slack hangs free between this tie and the spine's zip ties (COXA_TIE_Z). On the bracket
+  the lead comes up the spine's inner face to z 30.75 (cad.leg "coxa_lead"); `coxa_lead_exit` is its run
+  off the spine into the loop, moving with the bracket. Nothing of the body enters the loop, and the
+  bracket never does (it stays outside COXA_SPINE_X), so the lead's slack has the whole sector over the
+  coxa range.
 - plug 1 carries the body's bus lead: it runs inward in a groove under the servo to BODY_LEAD_EXIT_X,
   where it rises into the body; from there (`deck_lead_route`) it runs on edge along the floor to a riser,
   up through the top plate (the window by the centre for the middle legs, an opening the plug passes on the
@@ -238,15 +240,20 @@ def _one(shapes) -> Face:
 
 
 @functools.cache
+def hip_tie_tab() -> Face:
+    """The tab a lobe keeps round the coxa lead's body-side tie (leg frame): both slots' rectangle (COXA_LEAD_TIE_X,
+    COXA_LEAD_Y, FEMUR_TIE_SLOT) grown by BODY_TIE_TAB_WALL. Its outer slot is past the collar."""
+    w, h, off = P.FEMUR_TIE_SLOT
+    x, y, m = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y, P.BODY_TIE_TAB_WALL
+    return _rect(x - w / 2 - m, x + w / 2 + m, y - off - h / 2 - m, y + off + h / 2 + m)
+
+
+@functools.cache
 def hip_nose() -> Face:
-    """What each plate keeps round a hip (leg frame): a collar of BODY_HIP_COLLAR_R and a fan, out to the old
-    nose's radius, over the coxa lead's slack loop (COXA_LOOP_DEG widened by MIN_WALL at the loop's outer radius),
-    their concave corners rounded to BODY_LOBE_FILLET_R."""
-    r_nose = P.COXA_SPINE_X - P.BODY_LEG_CLEAR
-    lo, hi = P.COXA_LOOP_DEG
-    d = math.degrees(P.MIN_WALL / P.COXA_LOOP_R[1])
-    fan = _sector(0.001, 1.1 * r_nose, lo - d, hi + d)      # past r_nose: the disc below gives it a true arc
-    nose = _one(_one(_disc(P.BODY_HIP_COLLAR_R).fuse(fan)).intersect(_disc(r_nose)))
+    """What each plate keeps round a hip (leg frame): a collar of BODY_HIP_COLLAR_R and the coxa lead's tie tab
+    (hip_tie_tab), their concave corners rounded to BODY_LOBE_FILLET_R. No fan over the lead's slack loop since
+    2026-12-04 (the user's choice: the lead is zip-tied and its slack hangs free)."""
+    nose = _one(_disc(P.BODY_HIP_COLLAR_R).fuse(hip_tie_tab()))
     r = P.BODY_LOBE_FILLET_R
     return _one(offset(_one(offset(nose, amount=r, kind=Kind.ARC)), amount=-r, kind=Kind.ARC))
 
@@ -324,8 +331,8 @@ def prism(face, z0: float, z1: float) -> Part:
 
 def hip_keep(margin: float, leads: bool) -> Face:
     """Where a plate stays whole at a hip (leg frame), grown by margin: the nose ahead of the hip axis
-    (the hub slot and its prongs over the coxa lead's slack loop, the nut slot's channel, the lead's
-    tie) and the coxa servo's footprint with its case-screw pads; with leads (the bottom plate), also
+    (the hub slot and its prongs, the nut slot's channel, the lead's tie) and the coxa servo's footprint with
+    its case-screw pads; with leads (the bottom plate), also
     the coxa lead along the servo's flank and the body lead's groove under it."""
     g = P.STS3215_GEOM
     r_pad = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL
@@ -578,8 +585,8 @@ def lead_routes() -> dict[str, list[tuple[Vector, tuple[float, float, float]]]]:
 def keep_out_parts() -> tuple[KeepOut, ...]:
     """The body's bus-cable keep-outs at every hip, in the body frame; `link` is the leg's name. Per
     hip: the coxa STS3215's two plugs (they may touch only that servo), the coxa lead and the body lead
-    (`lead_routes`) and the coxa lead's slack loop (COXA_LOOP_R x COXA_LOOP_DEG between the plates, out
-    of every leg's sweep; it runs past the plates' edge where the bed trims them)."""
+    (`lead_routes`) and the coxa lead's slack loop (COXA_LOOP_R x COXA_LOOP_DEG at the plates' height, out
+    of every leg's sweep; past the collar and the tie tab it is off the plates)."""
     servo = coxa_bracket.build().datums["coxa_servo"]
     z_loop = (bottom_z()[1], top_z()[0])
     sector = _sector(*P.COXA_LOOP_R, *P.COXA_LOOP_DEG)
