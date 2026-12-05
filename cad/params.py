@@ -499,6 +499,20 @@ ARM_PICK_TILT_DEG = 2.0    # deg: and within this of its starting tilt
 ARM_LIFT = 80.0            # mm: the scripted pick lifts the item this far
 ARM_GRASP_RADIUS = 15.0    # mm: the grasp weld turns on only with the tool point this close to the item's centre
 ARM_BASE_EST_G = 100.0     # g: the arm base's mass in estimate mode only (no CAD mass properties for it)
+# The wrist camera's grasp view and clearances (spec C3, C5 of the 2026-12-03 wrist-camera design; cad.wrist_camera's
+# grasp_view, jaw_clearance_mm and wrist_roll_clearance_mm). Here, after ARM_STOW_CLEAR, which CAMERA_SIDE_GAP builds
+# on; the camera's own CAMERA_* constants are in its section above
+CAMERA_GAP_PAST = 30.0     # mm: the gap between the fingers that the grasp view checks runs this far past the
+                           # fingertips (spec C3)
+CAMERA_GAP_HALF = 30.0     # mm: the gap's grid of ray targets reaches this far either side of the jaws' mirror plane
+                           # (the tool point's x) where no finger bounds a row (my call: half the item's 60 mm)
+CAMERA_GRIP_BLOCK_MAX = 0.25  # at the grip, the palm and both fingers block at most this share of the rays to the
+                           # item, the three lenses' pooled (spec C3's quarter; ruling R5)
+CAMERA_TILT_MAX_DEG = 30.0  # deg: the camera's optical axis leans toward the gap by 0 to this (spec C2)
+CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's plate on the camera's back face (spec C2; the pose search's slab adds
+                           # M3_HEAD_H for the screws' heads: ruling R9)
+CAMERA_SIDE_GAP = ARM_STOW_CLEAR + 1.0  # mm, = 4: the camera's inner face stands this far off the widest gripper part
+                           # on its side (my call: C5's 3 mm plus 1 mm of printing slack; ruling R9)
 # SO-101 arm base (spec D2; cad.arm places the arm, cad.parts.arm_base and arm_base_collar hold its pan STS3215). The
 # arm frame of these comments: origin on the pan output (the official shoulder frame, on the pan servo's horn face),
 # x forward (the arm's direction at pan 0), y left, z up. The pan servo stands output up, its far end toward -x, so

@@ -5,15 +5,34 @@ Orbbec's own STEP (`so101.CAMERA_FETCH`, kept out of git in cad/vendor/). `pytho
 Units: mm, except in the written STL. The camera frame is the STEP's: +z the optical axis (out of the front window),
 x the 89.5 mm length (the USB-C receptacle toward +x), y the 25 mm height. The measuring functions read the STEP; their
 results are what cad.params' CAMERA_* constants hold (tests/cad/test_wrist_camera.py keeps them equal).
+
+Rays, views and clearances (spec C3, C5), in the gripper link's frame ("the gripper frame", mm; so101 and the STLs are
+in m, converted here):
+- the camera's pose (`CameraPose`, `camera_rotation`, `pose_matrix`), its lenses (`lens_points`) and their fields of
+  view (`in_view`); `segments_hit` casts rays against triangles;
+- the camera as the pose search sees it (`camera_package`): its STL's convex hull (`hull_tris`, ruling R2), the USB-C
+  plug and the cable's bend, and the bracket as a slab over its back (ruling R9);
+- the gripper's meshes from so101.links()' visual entries: the palm and its servo (`gripper_tris`), each finger, a jaw
+  with its two blades, at a gripper angle (`finger_tris`, over `gripper_degrees`), and the wrist at roll 0
+  (`wrist_tris`);
+- the grasp view (`grasp_view`, `GraspView`: spec C3, rulings R4 to R6) and the clearances from the fingers over the
+  gripper's range (`jaw_clearance_mm`) and from the wrist over the wrist roll's (`wrist_roll_clearance_mm`, ruling P2).
 """
 from __future__ import annotations
 
 import functools
 import hashlib
+import itertools
+import math
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
+from cad import params as P
 from cad import so101
+from hexapod import arm as shared
 
 Vec3 = tuple[float, float, float]
 Quat = tuple[float, float, float, float]
@@ -156,6 +175,798 @@ def write_assets(dest: Path | None = None) -> list[Path]:
     tol = (_STL_TOL[0] / 1000, _STL_TOL[1])
     urdf.write_stl([twin_jaw.metres(s) for s in camera_solids()], path, tol)
     return [path]
+
+
+# --- rays, views and clearances (spec C3, C5) ---
+
+RAY_GRID = 4.0           # mm between ray targets: the gap's rows and the points along them, the item faces' grid
+RAY_START = 0.5          # mm in front of a lens, along the optical axis, where its rays start
+SAMPLE = 0.5             # mm: the surface sampling for the wrist roll's (r, z) clearance
+LEAF = 16                # segments_hit tests the triangles in runs of this many, each first by its box (a tree of the
+                         # boxes above them: its nodes of 256 triangles are the brief's chunks)
+HIT_T = 1e-9             # segments_hit: a triangle counts where it crosses a segment strictly inside, t in
+                         # (HIT_T, 1 - HIT_T)
+BOX_PAD = 1e-6           # mm: segments_hit grows each run's box by this, so no crossing is lost to float noise
+PAIR_BATCH = 512         # segments_hit tests this many (segment, run) pairs at once, exactly
+DEGENERATE = 1e-12       # Moller-Trumbore's determinant under this: the segment runs in the triangle's plane (no
+                         # crossing)
+ROLL_LEVELS = 10         # wrist_roll_clearance_mm sorts the wrist's samples into 2**this bins of azimuth (0.35 deg
+                         # each) under a binary tree of them; an arc's end bins count whole, so the value can come out
+                         # low by the bin's width times the radius: 0.23 mm at the wrist's 38 mm, on the safe side
+ROLL_FIRST = 8.0         # mm: wrist_roll_clearance_mm samples first the triangles whose (r, z) box comes within this of
+                         # the nearest one's gap to the wrist's, then any others whose gap is under the best found
+ROLL_SEED = 256          # wrist_roll_clearance_mm measures first this many sample points nearest the wrist's (r, z) box
+FINGERS = {"jaw_a": "moving_jaw_so101_v1", "jaw_b": so101.JAW_B}   # finger -> its link: the jaw and its two blades
+_GRIPPER_JOINT = "gripper"       # the gripper servo's joint on so101.links()
+_ROLL_JOINT = "wrist_roll"       # the wrist roll's joint: it turns the gripper link about its frame's z
+_Z = np.array([0.0, 0.0, 1.0])   # the wrist roll's axis in the gripper frame, through its origin
+_BOX_FACES = ((0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
+              (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7))   # _box_tris' 12 faces, outward
+CORNER_SIGNS = np.array(list(itertools.product((-1.0, 1.0), repeat=3)))   # a box's 8 corners, in half sizes
+
+
+@dataclass(frozen=True)
+class CameraPose:
+    """The camera's pose on the gripper: its frame's origin and axes in the gripper frame."""
+    side: int        # +1 on the gripper's +y side, -1 on its -y side
+    port: int        # +1 when the USB-C end points to the gripper's +x, -1 to its -x
+    tilt_deg: float  # the optical axis's lean from the gripper's -z toward the gap (-side y)
+    pos: Vec3        # mm, gripper frame: the camera frame's origin
+    quat: Quat       # (w, x, y, z): the camera frame's rotation in the gripper frame (camera_rotation's)
+
+
+def camera_rotation(side: int, port: int, tilt_deg: float) -> np.ndarray:
+    """The camera frame's axes in the gripper frame, as columns: x_cam = (port, 0, 0) (its length along the closing
+    axis, the USB-C end toward port x), z_cam = (0, -side sin t, -cos t) (the optical axis down the fingers, leaning t
+    toward the gap from the camera's side) and y_cam = z_cam x x_cam."""
+    t = math.radians(tilt_deg)
+    x = np.array([float(port), 0.0, 0.0])
+    z = np.array([0.0, -side * math.sin(t), -math.cos(t)])
+    return np.column_stack([x, np.cross(z, x), z])
+
+
+def pose_matrix(pose: CameraPose) -> np.ndarray:
+    """The camera frame in the gripper frame (4x4, mm)."""
+    return shared._pose(pose.pos, pose.quat)
+
+
+def lens_points(pose: CameraPose) -> np.ndarray:
+    """The three lenses' centres in the gripper frame (3, 3), mm: the RGB lens, then the depth imagers at camera -x and
+    +x (P.CAMERA_RGB_LENS, P.CAMERA_DEPTH_LENSES)."""
+    m = pose_matrix(pose)
+    return np.array([P.CAMERA_RGB_LENS, *P.CAMERA_DEPTH_LENSES]) @ m[:3, :3].T + m[:3, 3]
+
+
+def in_view(d: np.ndarray, fov_deg: tuple[float, float]) -> np.ndarray:
+    """Whether each direction d (n, 3), in the camera's axes, is inside a lens's field of view (fov_deg: along camera x,
+    then y, full angles): d_z > 0, |atan2(d_x, d_z)| <= fov_x / 2 and |atan2(d_y, d_z)| <= fov_y / 2."""
+    d = np.asarray(d, dtype=float).reshape(-1, 3)
+    half_x, half_y = (math.radians(a) / 2 for a in fov_deg)
+    return ((d[:, 2] > 0) & (np.abs(np.arctan2(d[:, 0], d[:, 2])) <= half_x)
+            & (np.abs(np.arctan2(d[:, 1], d[:, 2])) <= half_y))
+
+
+def _tris(tris) -> np.ndarray:
+    """Triangles as a float array (n, 3, 3)."""
+    return np.asarray(tris, dtype=float).reshape(-1, 3, 3)
+
+
+def _moved(tris: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Triangles (or points) moved by the 4x4 transform t."""
+    return tris @ t[:3, :3].T + t[:3, 3]
+
+
+def _box_tris(lo, hi) -> np.ndarray:
+    """The box [lo, hi] (corner points, mm) as 12 outward triangles."""
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    c = np.array([(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+                  (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], dtype=float)
+    return c[np.array(_BOX_FACES)]
+
+
+def _spread10(v: np.ndarray) -> np.ndarray:
+    """Each 10-bit integer's bits moved to every third place (a Z-order code's one axis)."""
+    v = v.astype(np.int64)
+    v = (v | (v << 16)) & 0x030000FF
+    v = (v | (v << 8)) & 0x0300F00F
+    v = (v | (v << 4)) & 0x030C30C3
+    return (v | (v << 2)) & 0x09249249
+
+
+def _coherent(tris: np.ndarray) -> np.ndarray:
+    """The triangles reordered along a Z-order curve of their centroids (1024 cells along the largest extent), so that
+    a run of them lies close together and segments_hit's runs have tight boxes. Any rigid motion keeps the runs."""
+    if len(tris) < 2:
+        return tris
+    c = tris.mean(axis=1)
+    lo = c.min(axis=0)
+    size = float((c.max(axis=0) - lo).max()) or 1.0
+    cell = np.minimum((c - lo) / size * 1023, 1023).astype(np.int64)
+    code = _spread10(cell[:, 0]) | (_spread10(cell[:, 1]) << 1) | (_spread10(cell[:, 2]) << 2)
+    return tris[np.argsort(code, kind="stable")]
+
+
+def _crosses_box(p: np.ndarray, d: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """Whether each segment p + t d, t in [0, 1], meets its box [lo, hi] (all (n, 3), paired): the slab test."""
+    flat = d == 0.0
+    inside = (p >= lo) & (p <= hi)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t1, t2 = (lo - p) / d, (hi - p) / d
+    near = np.where(flat, np.where(inside, -np.inf, np.inf), np.minimum(t1, t2))
+    far = np.where(flat, np.where(inside, np.inf, -np.inf), np.maximum(t1, t2))
+    return np.maximum(near.max(axis=1), 0.0) <= np.minimum(far.min(axis=1), 1.0)
+
+
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """a x b over the last axis, broadcast."""
+    return np.stack([a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1], a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
+                     a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]], axis=-1)
+
+
+def _crossings(o: np.ndarray, d: np.ndarray, v0: np.ndarray, e1: np.ndarray, e2: np.ndarray) -> np.ndarray:
+    """Moller-Trumbore: whether segments o + t d (b, 1, 3) cross triangles v0 + u e1 + v e2 (b, c, 3) strictly inside,
+    t in (HIT_T, 1 - HIT_T), the triangle's edges included: (b, c) bool."""
+    h = _cross(d, e2)
+    a = (e1 * h).sum(axis=-1)
+    s = o - v0
+    qv = _cross(s, e1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f = 1.0 / a
+        u = f * (s * h).sum(axis=-1)
+        v = f * (d * qv).sum(axis=-1)
+        t = f * (e2 * qv).sum(axis=-1)
+        return (np.abs(a) > DEGENERATE) & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > HIT_T) & (t < 1 - HIT_T)
+
+
+def segments_hit(starts: np.ndarray, ends: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """(n,) bool: whether a triangle (tris, (m, 3, 3)) crosses each segment starts[i] -> ends[i] strictly inside it
+    (t in (HIT_T, 1 - HIT_T): a segment that ends on a triangle isn't blocked by it). Moller-Trumbore, vectorised. The
+    triangles go in runs of LEAF (fewer where there are fewer triangles), each run's box (grown by BOX_PAD)
+    slab-tested against the segments and only the survivors tested exactly. The boxes are culled as a tree: pairs of
+    run boxes under a box round both, and so up to one box round all (its nodes of 256 triangles are the brief's
+    chunks); a segment is tried against a box only where it met the box above it. The runs follow the triangles'
+    order: a spatially coherent one (_coherent's, as the link meshes here are) keeps their boxes tight."""
+    p = np.asarray(starts, dtype=float).reshape(-1, 3)
+    q = np.asarray(ends, dtype=float).reshape(-1, 3)
+    tris = _tris(tris)
+    hit = np.zeros(len(p), dtype=bool)
+    if not len(p) or not len(tris):
+        return hit
+    size = min(LEAF, len(tris))
+    n = -(-len(tris) // size)
+    t = np.concatenate([tris, np.repeat(tris[-1:], n * size - len(tris), axis=0)]).reshape(n, size, 3, 3)
+    levels = [(t.min(axis=(1, 2)) - BOX_PAD, t.max(axis=(1, 2)) + BOX_PAD)]
+    while len(levels[-1][0]) > 1:
+        lo, hi = levels[-1]
+        if len(lo) % 2:
+            lo, hi = np.vstack([lo, lo[-1:]]), np.vstack([hi, hi[-1:]])
+        levels.append((np.minimum(lo[0::2], lo[1::2]), np.maximum(hi[0::2], hi[1::2])))
+    d = q - p
+    node, seg = np.zeros(len(p), dtype=int), np.arange(len(p))
+    for level in range(len(levels) - 1, -1, -1):
+        lo, hi = levels[level]
+        keep = _crosses_box(p[seg], d[seg], lo[node], hi[node])
+        node, seg = node[keep], seg[keep]
+        if level:
+            node, seg = np.concatenate([2 * node, 2 * node + 1]), np.concatenate([seg, seg])
+            inside = node < len(levels[level - 1][0])
+            node, seg = node[inside], seg[inside]
+    v0 = t[:, :, 0]
+    e1, e2 = t[:, :, 1] - v0, t[:, :, 2] - v0
+    for k in range(0, len(seg), PAIR_BATCH):
+        s, c = seg[k:k + PAIR_BATCH], node[k:k + PAIR_BATCH]
+        live = ~hit[s]
+        s, c = s[live], c[live]
+        if len(s):
+            hit[s[_crossings(p[s, None], d[s, None], v0[c], e1[c], e2[c]).any(axis=1)]] = True
+    return hit
+
+
+def _stl_mm(name: str) -> np.ndarray:
+    """A mesh's STL in so101.ASSETS_DIR as triangles (n, 3, 3), mm in its own frame."""
+    from cad.arm import _stl_triangles
+    return _stl_triangles(so101.ASSETS_DIR / f"{name}.stl") * 1000.0
+
+
+def _frozen(a: np.ndarray) -> np.ndarray:
+    a.setflags(write=False)
+    return a
+
+
+@functools.cache
+def hull_tris() -> np.ndarray:
+    """The convex hull of gemini_336.stl's vertices (scipy), as outward triangles (n, 3, 3), mm in the camera frame
+    (ruling R2: one clean shell, conservative). Cached."""
+    from scipy.spatial import ConvexHull
+    v = np.unique(_stl_mm("gemini_336").reshape(-1, 3), axis=0)
+    hull = ConvexHull(v)
+    t = v[hull.simplices]
+    inward = (_cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) * hull.equations[:, :3]).sum(axis=1) < 0
+    t[inward] = t[inward][:, ::-1]
+    return _frozen(t)
+
+
+def camera_package(pose: CameraPose, bracket: str = "slab") -> np.ndarray:
+    """The camera as the pose search sees it, triangles (n, 3, 3) in the gripper frame, mm:
+    - the hull (hull_tris);
+    - the plug: a P.CAMERA_PLUG box from the port (P.CAMERA_USB_PORT, the receptacle's mouth) out along camera +x (the
+      gripper's port x), P.CAMERA_PLUG[1] wide along camera y and [2] thick along camera z, centred on the port (P6);
+    - the bend: a box from the plug's end, P.CAMERA_CABLE_BEND_R + P.CAMERA_CABLE_D on along the gripper's port x and
+      the same up its +z (from P.CAMERA_CABLE_D / 2 under the plug's axis: the cable's own thickness), and
+      P.CAMERA_CABLE_D wide along its y, centred on the plug's axis;
+    - with bracket "slab", the bracket as one slab over the camera's back face (the hull's footprint),
+      P.CAMERA_BRACKET_T + P.M3_HEAD_H thick (the plate and the screws' heads; ruling R9). Task C4 adds "part"."""
+    if bracket != "slab":
+        raise ValueError(f"no bracket {bracket!r}: camera_package takes 'slab'")
+    m = pose_matrix(pose)
+    hull = hull_tris()
+    lo, hi = hull.reshape(-1, 3).min(axis=0), hull.reshape(-1, 3).max(axis=0)
+    port = np.array(P.CAMERA_USB_PORT)
+    length, width, thick = P.CAMERA_PLUG
+    plug = _box_tris(port - (0.0, width / 2, thick / 2), port + (length, width / 2, thick / 2))
+    slab = _box_tris((lo[0], lo[1], lo[2] - P.CAMERA_BRACKET_T - P.M3_HEAD_H), (hi[0], hi[1], lo[2]))
+    end = _moved(port + (length, 0.0, 0.0), m)
+    reach, half = P.CAMERA_CABLE_BEND_R + P.CAMERA_CABLE_D, P.CAMERA_CABLE_D / 2
+    x0, x1 = sorted((end[0], end[0] + pose.port * reach))
+    bend = _box_tris((x0, end[1] - half, end[2] - half), (x1, end[1] + half, end[2] - half + reach))
+    return np.concatenate([_moved(np.concatenate([hull, plug, slab]), m), bend])
+
+
+@functools.cache
+def _link_tris(link: str) -> np.ndarray:
+    """A link's visual meshes (so101.links()' collision=False entries) but CAMERA_MESHES, each distinct (name, pos,
+    quat) once, as triangles (n, 3, 3) in the link's frame, mm, in _coherent order. Cached."""
+    meshes = next(l for l in so101.links() if l.name == link).meshes
+    out, seen = [], set()
+    for m in meshes:
+        if m.collision or m.name in so101.CAMERA_MESHES or (m.name, m.pos, m.quat) in seen:
+            continue
+        seen.add((m.name, m.pos, m.quat))
+        out.append(_moved(_stl_mm(m.name), shared._pose(np.asarray(m.pos) * 1000.0, m.quat)))
+    return _frozen(_coherent(np.concatenate(out)))
+
+
+def gripper_tris() -> np.ndarray:
+    """The `gripper` link's meshes (the palm and the gripper STS3215) but CAMERA_MESHES, each distinct (name, pos, quat)
+    once, triangles (n, 3, 3) in the gripper frame, mm. Cached."""
+    return _link_tris("gripper")
+
+
+def finger_tris(deg: float) -> dict[str, np.ndarray]:
+    """Each finger (FINGERS: "jaw_a", "jaw_b"), its jaw and its two blades (its link's meshes), triangles (n, 3, 3) in
+    the gripper frame, mm, at gripper angle deg (cad.twin_jaw.jaw_frames: jaw B turns the other way)."""
+    from cad import twin_jaw
+    frames = twin_jaw.jaw_frames(float(deg))
+    return {finger: _moved(_link_tris(link), frames[link]) for finger, link in FINGERS.items()}
+
+
+@functools.cache
+def wrist_tris() -> np.ndarray:
+    """The `wrist` link's meshes (the wrist-roll STS3215 and the bracket), triangles (n, 3, 3) in the gripper frame at
+    wrist roll 0, mm (hexapod.arm.link_transforms). Cached."""
+    t = shared.link_transforms(np.zeros(len(shared.ARM_JOINTS)))
+    rel = np.linalg.inv(t["gripper"]) @ t["wrist"]
+    rel[:3, 3] *= 1000.0
+    return _frozen(_moved(_link_tris("wrist"), rel))
+
+
+def gripper_degrees() -> np.ndarray:
+    """The gripper angles (deg) the views and the jaw clearance are taken at: the gripper joint's range's closed end
+    (so101.links()), every whole degree inside it, and its open end."""
+    lo, hi = (round(math.degrees(v), 9)
+              for v in next(l.range_rad for l in so101.links() if l.joint == _GRIPPER_JOINT and l.mimic is None))
+    inside = [float(d) for d in range(math.ceil(lo), math.floor(hi) + 1) if lo < d < hi]
+    return np.array([lo, *inside, hi])
+
+
+def _gap(lo1, hi1, lo2, hi2):
+    """The gap between intervals [lo1, hi1] and [lo2, hi2] (0 where they overlap), broadcast."""
+    return np.maximum(0.0, np.maximum(lo2 - hi1, lo1 - hi2))
+
+
+def _box_gap(lo_a, hi_a, lo_b, hi_b):
+    """The distance between boxes [lo_a, hi_a] and [lo_b, hi_b] ((..., 3) corners), broadcast: no two points in them
+    lie nearer."""
+    return np.linalg.norm(_gap(lo_a, hi_a, lo_b, hi_b), axis=-1)
+
+
+def _about(tris: np.ndarray, axis: np.ndarray) -> tuple[np.ndarray, ...]:
+    """Per triangle, its extent along `axis` (unit, through the origin) and its distance from it: (along lo, along hi,
+    radius lo, radius hi), the same at every turn about the axis. Radius lo is the distance from the origin to the
+    triangle projected square to the axis (finray_fit._point_tri), 0 where that projection is degenerate."""
+    from cad.finray_fit import _point_tri
+    along = tris @ axis
+    flat = tris - along[..., None] * axis
+    with np.errstate(all="ignore"):
+        near = np.linalg.norm(_point_tri(np.zeros((len(tris), 3)), flat), axis=1)
+    return along.min(axis=1), along.max(axis=1), np.nan_to_num(near, nan=0.0), np.linalg.norm(flat, axis=2).max(axis=1)
+
+
+def _least(a: np.ndarray, b: np.ndarray, best: float) -> float:
+    """The least distance between triangles a and b (n, 3, 3) if it is under best, exactly (finray_fit._tri_distance,
+    0 where they cross); else best. Only the pairs whose boxes lie nearer than best are measured: each side is first cut
+    to the triangles whose boxes come nearer than best to the other side's whole box (twice, the boxes shrinking)."""
+    from cad.finray_fit import _tri_distance
+    lo_a, hi_a, lo_b, hi_b = a.min(axis=1), a.max(axis=1), b.min(axis=1), b.max(axis=1)
+    for _ in range(2):
+        keep_a = _box_gap(lo_a, hi_a, lo_b.min(axis=0), hi_b.max(axis=0)) < best
+        a, lo_a, hi_a = a[keep_a], lo_a[keep_a], hi_a[keep_a]
+        if not len(a):
+            return best
+        keep_b = _box_gap(lo_b, hi_b, lo_a.min(axis=0), hi_a.max(axis=0)) < best
+        b, lo_b, hi_b = b[keep_b], lo_b[keep_b], hi_b[keep_b]
+        if not len(b):
+            return best
+    rows = max(1, 1_000_000 // max(len(b), 1))
+    for k in range(0, len(a), rows):
+        i, j = np.nonzero(_box_gap(lo_a[k:k + rows, None], hi_a[k:k + rows, None], lo_b[None], hi_b[None]) < best)
+        if len(i):
+            d = _tri_distance(a[k + i], b[j])
+            best = min(best, float(np.nan_to_num(d, nan=np.inf).min()))
+    return best
+
+
+@functools.cache
+def _finger_about(link: str) -> tuple[np.ndarray, tuple[np.ndarray, ...], tuple[np.ndarray, np.ndarray]]:
+    """A finger link's joint axis (unit, its frame's), its triangles' _about ranges and their boxes, in its frame."""
+    axis = np.asarray(next(l.axis for l in so101.links() if l.name == link), dtype=float)
+    axis = axis / np.linalg.norm(axis)
+    tris = _link_tris(link)
+    return axis, _about(tris, axis), (tris.min(axis=1), tris.max(axis=1))
+
+
+def jaw_clearance_mm(tris: np.ndarray) -> tuple[float, float, str]:
+    """(mm, deg, finger): the least distance from tris (n, 3, 3, gripper frame, mm) to either finger (finger_tris'
+    meshes) over gripper_degrees(), exact (finray_fit._tri_distance), with the gripper angle and the finger where it
+    falls (on a tie, the first in that order); (inf, nan, "") for no triangles. Each finger is taken in its link's
+    frame, where it stands still and tris turn about the joint's axis: a triangle's extent along that axis and its
+    distance from it don't change, so the pairs that can't come nearer than the best found at the first degree are
+    dropped once, and the degrees are taken in the order of their boxes' gap (each skipped once that gap reaches the
+    best). The first degree is measured whole, with finray_fit.mesh_distance."""
+    from cad import twin_jaw
+    from cad.finray_fit import mesh_distance
+    tris = _tris(tris)
+    best = (math.inf, math.nan, "")
+    if not len(tris):
+        return best
+    degs = gripper_degrees()
+    frames = [twin_jaw.jaw_frames(float(d)) for d in degs]
+    for finger, link in FINGERS.items():
+        axis, (fa0, fa1, fr0, fr1), (flo, fhi) = _finger_about(link)
+        mine = _link_tris(link)
+        theirs = [_moved(tris, np.linalg.inv(f[link])) for f in frames]       # tris in the link's frame, by degree
+        gaps = [float(_box_gap(flo.min(0), fhi.max(0), t.reshape(-1, 3).min(0), t.reshape(-1, 3).max(0)))
+                for t in theirs]
+        order = np.argsort(gaps, kind="stable")
+        first = int(order[0])
+        if gaps[first] >= best[0]:              # no degree's boxes come nearer than the other finger did
+            continue
+        d = mesh_distance(theirs[first], mine)
+        if d < best[0]:
+            best = (d, float(degs[first]), finger)
+        ta0, ta1, tr0, tr1 = _about(theirs[first], axis)
+        near_mine = np.hypot(_gap(fa0, fa1, ta0.min(), ta1.max()), _gap(fr0, fr1, tr0.min(), tr1.max())) < best[0]
+        near_theirs = np.hypot(_gap(ta0, ta1, fa0.min(), fa1.max()), _gap(tr0, tr1, fr0.min(), fr1.max())) < best[0]
+        a = mine[near_mine]
+        if not len(a) or not near_theirs.any():
+            continue
+        for i in order[1:]:
+            b = theirs[i][near_theirs]
+            if _box_gap(a.min((0, 1)), a.max((0, 1)), b.min((0, 1)), b.max((0, 1))) >= best[0]:
+                continue
+            d = _least(a, b, best[0])
+            if d < best[0]:
+                best = (d, float(degs[i]), finger)
+    return best
+
+
+class _RollIndex:
+    """The wrist's surface samples (_samples) at roll 0, sorted into 2**ROLL_LEVELS bins of azimuth about the roll axis
+    (bin k from -pi + k * bin_width): their points and a cKDTree of them; their (r, z) and its box (lo, hi); each bin's
+    first sample (off); and a binary tree over the bins: node (level, i) holds bins i * 2**level to (i + 1) * 2**level,
+    with its samples' (r, z) box (box_lo, box_hi, at level_off[level] + i; inf for none) and, built when first asked for
+    (node), a cKDTree of their (r, z). Node (ROLL_LEVELS, 0) holds them all."""
+
+    def __init__(self, tris: np.ndarray):
+        from scipy.spatial import cKDTree
+        pts = _samples(tris)
+        self.bins = 2 ** ROLL_LEVELS
+        self.bin_width = 2 * math.pi / self.bins
+        k = np.clip(((np.arctan2(pts[:, 1], pts[:, 0]) + math.pi) / self.bin_width).astype(int), 0, self.bins - 1)
+        order = np.argsort(k, kind="stable")
+        self.pts, k = pts[order], k[order]
+        self.tree = cKDTree(self.pts)
+        self.rz = np.column_stack([np.hypot(self.pts[:, 0], self.pts[:, 1]), self.pts[:, 2]])
+        self.lo, self.hi = self.rz.min(axis=0), self.rz.max(axis=0)
+        self.off = np.searchsorted(k, np.arange(self.bins + 1))
+        lo, hi = np.full((self.bins, 2), np.inf), np.full((self.bins, 2), -np.inf)
+        some = np.flatnonzero(np.diff(self.off))
+        lo[some] = np.minimum.reduceat(self.rz, self.off[some], axis=0)
+        hi[some] = np.maximum.reduceat(self.rz, self.off[some], axis=0)
+        los, his = [lo], [hi]
+        while len(lo) > 1:
+            lo, hi = np.minimum(lo[0::2], lo[1::2]), np.maximum(hi[0::2], hi[1::2])
+            los.append(lo)
+            his.append(hi)
+        self.box_lo, self.box_hi = np.concatenate(los), np.concatenate(his)
+        self.level_off = np.cumsum([0] + [len(b) for b in los[:-1]])
+        self._trees: dict[tuple[int, int], object] = {}
+
+    def node(self, level: int, i: int):
+        """Node (level, i)'s cKDTree of its samples' (r, z), built once; None for no samples."""
+        from scipy.spatial import cKDTree
+        if (level, i) not in self._trees:
+            rz = self.rz[self.off[i << level]:self.off[(i + 1) << level]]
+            self._trees[level, i] = cKDTree(rz) if len(rz) else None
+        return self._trees[level, i]
+
+
+_ROLL_INDEX: dict[int, tuple[np.ndarray, _RollIndex]] = {}
+
+
+def _roll_index() -> _RollIndex:
+    """wrist_tris()' _RollIndex, kept by the array's identity (a patched wrist_tris gets its own)."""
+    w = wrist_tris()
+    kept = _ROLL_INDEX.get(id(w))
+    if kept is None or kept[0] is not w:
+        if len(_ROLL_INDEX) >= 4:
+            _ROLL_INDEX.clear()
+        kept = _ROLL_INDEX[id(w)] = (w, _RollIndex(_tris(w)))
+    return kept[1]
+
+
+def _runs(n: np.ndarray) -> np.ndarray:
+    """0, 1, ..., n[0] - 1, 0, 1, ..., n[1] - 1, ...: each item's place in its run (n >= 0, ints)."""
+    return np.arange(int(n.sum())) - np.repeat(np.cumsum(n) - n, n)
+
+
+def _samples(tris: np.ndarray, step: float = SAMPLE) -> np.ndarray:
+    """Points on the triangles (n, 3, 3), each surface point within step of one: on each triangle, rows parallel to its
+    longest edge, at most step apart from that edge to the far corner (both included), and points along each row at
+    most step apart (both ends included). Shared corners and edges are kept once. (m, 3)."""
+    tris = _tris(tris)
+    if not len(tris):
+        return np.zeros((0, 3))
+    edges = np.linalg.norm(tris[:, [1, 2, 0]] - tris, axis=2)        # edge j runs from corner j to corner j + 1
+    first = edges.argmax(axis=1)
+    t = np.take_along_axis(tris, ((first[:, None] + np.arange(3)) % 3)[:, :, None], axis=1)   # t0-t1 the longest
+    base = edges.max(axis=1)
+    twice_area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1)
+    height = np.divide(twice_area, base, out=np.zeros_like(base), where=base > 0)
+    gaps = np.maximum(np.ceil(height / step - 1e-9), 1).astype(int)       # row gaps per triangle
+    tri = np.repeat(np.arange(len(t)), gaps + 1)
+    f = (_runs(gaps + 1) / gaps[tri])[:, None]                             # 0 at the longest edge, 1 at the far corner
+    start = t[tri, 0] + f * (t[tri, 2] - t[tri, 0])
+    end = t[tri, 1] + f * (t[tri, 2] - t[tri, 1])
+    steps = np.maximum(np.ceil((1 - f[:, 0]) * base[tri] / step - 1e-9), 1).astype(int)
+    row = np.repeat(np.arange(len(tri)), steps + 1)
+    s = (_runs(steps + 1) / steps[row])[:, None]
+    return np.unique(np.round(start[row] + s * (end[row] - start[row]), 6), axis=0)
+
+
+def _about_z(turn: float) -> np.ndarray:
+    """The rotation by `turn` (rad) about the roll axis, 3x3."""
+    c, s = math.cos(turn), math.sin(turn)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+def _tree_nodes(start: np.ndarray, stop: np.ndarray, levels: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The nodes of a binary tree over 2**levels bins that cover bins [start, stop) exactly (0 <= start <= stop <=
+    2**levels), for many ranges at once, at most two a level: (the range's index, the node's level, its index)."""
+    left, right = start.astype(np.int64), stop.astype(np.int64)
+    which = np.arange(len(left))
+    out: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    for level in range(levels + 1):
+        take = (left < right) & (left % 2 == 1)
+        out.append((which[take], np.full(int(take.sum()), level), left[take]))
+        left = left + take
+        take = (left < right) & (right % 2 == 1)
+        right = right - take
+        out.append((which[take], np.full(int(take.sum()), level), right[take]))
+        left, right = left // 2, right // 2
+    return tuple(np.concatenate(c) for c in zip(*out))
+
+
+def _roll_least(pts: np.ndarray, w: _RollIndex, lo: float, hi: float, best: float) -> float:
+    """The least distance between the points pts (m, 3) and the wrist's samples (w) turned by any angle in [lo, hi]
+    (rad) about the roll axis, if it is under best; else best (_roll_core). The ROLL_SEED points nearest the wrist's
+    (r, z) box go first, for a low best: the rest are measured only within it, which is quick."""
+    near = _box_gap(*(2 * [np.column_stack([np.hypot(pts[:, 0], pts[:, 1]), pts[:, 2]])]), w.lo, w.hi)
+    order = np.argsort(near, kind="stable")
+    best = _roll_core(pts[order[:ROLL_SEED]], w, lo, hi, best)
+    rest = order[ROLL_SEED:]
+    rest = rest[near[rest] < best]
+    return _roll_core(pts[rest], w, lo, hi, best) if len(rest) else best
+
+
+def _roll_core(pts: np.ndarray, w: _RollIndex, lo: float, hi: float, best: float) -> float:
+    """_roll_least's measure, for any points (m, 3). A pair's least comes at an end of the window, or at
+    their (r, z) distance where the window turns the wrist's sample onto the point's azimuth (it does if the sample's
+    azimuth lies in the point's arc, [a - hi, a - lo]):
+    - each point's (r, z) nearest over all the samples bounds its least from below, and is it over a whole turn; only
+      the points whose bound is under the best go on;
+    - the window's ends: the points turned back by each end, against the wrist's samples at roll 0 (cKDTree in 3D);
+    - the arcs: each point's (r, z) nearest among the samples in its arc's bins, through the fewest tree nodes that
+      cover them, each node's points queried at once. The arc's end bins count whole: a sample just outside the arc
+      counts at its (r, z) distance, under its true least by at most its radius times w.bin_width."""
+    whole = 2 * math.pi
+    width = hi - lo
+    rz = np.column_stack([np.hypot(pts[:, 0], pts[:, 1]), pts[:, 2]])
+    bound, _ = w.node(ROLL_LEVELS, 0).query(rz, distance_upper_bound=best)
+    keep = bound < best
+    if not keep.any():
+        return best
+    if width >= whole:
+        return min(best, float(bound.min()))
+    pts, rz, bound = pts[keep], rz[keep], bound[keep]
+    for turn in (lo, hi):
+        d, _ = w.tree.query(pts @ _about_z(-turn).T, distance_upper_bound=best)
+        best = min(best, float(d.min()))
+    keep = bound < best
+    if not keep.any():
+        return best
+    pts, rz = pts[keep], rz[keep]
+    arc = np.mod(np.arctan2(pts[:, 1], pts[:, 0]) - hi + math.pi, whole) / w.bin_width   # the arc's start, in bins
+    start = np.minimum(arc.astype(np.int64), w.bins - 1)
+    stop = (arc + width / w.bin_width).astype(np.int64) + 1                               # past its end bin, unwrapped
+    n = len(pts)
+    ranges, level, node = _tree_nodes(np.concatenate([start, np.zeros(n, np.int64)]),
+                                      np.concatenate([np.minimum(stop, w.bins), np.clip(stop - w.bins, 0, start)]),
+                                      ROLL_LEVELS)
+    point = ranges % n
+    flat = w.level_off[level] + node
+    gap = _box_gap(rz[point], rz[point], w.box_lo[flat], w.box_hi[flat])
+    keep = gap < best
+    point, level, node, flat, gap = point[keep], level[keep], node[keep], flat[keep], gap[keep]
+    order = np.lexsort((gap, flat))
+    point, level, node, flat, gap = point[order], level[order], node[order], flat[order], gap[order]
+    _, firsts = np.unique(flat, return_index=True)
+    lasts = np.append(firsts[1:], len(flat))
+    for g in np.argsort(gap[firsts], kind="stable"):
+        i, j = firsts[g], lasts[g]
+        if gap[i] >= best:
+            break
+        mine = point[i:j][gap[i:j] < best]
+        d, _ = w.node(int(level[i]), int(node[i])).query(rz[mine], distance_upper_bound=best)
+        best = min(best, float(d.min()))
+    return best
+
+
+def wrist_roll_range_deg() -> tuple[float, float]:
+    """The wrist_roll joint's range (deg): hexapod.arm.joint_limits()' (P.TWIN_WRIST_ROLL_DEG since ruling S31)."""
+    lo, hi = shared.joint_limits()[shared.ARM_JOINTS.index(_ROLL_JOINT)]
+    return math.degrees(lo), math.degrees(hi)
+
+
+def wrist_roll_clearance_mm(tris: np.ndarray) -> float:
+    """mm: the least distance between tris (n, 3, 3, gripper frame, mm) and the wrist (wrist_tris) over every wrist roll
+    in the joint's range (wrist_roll_range_deg, ends included; ruling P2), less SAMPLE: both surfaces sampled every
+    SAMPLE (_samples), the wrist's once (_roll_index). At roll t the wrist in the gripper frame is
+    inv(T_gripper(t)) @ T_gripper(0) applied to wrist_tris(): turned by -t about the gripper frame's z, through its
+    origin, so the window of turns is (-hi, -lo), and _roll_least measures it sample to sample (exactly but for its
+    arcs' end bins, which can only bring the value lower, by at most 0.23 mm: ROLL_LEVELS). The triangles
+    are sampled in order of their (r, z) box's gap to the wrist's (r, z) box, a bound on their distance at every roll:
+    first those within ROLL_FIRST of the nearest's gap, then any others whose gap is under the best found. inf for no
+    triangles."""
+    tris = _tris(tris)
+    if not len(tris):
+        return math.inf
+    w = _roll_index()
+    t_lo, t_hi = (math.radians(v) for v in wrist_roll_range_deg())
+    a0, a1, r0, r1 = _about(tris, _Z)
+    tri_gap = np.hypot(_gap(r0, r1, w.lo[0], w.hi[0]), _gap(a0, a1, w.lo[1], w.hi[1]))
+    best, done = math.inf, np.zeros(len(tris), dtype=bool)
+    limit = float(tri_gap.min()) + ROLL_FIRST
+    while True:
+        take = ~done & (tri_gap < min(limit, best))
+        if not take.any():
+            break
+        done |= take
+        best = _roll_least(_samples(tris[take]), w, -t_hi, -t_lo, best)
+        limit = best
+    return best - SAMPLE
+
+
+@dataclass(frozen=True)
+class GraspView:
+    """grasp_view's result (spec C3). The counts are of rays, a lens to a target, at each degree or pick they are cast
+    at."""
+    ok: bool
+    out_of_view: int         # rays whose target is outside its lens's field of view (R4): gap rays at every degree,
+                             # item rays at every pick
+    gap_blocked: int         # gap rays a finger blocks, over every degree of gripper_degrees()
+    item_blocked: int        # item rays a finger blocks from the pick's fit to the open end, over the picks; a pick
+                             # whose item never fits adds all its rays
+    grip_block: float        # the worst pick's share of its item rays that the palm and both fingers block at its grip
+                             # (R5, R6)
+    palm_block: float        # the palm's largest share of a degree's gap rays over gripper_degrees() (R5; reported)
+    item_depth_mm: tuple[float, float]  # the item's nearest point along the RGB lens's axis, from it: min and max over
+                             # the picks (reported; the depth works from P.CAMERA_DEPTH_MIN)
+    worst: str               # the worst of each rule that fails, and the grip's worst pick
+
+
+def _tool_mm() -> np.ndarray:
+    """The tool point (so101.site("gripperframe")) in the gripper frame, mm."""
+    return np.asarray(so101.site(shared.TOOL_SITE)[1]) * 1000.0
+
+
+@functools.cache
+def _item_boxes() -> tuple[tuple[str, np.ndarray, np.ndarray, np.ndarray], ...]:
+    """Per pick pose (cad.arm.pick_poses): (label, centre, axes as columns, half sizes), the P.ARM_ITEM_SIZE box,
+    torso-aligned, centred at the tool point plus hexapod.arm.GRASP_OFFSET along the closing axis, in the gripper frame
+    (inv(T_gripper(q))), mm. Cached."""
+    from cad import arm
+    out = []
+    for target, ik in arm.pick_poses():
+        g, tool = shared.link_transforms(ik.q)["gripper"], shared.tool_transform(ik.q)
+        inv = np.linalg.inv(g)
+        centre = inv[:3, :3] @ (tool[:3, 3] + shared.GRASP_OFFSET * tool[:3, 2]) + inv[:3, 3]
+        out.append((arm._target_text(target), centre * 1000.0, inv[:3, :3].copy(), np.array(P.ARM_ITEM_SIZE) / 2))
+    return tuple(out)
+
+
+def _grid(length: float) -> np.ndarray:
+    """Offsets RAY_GRID apart, centred, inset half a step or more from either end of `length`."""
+    n = max(int(math.floor(length / RAY_GRID + 1e-9)), 1)
+    return (np.arange(n) - (n - 1) / 2) * RAY_GRID
+
+
+def _item_points(box, rgb: np.ndarray) -> np.ndarray:
+    """The ray targets on the item box's faces that face the RGB lens (rgb): grid points RAY_GRID apart, inset half a
+    step. (n, 3)."""
+    _, centre, axes, half = box
+    out = []
+    for k in range(3):
+        b, e = (k + 1) % 3, (k + 2) % 3
+        for sign in (-1.0, 1.0):
+            normal = sign * axes[:, k]
+            face = centre + half[k] * normal
+            if (rgb - face) @ normal <= 0:
+                continue
+            u, v = np.meshgrid(_grid(2 * half[b]), _grid(2 * half[e]), indexing="ij")
+            out.append(face + u.reshape(-1, 1) * axes[:, b] + v.reshape(-1, 1) * axes[:, e])
+    return np.concatenate(out) if out else np.zeros((0, 3))
+
+
+def _steps(a: float, b: float) -> list[float]:
+    """From a toward b, RAY_GRID apart, and b itself."""
+    n = int(math.floor(abs(b - a) / RAY_GRID + 1e-9))
+    s = math.copysign(RAY_GRID, b - a)
+    out = [a + i * s for i in range(n + 1)]
+    return out + [b] if abs(b - out[-1]) > 1e-9 else out
+
+
+@functools.cache
+def _finger_side(finger: str) -> float:
+    """+1 for the finger on the mirror plane's +x side (jaw A, on the gripper servo's shaft), -1 for the other."""
+    from cad import twin_jaw
+    return float(np.sign(twin_jaw.jaw_frames(0.0)[FINGERS[finger]][0, 3] - twin_jaw.mirror_x()))
+
+
+def _gap_points(fingers: dict[str, np.ndarray], tool: np.ndarray) -> np.ndarray:
+    """The gap's ray targets at one gripper angle (fingers: finger_tris'), in the gripper's x-z plane through the tool
+    point: rows RAY_GRID apart from the tool point's z down to P.CAMERA_GAP_PAST below the lower of the tool point and
+    the fingers' lowest vertex (and that end); along each row from the fingers' innermost vertices within RAY_GRID / 2
+    of its z, inset RAY_GRID / 2, at most P.CAMERA_GAP_HALF either side of the tool point's x (a side with no vertex
+    there takes that cap), RAY_GRID apart (and the far end). (n, 3)."""
+    verts = {f: _tris(t).reshape(-1, 3) for f, t in fingers.items()}
+    low = min([float(v[:, 2].min()) for v in verts.values() if len(v)], default=math.inf)
+    rows = np.array(_steps(tool[2], min(tool[2], low) - P.CAMERA_GAP_PAST))
+    lo = np.full(len(rows), tool[0] - P.CAMERA_GAP_HALF)
+    hi = np.full(len(rows), tool[0] + P.CAMERA_GAP_HALF)
+    for f, v in verts.items():
+        v = v[(v[:, 2] >= rows[-1] - RAY_GRID / 2) & (v[:, 2] <= rows[0] + RAY_GRID / 2)]
+        if not len(v):
+            continue
+        band = np.abs(v[None, :, 2] - rows[:, None]) <= RAY_GRID / 2
+        if _finger_side(f) > 0:
+            hi = np.minimum(hi, np.where(band, v[None, :, 0], np.inf).min(axis=1) - RAY_GRID / 2)
+        else:
+            lo = np.maximum(lo, np.where(band, v[None, :, 0], -np.inf).max(axis=1) + RAY_GRID / 2)
+    pts = [(x, tool[1], z) for z, a, b in zip(rows, lo, hi) if b >= a for x in _steps(a, b)]
+    return np.array(pts, dtype=float).reshape(-1, 3)
+
+
+def _meets(tris: np.ndarray, box) -> bool:
+    """Whether a finger's triangles meet the item box: a vertex inside it, or finray_fit.mesh_distance 0 between them
+    and its faces (taken on the triangles whose boxes, in the item's axes, touch it: no other can touch it)."""
+    from cad.finray_fit import mesh_distance
+    if not len(tris):
+        return False
+    _, centre, axes, half = box
+    local = (tris - centre) @ axes
+    if (np.abs(local.reshape(-1, 3)) < half).all(axis=1).any():
+        return True
+    near = ((local.min(axis=1) <= half) & (local.max(axis=1) >= -half)).all(axis=1)
+    return bool(near.any()) and mesh_distance(local[near], _box_tris(-half, half)) <= 0.0
+
+
+def grasp_view(pose: CameraPose) -> GraspView:
+    """The grasp view (spec C3) from the camera at pose. Rays go from each lens (lens_points), starting RAY_START out
+    along the optical axis, to the targets; a lens's field of view is P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG.
+    - The gap: at every degree of gripper_degrees(), the targets of _gap_points; no finger (finger_tris) may block a
+      ray to them. The palm's (gripper_tris') share of each degree's gap rays is reported (R5).
+    - The item, at each pick pose (_item_boxes): the targets on its faces that face the RGB lens (_item_points). It
+      fits at the first degree of gripper_degrees() at which neither finger meets the box (_meets); one that never fits
+      fails. From there to the open end no finger may block an item ray. At the grip, the degree before the fit (the
+      closed end if it fits there; R6), the palm and both fingers may block at most P.CAMERA_GRIP_BLOCK_MAX of the
+      pick's item rays, the three lenses' pooled (R5).
+    - In view: every gap and item target is inside each lens's field of view (R4).
+    ok needs no ray out of view or blocked, and grip_block within P.CAMERA_GRIP_BLOCK_MAX."""
+    m = pose_matrix(pose)
+    axes = m[:3, :3]
+    lenses = lens_points(pose)
+    starts = lenses + RAY_START * axes[:, 2]
+    fovs = (P.CAMERA_RGB_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG)
+    tool, degs, palm = _tool_mm(), gripper_degrees(), _tris(gripper_tris())
+
+    def outside(points: np.ndarray) -> int:
+        return sum(int((~in_view((points - lens) @ axes, fov)).sum()) for lens, fov in zip(lenses, fovs))
+
+    def rays(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        return np.repeat(starts, len(points), axis=0), np.tile(points, (len(starts), 1))
+
+    boxes = _item_boxes()
+    targets = [_item_points(box, lenses[0]) for box in boxes]
+    items = [rays(t) for t in targets]
+    corners = [box[1] + (CORNER_SIGNS * box[3]) @ box[2].T for box in boxes]
+    depths = [float(((c - lenses[0]) @ axes[:, 2]).min()) for c in corners]
+    every = np.concatenate(corners)
+    reach = (every.min(axis=0), every.max(axis=0))     # a box round every pick's item box
+    out_of_view = sum(outside(t) for t in targets)
+    palm_items = np.split(segments_hit(np.concatenate([s for s, _ in items]), np.concatenate([e for _, e in items]),
+                                       palm), np.cumsum([len(s) for s, _ in items])[:-1])
+    fit: list[int | None] = [None] * len(boxes)
+    grip: list[tuple[float, float, int]] = []          # (share, degree, pick) per pick that fits
+    gap_rays, gap_counts, item_counts = [], [], []     # the gap's rays per degree; (degree, blocked); (pick, degree,
+                                                       # blocked)
+    prev = None
+    for i, deg in enumerate(degs):
+        fingers = {f: _tris(t) for f, t in finger_tris(float(deg)).items()}
+        both = np.concatenate(list(fingers.values()))
+        gap_targets = _gap_points(fingers, tool)
+        out_of_view += outside(gap_targets)
+        gs, ge = rays(gap_targets)
+        gap_rays.append((gs, ge))
+        if any(f is None for f in fit):
+            near = [t[((t.min(axis=1) <= reach[1]) & (t.max(axis=1) >= reach[0])).all(axis=1)]
+                    for t in fingers.values()]
+            for k, box in enumerate(boxes):
+                if fit[k] is None and not any(_meets(t, box) for t in near):
+                    fit[k] = i
+                    blocked = palm_items[k] | segments_hit(*items[k], both if i == 0 else prev)
+                    grip.append((float(blocked.mean()) if len(blocked) else 0.0, float(degs[max(i - 1, 0)]), k))
+        open_ = [k for k in range(len(boxes)) if fit[k] is not None]
+        hits = segments_hit(np.concatenate([gs] + [items[k][0] for k in open_]),
+                            np.concatenate([ge] + [items[k][1] for k in open_]), both)
+        gap_counts.append((float(deg), int(hits[:len(gs)].sum())))
+        for k, part in zip(open_, np.split(hits[len(gs):], np.cumsum([len(items[k][0]) for k in open_])[:-1])):
+            item_counts.append((k, float(deg), int(part.sum())))
+        prev = both
+    never = [k for k in range(len(boxes)) if fit[k] is None]
+    palm_gap = np.split(segments_hit(np.concatenate([s for s, _ in gap_rays]), np.concatenate([e for _, e in gap_rays]),
+                                     palm), np.cumsum([len(s) for s, _ in gap_rays])[:-1])
+    palm_block = max((float(h.mean()) for h in palm_gap if len(h)), default=0.0)
+    gap_blocked = sum(n for _, n in gap_counts)
+    item_blocked = sum(n for *_, n in item_counts) + sum(len(items[k][0]) for k in never)
+    grip_block = max((share for share, *_ in grip), default=0.0)
+    worst = []
+    if gap_blocked:
+        deg, n = max(gap_counts, key=lambda c: c[1])
+        worst.append(f"gap: {gap_blocked} rays blocked, {n} at gripper {deg:g} deg")
+    if never:
+        worst.append(f"item: never fits at pick {', '.join(boxes[k][0] for k in never)}")
+    if sum(n for *_, n in item_counts):
+        k, deg, n = max(item_counts, key=lambda c: c[2])
+        worst.append(f"item: {item_blocked} rays blocked, {n} at pick {boxes[k][0]}, gripper {deg:g} deg")
+    if out_of_view:
+        worst.append(f"view: {out_of_view} rays out of view")
+    if grip:
+        share, deg, k = max(grip, key=lambda g: g[0])
+        worst.append(f"grip: {share:.3f} blocked at pick {boxes[k][0]}, gripper {deg:g} deg")
+    ok = not (out_of_view or gap_blocked or item_blocked) and grip_block <= P.CAMERA_GRIP_BLOCK_MAX
+    return GraspView(ok, out_of_view, gap_blocked, item_blocked, grip_block, palm_block,
+                     (min(depths), max(depths)), "; ".join(worst))
 
 
 def main(argv=None) -> int:
