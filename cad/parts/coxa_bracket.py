@@ -15,10 +15,17 @@ about +z.
   wall of a box round the STS3250: plate on the housing top (stack plate, hole round the femur's
   hub), arm across the back (femur idler axle with its nut in a side-loaded slot inside the arm, plug
   window), roof, and floor (the idler arm running on). Open at the near end: the servo slides in
-  from +x before its horn goes on. Four supplied case screws, the far-end pair on each face. The
-  STS3250 interface is provisional: STS3250_GEOM is a placeholder, every value unverified.
-- A full-width buttress braces the spine above the roof. Wherever the femur sweeps, the bracket
-  stays inside PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR of the femur axis (`_clevis_keepout`).
+  from +x before its horn goes on. Four supplied case screws, the far-end pair on each face, in
+  snug holes (COXA_CASE_SCREW_HOLE) with COXA_CASE_SCREW_GRIP of print under their heads, so they,
+  not the crush ribs, carry the servo's reaction (R65). The STS3250 interface is provisional:
+  STS3250_GEOM is a placeholder, every value unverified.
+- A full-width buttress braces the spine above the roof. Where the horn arm's underside meets the
+  spine's inner face (the bracket's weakest spot in the study's 3-D FE) a concave fillet
+  (COXA_HORN_FILLET_R, tangent to the underside) runs COXA_HORN_FILLET_DROP down the face, above
+  the coxa lead, kept outside r = COXA_SPINE_X of the yaw axis like the spine, so it grows from
+  nothing at y = 0 toward the two edges; the underside's edge round and bed chamfer are filled back
+  over it (R65, the owner's option A). Wherever the femur sweeps, the bracket stays inside
+  PITCH_CLEVIS_R - PITCH_CLEVIS_CLEAR of the femur axis (`_clevis_keepout`).
 - Assembly (R19): the plate's hub hole is a slot open toward the near end, so the femur slides
   on along HIP_INSERT_DIR; the near end stops square where the prongs beside the slot would drop
   below MIN_WALL. The yaw hub has the centre_hole_d hole through it, so the coxa horn's centre
@@ -38,6 +45,7 @@ about +z.
   the STS3250's output end (`sts3250_ribs`, R48), fused on after every cut (`build`, `without_ribs`). All of it is laid
   out from the STS3250 placeholders (STS3250_GEOM, every value unverified). No check models the windowed bracket's
   strength: its frames run on unbroken and the load path's corners (spine to arms, spine to roof and floor) stay solid.
+  Its only strength figures are the bracket study's (R65: a 3-D voxel FE, too slow for a build row).
 
 Print pose: on the plate's outer face (+y). Every wall is a prism across y except the yaw
 joint's arms: their holes along z get teardrop roofs toward -y (print up) from
@@ -310,6 +318,13 @@ def _rib_seat(r: crush_rib.Rib, gap: float) -> Part:
     return Part(extrude(face, amount=r.length, dir=(1, 0, 0)).moved(r.plane.location).wrapped)
 
 
+def _counterbored(face: float, face_out: float) -> bool:
+    """Whether a case screw through the holder from the housing face `face` to its outer face `face_out` (servo z) gets
+    a counterbore: where the holder is thicker than COXA_CASE_SCREW_GRIP (the arm's pair; the plate is no thicker, so
+    its pair's heads sit on its outer face)."""
+    return abs(face_out - face) > P.COXA_CASE_SCREW_GRIP + _EPS
+
+
 def sts3250_ribs() -> list[crush_rib.Rib]:
     """The STS3250's crush ribs (`_ribs`), from the bracket's own servo datum."""
     return _ribs(_bare().datums["femur_servo"])
@@ -380,10 +395,12 @@ def _bare() -> BuiltPart:
     body += _box(x_far, x0 + P.PITCH_CLEVIS_R, yh(0), yh(sf.plate_out), z_floor, z_roof)
     body += _box(x_far, x0 + P.PITCH_CLEVIS_R, yh(sf.arm_in), yh(sf.arm_out), z_floor, z_roof)
 
-    # case screws. The head seats SERVO_SCREW_GRIP outside the housing face (not the hole mouth: the
-    # placeholder housing models no recess there), counterbored to the holder's outer face. Where
-    # the housing stands off the holder (the back gap) a pad fills the gap round the screw, MIN_WALL
-    # round the counterbore, running on into the roof or floor so it prints off them.
+    # case screws (R65's screw fix: the screws, not the crush ribs, carry the STS3250's reaction), all four at the far
+    # end, in snug COXA_CASE_SCREW_HOLE holes. The head seats COXA_CASE_SCREW_GRIP outside the housing face (not the
+    # hole mouth: the placeholder housing models no recess there), counterbored to the holder's outer face (on the
+    # plate the grip is its whole thickness: no counterbore). Where the housing stands off the holder (the back gap) a
+    # pad fills the gap round the screw, MIN_WALL round the counterbore, running on into the roof or floor so it prints
+    # off them.
     servo = vendor_parts.load("sts3250").solid.moved(hip)
     holes, pads = [], []
     r_pad = P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL
@@ -397,9 +414,10 @@ def _bare() -> BuiltPart:
             side = math.copysign(1.0, p.Z)                     # toward the roof (+) or floor (-)
             z_wall = w if side > 0 else z_idler_in             # roof underside or floor top
             pads.append(_box(p.X - r_pad, p.X + r_pad, yh(face), yh(face_in), p.Z - side * r_pad, z_wall))
-        holes.append(_ycyl(P.SERVO_SCREW_CLEAR / 2, yh(z_s - out * _EPS), yh(face_out + out * _OVER), p.X, p.Z))
-        holes.append(_ycyl(P.SERVO_SCREW_CBORE_D / 2, yh(face + out * P.SERVO_SCREW_GRIP),
-                           yh(face_out + out * _OVER), p.X, p.Z))
+        holes.append(_ycyl(P.COXA_CASE_SCREW_HOLE / 2, yh(z_s - out * _EPS), yh(face_out + out * _OVER), p.X, p.Z))
+        if _counterbored(face, face_out):
+            holes.append(_ycyl(P.SERVO_SCREW_CBORE_D / 2, yh(face + out * P.COXA_CASE_SCREW_GRIP),
+                               yh(face_out + out * _OVER), p.X, p.Z))
     pocket = _box(x_far, x0, yh(0), yh(sf.arm_in), z_idler_in, w)   # cavity between floor and roof
     body += (Part(sum(pads[1:], pads[0]).wrapped) & pocket) - servo
 
@@ -461,6 +479,24 @@ def _bare() -> BuiltPart:
                                (x_foot, x_spine, z_idler_in, 1.0)):       # the idler arm's top, to the spine
         body -= _edge_round(x_a, x_b, up * half_w, up, z, out_z)
         body -= _edge_chamfer(x_a, x_b, -up * half_w, -up, z, out_z)
+
+    # --- the corner under the horn arm (R65, the bracket study's option A): a concave fillet COXA_HORN_FILLET_R from
+    # the arm's underside (tangent there) down the spine's inner face, cut off COXA_HORN_FILLET_DROP below the underside
+    # (the coxa lead runs up the face below it) and kept outside r = COXA_SPINE_X of the yaw axis (the body's nose disc's
+    # clearance), so it grows from nothing at y = 0 toward the edges. Across the full width; the underside's edge round
+    # (print-top) and bed chamfer are filled back over it, each running out at 45 deg in plan past its toe instead of
+    # ending in a step ---
+    r_f, drop = P.COXA_HORN_FILLET_R, P.COXA_HORN_FILLET_DROP
+    x_toe, z_arc = x_spine - r_f, z_horn_in - r_f     # its toe on the underside; its arc's centre (x_toe, z_arc)
+    z_low = z_horn_in - drop
+    block = _xz_prism([(x_toe, z_horn_in), (x_spine, z_horn_in), (x_spine, z_low), (x_toe, z_low)], y_lo, y_hi)
+    fillet = block - _ycyl(r_f, y_lo - _OVER, y_hi + _OVER, x=x_toe, z=z_arc)
+    body += fillet - _zcyl(x_spine, z_low - _OVER, z_horn_in + _OVER)
+    for d, side in ((P.COXA_EDGE_R, up), (P.COXA_BED_CHAMFER, -up)):          # the print-top round, the bed chamfer
+        y_face, y_in = side * half_w, side * (half_w - d)
+        y_out = y_face + side * _EPS if side == up else y_face                 # past the print-top face by _EPS
+        body += _plan_prism([(x_toe, y_in), (x_spine, y_in), (x_spine, y_out), (x_toe + d, y_out)],
+                            z_horn_in - _EPS, z_horn_in + d)
     for r in _ribs(hip):
         gap = abs(r.plane.origin.Z - (w if r.plane.origin.Z > 0 else z_idler_in))
         if gap > _EPS:
@@ -496,23 +532,27 @@ def _bare() -> BuiltPart:
 
 
 def counterbore_probes() -> list[Probe]:
-    """MIN_WALL round the STS3250's case-screw counterbores: each open half-way up and at the face, MIN_WALL of print
-    round it there, and SERVO_SCREW_GRIP of print under the head, measured from the housing face (the placeholder
-    housing models no recess at the hole mouths). The bracket tests and cad.checks.run_all check them."""
+    """The STS3250's case-screw holes (R65's screw fix): MIN_WALL round each counterbore (the arm's pair: open half-way
+    up and at the face, MIN_WALL of print round it there), and COXA_CASE_SCREW_GRIP of print under every head, measured
+    from the housing face (the placeholder housing models no recess at the hole mouths): print just inside the grip,
+    none just past it (the plate's pair: past its outer face). The bracket tests and cad.checks.run_all check them."""
     g, loc = P.STS3250_GEOM, build().datums["femur_servo"]
     s = pitch_stack(g)
+    grip = P.COXA_CASE_SCREW_GRIP
     out = []
     for n, (x, y, z) in enumerate(case_screw_holes(g)):
         top = z > -g.body[2] / 2
         up, face_out = (1.0, s.plate_out) if top else (-1.0, s.arm_out)
         face = 0.0 if top else -g.body[2]                  # housing face the screw passes
-        mid = loc * Location((x, y, (face + up * P.SERVO_SCREW_GRIP + face_out) / 2))
-        out += [Probe(f"counterbore {n}", mid.position, False),
-                Probe(f"counterbore {n} mouth", _at(loc, x, y, face_out - up * _PROBE_FACE), False)]
-        out += ring(f"counterbore {n} wall", mid, P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL - _PROBE_IN)
-        r_under = (P.SERVO_SCREW_CLEAR + P.SERVO_SCREW_CBORE_D) / 4
+        if _counterbored(face, face_out):
+            mid = loc * Location((x, y, (face + up * grip + face_out) / 2))
+            out += [Probe(f"counterbore {n}", mid.position, False),
+                    Probe(f"counterbore {n} mouth", _at(loc, x, y, face_out - up * _PROBE_FACE), False)]
+            out += ring(f"counterbore {n} wall", mid, P.SERVO_SCREW_CBORE_D / 2 + P.MIN_WALL - _PROBE_IN)
+        r_under = (P.COXA_CASE_SCREW_HOLE + P.SERVO_SCREW_CBORE_D) / 4
         out += [Probe(f"counterbore {n} seat {depth:.1f}", _at(loc, x + r_under, y, face + up * depth), True)
-                for depth in (_PROBE_FACE, P.SERVO_SCREW_GRIP - _PROBE_FACE)]
+                for depth in (_PROBE_FACE, grip - _PROBE_FACE)]
+        out.append(Probe(f"counterbore {n} head", _at(loc, x + r_under, y, face + up * (grip + _PROBE_FACE)), False))
     return out
 
 

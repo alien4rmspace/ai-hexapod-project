@@ -2,7 +2,7 @@ import dataclasses
 import math
 
 import pytest
-from build123d import Align, Cylinder, GeomType, Location, Vector
+from build123d import Align, Box, Cylinder, GeomType, Location, Vector
 
 from cad import leg, mass_report
 from cad import params as P
@@ -240,6 +240,75 @@ def test_bracket_insertion_path_is_clear(shift):
 def test_case_screw_counterbores_keep_min_wall(bracket):
     assert len(femur_mod.case_screw_holes(P.STS3250_GEOM)) == 4
     assert probe_misses(bracket, bracket_mod.counterbore_probes()) == []
+
+
+def test_case_screws_are_snug_with_4_mm_under_their_heads(bracket):
+    """R65's screw fix (the bracket study's s6), so the case screws, not the crush ribs, carry the STS3250's reaction:
+    all four (the far-end pair on each face) pass snug COXA_CASE_SCREW_HOLE holes (2.2: the supplied M2 self-tapper's
+    2.0 thread still clears one as printed, about 0.1 under, so its head clamps), with COXA_CASE_SCREW_GRIP (4) of print
+    under each head, measured from the housing's face: print just inside the grip, none just past it. The plate is no
+    thicker, so its pair's heads sit on its outer face; the arm's pair are counterbored past the grip. Bracket-local:
+    the shared SERVO_SCREW_CLEAR and SERVO_SCREW_GRIP stay as the other parts have them."""
+    assert (P.COXA_CASE_SCREW_HOLE, P.COXA_CASE_SCREW_GRIP) == (2.2, 4.0)
+    assert (P.SERVO_SCREW_CLEAR, P.SERVO_SCREW_GRIP) == (2.4, 3.0)
+    g, loc, solid = P.STS3250_GEOM, bracket.datums["femur_servo"], bracket.solid
+    s, r, grip, d = femur_mod.pitch_stack(g), P.COXA_CASE_SCREW_HOLE / 2, P.COXA_CASE_SCREW_GRIP, 0.05
+    r_head = (r + P.SERVO_SCREW_CBORE_D / 2) / 2                              # under the head, beside the hole
+    counterbored = []
+    for x, y, z in femur_mod.case_screw_holes(g):
+        top = z > -g.body[2] / 2
+        up, face, face_out = (1.0, 0.0, s.plate_out) if top else (-1.0, -g.body[2], s.arm_out)
+        for k in range(8):                                                    # the hole, half-way through the grip
+            a = math.pi / 4 * k
+            for rr, inside in ((r - d, False), (r + d, True)):
+                p = _at(loc, x + rr * math.cos(a), y + rr * math.sin(a), face + up * grip / 2)
+                assert solid.is_inside(p) == inside, (x, y, z, k, rr)
+        for depth, inside in ((0.1, True), (grip - 0.1, True), (grip + 0.1, False)):   # the grip under the head
+            assert solid.is_inside(_at(loc, x + r_head, y, face + up * depth)) == inside, (x, y, z, depth)
+        if abs(face_out - face) > grip:
+            counterbored.append(top)
+            assert not solid.is_inside(_at(loc, x + P.SERVO_SCREW_CBORE_D / 2 - d, y, (face + up * grip + face_out) / 2))
+        else:
+            assert face_out - face == pytest.approx(grip)                         # the plate: its outer face
+    assert counterbored == [False, False]                                     # the arm's pair only
+
+
+def _horn_corner():
+    """(x_spine, z of the horn arm's underside, y of the print-top face, y of the bed face) in the coxa frame."""
+    s, loc = femur_mod.pitch_stack(P.STS3250_GEOM), bracket_mod.build().datums["femur_servo"]
+    z_horn_in = P.COXA_SERVO_Z + femur_mod.pitch_stack(P.STS3215_GEOM).horn_cheek_in
+    return P.COXA_SPINE_X, z_horn_in, _at(loc, 0, 0, s.arm_out).Y, _at(loc, 0, 0, s.plate_out).Y
+
+
+def test_horn_arm_corner_is_filleted(bracket):
+    """R65 (the owner's option A, the bracket study's weakest spot): a concave fillet COXA_HORN_FILLET_R under the horn
+    arm where it meets the spine's inner face, kept outside r = COXA_SPINE_X of the yaw axis, so it is solid just inside
+    the spine's face and just under the arm's underside near both edges (open there on b4a04a4's bracket) and absent
+    at y = 0; the underside's edge round (print-top, -y) and bed chamfer (+y) filled back over it."""
+    assert (P.COXA_HORN_FILLET_R, P.COXA_HORN_FILLET_DROP) == (10.0, 6.0)
+    x, z, y_top, y_bed = _horn_corner()
+    assert y_top < 0 < y_bed
+    for y in (y_top + 0.3, y_top + 3.0, y_bed - 3.0, y_bed - 0.3):           # near both edges
+        assert bracket.solid.is_inside(Vector(x - 0.5, y, z - 0.5)), y
+        assert bracket.solid.is_inside(Vector(x - 6.0, y, z - 0.3)), y
+        assert not bracket.solid.is_inside(Vector(x - 6.0, y, z - 2.0)), y   # the arc: r 10 about (x - 10, z - 10)
+    assert not bracket.solid.is_inside(Vector(x - 0.5, 0.0, z - 0.5))         # r < COXA_SPINE_X: none at y = 0
+    for y in (y_top + 0.3, y_bed - 0.3):                                     # the round and the chamfer filled back
+        assert bracket.solid.is_inside(Vector(x - 0.5, y, z + 0.3)), y
+
+
+def test_horn_arm_fillet_stops_above_the_coxa_lead(bracket):
+    """The fillet's lowest point is COXA_HORN_FILLET_DROP under the horn arm's underside (z 32.15; the coxa lead leaves
+    the spine's inner face at z 30.75): nothing of the bracket inside the spine's face below that, and the fillet
+    reaches it near the edges."""
+    x, z, y_top, y_bed = _horn_corner()
+    z_low = z - P.COXA_HORN_FILLET_DROP
+    assert z_low == pytest.approx(32.15)
+    below = Box(P.COXA_HORN_FILLET_R + 1.0, y_bed - y_top + 2.0, 3.0, align=(Align.MAX, Align.CENTER, Align.MAX))
+    assert hits(bracket.solid, below.moved(Location((x - 0.01, 0.0, z_low - 0.01)))) == pytest.approx(0.0, abs=1e-6)
+    for y in (y_top + 0.3, y_bed - 0.3):
+        assert bracket.solid.is_inside(Vector(x - 0.3, y, z_low + 0.1)), y
+        assert not bracket.solid.is_inside(Vector(x - 0.3, y, z_low - 0.1)), y
 
 
 def test_back_case_screw_pads_fill_the_gap(bracket):

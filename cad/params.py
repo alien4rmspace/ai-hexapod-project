@@ -469,6 +469,27 @@ COXA_RIB_L = 5.0           # each rib's length along the STS3250's slide-in (cox
                            # mid-height (servo z -body[2] / 2), its lead-in at the +x end, where the housing enters.
                            # It prints lying down (the bracket prints on its plate face), so its apex is skewed
                            # CRUSH_RIB_SKEW toward print-up (coxa -y)
+# The bracket's corner fillet and its case-screw fix (R65: the owner's choice 2026-12-04, "A with screw fix"; the bracket
+# study's option A and its s6)
+COXA_HORN_FILLET_R = 10.0  # a concave fillet under the horn arm where it meets the spine's inner face, tangent to the
+                           # arm's underside (its toe has no corner): the study's 3-D FE put the bracket's weakest spot
+                           # in that corner (x0.46 LC2 / x0.63 LC3 across the layers; x0.57 / x0.79 with it). Kept
+                           # outside r = COXA_SPINE_X of the yaw axis, the body's nose disc's clearance as the spine's,
+                           # so it is nothing at y = 0 and grows toward the two edges, where the hot spots are
+COXA_HORN_FILLET_DROP = 6.0  # the fillet's depth below the arm's underside (z 38.15 to 32.15): the coxa lead runs up
+                             # the spine's inner face to z 30.75 at y -12 (COXA_TIE_Y), 1.4 below it
+COXA_CASE_SCREW_GRIP = 4.0   # printed material under the STS3250's case-screw heads in the bracket, from the housing's
+                             # face (was the shared SERVO_SCREW_GRIP 3.0, which arm_base, body_top, body_servo_pad and
+                             # the femur keep): the head's bearing x1.01 -> x1.35 (the study). On the plate it is the
+                             # plate's whole thickness, so those two heads sit on its outer face, not counterbored. It
+                             # takes 1 mm of the screw's engagement in the servo case, and the supplied screws' length
+                             # is unverified (R13): check each still bites about 3 mm into the case, else use M2
+                             # self-tappers 1 mm longer (cad/README)
+COXA_CASE_SCREW_HOLE = 2.2   # the bracket's case-screw through-holes, snug (was the shared SERVO_SCREW_CLEAR 2.4), so
+                             # the screws, not the crush ribs, carry the STS3250's reaction: the roof's strip at the
+                             # rib holds x0.23 at LC2, the screw group >= x2.4 either way (the study's s6). A printed
+                             # hole comes out about 0.1 under, so the supplied M2 self-tapper's 2.0 thread still
+                             # clears it and its head clamps (the controller's ruling)
 
 # --- Tibia (Task 9; the leg redesign's two pieces, spec s7.2) ---
 # Tibia frame = the sim's tibia link at zero angle: origin on the knee axis, y along it, the
