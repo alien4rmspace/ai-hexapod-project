@@ -13,7 +13,7 @@ Each entry gives:
 The ruling numbers (R36…) match the build log, so any of them can be traced.
 
 **Status on 2026-11-26** (sections 1–6; the leg redesign's current figures are in
-[section 7](#7-the-leg-redesign-r51r63)'s status): Tasks 0–17 are done on branch `cad`.
+[section 7](#7-the-leg-redesign-r51r64)'s status): Tasks 0–17 are done on branch `cad`.
 - Each task was reviewed, then a final whole-branch review and one fix round followed.
 - `python -m cad.build` passes 112 of 112 must-pass checks.
 - The full test suite gives 570 passed, 3 skipped.
@@ -26,7 +26,7 @@ The three reported rows that read FAIL are known, information-only shortfalls:
 - ground clearance at the low stance, 74 mm.
 
 **The one thing to read before printing:** section 2.0, how the servos are held. The leg redesign closed it
-(2026-12-04): see [section 7](#7-the-leg-redesign-r51r63), the redesign's decisions.
+(2026-12-04): see [section 7](#7-the-leg-redesign-r51r64), the redesign's decisions.
 
 ---
 
@@ -128,7 +128,8 @@ it. The real options are:
 
 **R43 is superseded (2026-12-04).** Under the leg redesign's side and stall loads the neck is the leg's peak, at
 ×1.00 of the ultimate allowable at walk, and its "about 5×" below no longer holds. See
-[R59](#79-the-femurs-neck-stays-the-peak-r59-supersedes-r43). The text below is as written then.
+[R59](#79-the-femurs-neck-stays-the-peak-r59-supersedes-r43). Since your bar A (R64, 2026-12-04) the neck passes
+LC3 by ×2.34. The text below is as written then.
 
 **What the check found:** the stiffness check now samples every 0.5 mm. It found a short neck in the
 femur at ~110 mm from the hip, where the knee hub hole overlaps the bus-plug window (x 107.5–110.45).
@@ -329,8 +330,8 @@ its findings. Now the build passes **112 of 112** must-pass checks; the full sui
 ## 6. Every ruling, one line each
 
 R36–R50 were made while you were away. Section 1 and section 2 above give each one's cost and how to
-undo it. R1–R35 came earlier, and their main ones were shown at checkpoints 1 and 2. R51–R63 are the leg
-redesign's (2026-12-04), in [section 7](#7-the-leg-redesign-r51r63).
+undo it. R1–R35 came earlier, and their main ones were shown at checkpoints 1 and 2. R51–R64 are the leg
+redesign's (2026-12-04), in [section 7](#7-the-leg-redesign-r51r64).
 
 | # | Decision |
 |---|---|
@@ -381,15 +382,16 @@ redesign's (2026-12-04), in [section 7](#7-the-leg-redesign-r51r63).
 | R56 | Stiffness: unit-load deflection, stations in series, stress at the weakest sample ([7.6](#76-the-stiffness-method-r56)). |
 | R57 | The LC2 gate takes the plate fused over its anchored span; the ear-only lower bound is reported ([7.7](#77-the-lc2-gates-model-and-its-bracket-r57)). |
 | R58 | Belly plate retention at LC3 by end bearing; its named thin walls ([7.8](#78-the-belly-plates-retention-at-lc3-and-its-thin-walls-r58)). |
-| R59 | The femur's neck stays the peak; the plate can't reach it. Supersedes R43 ([7.9](#79-the-femurs-neck-stays-the-peak-r59-supersedes-r43)). |
+| R59 | The femur's neck stays the peak; the plate can't reach it. Supersedes R43. Since bar A (R64) it passes LC3 by ×2.34 ([7.9](#79-the-femurs-neck-stays-the-peak-r59-supersedes-r43)). |
 | R60 | Crush ribs hold the knee servo, the STS3250 and the coxa servo (a two-cheek cradle). Closes R48 ([7.10](#710-how-the-servos-are-held-r60-closes-r48)). |
 | R61 | Tibia departures from the spec: a slimmer lattice, a 6.2 mm end block, 62° idler-face diagonals, nut channels print-up ([7.11](#711-the-tibia-where-the-build-departs-from-the-spec-r61)). |
 | R62 | Coxa bracket: a pentagon roof window, 76.9 g against the spec's 73, the buttress's edges square ([7.12](#712-the-coxa-bracket-r62)). |
-| R63 | Mass: 31.5 g less per leg, against the spec's goal of about 50 ([7.13](#713-mass-against-the-specs-goal-r63)). |
+| R63 | Mass: 31.2 g less per leg, against the spec's goal of about 50 ([7.13](#713-mass-against-the-specs-goal-r63)). |
+| R64 | Your call: bar A, a 3.5 mm bar closing the knee's plug window below; the neck's LC3 margin ×1.00 → ×2.34 for 0.3 g ([7.14](#714-your-call-bar-a-under-the-plug-window-r64)). |
 
 ---
 
-## 7. The leg redesign (R51–R63)
+## 7. The leg redesign (R51–R64)
 
 Date: 2026-12-04. Branch: `leg-redesign`. Companion to the leg redesign's spec
 (`2026-12-02-leg-redesign-design.md`) and plan (`../plans/2026-12-02-leg-redesign.md`).
@@ -411,17 +413,17 @@ part changed (spec §5's hand figures in brackets). Each leg is loaded with its 
 | | Old leg | New leg | Criterion |
 |---|---|---|---|
 | The governing foot force (R41) | 40.4 N | 38.9 N | |
-| LC1 foot deflection, walk / low | 0.157 / 0.266 mm | 0.316 / 0.309 mm | ≤ 1 mm, hard; target ≤ 0.5 |
-| LC2 sideways, the knee servo's housing counted | — (nothing grips it) | 1.57 / 1.67 mm | ≤ 2 mm target, reported |
-| LC2 sideways, not counted | 6.40 / 5.67 mm (6.07 / 5.38) | 5.60 / 5.22 mm | |
-| LC2 peak, femur, walk / low | 12.65 / 14.17 MPa, the neck | 12.59 / 13.99 MPa, the neck | 15.67, hard |
+| LC1 foot deflection, walk / low | 0.157 / 0.266 mm | 0.311 / 0.280 mm | ≤ 1 mm, hard; target ≤ 0.5 |
+| LC2 sideways, the knee servo's housing counted | — (nothing grips it) | 1.56 / 1.67 mm | ≤ 2 mm target, reported |
+| LC2 sideways, not counted | 6.40 / 5.67 mm (6.07 / 5.38) | 5.56 / 5.18 mm | |
+| LC2 peak, femur, walk / low | 12.65 / 14.17 MPa, the neck | 11.30 / 10.72 MPa, the neck | 15.67, hard |
 | LC2 peak, tibia | 1.48 / 1.28 MPa | 2.15 / 2.07 MPa | 4.67, across the layers |
-| LC3 peak, femur | 31.22 / 30.55 MPa, the neck | 31.22 / 30.55 MPa, the neck | 31.33, hard |
+| LC3 peak, femur | 31.22 / 30.55 MPa, the neck | 13.39 / 11.83 MPa, the neck | 31.33, hard |
 | LC3 peak, tibia | 4.12 / 4.07 MPa | 4.55 / 4.55 MPa | 9.33, across the layers |
 | Lattice buckling at LC3 × 1.5 | — | ×5.2 (chords), ×6.2 and ×7.6 (diagonals) | the Euler load over LC3 × 1.5 ≥ 1, hard |
 | Shank joint at LC3 | — | the nuts bear 24.6 MPa | 31.33, hard |
-| Printed per leg | 279.7 g | 248.2 g (−31.5) | about 50 g less |
-| The robot without the arm | 4518.8 g | 4332.8 g (−185.9) | |
+| Printed per leg | 279.7 g | 248.5 g (−31.2) | about 50 g less |
+| The robot without the arm | 4518.8 g | 4334.6 g (−184.2) | |
 
 ### 7.1 Load cases and allowables (R51)
 
@@ -527,8 +529,8 @@ touching the bed along a line, with a band steeper than 45° along its press-fit
 plate's top at x 90 and 104. Gripped so, its housing helps close the knee box against twisting.
 - The model counts it from the far-end wall to the knee axis, as a tube of 2 mm walls at a shear modulus of
   1000 MPa (`STS3215_HOUSING_WALL`, `STS3215_HOUSING_G`). Both are estimates.
-- LC2 sideways with it: 1.57 / 1.67 mm, against the 2 mm target.
-- Without it, the fallback if the ribs are loose: 5.60 / 5.22 mm. The spec's fallback figure was 3.85 / 3.63; it
+- LC2 sideways with it: 1.56 / 1.67 mm, against the 2 mm target (with bar A, R64).
+- Without it, the fallback if the ribs are loose: 5.56 / 5.18 mm. The spec's fallback figure was 3.85 / 3.63; it
   assumed four clamping screws on the plate (R57).
 - The sideways row is judged with it; the hard strength rows are judged without it (R56).
 
@@ -552,6 +554,14 @@ the foot, a dial gauge) would confirm the 2 mm; it is a follow-up.
 - **The torsion solver's two test tolerances were loosened** against the textbook formulas: peak shear to 20 %,
   open-channel J to 30 %. Both misses shrink as the raster gets finer. A higher τ errs safe, and only open sections
   (the old tibia) are affected.
+- **The twisting shear reads low on thin strips** (the neck study, 2026-12-04). On the femur's 2.1 mm skin strips the
+  Prandtl solve's p99 peak, which every row's τ is, reads 11 % low in the far field and 20 % low at the converged
+  peak (fine grid, outside 2.1 mm of the re-entrant corners): p99 dilutes the peak, the skin-to-void face halves the
+  boundary gradient, and the 0.2 mm raster rounds the flange up. The rows keep the solver's figure. With every row's
+  τ raised 20 %, after bar A (R64), the LC2 and LC3 rows all still pass; the lowest are the femur's LC2 rows, at the
+  neck: ×1.39 → ×1.16 at walk and ×1.46 → ×1.22 low. LC3: the femur ×2.34 → ×2.00, the tibia ×2.05 → ×1.99. No hard
+  LC2 or LC3 row is under ×1.25 as the repo reads it, and none would fail at τ +20 %. Before bar A the neck read
+  ×1.00 at LC3 and would have failed (×0.97 by the repo's rule, ×1.09 pointwise).
 - **Inside the femur's plate couples** (the hip clevis, s 0–20, and the beam, s 40–80.5) a row takes the couple's
   J and its plates' in-plane shear, 1.5 T / (h A) on the thinner plate (the final review: it took none). That shear
   is about 0.6 MPa at LC3; with it those rows read under 3 MPa of 31.3. Not counted: the plates' in-plane bending,
@@ -585,16 +595,17 @@ clamping screws. With one screw and slip-fit locks, the plate is held without pl
 
 | Model | Without the housing, walk / low | With it |
 |---|---|---|
-| Anchored span (the gate) | 5.60 / 5.22 mm | 1.57 / 1.67 mm |
-| Ear only (the lower bound) | 6.52 / 6.03 mm | 1.60 / 1.70 mm |
+| Anchored span (the gate) | 5.56 / 5.18 mm | 1.56 / 1.67 mm |
+| Ear only (the lower bound) | 6.47 / 5.98 mm | 1.60 / 1.70 mm |
 | The old leg | 6.07 / 5.38 mm, spec §5 (6.40 / 5.67 on Task 3's model) | — |
 
 With the housing, the leg as used, both models are under the 2 mm target.
 
 **Why:** both edges are held without play at both ends, so the truth lies between the two models.
 
-**Cost if wrong:** without the servo's help, the leg could be up to 7 % (walk) and 12 % (low) softer sideways than
-the old leg: the ear-only figures against 6.07 / 5.38 (2 % and 6 % against Task 3's 6.40 / 5.67). The fix would be a
+**Cost if wrong:** without the servo's help, the leg could be up to 7 % (walk) and 11 % (low) softer sideways than
+the old leg: the ear-only figures against 6.07 / 5.38 (1 % and 5 % against Task 3's 6.40 / 5.67). Figures with bar A
+(R64). The fix would be a
 second fixing on the lip edge. You were told; it is yours to overturn.
 
 ### 7.8 The belly plate's retention at LC3, and its thin walls (R58)
@@ -609,14 +620,23 @@ End bearing holds the plate along x, not friction: the screw's clamp alone gives
 | The ear's ends, bearing | 1.2 MPa (+x), 0.7 (−x) | 31.3 MPa |
 | The groove's +x stop, 1.5 mm of wall before the hub slot: shear-out, its y-load bearing into the wall behind it | σ_eq 7.1 MPa (×1.31) | 9.33 MPa, across the layers |
 | The groove's +x stop's face: its side's whole y-bearing, 65 N on 3.0 mm² (it closes first, so it can take more than its area's 16.7 N) | 21.6 MPa | 31.3 MPa, along the layers |
-| The rebate's +x stop, a 2.3 mm stub before the plug window, held by its root alone | σ_eq 6.0 MPa (×1.55) | 9.33 MPa |
+| The rebate's +x stop, 2.3 mm before the plug window: since bar A (R64) the end of the bar under the window, held by its root and by the bar. The ear's 22.0 N and its two crush ribs' standing preload, 75.9 N (2 × 0.759 mm² crushed × 50 MPa, unrelaxed), its root taking 0.56 and 0.72 of them by stiffness | σ_eq 8.7 MPa (×1.08); 2.3 without the preload | 9.33 MPa |
+| The bar under the plug window: the stop's x-loads whole, and its face's 27.5 N of the couple in bending | 4.7 MPa | 31.3 MPa, along the layers |
 
-- **The stub's figure is nominal.** Stresses in `cad/` carry no stress-concentration factor, and the stub's tension
-  face meets the rebate's ceiling in a sharp inside corner. Any crush preload the ear's ribs leave on it isn't
-  counted either: about 14 N more would use up its margin.
+- **The crush ribs' preload is counted** (the final review, F1): each rib's crushed area, measured on its section in
+  the face's plane, at `CRUSH_RIB_FLOW_MPA` 50, about printed PETG's yield (an estimate; creep relaxes it). Before
+  bar A the stop was a stub held by its root alone: 6.0 MPa without the preload, 17.2 with it, a miss.
+- **How the stop is modelled now.** The bar joins the stop's whole +x face, so the stop is no longer a cantilever.
+  The ear's end and the ribs push on it; its root and the bar share the push by stiffness (the root a cantilever
+  whose end the bar keeps from turning, in shear and bending; the bar along its length). That gives the root 0.56
+  of the ear's push and 0.72 of the ribs'. A 2D plane-stress check (scratch) gave 0.34 and 0.46, with almost no
+  bending at the root, so the row errs safe. The bar is also checked as if it took all of both.
+- **The figure is nominal.** Stresses in `cad/` carry no stress-concentration factor, and the root meets the
+  rebate's ceiling in a sharp inside corner.
 - The plate's in-plane couple is taken as y-bearing either side of the screw. The 45° hinge faces are left out,
-  which errs safe. The faces the plate's +y edge bears on (the pad's, the stub's and the arm's past the plug window)
-  are measured on the solids, as the ends are.
+  which errs safe. The faces the plate's +y edge bears on are measured on the solids, as the ends are: the pad's,
+  and past the ear one unbroken face (the stop's, the bar's under the window and the arm's past it), shared along
+  x.
 
 **Named thin walls** (in the femur's and the plate's docstrings):
 - 1.45 mm under the plate-side lower case screw's through-hole, where its pad is trimmed to the plate's top;
@@ -631,8 +651,8 @@ End bearing holds the plate along x, not friction: the screw's clamp alone gives
 
 **What R43 said:** keep the neck. Under the vertical load alone it had a margin of about 5 along the layers.
 
-**What the load cases show:** the neck, s 110.25 (where the knee hub's hole meets the plug window), is the leg's peak
-in every case.
+**What the load cases show** (before bar A): the neck, s 110.25 (where the knee hub's hole meets the plug window), is
+the leg's peak in every case.
 - LC3: 31.22 MPa at walk and 30.55 low, of 31.33 (×1.00 and ×1.03).
 - LC2: 12.59 and 13.99 MPa, of 15.67 (×1.24 and ×1.12).
 
@@ -644,6 +664,12 @@ The hard LC3 row passes, by about 0.4 % at walk. The femur prints flat, so the n
 
 **Next:** a separate neck-strengthening option will be put to you after this plan. Until then, any change that
 weakens the neck fails the hard LC3 row.
+
+**Update (2026-12-04): your bar A** ([R64](#714-your-call-bar-a-under-the-plug-window-r64)) closes the plug window
+below, so the neck has a bottom chord. The neck is still the femur's peak, at the same s 110.25, but now by its
+twist rather than its bending: LC3 13.39 MPa at walk and 11.83 low (×2.34 and ×2.65), LC2 11.30 and 10.72 (×1.39
+and ×1.46), now its lowest margin; the leg's lowest hard strength margin is the shank joint's nuts, ×1.27 at
+LC3.
 
 ### 7.10 How the servos are held (R60; closes R48)
 
@@ -708,23 +734,78 @@ tibia about the knee.
 
 | Part | Old (g) | New (g) | Spec's estimate (g) |
 |---|---|---|---|
-| femur | 110.6 | 99.4 | about 97 |
+| femur | 110.6 | 99.7 | about 97 |
 | belly plate | — | 4.5 | about 4 |
 | coxa bracket | 85.5 | 76.9 | about 73 |
 | tibia (the yoke) | 77.9 | 38.4 | about 57 for both pieces |
 | tibia shank | — | 23.3 | |
 | foot cap, TPU | 5.8 | 5.7 | |
-| **Printed, per leg** | **279.7** | **248.2** | |
-| Per leg with its servos (the mass file's coxa, femur and tibia links) | 409.2 | 377.7 | |
-| The robot without the arm | 4518.8 | 4332.8 | |
+| **Printed, per leg** | **279.7** | **248.5** | |
+| Per leg with its servos (the mass file's coxa, femur and tibia links) | 409.2 | 378.0 | |
+| The robot without the arm | 4518.8 | 4334.6 | |
 
 The parts are rounded to 0.1 g; the totals are the mass file's.
 
-- **The goal is missed.** Each leg is 31.5 g lighter, not about 50: 18.5 g short. The robot loses 186 g, not about
-  0.3 kg: 189 g off the legs, less the 3.3 g the body's six cradles add.
+- **The goal is missed.** Each leg is 31.2 g lighter, not about 50: 18.8 g short (bar A, R64, put 0.3 g back on
+  the femur). The robot loses 184 g, not about 0.3 kg: 187 g off the legs, less the 3.3 g the body's
+  six cradles add.
 - **Where it went:** every part came out heavier than the spec's hand estimates. The femur, tibia and bracket weigh
-  238.0 g against the spec's about 225 (274.0 before), and the plate adds 4.5 g.
+  238.3 g against the spec's about 225 (274.0 before), and the plate adds 4.5 g.
 - **The tibia's swing** (the yoke and shank about the knee) is 0.750 of the old one's: 25 % less, against the spec's
   "about 30 %". Its test asks for no more than 0.8.
-- **The stiffness targets are met:** LC1 0.32 / 0.31 mm (target 0.5); LC2 sideways 1.57 / 1.67 mm with the housing
-  (target 2), 5.60 / 5.22 without (the old leg's 6.40 / 5.67).
+- **The stiffness targets are met:** LC1 0.31 / 0.28 mm (target 0.5); LC2 sideways 1.56 / 1.67 mm with the housing
+  (target 2), 5.56 / 5.18 without (the old leg's 6.40 / 5.67).
+
+### 7.14 Your call: bar A under the plug window (R64)
+
+**The question** (R59's "next"): the femur's neck, s 110.25, where the knee plate's hub slot meets the arm's
+bus-plug window, passed LC3 by 0.4 % at walk. The neck study (2026-12-04) found that figure was two errors
+cancelling: the solver reads the twisting shear about 20 % low (R56), and the repo's rule adds stress peaks from
+different points of the section, which reads high. Before the bar, at the build:
+
+| LC3, PETG 5 walls | Walk | Low |
+|---|---|---|
+| The repo's rule, as built | 31.22 MPa, ×1.004 | 30.55, ×1.026 |
+| The repo's rule, the shear corrected | ×0.97 | ×1.00 |
+| Pointwise, the shear corrected | ×1.09 | ×1.11 |
+
+Short of the ×1.15 the study aimed for. The study weighed three fixes: A, a bar under the window; B, a narrower
+window; C, a shorter one.
+
+**Decided (your call, 2026-12-04: "Yes, add bar A"):** the window is cut at its nominal `BUS_PLUG_WINDOW`, 9 × 24 mm
+about the plug (z ±12), instead of open through the arm's underside. A 3.5 mm bar (`FEMUR_PLUG_BAR_T`, the knee
+box's underside to the window) closes it below, the arm's full thickness, x 101.45–110.45. The window is a slot
+closed all round, open to both faces of the arm.
+
+| After the bar, at the build | Walk | Low |
+|---|---|---|
+| LC3, the femur's peak (still the neck, now its twist) | 13.39 MPa, ×2.34 | 11.83, ×2.65 |
+| LC3, with τ + 20 % | ×2.00 | ×2.28 |
+| LC2, the femur's peak (the neck) | 11.30 MPa, ×1.39 | 10.72, ×1.46 |
+| LC2, with τ + 20 % | ×1.16 | ×1.22 |
+| LC1 foot deflection | 0.311 mm (was 0.316) | 0.280 (0.309) |
+| LC2 sideways, without / with the housing | 5.56 / 1.56 mm (5.60 / 1.57) | 5.18 / 1.67 (5.22 / 1.67) |
+
+The study's own figures for A, on its scratch copy: ×2.11 / ×2.40 at LC3 with its corrected shear, ×2.21 / ×2.56
+pointwise.
+
+- **Mass:** femur 99.7 g (+0.28), under the 100 g test; +1.7 g on the robot.
+- **Printing:** the bar's window-side face is a 9 mm flat bridge (the femur prints upside down), within the 17 mm
+  bridge rule; a pointed roof won't fit, the plug comes within 1.9 mm. The support-free scan passes.
+- **Re-checked with the bar built in:** the plugs going on after the servo (both ports), the knee lead laying in
+  before the servo and its groove, the femur's lay-in stations, the servo fit, the nut slot, the rider and the tibia
+  going on, the knee's whole range against the femur's end (the tibia comes 1.15 mm from the bar at knee 28°, the
+  gap it already keeps to the arm's face), the belly plate's fit, swing and screw path, adjacent legs (2.63 mm walk,
+  7.91 low, unchanged). All pass.
+- **The belly plate's rebate stop** is now the bar's end, held by its root and the bar
+  ([R58](#78-the-belly-plates-retention-at-lc3-and-its-thin-walls-r58)): with the ear's crush ribs' preload counted
+  at full flow pressure it reads ×1.08, where as a stub it would miss.
+- **A test pins it:** the window's bottom closed by the bar (its extent and volume, the window above it empty), so it
+  can't be reopened silently.
+- **The spec's note is superseded:** spec §5 said the window "stays open below until the plate goes on". The plug
+  path never used the open bottom: the lead lays into the window from inside the servo pocket and the plug goes on
+  along its pins through the window's sides. Nothing passes through the closed window. Worth one dry fit on the first
+  print.
+
+**Cost if wrong:** if a plug won't go on, the bar is the change to undo: `FEMUR_PLUG_BAR_T` and one line in
+`femur.py`'s window cut; the neck then goes back to ×1.00.

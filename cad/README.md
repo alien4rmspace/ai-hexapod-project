@@ -89,9 +89,11 @@ ignored for the box; the build warns, naming the file.
 - **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
   below: the legs 5 walls and 40 % infill, the frame parts 3 walls and 20 %, the feet 3 walls and 15 %. The mass
   model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
-- **The legs need their 5 walls for strength too.** The strength checks count only the 5 × 0.42 mm skin. At 4 walls
-  the femur's neck reads 32.6 MPa at LC3, over the 31.3 allowed (measured at ff186a8), so 5 walls of 0.42 mm lines
-  is required, not only assumed.
+- **Print the legs with their 5 walls.** The strength checks count only the walls' skin (5 × 0.42 mm), and every
+  figure here, the masses included, is for 5 walls. With bar A (R64) the strength rows also pass at 4 walls, with
+  less margin (the femur's LC2 peak 11.5 MPa of 15.7, the tibia's LC3 5.1 of 9.3; at 3 walls 12.2 and 6.2), but the
+  stiffness and the sim's masses would change. Before the bar, at 4 walls the femur's neck read 32.6 MPa at LC3,
+  over the 31.3 allowed (measured at ff186a8).
 - **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG at the frame settings. The base prints on its
   flange, the collar on its underside. The rest of the SO-101 is printed or bought as its kit, but not its stock
   base.
@@ -122,7 +124,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 | Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |
 |---|---|---|---|---|---|---|
-| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 99.4 | `femur_x6.step` |
+| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 99.7 | `femur_x6.step` |
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 76.9 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.4 | `tibia_x6.step` |
 | tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.1 x 95.2 x 26.1 | 23.3 | `tibia_shank_x6.step` |
@@ -140,7 +142,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.8 | `arm_base_collar_x1.step` |
 
-Filament for one robot, from the mass model: 2047 g of PETG, 34 g of TPU (add some for brims and purging).
+Filament for one robot, from the mass model: 2048 g of PETG, 34 g of TPU (add some for brims and purging).
 
 ### Fasteners
 
@@ -265,7 +267,8 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    the window. No plug passes a closed hole: every slot is open on one side for laying the lead in.
 5. **Knee servo.** Slide the knee STS3215 into the femur from its open end, over the crush ribs under the top
    flange; four case screws; horn on, no centre screw; the knee axle's nut into the arm's slot from below. Plug the
-   knee lead on through the window.
+   knee lead on through the window. The window is closed below by a bar (bar A); nothing passes through it: the lead
+   lies into it from the groove and the plug goes on along its pins. Dry-fit it once on the first print.
 6. **Tibia.** It is two prints: the yoke (`tibia`) and the lattice shank (`tibia_shank`). Bolt them together first:
    - slide an M3 nut into each of the two slots in the shank's top block;
    - set the shank's key into the pocket in the yoke's end;
@@ -495,37 +498,42 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
 - **Three load cases** (`cad/loads.py`, R51), each at the walk and the low stance:
   - **LC1, standing and walking:** the heaviest foot's share of the robot's weight with the SO-101 stowed on it,
     × 2 for shock (`SHOCK_FACTOR`), or the brief's 33 N if that were larger: 38.9 N, straight down. The foot must
-    deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.32 mm at walk, 0.31 low.
+    deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.31 mm at walk, 0.28 low.
   - **LC2, bumpy ground:** LC1 plus 16.3 N sideways, twice the sim's peak. The stress must stay under the fatigue
-    allowable (hard): the femur's peak is 12.6 MPa at walk and 14.0 low, of 15.7; the tibia's 2.2 and 2.1, of 4.7
-    (across the layers, in its cheeks). The foot's sideways deflection has a 2 mm target (reported): 1.57 mm at
+    allowable (hard): the femur's peak is 11.3 MPa at walk and 10.7 low, of 15.7; the tibia's 2.2 and 2.1, of 4.7
+    (across the layers, in its cheeks). The foot's sideways deflection has a 2 mm target (reported): 1.56 mm at
     walk, 1.67 low.
   - **LC3, the stall envelope:** both pitch servos at stall in all four sign pairs, plus the coxa's side-load cap
     (17.8 N walk, 16.3 N low). The stress must stay under the ultimate allowable (hard): the femur's peak is
-    31.2 MPa at walk and 30.6 low, of 31.3; the tibia's 4.5, of 9.3. The lattice's chords and diagonals take at
+    13.4 MPa at walk and 11.8 low, of 31.3; the tibia's 4.5, of 9.3. The lattice's chords and diagonals take at
     least 5.2 times their LC3 force × 1.5 before they buckle, and the shank joint's nuts bear 24.6 MPa, of 31.3.
   - **Allowables:** printed PETG's strength along the layers (47 MPa) or across them (14), ÷ 3 for LC2 and ÷ 1.5 for
     LC3.
 - **The knee servo's housing in torsion** (R55). Gripped top and bottom by its crush ribs, the knee servo's housing
   helps close the femur's knee box against twisting. The model counts it as a tube of 2 mm walls at a shear modulus
   of 1000 MPa (`STS3215_HOUSING_WALL`, `STS3215_HOUSING_G`: both estimates).
-  - The sideways figures above count it. Without it, if the ribs were loose, they are 5.60 mm at walk and 5.22 low.
+  - The sideways figures above count it. Without it, if the ribs were loose, they are 5.56 mm at walk and 5.18 low.
     The old leg, with no housing counted, gave 6.40 / 5.67 on this model (spec: 6.07 / 5.38).
-  - With the plate taken as fused only over its screw-held ear, they are 6.52 / 6.03 without the housing and
+  - With the plate taken as fused only over its screw-held ear, they are 6.47 / 5.98 without the housing and
     1.60 / 1.70 with it (the "belly plate: LC2 sideways, fused over the ear only" row).
   - The strength rows never count the housing.
-- **The femur's neck** (R59, which supersedes R43). About 110 mm from the hip, where the knee hub's hole meets the
-  bus-plug window, the femur is thinnest, and it carries the leg's peak stress in every case: under LC3, 31.2 MPa at
-  walk against 31.3 (×1.00) and 30.6 low (×1.03).
+- **The femur's neck** (R59, which supersedes R43; R64). About 110 mm from the hip, where the knee hub's hole meets
+  the bus-plug window, the femur is thinnest, and it carries the femur's peak stress in every case.
+  - Bar A (your call, R64): the window is cut at its nominal 9 × 24 mm and a 3.5 mm bar (`FEMUR_PLUG_BAR_T`) closes
+    it below, so the neck has a bottom chord. Under LC3 it reads 13.4 MPa at walk and 11.8 low, of 31.3 (×2.34 and
+    ×2.65); before the bar it read 31.2 (×1.00). Under LC2, 11.3 and 10.7 of 15.7 (×1.39 and ×1.46), the femur's
+    lowest margin.
+  - The solver reads the twisting shear up to 20 % low on the femur's 2.1 mm skin (the neck study). With it raised
+    20 %, the neck still passes: LC3 ×2.00, LC2 ×1.16 at walk.
   - The belly plate doesn't reach it. No fixing fits past x 110.5, where the plate's hub slot and the plug window
-    leave no wall to fix it to, so the neck is as it was.
-  - The femur prints flat, so the stress runs along the layers, the strong way.
-  - The hard LC3 row guards it: a change that weakens the neck fails the build. A separate option to strengthen it
-    is to come.
+    leave no wall to fix it to.
+  - The femur prints flat, so the bending runs along the layers, the strong way.
+  - The hard LC3 row guards it: a change that weakens the neck fails the build, and a test pins the bar.
 - **The belly plate's hold** (R58, reported). At the stall envelope, the knee box's twist pushes 22 N along each of
   the plate's edges. The lip's and the ear's ends carry it by bearing on the femur (18.1 MPa at worst, of 31.3). The
-  two +x stops they bear on are thin walls, 1.5 and 2.3 mm: σ_eq 7.1 and 6.0 MPa, of 9.3 across the layers. The
-  screw's clamp alone would hold 20 N.
+  two +x stops they bear on are thin walls, 1.5 and 2.3 mm: σ_eq 7.1 and 8.7 MPa, of 9.3 across the layers. The
+  rebate's carries the ear's crush ribs' standing preload too, 76 N at full flow pressure; since bar A it is the end
+  of the bar under the plug window, which takes part of it. The screw's clamp alone would hold 20 N.
 
 ## Thin walls on purpose
 
@@ -548,7 +556,8 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   - the groove's top, 1.2 mm (diagonally) off that screw's counterbore;
   - the plate's counterbore for its screw's head, which leaves a 0.65 mm rim of ear along x;
   - the groove's +x stop, 1.5 mm of wall before the hub slot, and the rebate's +x stop, 2.3 mm of arm before the plug
-    window. These two carry the plate along x, so the "belly plate: retention at LC3" row checks them.
+    window (tied below to the bar under the window). These two carry the plate along x, so the "belly plate:
+    retention at LC3" row checks them.
 
 ## Assumptions
 
