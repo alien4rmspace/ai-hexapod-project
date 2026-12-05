@@ -11,10 +11,13 @@ from pytest import approx
 
 from cad import params as P
 from cad import so101, wrist_camera
+from cad.finray_fit import _point_tri, mesh_distance
 from hexapod import arm as shared
 
 needs_camera_step = pytest.mark.skipif(not wrist_camera.verified(), reason=wrist_camera.FETCH)
 needs_camera = pytest.mark.skipif(bool(wrist_camera.missing()), reason=wrist_camera.missing())
+needs_camera_stl = pytest.mark.skipif(not (so101.ASSETS_DIR / "gemini_336.stl").is_file(), reason=wrist_camera.FETCH)
+needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 
 
 def test_vendor_entry():
@@ -176,7 +179,8 @@ def test_roll_clearance_is_radial(monkeypatch):
     monkeypatch.setattr(wrist_camera, "wrist_tris", lambda: wrist)
     _roll_range(monkeypatch, -180.0, 180.0)
     got = wrist_camera.wrist_roll_clearance_mm(_tri_at(20.0, 180.0, "in"))
-    assert got == approx(20.0, abs=2 * wrist_camera.SAMPLE)
+    exact = 20.0                                  # turned half a turn, the corners at radius 40 and 20 meet head on
+    assert exact - 2 * wrist_camera.SAMPLE <= got <= exact      # a lower bound (ruling P11)
 
 
 def test_roll_clearance_uses_the_joint_range(monkeypatch):
@@ -184,7 +188,10 @@ def test_roll_clearance_uses_the_joint_range(monkeypatch):
     monkeypatch.setattr(wrist_camera, "wrist_tris", lambda: wrist)
     _roll_range(monkeypatch, -90.0, 90.0)
     got = wrist_camera.wrist_roll_clearance_mm(_tri_at(20.0, 180.0, "in"))
-    assert got == approx(math.hypot(40.0, 20.0), abs=2 * wrist_camera.SAMPLE)
+    # nearest at either end of the range, a quarter turn: the wrist's corner at radius 40 and the other one's "in" leg's
+    # end at radius 19, square to each other
+    exact = math.hypot(40.0, 19.0)
+    assert exact - 2 * wrist_camera.SAMPLE <= got <= exact      # a lower bound (ruling P11)
 
 
 def _sampled(tris: np.ndarray, step: float) -> np.ndarray:
@@ -213,6 +220,91 @@ def test_roll_clearance_matches_brute_force(monkeypatch):
     assert got == approx(best, abs=2 * wrist_camera.SAMPLE + 0.5)
 
 
+def _rz_near(tris: np.ndarray, other: np.ndarray, reach: float) -> np.ndarray:
+    """tris whose (r, z) box about the roll axis (the gripper frame's z) comes within reach of other's whole one: no
+    other triangle can come nearer than that at any roll. A triangle's r runs from its corners' least less its longest
+    edge (no point of it is nearer the axis) to its corners' most."""
+    def box(t):
+        r = np.hypot(t[..., 0], t[..., 1])
+        edge = np.linalg.norm(t - np.roll(t, 1, axis=1), axis=2).max(axis=1)
+        return np.maximum(r.min(axis=1) - edge, 0.0), r.max(axis=1), t[..., 2].min(axis=1), t[..., 2].max(axis=1)
+    r0, r1, z0, z1 = box(tris)
+    o_r0, o_r1, o_z0, o_z1 = box(other)
+    gap = lambda lo, hi, olo, ohi: np.maximum(0.0, np.maximum(olo - hi, lo - ohi))
+    return tris[np.hypot(gap(r0, r1, o_r0.min(), o_r1.max()), gap(z0, z1, o_z0.min(), o_z1.max())) < reach]
+
+
+def _hull_beside(side: int, port: int, tilt: float, below: float) -> np.ndarray:
+    """The camera's hull alone beside the gripper, gripper frame, mm: centred on the tool point's x, 28 mm out along
+    side y at its nearest, its top `below` mm under the wrist's lowest point (over it where below < 0)."""
+    turned = wrist_camera.hull_tris().reshape(-1, 3) @ wrist_camera.camera_rotation(side, port, tilt).T
+    tool, low = wrist_camera._tool_mm(), float(wrist_camera.wrist_tris()[..., 2].min())
+    pos = (tool[0] - (turned[:, 0].min() + turned[:, 0].max()) / 2, side * (28.0 - (side * turned[:, 1]).min()),
+           low - below - turned[:, 2].max())
+    pose = wrist_camera.make_pose(side, port, tilt, pos)
+    return wrist_camera._moved(wrist_camera.hull_tris(), wrist_camera.pose_matrix(pose))
+
+
+@needs_camera_stl
+@needs_meshes
+@pytest.mark.parametrize("side, port, tilt, below", [(1, -1, 0.0, 2.0), (1, 1, 30.0, 0.0), (-1, 1, 15.0, -30.0)])
+def test_roll_clearance_is_a_lower_bound(side, port, tilt, below):
+    """Ruling P11: on real poses the clearance is no more than the exact one, and within 1 mm of it. Exact: the wrist
+    posed through link_transforms, mesh_distance at every whole degree of the window, then at every 0.25 deg of the
+    20 deg round the least. Only the triangles that can come nearer than the least so far (and the value plus 1 mm) are
+    measured, by their (r, z) boxes and then their boxes at each roll: a roll whose distance is under that is measured
+    exactly, and no other can be the least, unless every roll is 1 mm or more over the value (then the test fails)."""
+    hull = _hull_beside(side, port, tilt, below)
+    got = wrist_camera.wrist_roll_clearance_mm(hull)
+    best = got + 1.0
+    wrist = _rz_near(wrist_camera._tris(wrist_camera.wrist_tris()), hull, best)
+    mine = _rz_near(hull, wrist_camera._tris(wrist_camera.wrist_tris()), best)
+    k = shared.ARM_JOINTS.index("wrist_roll")
+    q = np.zeros(len(shared.ARM_JOINTS))
+    at_zero = shared.link_transforms(q)["gripper"]
+    box_gap = lambda t, o: np.linalg.norm(np.maximum(0.0, np.maximum(o.min(axis=(0, 1)) - t.max(axis=1),
+                                                                       t.min(axis=1) - o.max(axis=(0, 1)))), axis=1)
+
+    def at(deg: float) -> float:                  # the wrist at roll deg, in the gripper frame (mm)
+        q[k] = math.radians(deg)
+        rel = np.linalg.inv(shared.link_transforms(q)["gripper"]) @ at_zero
+        w = wrist @ rel[:3, :3].T + rel[:3, 3] * 1000.0
+        w = w[box_gap(w, mine) < best]
+        m = mine[box_gap(mine, w) < best] if len(w) else w
+        return mesh_distance(w, m) if len(m) else math.inf
+    lo, hi = wrist_camera.roll_window_deg()
+    start = None
+    for d in np.append(np.arange(lo, hi, 1.0), hi):
+        if (v := at(d)) < best:
+            best, start = v, d
+    assert start is not None, f"no roll comes within 1 mm of {got}"
+    for d in np.clip(np.arange(start - 10.0, start + 10.0 + 1e-9, 0.25), lo, hi):
+        best = min(best, at(d))
+    assert best - 1.0 <= got <= best, (got, best)
+
+
+@needs_meshes
+def test_jaw_clearance_matches_brute_force():
+    """A 2 mm box 5 mm under jaw A's tip at 30 deg: jaw_clearance_mm is mesh_distance's least over every degree and
+    finger, in mm, degree and finger (the facets whose boxes come within CUT of the box's are measured: the least is
+    under CUT, so it is exact)."""
+    cut = 10.0
+    tips = wrist_camera.finger_tris(30.0)["jaw_a"].reshape(-1, 3)
+    centre = tips[tips[:, 2].argmin()] + (0.0, 0.0, -5.0)
+    box = wrist_camera._box_tris(centre - 1.0, centre + 1.0)
+    got = wrist_camera.jaw_clearance_mm(box)
+    rows = []
+    for deg in wrist_camera.gripper_degrees():
+        for finger, tris in wrist_camera.finger_tris(float(deg)).items():
+            gap = np.maximum(0.0, np.maximum(box.min(axis=(0, 1)) - tris.max(axis=1),
+                                             tris.min(axis=1) - box.max(axis=(0, 1))))
+            near = tris[np.linalg.norm(gap, axis=1) < cut]
+            rows.append((mesh_distance(box, near) if len(near) else math.inf, float(deg), finger))
+    rows.sort(key=lambda r: r[0])
+    assert rows[0][0] < cut and rows[1][0] > rows[0][0] + 1e-6, rows[:2]     # one least
+    assert got[0] == approx(rows[0][0], abs=1e-9) and got[1:] == rows[0][1:], (got, rows[0])
+
+
 def test_gripper_degrees_include_the_ends(monkeypatch):
     lo, hi = math.radians(-16.5), math.radians(100.4)
     links = tuple(dataclasses.replace(l, range_rad=(lo, hi)) if l.joint == "gripper" else l for l in so101.links())
@@ -224,8 +316,17 @@ def _down_pose(height: float = 200.0) -> "wrist_camera.CameraPose":
     """Side 1, port 1, tilt 0, looking straight down (-z), the RGB lens `height` mm above the tool point."""
     rot = wrist_camera.camera_rotation(1, 1, 0.0)
     tool = np.array(so101.site("gripperframe")[1]) * 1000.0
-    pos = tool + (0.0, 0.0, height) - rot @ np.array(P.CAMERA_RGB_LENS)
-    return wrist_camera.CameraPose(1, 1, 0.0, tuple(float(v) for v in pos), (0.0, 1.0, 0.0, 0.0))
+    return wrist_camera.make_pose(1, 1, 0.0, tool + (0.0, 0.0, height) - rot @ np.array(P.CAMERA_RGB_LENS))
+
+
+def test_make_pose_and_a_quaternion_that_disagrees():
+    pose = wrist_camera.make_pose(-1, 1, 20.0, (1.0, 2.0, 3.0))
+    assert wrist_camera.pose_matrix(pose)[:3, :3] == approx(wrist_camera.camera_rotation(-1, 1, 20.0), abs=1e-12)
+    assert pose.pos == (1.0, 2.0, 3.0)
+    with pytest.raises(ValueError, match="make_pose"):
+        wrist_camera.CameraPose(-1, 1, 20.0, (1.0, 2.0, 3.0), (0.0, 1.0, 0.0, 0.0))     # tilt 0's
+    with pytest.raises(ValueError):
+        wrist_camera.CameraPose(0, 1, 0.0, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0))
 
 
 def _wall(pose, below: float = 50.0, size: float = 400.0) -> np.ndarray:
@@ -246,11 +347,23 @@ def test_grasp_view_with_no_fingers(monkeypatch):
     view = wrist_camera.grasp_view(_down_pose())
     assert view.ok, view
     assert view.grip_block == 0 and view.palm_block == 0
+    assert view.grip_deg == wrist_camera.gripper_degrees()[0]       # it fits at the closed end: the grip is there
+
+
+def _slope(pose, below: float = 60.0, size: float = 400.0, rise: float = 0.1) -> np.ndarray:
+    """_wall's square, but leaning: its +x edge lowest, `below` mm under the lenses, rising `rise` mm per mm toward -x
+    (so still under every lens). As jaw A (the +x finger) it covers every ray, and the gap's rows, all under it, take
+    their +x bound from its lowest edge (ruling P9), far out on +x: the gap keeps its targets."""
+    c = wrist_camera.lens_points(pose)[0]
+    h = size / 2
+    z = lambda sx: c[2] - below + rise * h * (1 - sx)
+    a, b, d, e = (c + (sx * h, sy * h, z(sx) - c[2]) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)))
+    return np.array([[a, b, d], [a, d, e]])
 
 
 def test_grasp_view_counts_a_wall(monkeypatch):
     pose = _down_pose()
-    _parts(monkeypatch, jaw_a=_wall(pose))
+    _parts(monkeypatch, jaw_a=_slope(pose))
     view = wrist_camera.grasp_view(pose)
     assert view.gap_blocked > 0 and view.item_blocked > 0, view
     assert view.grip_block == 1.0 and not view.ok
@@ -262,3 +375,92 @@ def test_grasp_view_counts_the_palm(monkeypatch):
     view = wrist_camera.grasp_view(pose)
     assert view.gap_blocked == 0 and view.item_blocked == 0, view
     assert view.palm_block == 1.0 and view.grip_block == 1.0 and not view.ok
+
+
+def test_no_gap_rays_where_the_fingers_touch(monkeypatch):
+    """Ruling P8: where the two fingers touch, no gap ray is cast, so none is blocked or out of view; the item rule
+    still holds. The fingers: two touching blocks well off to the side, jaw A's with the wall that blocks every ray."""
+    pose = _down_pose()
+    tool = wrist_camera._tool_mm()
+    a = wrist_camera._box_tris(tool + (100.0, -5.0, -10.0), tool + (105.0, 5.0, 10.0))
+    b = wrist_camera._box_tris(tool + (95.0, -5.0, -10.0), tool + (100.0, 5.0, 10.0))
+    jaw_a = np.concatenate([a, _wall(pose)])
+    monkeypatch.setattr(wrist_camera, "finger_tris", lambda deg: {"jaw_a": jaw_a, "jaw_b": b})
+    monkeypatch.setattr(wrist_camera, "gripper_tris", lambda: EMPTY)
+    assert not wrist_camera._apart({"jaw_a": jaw_a, "jaw_b": b})
+    assert len(wrist_camera.gap_points(10.0)) == 0
+    view = wrist_camera.grasp_view(pose)
+    assert view.gap_blocked == 0 and view.out_of_view == 0 and view.palm_block == 0, view
+    assert view.item_blocked > 0 and not view.ok, view
+
+
+def test_grip_is_the_degree_before_the_fit(monkeypatch):
+    """A finger that meets every pick's item box up to 10 deg (a 1 mm cube at each box's centre) and is gone after: the
+    items fit at 11 deg, so the grip, reported in grip_deg and worst, is at 10."""
+    cubes = np.concatenate([wrist_camera._box_tris(box[1] - 0.5, box[1] + 0.5) for box in wrist_camera._item_boxes()])
+    monkeypatch.setattr(wrist_camera, "finger_tris", lambda deg: {"jaw_a": cubes if deg <= 10.0 else EMPTY,
+                                                                  "jaw_b": EMPTY})
+    monkeypatch.setattr(wrist_camera, "gripper_tris", lambda: EMPTY)
+    view = wrist_camera.grasp_view(_down_pose())
+    assert view.grip_deg == 10.0, view
+    assert "gripper 10 deg" in view.worst.split("grip: ")[1], view.worst
+
+
+def test_item_out_of_view_is_reported_not_failed(monkeypatch):
+    """Ruling P10: an item the lenses can't see (here a 20 mm cube 100 mm behind them) is counted per lens, RGB first,
+    and named in worst, but ok stands."""
+    pose = _down_pose()
+    rgb = wrist_camera.lens_points(pose)[0]
+    box = ("(behind)", rgb + (0.0, 0.0, 100.0), np.eye(3), np.full(3, 10.0))
+    monkeypatch.setattr(wrist_camera, "_item_boxes", lambda: (box,))
+    _parts(monkeypatch)
+    view = wrist_camera.grasp_view(pose)
+    n = len(wrist_camera._item_points(box, rgb))
+    assert n > 0 and view.item_out_of_view == (n, n, n), view
+    assert view.ok and view.out_of_view == 0, view
+    assert "item view" in view.worst, view.worst
+
+
+def test_plug_runs_along_port_x(monkeypatch):
+    """camera_package's plug (its second 12 triangles, after a 12-triangle stand-in hull) starts at P.CAMERA_USB_PORT
+    and runs P.CAMERA_PLUG[0] along the gripper's port x, 12 mm wide along the camera's y and 7 thick along its z,
+    centred on the port, for either port."""
+    stand_in = wrist_camera._box_tris((-45.0, -12.5, -15.0), (45.0, 12.5, 15.0))
+    monkeypatch.setattr(wrist_camera, "hull_tris", lambda: stand_in)
+    for port in (1, -1):
+        pose = wrist_camera.make_pose(1, port, 20.0, (3.0, 40.0, -60.0))
+        m = wrist_camera.pose_matrix(pose)
+        plug = wrist_camera.camera_package(pose)[12:24].reshape(-1, 3)
+        rel = plug - wrist_camera._moved(np.array(P.CAMERA_USB_PORT), m)
+        along, across, through = rel @ (float(port), 0.0, 0.0), rel @ m[:3, 1], rel @ m[:3, 2]
+        assert (along.min(), along.max()) == approx((0.0, P.CAMERA_PLUG[0]), abs=1e-9), port
+        assert (across.min(), across.max()) == approx((-6.0, 6.0), abs=1e-9), port
+        assert (through.min(), through.max()) == approx((-3.5, 3.5), abs=1e-9), port
+        assert np.abs(rel - np.outer(along, (port, 0.0, 0.0)) - np.outer(across, m[:3, 1])
+                      - np.outer(through, m[:3, 2])).max() < 1e-9      # nothing off those three axes
+
+
+@needs_meshes
+def test_gap_points_between_the_fingers():
+    """Ruling P9, at 30 deg: every gap point lies between the two fingers' inner surfaces (the way from it toward the
+    other finger crosses neither finger's own surface; under both tips, its x lies between theirs), none is inside a
+    finger or nearer one than RAY_GRID / 2, and all lie in the tool point's x-z plane within P.CAMERA_GAP_HALF of it."""
+    fingers = wrist_camera.finger_tris(30.0)
+    pts = wrist_camera.gap_points(30.0)
+    tool = wrist_camera._tool_mm()
+    assert len(pts)
+    assert np.abs(pts[:, 1] - tool[1]).max() < 1e-9
+    assert np.abs(pts[:, 0] - tool[0]).max() <= P.CAMERA_GAP_HALF + 1e-9
+    plus, minus = sorted(fingers, key=lambda f: -fingers[f][..., 0].mean())      # the finger on +x, then on -x
+    tip = {f: t.reshape(-1, 3)[t.reshape(-1, 3)[:, 2].argmin()] for f, t in fingers.items()}
+    far = np.array((200.0, 0.0, 0.0))
+    g = wrist_camera.RAY_GRID / 2
+    for p in pts:
+        assert not _crossings(p, p - far, fingers[plus]) and not _crossings(p, p + far, fingers[minus]), p
+        if p[2] < min(t[2] for t in tip.values()):
+            assert tip[minus][0] < p[0] < tip[plus][0], p
+        for t in fingers.values():
+            gap = np.maximum(0.0, np.maximum(t.min(axis=1) - p, p - t.max(axis=1)))
+            near = t[np.linalg.norm(gap, axis=1) < g]
+            if len(near):
+                assert np.linalg.norm(_point_tri(np.tile(p, (len(near), 1)), near) - p, axis=1).min() >= g - 1e-9, p
