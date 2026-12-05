@@ -1,5 +1,11 @@
 # Hexapod CAD: decisions made while you were away
 
+> **Update 2026-12-04: no lidar.** The user dropped the LDROBOT D500 ("we're not using lidar anymore, we're just
+> using the camera on the arm now"): the camera on the SO-101's wrist is to be the robot's only sensor. The lidar,
+> its mast and the body's scan-plane check are off the CAD; what this page says about them stands as history. The
+> kill switch keeps its place at the deck's rear edge, in a printed cradle (`cad/parts/kill_cradle.py`) that is the
+> mast's old foot.
+
 Date: 2026-11-26. Branch: `cad`. Companion to the brief (`2026-11-24-hexapod-cad-brief.md`) and the
 design spec (`2026-11-24-hexapod-cad-design.md`).
 

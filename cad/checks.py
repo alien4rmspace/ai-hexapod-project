@@ -24,7 +24,7 @@ Sweeps (the brief's, Task 13):
   its range met a corner neighbour at its across-the-leg extreme (R34); R36 narrowed the range to +-42 below that.
 - legs vs body: each leg over the same coxa sweep and at every pose the gait asks for at the stance's height
   (`gait_poses`: cad.body.gait_angles, the sim's and the brief's reaches, the stride's ends along and across the
-  leg and the top of a step), against the whole body (`body_obstacles`): plates, spacers and pads, the six coxa
+  leg and the top of a step), against the whole body (`body_obstacles`): plates, walls and pads, the six coxa
   STS3215s, every Task 12 component and keep-out, the Task 11 per-hip cable keep-outs, the battery's parts at both
   ends of its rail and the latch open. A leg's cable keep-outs don't count against the body's keep-outs at its own
   hip (one cable running on).
@@ -52,8 +52,11 @@ the pan servo's lead among its obstacles, and its plugs reported, spec D2; it us
 (the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks (the pick zone, spec D6: reach, clearance, the
 item's torque, the CoM, the shadow while picking and the heaviest item), mass_checks
 (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness: the foot's
-deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report,
-cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift apart.
+deflection), body_stiffness_checks (cad.body_stiffness: the body's shell model against today's body; the twist,
+hips, arm pad and battery floor rows are hard, the arm pad's only with the arm's STEPs, and the rest reported) and
+urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of its part's module
+(cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report, cad.stiffness, cad.urdf) that the part tests call too, so a
+test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -68,8 +71,8 @@ What stays in the tests of Tasks 4-12, and why:
   over the gait and the range corners": test_foot_matches_sim_fk_off_stance.
 - Tests of the checking code, not of the build: test_collisions_are_caught and
   test_collisions_match_a_brute_force_check (cad.leg's collision check against planted and brute-force cases),
-  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait (the measure the
-  lidar checks use), test_lay_in_stations_cover_the_lead_paths, and the
+  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait (the legs' highest
+  point over the gait), test_lay_in_stations_cover_the_lead_paths, and the
   cad.fasteners and vendor-part unit tests.
 - Construction tests, which pin how each part is modelled: its datums, frames and stack faces, registry entry,
   material, print pose and screw lengths, and probes that its own holes, seats, slots, grooves, ribs and chamfers
@@ -95,11 +98,12 @@ What stays in the tests of Tasks 4-12, and why:
   test_bus_keep_outs_at_both_pitch_joints, test_keep_outs_are_posed_with_their_links); and the body
   (test_coxa_servo_on_hip_axis, test_arm_pad_hole_pattern, test_plates_at_the_yaw_stack,
   test_plates_one_piece_each, test_body_solids_labels, test_coxa_lead_keep_outs_per_hip,
-  test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_spacer_bolts_line_up,
-  test_component_positions, test_heights_match_the_yaw_stack, test_battery_follows_battery_x,
-  test_rail_fixing_slots_in_the_floor, test_latch_holds_the_pack_and_releases_from_the_rear,
-  test_deck_on_posts_over_the_top_plate, test_deck_bridges_the_bay, test_lidar_mast_height,
-  test_top_plate_nuts_counted).
+  test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_walls_join_the_plates,
+  test_wall_bolts_line_up, test_top_plate_lowers_into_place, test_wall_nut_channels_open_to_free_space,
+  test_wall_bolts_clear_of_the_idler_arms, test_component_positions, test_heights_match_the_yaw_stack,
+  test_battery_follows_battery_x, test_rail_fixing_slots_in_the_floor,
+  test_latch_holds_the_pack_and_releases_from_the_rear, test_deck_on_posts_over_the_top_plate,
+  test_deck_bridges_the_bay, test_kill_cradle_on_the_deck, test_top_plate_nuts_counted).
 """
 from __future__ import annotations
 
@@ -123,10 +127,10 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, assembly, body, leg, loads, mass_report, stiffness, urdf, vendor_parts
+from cad import arm, assembly, body, body_stiffness, leg, loads, mass_report, stiffness, urdf, vendor_parts
 from cad import params as P
 from cad.stances import STANCES
-from hexapod.config import LEG_NAMES, GaitParams, RobotConfig
+from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
 from hexapod.kinematics import leg_ik
 
 _TOUCH = 1e-6        # mm: a distance this small is contact (not a part dimension)
@@ -832,6 +836,10 @@ def _each(found: dict, text: Callable[[Sequence], str] = _listed) -> tuple[bool,
 _SHIFTS = (-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2)    # a rider anywhere in its axial play (R22)
 BATT_PAST_LEGS_ROW = "battery slides out past the rear legs"
 ARM_FIT_ROW = "servo fits: arm_base"
+ARM_RIB_ROW = "pan servo crush ribs (G1)"
+ARM_GRIP_ROW = "pan servo grip: rib stress at 2x the worst pick (G1)"
+ARM_SLIP_ROW = "pan servo grip: collar slip (G1)"
+ARM_TWIST_ROW = "pan servo grip: rib stress at the pan's stall twist (G1)"
 ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
 ARM_RANGE_ROW = "arm pan range (D2)"
 ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
@@ -845,7 +853,7 @@ PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_SHADOW_ROW = "lidar shadow: arm picking (D4)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
-ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
+ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW)
 """The hard rows that fail without the arm's STEPs, naming them (arm.steps_missing)."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
@@ -854,15 +862,15 @@ def part_checks() -> list[CheckResult]:
     """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
     cheeks' lips, round the belly plate's heat-set insert in the femur, FOOT_CAP_WALL_MIN round the foot cap; the arm
-    base's round its screws, bolts and the servo pocket) and the bottom plate's tie slots MIN_WALL off its edge; the
-    support-free scan for the parts printed without supports or long bridges (the tibia's yoke and its cap, the arm
-    base and its collar, the belly plate; the tibia's shank, its idler face's bridges up to PRINT_BRIDGE_MAX; the
-    other parts carry short bridges the part tests accept); reported (R47),
+    base's round its screws, bolts and the servo pocket) and the bottom plate's tie slots and both plates' small
+    through-cuts MIN_WALL off the edge; the support-free scan for the parts printed without supports or long bridges
+    (the tibia's yoke and its cap, the arm base and its collar, the belly plate; the tibia's shank, its idler face's
+    bridges up to PRINT_BRIDGE_MAX; the other parts carry short bridges the part tests accept); reported (R47),
     whether the parts trimmed to a vendor STEP's solid (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its
     datasheet box because the STEP isn't in cad/vendor/."""
     from cad.fasteners import nut_wall_violations
     from cad.part import first_layer_area, fits_bed, overhangs, print_bbox, probe_misses
-    from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap
+    from cad.parts import arm_base, arm_base_collar, body_bottom, body_top, build_all, coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
     from cad.parts import tibia as tibia_mod
     out = []
@@ -884,6 +892,9 @@ def part_checks() -> list[CheckResult]:
     n = min(walls, key=walls.get)
     out.append(CheckResult("walls: body_bottom tie slots", walls[n] >= P.MIN_WALL,
                            f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
+    near = [msg for plate in (body_bottom, body_top) for msg in body.edge_wall_problems(plate.build())]
+    out.append(CheckResult("walls: plate holes to the edge", not near,
+                           "none" if not near else "; ".join(near) + f" (MIN_WALL {P.MIN_WALL:g})", True))
     for name, bridge in (("tibia", P.PRINT_TEARDROP_MIN_D), ("tibia_shank", P.PRINT_BRIDGE_MAX),
                          ("foot_cap", P.PRINT_TEARDROP_MIN_D), ("arm_base", P.PRINT_TEARDROP_MIN_D),
                          ("arm_base_collar", P.PRINT_TEARDROP_MIN_D), ("belly_plate", P.PRINT_TEARDROP_MIN_D)):
@@ -909,12 +920,43 @@ def rear_boss_row() -> CheckResult:
 
 def arm_fit_rows() -> list[CheckResult]:
     """Spec D2, hard: the pan STS3215 in the arm base (cad.arm.servo_fit_overlaps: seated on the tower, SERVO_CLEAR
-    inside the walls and the collar; it needs the STS3215 STEP, so without the arm's STEPs the row fails naming them)
-    and the base on the pad, the collar on the base (cad.arm.base_fit_problems)."""
+    inside the walls and the collar but for the crush ribs), every crush rib crushing it as designed (G1,
+    cad.arm.rib_crush_problems), and the base on the pad, the collar on the base (cad.arm.base_fit_problems). The first
+    two need the STS3215 STEP, so without the arm's STEPs they fail naming them. The pan servo's grip (G1): hard, the
+    ribs' bearing stress at SHOCK_FACTOR times the worst pick's tipping within PETG_YIELD_MPA (cad.arm.grip_stresses:
+    the ribs stand upright and are pushed along their layers; a printed part that could fail, so hard); reported, the
+    side ribs' bearing stress at the pan servo's own stall twist (cad.arm.twist_stresses, an upper bound) and the
+    collar's side load against its bolts' clamp friction (cad.arm.collar_slip, estimates)."""
     missing = arm.steps_missing()
     fit = (False, missing) if missing else (not (h := arm.servo_fit_overlaps()), _listed(h))
-    return [CheckResult(ARM_FIT_ROW, *fit, True),
-            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True)]
+    if missing:
+        ribs = (False, missing)
+    elif bad := arm.rib_crush_problems():
+        ribs = (False, f"{len(bad)} off their designed crush by more than {arm.RIB_CRUSH_TOL:.0%}: " + ", ".join(
+            f"{label} {v:.3f} mm^3 (designed {want:.3f})" for label, v, want in bad[:4]))
+    else:
+        ribs = (True, f"each within {arm.RIB_CRUSH_TOL:.0%} of its designed crush (FIT_CRUSH {P.FIT_CRUSH:g} into the "
+                      "housing's flat faces)")
+    s, (mx, my) = arm.grip_stresses(), arm.pan_tipping_moments()
+    worst = max(s, key=s.get)
+    t, (torque, lever, side) = arm.twist_stresses(), arm.pan_twist_couple()
+    twist = max(t, key=t.get)
+    f, cap = arm.collar_slip()
+    return [CheckResult(ARM_FIT_ROW, *fit, True), CheckResult(ARM_RIB_ROW, *ribs, True),
+            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True),
+            CheckResult(ARM_GRIP_ROW, s[worst] <= P.PETG_YIELD_MPA,
+                        f"worst {s[worst]:.1f} MPa on the {worst} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at "
+                        f"{P.SHOCK_FACTOR:g}x the worst pick's tipping ({my:.2f} N*m pitch, {mx:.2f} roll): "
+                        + ", ".join(f"{g} {v:.1f}" for g, v in s.items()) + " MPa", True),
+            CheckResult(ARM_TWIST_ROW, t[twist] <= P.PETG_YIELD_MPA,
+                        f"worst {t[twist]:.1f} MPa on the {twist} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at the "
+                        f"pan servo's stall, {torque:g} N*m: {side:.0f} N a side over the {lever:g} mm between the "
+                        "collar's side ribs and the tower's; an upper bound, as the end ribs and the case screws share "
+                        "it", False),
+            CheckResult(ARM_SLIP_ROW, f <= cap,
+                        f"{f:.0f} N on the collar at worst against its bolts' clamp friction {cap:.0f} N (M3_CLAMP_N "
+                        f"{P.M3_CLAMP_N:g} a bolt, PETG_FRICTION {P.PETG_FRICTION:g}: estimates); if it slips, a "
+                        "locating step between the collar and the tower is the fix", False)]
 
 
 KNEE_RIB_ROW = "crush ribs: knee STS3215 (R48)"
@@ -1128,24 +1170,9 @@ def knee_floor_row(k: float) -> CheckResult:
                        False)
 
 
-def lidar_scan_z_rule(legs: float) -> float:
-    """LIDAR_SCAN_Z's rule: the legs' highest point plus LIDAR_CLEARANCE, rounded up to 0.1 mm."""
-    return math.ceil((legs + P.LIDAR_CLEARANCE) * 10 - 1e-6) / 10
-
-
-def lidar_row(scan: float, legs: float, hits: Sequence) -> CheckResult:
-    """The hard lidar row: the scan plane (scan) LIDAR_CLEARANCE over the legs (legs, cad.body.leg_max_z) and no body
-    solid above it (hits); when the plane is too low, the LIDAR_SCAN_Z to set."""
-    low = scan < legs + P.LIDAR_CLEARANCE
-    return CheckResult("lidar scan plane clear", not low and not hits,
-                       f"scan plane z {scan:.2f}, legs up to {legs:.2f} (LIDAR_CLEARANCE {P.LIDAR_CLEARANCE:g}); "
-                       f"body above it: {_listed(hits)}" + (
-                           f"; measured: set LIDAR_SCAN_Z = {lidar_scan_z_rule(legs):g}" if low else ""), True)
-
-
 def body_checks() -> list[CheckResult]:
     """The body floor (the body, the coxa brackets, the battery's parts) and Task 12's component checks (cad.body),
-    the battery's way out past the rear legs (Important 6), the lidar's scan plane, and what is reported: the battery's
+    the battery's way out past the rear legs (Important 6), and what is reported: the battery's
     travel against its first target and how far the rear legs may swing for it to slide out (the arm's lidar shadow
     is arm_stow_checks' and arm_pick_checks'). A placement row that fails adds the COMPONENT_POS values its comments
     work out to today
@@ -1212,7 +1239,6 @@ def body_checks() -> list[CheckResult]:
                            True))
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
                            _listed(h) + (hint if h else ""), True))
-    out.append(lidar_row(body.lidar_scan_z(), body.leg_max_z(), body.scan_plane_hits()))
     travel = P.BATT_X_MAX - P.BATT_X_MIN
     out.append(CheckResult("battery travel vs target", travel >= P.BATT_RAIL_TRAVEL_TARGET,
                            f"{travel:g} mm (target {P.BATT_RAIL_TRAVEL_TARGET:g}, R29)", False))
@@ -1333,14 +1359,15 @@ def arm_stow_checks() -> list[CheckResult]:
     """Spec D5 at ARM_STOW_DEG (measured: cad.arm.stow_search). Hard: the stowed arm clears the robot (cad.arm.
     stow_report: the body's solids and keep-outs, the arm base but for the shoulder, the legs over the walk gait at
     every coxa angle, itself) by ARM_STOW_CLEAR; its solids stay above the top plate, behind the front feet and
-    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of the sustained torque.
+    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque.
     Reported: its lidar shadow (spec D4). The rows that need the STEPs fail without them, naming them."""
-    q, limit = P.ARM_STOW_DEG, arm.stow_torque_limit()
-    tau, joint = arm.stow_torque(q)
+    q = P.ARM_STOW_DEG
+    tau, limit, joint = arm.stow_torque(q)
     pose = f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
     torque = CheckResult(ARM_STOW_TORQUE_ROW, tau <= limit,
-                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of the sustained "
-                         f"{arm.sustained_torque():.3f}: {limit:.3f}) at {pose}", True)
+                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of its "
+                         f"{arm_servo(joint).name}'s sustained {limit / P.ARM_STOW_TORQUE_FRAC:.3f}: {limit:.3f}) at "
+                         f"{pose}", True)
     missing = arm.steps_missing()
     if missing:
         return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),
@@ -1367,12 +1394,12 @@ def arm_pick_checks() -> list[CheckResult]:
     scripted pick holds an item in; the robot at the walk stance). Hard: every target reached (the held item's centre
     within ARM_IK_TOL, the gripper within ARM_PICK_TILT_MAX_DEG of straight down,
     inside the joint ranges); every pose clears the robot and itself by ARM_SWEEP_CLEAR, only the jaws near the ground
-    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's sustained torque; the
+    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's own servo's sustained torque; the
     CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
     largest lidar shadow over the poses (spec D4), and the heaviest item the arm holds at the zone's far corners, at
     the tool point and at the held item's centre (cad.arm.held_item_point). The rows that need the STEPs fail without
     them, naming them."""
-    poses, sustained, kg = arm.pick_poses(), arm.sustained_torque(), arm.item_kg()
+    poses, kg = arm.pick_poses(), arm.item_kg()
     err = max(poses, key=lambda p: p[1].error)
     tilt = max(poses, key=lambda p: p[1].tilt_deg)
     bad = [arm._target_text(t) for t, r in poses if not r.ok]
@@ -1394,10 +1421,10 @@ def arm_pick_checks() -> list[CheckResult]:
                                f"{_sweep_text(r)} (ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}; the jaws may meet the "
                                "ground)", True))
     held = [(arm.held_torque(r.q, kg), t) for t, r in poses]
-    (tau, joint), at = max(held, key=lambda h: h[0][0])
+    (tau, sustained, joint), at = max(held, key=lambda h: h[0][0] / h[0][1])
     out.append(CheckResult(PICK_TORQUE_ROW, tau <= sustained,
                            f"worst {tau:.3f} N*m at {joint}, {arm._target_text(at)}, with {P.ARM_ITEM_MASS_G:g} g at "
-                           f"the tool point (the STS3215's sustained {sustained:.3f})", True))
+                           f"the tool point (its {arm_servo(joint).name}'s sustained {sustained:.3f})", True))
     m, at = arm.pick_com_margin()
     out.append(CheckResult(PICK_COM_ROW, m >= P.ARM_PICK_MARGIN,
                            f"{m:.1f} mm inside the six feet's polygon at worst, {arm._target_text(at)}, with "
@@ -1410,11 +1437,12 @@ def arm_pick_checks() -> list[CheckResult]:
                                f"{deg:.2f} deg of azimuth at worst, {arm._target_text(at)} (the stow's "
                                f"{arm.lidar_shadow_deg(P.ARM_STOW_DEG):.2f})", False))
     tool, centre = arm.heaviest_item(False), arm.heaviest_item(True)
-    worst = max(((arm.held_torque(r.q, kg, at_centre=True), t) for t, r in poses), key=lambda h: h[0][0])
-    (c_tau, c_joint), c_at = worst
-    out.append(CheckResult(PICK_HEAVIEST_ROW, c_tau <= sustained,
+    worst = max(((arm.held_torque(r.q, kg, at_centre=True), t) for t, r in poses), key=lambda h: h[0][0] / h[0][1])
+    (c_tau, c_sustained, c_joint), c_at = worst
+    tool_sustained = arm.sustained_torques()[arm.shared.ARM_JOINTS.index(tool[2])]
+    out.append(CheckResult(PICK_HEAVIEST_ROW, c_tau <= c_sustained,
                            f"{tool[0] * arm.G_PER_KG:.0f} g at the tool point ({tool[2]} at its sustained "
-                           f"{sustained:.3f} N*m, {arm._target_text(tool[1])}); "
+                           f"{tool_sustained:.3f} N*m, {arm._target_text(tool[1])}); "
                            f"{centre[0] * arm.G_PER_KG:.0f} g at the "
                            f"held item's centre, ARM_ITEM_SIZE[1] / 2 = {P.ARM_ITEM_SIZE[1] / 2:g} mm across the jaws "
                            f"({centre[2]}, {arm._target_text(centre[1])}); {P.ARM_ITEM_MASS_G:g} g at the held item's "
@@ -1672,6 +1700,73 @@ def stiffness_checks() -> list[CheckResult]:
     ]
 
 
+def body_stiffness_checks() -> list[CheckResult]:
+    """The closed-box body's goals against today's body (cad.body_stiffness's shell model; the baselines are
+    params.BODY_BASELINE_*, measured on b2d4da5). The twist, hips, arm pad and battery floor rows are hard; the
+    stowed pad, the peak stress and the structure mass are reported. Twist: ok when its stiffness is at least
+    BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its own,
+    reported only: its reading moves 63 % with the mesh, BR14) and battery floor: ok when no case is softer than its
+    baseline (by more than BASELINE_RTOL, relative) or unmeasured (NaN). The rules are body_stiffness.gain_ok and
+    softer, which the searches judge by too. Peak stress under the body material's strength (P.BODY_MATERIAL:
+    ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G (reported, and FAIL:
+    the user chose twist over mass on 2026-12-04). Without the arm's STEPs the pad rows read "skipped" (ok) and both
+    are reported: the pad isn't measured, so a hard PASS there would mean nothing."""
+    bs = body_stiffness
+    tw = body_stiffness.twist()
+    ratio = tw.nm_per_deg / P.BODY_BASELINE_TWIST_NM_PER_DEG
+    hip_rows = body_stiffness.hip_cases()
+    hips = {f"{c.leg} {c.stance}": c.mm_per_n for c in hip_rows}
+    hip_case, hip_ratio = bs.worst_ratio(hips, P.BODY_BASELINE_HIP_MM_PER_N)
+    foot = max(hip_rows, key=lambda c: c.foot_mm)
+    f = stiffness.governing_force().newtons
+    pads = {c.pose: c.deg_per_nm for c in body_stiffness.pad_cases()}
+    floor = {" ".join(c.tripod): c.mm_per_n for c in body_stiffness.floor_cases()}
+    floor_case, floor_ratio = bs.worst_ratio(floor, P.BODY_BASELINE_FLOOR_MM_PER_N)
+    peaks = body_stiffness.peak_stresses()
+    peak_case = max(peaks, key=lambda k: peaks[k][0])
+    strength = P.MATERIAL_STRENGTH_MPA[P.BODY_MATERIAL]
+    mpa, grid = peaks[peak_case]
+    g = mass_report.structure_mass_g()
+    goal = (1 - P.BODY_MASS_CUT_MIN) * P.BODY_STRUCTURE_BASELINE_G
+    cut = 1 - g / P.BODY_STRUCTURE_BASELINE_G
+    skipped = "skipped: the arm's STEP files are missing"
+    if pads:
+        pick = pads["pick"]
+        pad_ok = not bs.softer({"pick": pick}, P.BODY_BASELINE_PAD_DEG_PER_NM)
+        pad_text = (f"pick {pick:.4f} deg/(N*m), {pick / P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.2f} of its baseline "
+                    f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f}")
+        stowed = pads["stowed"]
+        stowed_ok = not bs.softer({"stowed": stowed}, P.BODY_BASELINE_PAD_DEG_PER_NM)
+        stowed_text = (f"reported only: mesh-sensitive (BR14): {stowed:.4f} deg/(N*m), "
+                       f"{stowed / P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.2f} of its baseline "
+                       f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f}")
+    else:
+        pad_ok = stowed_ok = True
+        pad_text = stowed_text = skipped
+    pad_hard = bool(pads)                 # the arm pad's goal row is hard only when it is measured
+    return [
+        CheckResult("body stiffness: twist", bs.gain_ok(ratio),
+                    f"{tw.nm_per_deg:.2f} N*m/deg, {ratio:.2f} x the baseline {P.BODY_BASELINE_TWIST_NM_PER_DEG:.2f} "
+                    f"(goal {P.BODY_TWIST_GAIN_MIN:g} x); shares behind / at / ahead of the middle hips "
+                    + " / ".join(f"{tw.shares[k]:.2f}" for k in ("behind", "at", "ahead")), True),
+        CheckResult("body stiffness: hips", not bs.softer(hips, P.BODY_BASELINE_HIP_MM_PER_N),
+                    f"worst {hip_case} {hip_ratio:.2f} of its baseline (1.00 or less is the goal); the body's "
+                    f"largest foot movement {foot.foot_mm:.3f} mm ({foot.leg} {foot.stance}) at {f:.1f} N, next to "
+                    f"DEFLECTION_MAX {P.DEFLECTION_MAX:g} mm", True),
+        CheckResult("body stiffness: arm pad", pad_ok, pad_text, pad_hard),
+        CheckResult("body stiffness: arm pad stowed", stowed_ok, stowed_text, False),
+        CheckResult("body stiffness: battery floor", not bs.softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
+                    f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", True),
+        CheckResult("body stiffness: peak stress", mpa < strength,
+                    f"{mpa:.1f} MPa in {grid} ({peak_case}) against {P.BODY_MATERIAL}_STRENGTH_MPA {strength:g} "
+                    "(an indicator: it sits at the rigid bodies' edges)", False),
+        CheckResult("body: structure mass", g <= goal,
+                    f"{g:.1f} g, cut {cut:.1%} (goal {P.BODY_MASS_CUT_MIN:.0%}: at most {goal:.1f} g of "
+                    f"{P.BODY_STRUCTURE_BASELINE_G:g} g; reported: the user chose twist over mass, 2026-12-04)",
+                    False),
+    ]
+
+
 def urdf_checks() -> list[CheckResult]:
     """Task 16 (cad.urdf). Reported: the URDF and the MJCF it writes into cad/urdf (gitignored) compile in MuJoCo with
     the 18 joints, no actuators and the CAD's mass; the value lists each mesh's triangle count."""
@@ -1681,7 +1776,7 @@ def urdf_checks() -> list[CheckResult]:
 
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
                                                  robot_checks, arm_checks, arm_stow_checks, arm_pick_checks,
-                                                 mass_checks, stiffness_checks, urdf_checks]
+                                                 mass_checks, stiffness_checks, body_stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 
 

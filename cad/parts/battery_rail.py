@@ -87,7 +87,7 @@ def build() -> BuiltPart:
     grip = P.PITCH_ARM_T - P.M3_HEAD_H + P.M3_NUT_WALL   # the floor (the yaw stack's holder arm) over the head's
                                                          # counterbore, then the slot's face
     return BuiltPart(
-        name="battery_rail", solid=solid, material="PETG", print_class="frame",
+        name="battery_rail", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),
         datums={"pivot": pivot},
         screws=[screw_length(grip)] * len(bolt_points()), nuts=len(slots), nut_pockets=slots,

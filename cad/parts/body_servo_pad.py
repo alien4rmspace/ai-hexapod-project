@@ -49,7 +49,7 @@ def build() -> BuiltPart:
     solid = Part(solid.wrapped)
     bb = solid.bounding_box()
     return BuiltPart(
-        name="body_servo_pad", solid=solid, material="PETG", print_class="frame",
+        name="body_servo_pad", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)), datums={"coxa_servo": servo},
         screws=[], nuts=0, nut_pockets=[],
     )

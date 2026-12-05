@@ -1,11 +1,12 @@
 import dataclasses
 import math
+import xml.etree.ElementTree as ET
 
 import pytest
 
 from cad import params as P
 from cad import so101
-from hexapod.config import GaitParams, RobotConfig, leg_mounts
+from hexapod.config import STS3215, STS3250, GaitParams, RobotConfig, arm_servo, arm_servos, leg_mounts
 from hexapod.controller import check_gait_params
 
 
@@ -15,6 +16,12 @@ def test_servo_assignment():
     assert (coxa.name, femur.name, tibia.name) == ("STS3215", "STS3250", "STS3215")
     assert femur.stall_torque == 4.90 and tibia.stall_torque == 2.94
     assert femur.sustained_fraction == 0.50 and tibia.sustained_fraction == 0.33
+
+
+def test_servo_rotor_inertia_is_the_so101_models():
+    """The reflected rotor inertia (armature) is the SO-101 MJCF's STS3215 value: its sts3215 default class."""
+    sts3215 = next(d for d in ET.parse(so101.XML_PATH).iter("default") if d.get("class") == "sts3215")
+    assert RobotConfig().servo_armature == pytest.approx(float(sts3215.find("joint").get("armature")))
 
 
 def test_mass_budget_adds_up():
@@ -62,10 +69,18 @@ def test_arm_adds_its_base_and_links():
 
 def test_arm_defaults():
     cfg = RobotConfig()
-    assert cfg.arm and cfg.arm_servo.name == "STS3215" and cfg.arm_item is None
+    assert cfg.arm and cfg.arm_item is None
+    assert [s.name for s in arm_servos()] == ["STS3215", "STS3250", "STS3215", "STS3215", "STS3215", "STS3215"]
     assert cfg.arm_item_mass == pytest.approx(P.ARM_ITEM_MASS_G / 1000)
     with pytest.raises(ValueError):
         RobotConfig(arm_item=(0.3, 0.0), arm_item_mass=0.0)
+
+
+def test_arm_servo_by_joint_name():
+    assert arm_servo("shoulder_lift") is STS3250 and arm_servo("gripper") is STS3215
+    for bad in ("arm_shoulder_lift", "femur", ""):
+        with pytest.raises(ValueError):
+            arm_servo(bad)
 
 
 def test_negative_payload_rejected():

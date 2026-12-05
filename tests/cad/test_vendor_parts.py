@@ -35,7 +35,7 @@ def test_missing_step_falls_back_to_box(tmp_path, monkeypatch, request):
     assert (s.X, s.Y, s.Z) == pytest.approx(P.STS3215_GEOM.body, abs=0.01)
 
 
-@pytest.mark.parametrize("name", ["sts3215", "sts3250", "d500", "jetson"])
+@pytest.mark.parametrize("name", ["sts3215", "sts3250", "jetson"])
 def test_step_matches_datasheet(name):
     vp = vendor_parts.load(name)
     if not vp.from_step:

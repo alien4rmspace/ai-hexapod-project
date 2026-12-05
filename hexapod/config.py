@@ -34,6 +34,21 @@ class ServoSpec:
 STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, P.STS3215_MASS_G / 1000)
 # STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g.
 STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.50, P.STS3250_MASS_G / 1000)
+SERVO_SPECS = {"sts3215": STS3215, "sts3250": STS3250}  # by cad.params.VENDOR key
+
+
+def arm_servos() -> tuple[ServoSpec, ...]:
+    """The arm's servo per joint, in so101.joint_names() order (spec S1): the shoulder lift is P.ARM_LIFT_SERVO, the
+    other five the official model's STS3215."""
+    return tuple(SERVO_SPECS[P.ARM_LIFT_SERVO] if joint == "shoulder_lift" else STS3215 for joint in so101.joint_names())
+
+
+def arm_servo(joint: str) -> ServoSpec:
+    """The servo of one arm joint, by its official name (shoulder_lift, not arm_shoulder_lift)."""
+    names = so101.joint_names()
+    if joint not in names:
+        raise ValueError(f"no arm joint {joint!r}; the arm's joints are {names}")
+    return arm_servos()[names.index(joint)]
 
 
 @dataclass(frozen=True)
@@ -56,7 +71,7 @@ class RobotConfig:
     # Estimate mode only (mass_props None, as with RobotConfig(mass_props=None) or no
     # cad/out/mass_properties.json): the robot's total mass, 4.2 kg, and the link masses are the
     # original estimate. With the CAD's mass file (the default) its masses, CoMs and inertias are
-    # used instead (about 4.34 kg) and these are ignored.
+    # used instead (about 4.42 kg) and these are ignored.
     total_mass: float = 4.2
     coxa_link_mass: float = 0.030
     femur_link_mass: float = 0.050
@@ -76,9 +91,9 @@ class RobotConfig:
     payload_size: tuple[float, float, float] = (0.08, 0.08, 0.06)  # full length, width, height in m
 
     # The SO-101 arm (spec D7, D8): on its base on the arm pad, stowed; False gives the bare robot. Its mass is the
-    # CAD's arm base (ARM_BASE_EST_G in estimate mode) plus the official model's links.
+    # CAD's arm base (ARM_BASE_EST_G in estimate mode) plus the official model's links, with the STS3250's extra 19.5 g
+    # on the shoulder (so101.links, spec S1).
     arm: bool = True
-    arm_servo: ServoSpec = STS3215  # all six arm joints
     # An item for the arm to pick: a free box (ARM_ITEM_SIZE) resting on the ground with its centre at this (x, y) in
     # metres, world frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
     arm_item: tuple[float, float] | None = None
@@ -89,7 +104,9 @@ class RobotConfig:
     femur_servo: ServoSpec = STS3250
     tibia_servo: ServoSpec = STS3215
     servo_stall_error_deg: float = 5.0  # position error at which a servo reaches stall
-    servo_armature: float = 0.01  # reflected rotor inertia, kg*m^2
+    # Reflected rotor inertia (MuJoCo armature), kg*m^2: the SO-101 MJCF's STS3215 value (cad/vendor/so101,
+    # its sts3215 default class). The STS3250 is taken to match until it's measured.
+    servo_armature: float = 0.028
     # Servo derivative (D) term as a damping ratio, on top of the motor's own back-EMF damping.
     # 0.6 makes the total roughly critically damped. Unknown for the real STS servos until
     # measured: tune it so a commanded step in sim matches a step recorded on the hardware.
@@ -120,7 +137,8 @@ class RobotConfig:
 
     def arm_mass(self) -> float:
         """The arm's mass, kg (0 without it): its base on the pad (the CAD's arm_base, or ARM_BASE_EST_G without one)
-        and the SO-101's links (the official inertials, the stock base left out: ours replaces it)."""
+        and the SO-101's links (the official inertials with the STS3250's extra 19.5 g on the shoulder, so101.links;
+        the stock base left out: ours replaces it)."""
         if not self.arm:
             return 0.0
         cad_base = self.mass_props.arm_base if self.mass_props is not None else None

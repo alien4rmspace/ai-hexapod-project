@@ -1,8 +1,8 @@
 # Hexapod CAD
 
 A build123d model of the hexapod's printed parts: six legs (coxa bracket, femur and its belly plate, a two-piece
-tibia, TPU foot cap), a body of two PETG plates with a battery rail, an electronics deck and a lidar mast, and a
-two-part base (`arm_base` and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. Every
+tibia, TPU foot cap), a body of two ASA plates with a battery rail, an electronics deck and a kill switch cradle, and
+a two-part base (`arm_base` and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. Every
 number lives in [`params.py`](params.py), which the MuJoCo sim in [`hexapod/`](../hexapod) imports too, so the CAD
 and the sim share one geometry. The build checks the design, writes a STEP file per part to print, and writes the
 masses the sim walks on.
@@ -28,7 +28,7 @@ Print only from a build that has the STEP.
 **For the arm, also run `python -m cad.vendor_fetch so101`.** It fetches the SO-101's official STEP files and meshes
 into `cad/vendor/so101/` (TheRobotStudio's SO-ARM100, Apache-2.0), checks each against the sha256 in the manifest, and
 fetches nothing that is already there. Git carries only the arm's official MuJoCo model,
-`cad/vendor/so101/so101_new_calib.xml`, which gives its links, joints and masses. Without the STEPs, five of the arm's
+`cad/vendor/so101/so101_new_calib.xml`, which gives its links, joints and masses. Without the STEPs, six of the arm's
 hard rows fail, each saying what is missing and the command, so the build stops after the checks. Without the meshes,
 the URDF draws the arm as its collision boxes. The build's first lines say which it found (`so101:`).
 
@@ -74,7 +74,7 @@ datasheet box of the same size and mass and says so: in its first lines, in the 
 below, and in the mass report. After adding a STEP, set its alignment in `VENDOR` (`params.py`) as the manifest
 says, run the build, and commit the mass file it rewrites. The SO-101's files are fetched by a command instead,
 `python -m cad.vendor_fetch so101` (see [Build](#build)); they don't change the mass file, which takes the arm's
-masses from its official model.
+masses from its official model, with the STS3250's extra 19.5 g on the shoulder.
 
 A missing STEP changes more than the masses and the model when printed parts are trimmed to it
 (`STEP_SHAPED_PRINTS` in `cad/vendor_parts.py`). Today that is the STS3215's: see [Build](#build). A STEP that
@@ -85,7 +85,13 @@ ignored for the box; the build warns, naming the file.
 
 - **Files.** Slice the STEP files in `cad/out/step/` as they lie: each part is already in its print pose, its flat
   face on the bed. There are no STL files to print from.
-- **Materials.** PETG for every part except the six foot caps, which are TPU.
+- **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
+  the battery rail, latch and caps, the deck and the kill cradle (`BODY_MATERIAL`, `BODY_PART_NAMES`). The legs (coxa
+  bracket, femur, tibia) and the arm base with its collar stay PETG, and the six foot caps are TPU. ASA's figures
+  (`params.py`, from Polymaker's technical data sheet and its "Technical Data at a Glance" page, read 2026-12-04):
+  density 1.13 g/cm³ (`ASA_DENSITY`), Young's modulus 1965 MPa (`ASA_E`, the Z direction's: the walls print upright,
+  and the shell model has one E for every direction; X-Y reads 2379), tensile strength 30 MPa (`ASA_STRENGTH_MPA`,
+  Z 32 ± 1.8 at its low end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none).
 - **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
   below: the legs 5 walls and 40 % infill, the frame parts 3 walls and 20 %, the feet 3 walls and 15 %. The mass
   model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
@@ -94,9 +100,12 @@ ignored for the box; the build warns, naming the file.
   less margin (the femur's LC2 peak 11.5 MPa of 15.7, the tibia's LC3 5.1 of 9.3; at 3 walls 12.2 and 6.2), but the
   stiffness and the sim's masses would change. Before the bar, at 4 walls the femur's neck read 32.6 MPa at LC3,
   over the 31.3 allowed (measured at ff186a8).
-- **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG at the frame settings. The base prints on its
-  flange, the collar on its underside. The rest of the SO-101 is printed or bought as its kit, but not its stock
-  base.
+- **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG (not ASA) at the frame settings. The base prints on its
+  flange, the collar on its underside. The rest of the SO-101 is printed and bought as its own guide says (the arm's servos are
+  bought as 12 V parts: 5 × STS3215-C018 and 1 × STS3250 on the shoulder lift), but not its stock base. The pan
+  servo is held by crush ribs: small ribs in the tower and collar stand `FIT_CRUSH` (0.2 mm a side) proud of the
+  servo's outline, and the servo crushes them as it goes in. Print the
+  collar first and try it on the servo: the right crush depends on your printer.
 - **No supports.** Every part is posed to print without supports. Holes lying along the bed, 6 mm and up, have a
   teardrop roof. What is left is bridges and short overhangs; the longest bridge is the coxa bracket's, about
   26 mm across its servo pocket.
@@ -107,9 +116,17 @@ ignored for the box; the build warns, naming the file.
   sideways; look for whitening or a crack at the inside corner under the top arm before printing the other five.
   That corner is the bracket's weakest spot, filleted (R65) but still short of the margins the legs' other parts
   have, and no build row checks the bracket's strength.
-- **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). PETG warps on a sheet
-  that size: use a brim of 3 mm at most (a wider one, such as a 5 mm automatic brim, runs past the 256 mm bed), and
-  an enclosure or a draft shield.
+- **The two plates are 249 × 246.5 mm, on a 250 mm usable bed** (256 mm less a 3 mm margin). ASA warps more than
+  PETG on a sheet that size: print both plates in an enclosed printer, and use a brim of 3 mm at most (a wider one,
+  such as a 5 mm automatic brim, runs past the 256 mm bed) and a draft shield.
+- **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 237.6 × 246.5 ×
+  42 mm. The walls stiffen its sheet against curl, but the enclosed printer matters most here: ASA warps
+  more than PETG, and this plate stands about 42 mm tall, walls up. The brim advice still applies. It takes about
+  188 g of ASA (the BOM's body_top row) against the old flat top plate's 129.7 g of PETG, and 42 mm of layers instead
+  of 8: expect roughly twice that plate's print time, or more (your slicer gives the real figure). The bottom plate
+  prints on its top face, as before.
+- **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
+  are short bridges.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
   printer runs tight or loose, print one tibia first and try a 623 in its seat.
 - **Measure before printing:** a Feetech bus plug and lead (their sizes are estimates; the cable slots allow
@@ -128,25 +145,23 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 | Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |
 |---|---|---|---|---|---|---|
-| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 99.7 | `femur_x6.step` |
-| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 77.6 | `coxa_bracket_x6.step` |
-| tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.4 | `tibia_x6.step` |
-| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.1 x 95.2 x 26.1 | 23.3 | `tibia_shank_x6.step` |
-| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.7 | `foot_cap_x6.step` |
-| belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 4.5 | `belly_plate_x6.step` |
-| body_bottom | 1 | PETG | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 210.7 | `body_bottom_x1.step` |
-| body_top | 1 | PETG | 3 walls, 20% infill | 245.5 x 249.0 x 12.0 | 133.1 | `body_top_x1.step` |
-| body_spacer | 6 | PETG | 3 walls, 20% infill | 36.0 x 36.0 x 10.0 | 9.3 | `body_spacer_x6.step` |
-| body_servo_pad | 6 | PETG | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.9 | `body_servo_pad_x6.step` |
-| battery_rail | 1 | PETG | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.8 | `battery_rail_x1.step` |
-| battery_latch | 1 | PETG | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.5 | `battery_latch_x1.step` |
-| battery_cap | 2 | PETG | 3 walls, 20% infill | 7.6 x 109.6 x 55.6 | 17.6 | `battery_cap_x2.step` |
-| deck | 1 | PETG | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 56.2 | `deck_x1.step` |
-| lidar_mast | 1 | PETG | 3 walls, 20% infill | 73.0 x 44.0 x 45.7 | 31.5 | `lidar_mast_x1.step` |
+| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 110.6 | `femur_x6.step` |
+| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.1 x 50.0 | 85.5 | `coxa_bracket_x6.step` |
+| tibia | 6 | PETG | 5 walls, 40% infill | 192.1 x 65.2 x 24.4 | 77.9 | `tibia_x6.step` |
+| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.8 | `foot_cap_x6.step` |
+| body_bottom | 1 | ASA | 3 walls, 20% infill | 249.0 x 246.5 x 8.0 | 173.7 | `body_bottom_x1.step` |
+| body_top | 1 | ASA | 3 walls, 20% infill | 237.6 x 246.5 x 42.0 | 188.2 | `body_top_x1.step` |
+| body_servo_pad | 6 | ASA | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.7 | `body_servo_pad_x6.step` |
+| battery_rail | 1 | ASA | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 18.5 | `battery_rail_x1.step` |
+| battery_latch | 1 | ASA | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
+| battery_cap | 2 | ASA | 3 walls, 20% infill | 7.6 x 109.6 x 55.6 | 15.6 | `battery_cap_x2.step` |
+| deck | 1 | ASA | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 48.1 | `deck_x1.step` |
+| kill_cradle | 1 | ASA | 3 walls, 20% infill | 73.0 x 44.0 x 18.0 | 15.1 | `kill_cradle_x1.step` |
 | arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
-| arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.8 | `arm_base_collar_x1.step` |
+| arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.9 | `arm_base_collar_x1.step` |
+| fuse_panel | 1 | ASA | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 11.0 | `fuse_panel_x1.step` |
 
-Filament for one robot, from the mass model: 2053 g of PETG, 34 g of TPU (add some for brims and purging).
+Filament for one robot, from the mass model: 1680 g of PETG, 35 g of TPU, 497 g of ASA (add some for brims and purging).
 
 ### Fasteners
 
@@ -154,15 +169,11 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 
 | Item | Count | Goes in |
 |---|---|---|
-| M3 x 6 | 6 | belly_plate 6 |
-| M3 x 8 | 12 | body_spacer 12 |
-| M3 x 10 | 46 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 8, body_spacer 12, battery_rail 4, lidar_mast 4 |
-| M3 x 12 | 5 | battery_latch 1, arm_base 4 |
-| M3 x 16 | 12 | tibia 12 |
-| M3 x 35 | 6 | deck 4, arm_base 2 |
-| M3 hex nut | 81 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 8, body_top 8, body_spacer 24, battery_rail 5, lidar_mast 4, arm_base 2 |
-| M3 washer | 12 | tibia 12 |
-| M3 heat-set insert, OD 5 x 4 mm | 6 | femur 6 |
+| M3 x 10 | 60 | femur 6, coxa_bracket 6, tibia 6, body_bottom 34, battery_rail 4, kill_cradle 4 |
+| M3 x 12 | 9 | battery_latch 1, arm_base 4, fuse_panel 4 |
+| M3 x 35 | 2 | arm_base 2 |
+| M3 x 40 | 4 | deck 4 |
+| M3 hex nut | 75 | femur 6, coxa_bracket 6, tibia 6, body_bottom 12, body_top 34, battery_rail 5, kill_cradle 4, arm_base 2 |
 
 Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
 
@@ -176,13 +187,12 @@ Not listed: the servos' own horn and case screws (they come with the servos), th
 
 ### Bought parts
 
-Counted as the CAD places them. *Model* is what this build used: a vendor STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).
+Counted as the CAD places them, plus the arm's five servos that it doesn't place (all but the pan servo in `arm_base`). *Model* is what this build used: a vendor STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).
 
 | Part | Count | Mass each (g) | Model | Numbers from |
 |---|---|---|---|---|
-| sts3215 | 13 (12 + the arm's pan servo, in `arm_base`; the SO-101 kit supplies all six of the arm's servos) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
-| sts3250 | 6 | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
-| d500 | 1 | 45 | datasheet box: ldrobot_d500.step isn't in cad/vendor/ | vendor (Waveshare D500 wiki); STEP pending |
+| sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
+| sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
 | battery | 1 | 690 | datasheet box: no STEP | brief |
 | jetson | 1 | 175 | datasheet box: jetson_orin_nano_devkit.step isn't in cad/vendor/ | estimate until the NVIDIA STEP and NVIDIA's mass figure |
 | esp32 | 1 | 10 | datasheet box: no STEP | estimate |
@@ -193,14 +203,18 @@ Counted as the CAD places them. *Model* is what this build used: a vendor STEP, 
 | kill_switch | 1 | 20 | datasheet box: no STEP | estimate |
 | fuse | 1 | 10 | datasheet box: no STEP | estimate |
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
-| so101 | 1 | 485 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm kit; the mass is its links' (official inertials), its stock base unused (`arm_base` replaces it) |
+| so101 | 1 | 505 | official meshes in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it). 505 g is the links with their five servos (official inertials, the STS3250 added): the servo rows above count them for buying; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
 <!-- BOM:END -->
 
-The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm, bought as its
-kit and built as its own guide says, less its stock base: `arm_base` and `arm_base_collar` replace it. The kit brings
-the arm's six STS3215s, so the 13th STS3215 above, the arm's pan servo, is one of them; it also brings the arm's own
-screws and leads. The arm's servo adapter, a second Waveshare board in the room the deck keeps for it over the first,
-isn't counted yet (see [Electronics](#electronics)).
+The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links,
+built as its own guide says, less its stock base: `arm_base` and `arm_base_collar` replace it. Its servos are counted
+in the rows above, bought as 12 V parts: the STS3215 count has the 12 in the legs and 5 in the arm (the pan servo in
+`arm_base`, then the elbow, wrist flex, wrist roll and gripper), and the STS3250 count has the 6 in the legs and the
+arm's shoulder lift. The row's 505 g is the links with five of those servos, all but the pan servo (the official
+model's inertials, with the STS3250's extra 19.5 g on the shoulder; the official model puts the pan servo in its stock
+base). So when you add up the weights, don't add those five again, but do count the pan servo's 55 g. The arm's
+own screws and leads come with its servos. The arm's servo adapter, a second Waveshare board in the room the deck
+keeps for it over the first, isn't counted yet (see [Electronics](#electronics)).
 
 ## Assembly
 
@@ -308,63 +322,81 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 
 ### Body
 
-1. **Nuts first.** Each spacer wall's two columns take two nuts each, slid into their slots from the column ends
-   (four per wall). The six coxa axle nuts slide into the bottom plate's slots from its edge; any time before the
-   brackets go on.
+1. **Nuts first.** The six coxa axle nuts slide into the bottom plate's slots from its edge; any time before the
+   brackets go on. The walls' nuts go into the top plate (step 5).
 2. **Bottom plate, top face up.**
    - The IMU's two nuts into the pockets under the floor (tape them), then the BNO085 with two M3 × 10 from above.
-   - Stand the six spacer walls on it and bolt each from below, two M3 × 10. Leave these a little loose until
-     the legs are on (step 11).
    - **Battery rail:** its four fixing nuts into the bosses' slots and the latch's pivot nut into the rear block's
      side slot. Set the rail on the bay floor over its slots and fit four M3 × 10 up from below. Snug them with the
      rail fully forward.
    - **Latch:** the M3 × 12 through the paddle into the pivot nut, paddle up.
-   - **Fuse** on the floor beside the body's XT60 socket, so the unfused battery lead stays short. Hold it down with
-     tape or a zip tie; no seat is modelled. Its leads go to the socket and to the kill switch; give the socket's
-     lead slack for the rail's travel.
+   - **Fuse** on its panel (`fuse_panel`), in the floor just ahead of the body's XT60 socket, so the unfused battery
+     lead stays short.
+     - The panel's four nuts go into the pockets on the floor's top face round the fuse's opening. Tape them.
+     - Stand the fuse on the panel's plug and strap it down with a zip tie through the slot either side of it. The
+       strap runs across the channel under the panel.
+     - Offer the panel up from below into the opening and fit four M3 × 12 up through it into the nuts.
+     - Its leads go to the socket and to the kill switch. Leave both 30 mm of slack, so the panel can drop out with
+       the fuse on it (see [Changing the fuse](#changing-the-fuse)), and give the socket's lead slack for the rail's
+       travel too.
 3. **Each hip.** Set a servo pad where the coxa servo's far end goes. Stand the coxa STS3215 on it, its connector
    over the plate's window, and fit its two far-end bottom case screws from below, through the plate and the pad.
 4. **Body bus leads.** Plug each from below through the window (the leg's +y plug) and lay it inward in its groove
    under the servo.
-5. **Under the top plate.** The arm pad's four nuts into the pockets under the pad, taped in: they hold the arm
-   base (see [The SO-101](#the-so-101)) and are hard to reach once the plate is on. The four deck-post nuts into
-   the bosses' side slots.
-6. **Top plate.** Lower it onto the six servo tops and the walls, its hub holes over the horn splines. Thread each
-   body lead's free plug up through it as it goes down: the middle legs' through the window by the centre, the
-   corner legs' through the openings on the side strips. Under the plate, each hip has a cradle: two cheeks that
-   hang either side of the coxa servo's output end, a crush rib on each. They slide down over the housing's flat
-   sides as the plate goes on, so press it down evenly. Bolt it to the walls from above, twelve M3 × 8, and fit each
-   servo's two far-end top case screws.
+5. **Under the top plate.** Set it upside down on the bench, on its top face, walls up (as it printed).
+   - The arm pad's four nuts into the pockets under the pad, taped in: they hold the arm base (see
+     [The SO-101](#the-so-101)) and are hard to reach once the plate is on.
+   - The four deck-post nuts into the side slots of the bosses under the plate, at the posts' holes.
+   - A nut into each of the walls' 26 foot bosses, slid into its slot from the boss's open side, and taped over:
+     the plate goes on walls down.
+   - Each W4 (the battery bay's walls) has three more bosses under the plate, over its foot bolts. They are spares
+     for a later deck bolted down onto the plate and take no nuts now.
+6. **Top plate.** Turn it walls down and lower it square over the laid leads, onto the six servo tops and the
+   bottom plate, its hub holes over the horn splines and the walls' feet onto the plate.
+   - Keep it level as it goes down: the gaps are tight by design. The bay walls (W4) pass 0.25 mm beside the rear
+     legs' servo pads, the tightest gap here, and arch 0.5 mm over them; the side boxes' outer walls (W5, W6) pass
+     0.42 mm beside the corner legs' pads. ASA shrinks as it cools, so a rub at the rear pads is likely. If a wall
+     rubs at a pad, lift the plate off and dress that wall with a file rather than force it.
+   - Under the plate, each hip has a cradle: two cheeks that hang either side of the coxa servo's output end, a crush
+     rib on each. They slide down over the housing's flat sides as the plate goes on, so press it down evenly.
+   - Thread each body lead's free plug up through its opening as it goes: the middle legs' through their risers in
+     the main box, the corner legs' through the openings in the side boxes. The fuse's lead to the kill switch and
+     the bucks' leads go up through the battery leads' pass beside the fuse.
+   - No bolts go in from above. Fit the walls' 26 foot bolts up from below, M3 × 10 through the bottom plate's
+     counterbored holes into the nuts. Leave them a little loose until the legs are on (step 11).
+   - Fit each servo's two far-end top case screws.
 7. **Coxa horns** onto their splines through the top plate, servos centred, no centre screws.
 8. **Deck, on the bench.**
-   - The mast: four M3 × 10 up through the deck into the foot's nut pockets (drop the nuts in from above).
+   - The kill switch's cradle: four M3 × 10 up through the deck into its foot's nut pockets (drop the nuts in from
+     above).
    - The kill switch in its cradle; its strap goes over the switch, down outside each wall, through the slots, and
      across under the deck.
-   - The D500 on the mast's seat. The seat has four M3 clearance holes (3.4 mm) on the estimated pattern
-     (`D500_HOLE_PITCH`).
    - Strap the ESP32 under the deck and the boards beside the Jetson (servo adapter, servo buck) before the Jetson
      goes on: their straps pass under its edge. Then the Jetson, and the Jetson's buck. The deck has four M3
      clearance holes (3.4 mm) for the Jetson on the estimated pattern (`JETSON_HOLE_PITCH`).
-   - Screws for the Jetson and the D500: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick,
-     the mast's seat 4 mm), or the board's own standoffs. Their length depends on the board's mounting thickness,
-     which isn't known yet, so they aren't in the BOM. Check both patterns against your boards first.
+   - Screws for the Jetson: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick), or the
+     board's own standoffs. Their length depends on the board's mounting thickness, which isn't known yet, so they
+     aren't in the BOM. Check the pattern against your board first.
 9. **Deck onto the body.** Plug the six body leads into the servo adapter (see [Electronics](#electronics)), lay
-   the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 35 from the
+   the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 40 from the
    top into the nuts under the top plate.
 10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
     below, through the window. Bring it out onto the plate beside the servo's -y side, run it along the servo and tie it
     through the pair past the servo's near end (the strap runs in the channel under the plate). The rest is the
-    slack loop in front of the servo. Then slide the bracket on at zero yaw, toward the body: its hub through the top
-    plate's slot onto the horn, its bearing arm under the bottom plate. Fit the M3 × 10 axle from below, then the
-    joint order above.
-11. **Tighten the spacer walls' bottom bolts** once all six brackets turn freely: the bottom plate isn't keyed to
-    the servos, so it settles where the six axles put it.
+    slack loop in front of the servo, up to the spine's two ties. The plates don't cover it (no fan since
+    2026-12-04): leave enough slack to swing the leg ±42° without pulling, and keep the loop level with the plates,
+    clear of the bracket's arms above and below. Then slide the bracket on at zero yaw, toward the body: its hub
+    through the top plate's slot onto the horn, its bearing arm under the bottom plate. Fit the M3 × 10 axle from
+    below, then the joint order above.
+11. **Tighten the walls' foot bolts** from below once all six brackets turn freely: the bottom plate isn't keyed
+    to the servos or the walls, so it settles where the six axles put it.
 12. **The arm** (below).
 13. **Battery** (below).
 
 ### The SO-101
 
-Build the arm from its kit as TheRobotStudio's guide says, all but its stock base (`Base_SO101` and
+Build the arm as TheRobotStudio's guide says, with the servos bought as 12 V parts (5 × STS3215-C018 and 1 ×
+STS3250 on the shoulder lift), all but its stock base (`Base_SO101` and
 `Base_motor_holder_SO101`): `arm_base` and `arm_base_collar` take their place and hold its pan servo, the arm's
 `shoulder_pan` STS3215.
 
@@ -374,15 +406,20 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
 
 1. **Pan servo into the base.** Plug the arm's bus lead (from the second servo adapter) into either of the pan
    servo's connectors, on its underside, and lay the lead into the slot along the middle of `arm_base`'s tower, out
-   of its rear face. Stand the servo on the tower, output shaft up and its far end to the rear, so it closes the
-   slot's top. Fit its two far-end bottom case screws (supplied) up through the flange's underside into its case:
-   their heads sit in counterbores under the seat. These hold the servo; the collar keeps its output end from
-   rocking. The other connector takes the stock arm's lead up to `shoulder_lift`.
+   of its rear face. Press the servo into the tower by hand, output shaft up and its far end to the rear, keeping it
+   square: the tower's ribs drag on its housing, and it closes the slot's top. Fit its two far-end bottom case screws
+   (supplied) up through the flange's underside into its case: their heads sit in counterbores under the seat. The
+   ribs and these screws hold the servo; the collar's ribs keep its output end from rocking. The other connector takes the stock arm's lead up to `shoulder_lift`.
 2. **Collar.** Slide `arm_base`'s two nuts into the slots in its side walls from the channels in its rear face.
-   Lower `arm_base_collar` over the servo's output end and fit its two M3 × 35 through-bolts down the side walls into
-   the nuts. After the first print, rock the pan servo in the base and collar by hand. The collar's pocket has
-   0.5 mm a side of play (`SERVO_CLEAR`), which is about 5 mm at the gripper (spec D2). If the servo moves, shim it
-   or reprint the collar tighter.
+   Press `arm_base_collar` down over the servo's output end (its ribs drag too) and fit its two M3 × 35
+   through-bolts down the side walls into the nuts. Then rock the pan servo in the base and collar by hand: it
+   should not move. Without the ribs the collar's pocket would leave 0.5 mm a side of play (`SERVO_CLEAR`), about
+   5 mm at the gripper (spec D2). If a rib is too tight to press in, scrape it with a blade. If something still
+   moves, see what:
+   - **the servo rocks inside the collar or the tower:** its ribs are too loose. Reprint that part with
+     `FIT_CRUSH` + 0.1 mm;
+   - **the collar shifts on the tower:** its bolts' clamp isn't holding it, and more crush won't help. The fix is a
+     locating step between the collar and the tower (see [The arm](#the-arm)).
 3. **Base onto the pad.** Set the base on the arm pad and fit four M3 × 12 down through the flange's counterbores
    into the pad's nuts under the top plate. Run the lead from the base's rear face back to the second servo adapter
    on the deck. Keep it rearward, in the slot: the shoulder's sweep was checked against the lead on that route
@@ -397,6 +434,15 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
    pan servo plugs vs shoulder" row reads FAIL. Either the estimate is too large or the plugs rub; check by hand,
    and measure a plug if they do.
 
+### Changing the fuse
+
+The fuse rides on a panel bolted under the floor, so the top plate stays on.
+1. Set the body on a stand, legs clear of the floor.
+2. Undo the panel's four bolts from below.
+3. Lower the panel with the fuse strapped on it. Its leads' 30 mm of slack let it drop clear of the floor.
+4. Swap the fuse.
+5. Refit the panel: offer it up into the opening and fit the four bolts.
+
 ### Battery
 
 - **Out:** switch off at the kill switch (the rear edge of the deck, facing back). Set the rear legs straight out
@@ -410,7 +456,7 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
   switch on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
-  the 60 mm first asked for. It is enough for the SO-101: with the arm stowed, the battery at x −63.8 mm, inside the
+  the 60 mm first asked for. It is enough for the SO-101: with the arm stowed, the battery at x −76.3 mm, inside the
   rail's −86 to −52, would centre the CoM (the "CoM: arm_battery_rearmost" row).
 
 ## Joint ranges
@@ -441,43 +487,59 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
   stock arm's leads chain the rest. How many ports that board has is unverified too. The second adapter isn't in the
   BOM or the masses yet.
 - **The arm's power:** the same 12 V servo rail as the legs (spec D3). The sim and the checks model all six arm
-  servos as the legs' 12 V STS3215, and every arm torque figure here assumes it. If your kit's servos are the
-  7.4 V STS3215, they give about 2/3 of that torque and need a 7.4 V rail of their own: don't put them on the 12 V
-  one. With them, the stow's holding margin and the 150 g pick under [The arm](#the-arm) no longer hold.
-- **Power:** the XT60 unplugs from below the robot; the fuse sits beside it on the floor; the kill switch is at the
-  rear, on the deck's back edge.
-- The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre; the lidar's lead runs
-  down inside the mast.
+  servos as 12 V parts (the legs' STS3215 and, on the shoulder lift, an STS3250), and every arm torque figure
+  here assumes it. Buy them as 12 V parts: 5 × STS3215-C018 and 1 × STS3250. A 7.4 V STS3215 gives about 2/3 of
+  that torque, about 0.65 N·m sustained, and needs a 7.4 V rail of its own: don't put one on the 12 V rail. With
+  them, the 150 g pick under [The arm](#the-arm) would still hold (the elbow needs 0.353 N·m of the 0.65), but the
+  stow would not: it needs 0.239 N·m at the elbow, over its 25 % cap of 0.16.
+- **Power:** the XT60 unplugs from below the robot; the fuse sits just ahead of it, on a panel in the floor that drops
+  out from below; the kill switch is at the rear, on the deck's back edge.
+- The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre.
+- **No lidar.** It came off on 2026-12-04, with its mast: the camera on the arm's wrist is to be the robot's only
+  sensor, looking ahead while the arm is stowed.
 
 ## The arm
 
-The SO-101's links, joints and masses are its official MuJoCo model's (`cad/so101.py` reads
-`cad/vendor/so101/so101_new_calib.xml`); the checks use its official STEPs for its shape. Its stock base is
-replaced by `arm_base` and `arm_base_collar`. The numbers below are the build's: hard rows must hold, the others
-report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [root README](../README.md#the-arm)).
+The SO-101's links, joints and masses are its official MuJoCo model's, with the STS3250's extra 19.5 g on the
+shoulder (`cad/so101.py` reads `cad/vendor/so101/so101_new_calib.xml`); the checks use its official STEPs for its
+shape. Its stock base is replaced by `arm_base` and `arm_base_collar`. The numbers below are the build's: hard rows
+must hold, the others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the
+[root README](../README.md#the-arm)).
 
 - **Base (D2).** The pan output is 54.2 mm over the pad (`ARM_BASE_PAN_Z`; the stock base's is 64.8), the lowest at
   which the shoulder's sweep clears the base's flange by 2 mm (`ARM_SWEEP_CLEAR`) over the pan's ±104°. The pan
-  lead's route into the base clears the sweep by 2.4 mm. The arm and its base weigh 576 g: 485 g of SO-101 links
-  and 91 g of base with its pan servo.
+  lead's route into the base clears the sweep by 2.4 mm. The arm and its base weigh 596 g: 505 g of SO-101 links
+  (the shoulder lift's STS3250 included) and 91 g of base with its pan servo.
+- **The pan servo's grip (G1).** Crush ribs in the tower and the collar hold the pan servo with no play, so the
+  arm's tipping goes into the printed walls, not into its two far-end screws.
+  - At 2× the worst pick's tipping (1.09 N·m pitch, 0.24 roll), the ribs' bearing stress is at most 28.1 MPa, on
+    the tower's rear ribs, within PETG's in-layer yield of 47 (`PETG_YIELD_MPA`; hard). The collar's near end takes
+    18.7 MPa, the tower's sides 12.5 and the collar's sides 4.1.
+  - The pan servo's own twist at its stall (2.94 N·m) puts at most 40.4 MPa on the tower's side ribs, 125 N a side
+    over the 23.5 mm between the collar's side ribs and the tower's. Reported: it is an upper bound, since the end
+    ribs and the servo's case screws share that twist.
+  - The collar takes 174 N sideways at worst. Its two bolts' clamp must hold that by friction, about 250 N from two
+    estimates (`M3_CLAMP_N`, `PETG_FRICTION`), so this row is reported. If the collar shifts on the tower, the fix
+    is a locating step between them, not more crush.
 - **Stowed (D5):** `ARM_STOW_DEG` (0, −70, 45, −95, 0, −10)° (`shoulder_pan` to `gripper`), the gripper closed. The
   robot walks with it so.
-  - It clears the body, deck, Jetson, mast and the legs over the walk gait by 8.0 mm (3 required).
+  - It clears the body, deck, Jetson and the legs over the walk gait by 8.0 mm (3 required).
   - Its foremost point is at x 157.5 mm, behind the front feet at 232.9, and it stays within |y| ≤ 35.5 mm (60
     allowed).
   - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
-  - The robot's CoM with it is at (1.73, 0.34, 48.36) mm at the walk stance, and the tripod's stability margin is
-    120.3 mm (112.6 without the arm).
+  - The robot's CoM with it is at (3.47, 0.34, 45.43) mm at the walk stance, and the tripod's stability margin is
+    118.8 mm (114.1 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
     touches nothing (measured before the leg redesign changed the legs' masses; not re-run since).
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
   at the walk stance with all six feet down.
   - All 25 points of a 5 × 5 grid over it are reachable, the tool point 20 mm over the ground and the gripper
     leaning at most 20° from straight down (30 allowed).
-  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of the STS3215's sustained 0.970 (0.890 in the sim,
+  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 2.45 (0.897 in the sim,
     measured before the leg redesign).
-    The heaviest item it can hold at the zone's far corners is 174 g.
-  - The CoM stays 207 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
+    The heaviest item it can hold at the zone's far corners is 705 g, limited by `elbow_flex` at its STS3215's
+    sustained 0.970.
+  - The CoM stays 206 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
     (2 required; only the jaws may touch the ground).
   - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 1.05 mm at most and tilts less than 0.1°
     (5 mm and 2° allowed). These were measured before the leg redesign changed the legs' masses, and not re-run since.
@@ -485,11 +547,13 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
   arm blocks 18.7° of the lidar's view straight ahead when stowed, and 19.3° at worst while picking. Keeping the scan
   plane clear would take a mast about 36 mm taller with the arm stowed stretched out forward, 340 mm ahead of the front
   feet, or a mast about 500 mm tall. The alternative is the lidar at the front of the body, ahead of the arm base,
-  which moves the blind sector to the rear: a layout change, left for later.
+  which moves the blind sector to the rear: a layout change, left for later. Since 2026-12-04 there is no lidar on
+  the robot; the two "lidar shadow" rows still measure the old scan plane (`LIDAR_SCAN_Z`, `LIDAR_XY`) until the
+  arm's stow work retires them.
 
 ## Strength and stiffness
 
-- **Beam theory, not FEA** (`cad/stiffness.py`). The femur and the tibia are beams, each cut into sections that
+- **Beam theory, not FEA** (`cad/stiffness.py`, on PETG: `PETG_E`, `PETG_STRENGTH_MPA`). The femur and the tibia are beams, each cut into sections that
   count only the printed skin (the walls); infill counts for nothing.
   - Each section bends both ways. Its twist comes from a stress-function (Prandtl) solve on its skin
     (`cad/torsion.py`); the femur's hip clevis and its beam twist as pairs of plates.
@@ -547,6 +611,48 @@ report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the [r
   `BELLY_EAR_CRUSH`, half the servos' ribs); since bar A it is the end of the bar under the plug window, which takes
   part of it. Were its root to take all of it, σ_eq 8.4. The screw's clamp alone would hold 20 N.
 
+- **The body's shell model** (`cad/body_stiffness.py`, on the FE solver `cad/shell_fe.py`), in the body's material
+  (`BODY_MATERIAL`, ASA: `ASA_E`, `ASA_NU`, `ASA_STRENGTH_MPA`; the legs' beam check above stays on PETG). The two plates and the
+  walls between them are flat shells sampled from the built solids, counting the printed skins only. The fuse panel
+  is a grid of its own, joined to the floor by rigid joints at its bolts only. Its load cases are
+  the twist, each hip at the walk and low stances, the arm pad (stowed and at the pick corner) and the battery floor.
+  The build reports each as a ratio to today's two-plate body, whose numbers are recorded in `params.py`
+  (`BODY_BASELINE_*`, measured on b2d4da5, a PETG body: every ratio compares the ASA body against today's PETG one); a value no softer than its baseline (to a relative 1e-9) passes. Also
+  reported: the peak stress against `ASA_STRENGTH_MPA` (30 MPa) and the structure's
+  mass against `BODY_STRUCTURE_BASELINE_G`.
+- **Which material each check uses:** the body's shell model, ASA (`ASA_E` 1965 MPa, the Z direction's);
+  the baselines, today's PETG body; the legs' beam check (R42), PETG.
+- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 29.07 N*m/deg,
+  3.63 x the baseline 8.00 (goal 3 x); the worst hip 0.43 of its baseline (RM walk), the arm pad 0.15 (pick) and the
+  battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
+  rows: the build fails if any is softer than its goal. The peak stress is 8.3 MPa (body_top, hip RM low) against
+  `ASA_STRENGTH_MPA` 30. The structure is 382.9 g in ASA against the goal of at most 346.5 g (15 % under the PETG
+  baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 382.9 g and the 29.07 N*m/deg need the
+  STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads are trimmed to it
+  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 380.6 g and 29.04. Without the arm's STEPs the arm pad
+  isn't measured, and its row reads "skipped" and is reported. Twist and mass could not both be met, and the user
+  chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
+  Polymaker ASA.
+- **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
+  housings' give. The servo housings are rigid.
+- **Model limits** (BR17, BR28 and the other BR numbers, here and in the code, are the closed-box body's rulings:
+  each is listed with its reason and its cost in
+  [the closed-box decisions](../docs/superpowers/specs/2026-12-02-body-closed-box-decisions.md)):
+  - The model bonds each wall to both plates along its whole foot. In the build the walls are printed with the top
+    plate and only bolted at the feet. One named case is W3's +y foot: a stretch of about 28 mm from the floor's XT60
+    opening edge (y about 1) to its first boss is bonded in the model, while only its far end is bolted (BR17).
+  - The tie rule moves the twist ratio (BR28). Strict ties (a wall node ties only where it lies over plate
+    material; the slack fallback only for a wall with no such node): 29.09 N*m/deg, 3.63 x the baseline 8.00. Slack ties
+    on every wall: 29.34 N*m/deg, 2.78 x the baseline's slack-tie 10.55. (Both measured before the fan came off,
+    2026-12-04; strict ties now read 29.07, still 3.63 x.) The baseline gains more from slack ties than
+    this body, so the gain over the baseline reads 3.63 x or 2.78 x by the rule, and the 3 x goal is judged on the
+    strict one (the user kept it on 2026-12-04, seeing both).
+  - The main box is no longer a closed cell after the wall trim. W1 stops at x 25, so W3's ends join no wall, and a
+    jog gap leaves W1 and the nose sides unjoined at x 65..68. The twist now rides on the side boxes and the plates.
+    The spec's "at the middle hips: the main box alone" no longer describes the body.
+- **The arm pad's stowed pose is reported only** (BR14): its deg/(N*m) moves 63 % between the mesh and 0.75 of
+  it (its tilt is tiny and mostly the force's), while the pick pose holds within 3 %, so only the pick pose is judged.
+
 ## Thin walls on purpose
 
 The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fit sets them. Each is named in
@@ -558,9 +664,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **R20:** about 1.25 mm in the horn cheek between the centre-screw hole and the horn screws' counterbores
   (squeezed under the screw heads).
 - **R24:** the nut slots' faces are 2.1 mm: the brief's 2 mm rule round nuts, not the 3 mm minimum.
-- **Crush ribs (R60):** each is `CRUSH_RIB_W` (1 mm) across its root and crushed by design: the knee servo's, the
-  STS3250's in the bracket, the coxa servo's in its cradle, and the four on the ends of the femur's rebate that hold
-  the belly plate's ear.
+- **Crush ribs (G1, R60):** each is `CRUSH_RIB_W` (1.0 mm) across its root, small on purpose: crushed by design
+  (`FIT_CRUSH`). The arm's pan servo's, the knee servo's, the STS3250's in the bracket, the coxa servo's in its
+  cradle, and the four on the ends of the femur's rebate that hold the belly plate's ear.
 - **The heat-set insert's skin:** 2.1 mm of femur either side of the insert's 5 mm outside (a boss on the arm's
   servo-side face gives the inner one), under the 3 mm minimum. It is the links' 5-wall skin.
 - **Round the belly plate's seat** (R58), named in the femur's and the plate's docstrings:
@@ -579,8 +685,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 ## Assumptions
 
 - **Masses:** a printed part is a solid skin of its print class's walls (0.42 mm lines) round infill at the class's
-  fraction, at PETG 1.27 or TPU 1.21 g/cm³. Bought parts weigh their `VENDOR` mass, spread through their STEP or box.
-  The SO-101's links weigh what its official model says (their inertials, servos included); its base is ours.
+  fraction, at PETG 1.27, ASA 1.13 or TPU 1.21 g/cm³ (the body ASA, the legs PETG, the feet TPU). Bought parts weigh
+  their `VENDOR` mass, spread through their STEP or box. The SO-101's links weigh what its official model says (their
+  inertials, servos included), with the STS3250's extra 19.5 g on the shoulder; its base is ours.
 - **Fasteners, bearings and wiring** aren't modelled as parts; `MASS_WIRING_ALLOWANCE_G` (150 g) covers them,
   spread over the body.
 - **The foot** is a sphere of `FOOT_R` (12 mm) centred on the tibia's axis `TIBIA_LEN − FOOT_R` from the knee; it
@@ -598,12 +705,17 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   crush ribs, and the femur's hip box, are drawn from it: they are final once it is measured.
 - **Jetson Orin Nano:** a 100 × 79 × 60 mm box; its mass is an estimate; its hole pattern (`JETSON_HOLE_PITCH`) is the
   old Nano dev kit's. Check it before printing the deck.
-- **LDROBOT D500:** a box; its scan height (`D500_SCAN_H`, 24 mm) and hole pattern are estimates.
 - **Buck converters:** no part chosen; their boxes are envelopes.
+- **The battery leads' pass** through the top plate (`BATT_LEAD_PASS`, 20 × 10 mm, beside the fuse): sized for the
+  fuse's lead to the kill switch and the bucks' leads with their plugs, which aren't chosen yet. Check your plugs
+  pass before printing the top plate.
 - **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): they decide whether the
   pan's ±104° holds with its leads plugged in. Check by hand before powering ([The SO-101](#the-so-101)).
-- **The arm's servos:** modelled as the legs' 12 V STS3215 (spec D3); see [Electronics](#electronics) for the
-  7.4 V kit servos.
+- **The arm's servos:** modelled as 12 V parts, 5 × STS3215-C018 and 1 × STS3250 on the shoulder lift (spec D3);
+  see [Electronics](#electronics) for the 7.4 V servos.
+- **The STS3250's housing, horn and rear shaft** are taken equal to the STS3215's. Caliper them before printing the
+  motor holder and the upper arm.
+- **`FIT_CRUSH`** depends on the printer. Print the collar first and try it on the servo.
 - **Estimated masses** in `VENDOR`: the Jetson, ESP32, servo adapter, both bucks, BNO085, kill switch, fuse and
   XT60. The servo adapter's ports, the IMU's holes and the bus plug and lead sizes are estimates too.
 - **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths
@@ -611,9 +723,10 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   step for the length check.
 - **The torsion model** is checked against textbook sections, not against a printed part. A sideways push on the
   first printed leg (a luggage scale at the foot, a dial gauge) would confirm the 2 mm under LC2.
-- **Not analysed:** the deck's rear overhang (about 89 mm, carrying the mast, the lidar and the kill switch), the
-  coxa lead's slack loop at the front hips, which nothing holds in (its room is only kept free), and the strength of
-  the body's cradle cheeks. The coxa bracket's is a one-off study's (R65), not a build check.
+- **Not analysed:** the deck's rear overhang (about 89 mm, carrying the kill switch in its cradle); the coxa leads'
+  slack loops, which hang free between their zip ties (no fan over them since 2026-12-04): whether one can drop into
+  a bracket's arm as the leg swings (their room is only kept free); and the strength of the body's cradle cheeks.
+  The coxa bracket's is a one-off study's (R65), not a build check.
 
 ## MuJoCo
 
@@ -622,26 +735,25 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   contacts, and the base and arm shoulder's, are excluded only in the MJCF (R44). The build writes both.
 - **The arm in them** (spec D9), named as the sim names it: `base_link` carries the arm base (its two parts and the
   pan servo); then the SO-101's links `arm_<link>` on their joints `arm_<joint>`, in the official frames, with the
-  official inertials and the pan's ±104°; and `arm_tool`, a frame without mass at the official gripperframe site,
-  the tool point. The arm collides as the boxes fitted to its meshes (`ARM_COLLISION`), as in the sim. It is drawn
-  with its official meshes, copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with
-  those boxes when they aren't.
+  official model's inertials (with the STS3250's extra 19.5 g on the shoulder) and the pan's ±104°; and `arm_tool`, a
+  frame without mass at the official gripperframe site, the tool point. The arm collides as the boxes fitted to its
+  meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
+  they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (4908.8 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (5017.8 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 
 - **Derived values follow by themselves.** A value whose comment gives a formula is computed from it in
-  `params.py`: for example `PITCH_HUB_D`, `PITCH_ARM_T`, `ARM_PAD_HALF`, `ARM_PAD_RIB_Y`, `BODY_FRONT_TAB_Y`, the arm
-  pad's walls in `BODY_SPACERS`, `DECK_POST_D`, `BUS_CABLE_W`, `BATT_RAIL_TRAVEL` and the yaw stack's heights. The
-  part counts (`PART_COUNTS`) come from `LEG_NAMES` and `BODY_SPACERS`, and the screws and nuts from each part, so
-  the print list and the BOM follow too.
+  `params.py`: for example `PITCH_HUB_D`, `PITCH_ARM_T`, `ARM_PAD_HALF`, `ARM_PAD_RIB_Y` and `BODY_FRONT_TAB_Y`
+  (from the walls' table, `BODY_WALLS`), `BODY_WALL_BOSS_H`, `DECK_POST_D`, `BUS_CABLE_W`, `BATT_RAIL_TRAVEL` and the
+  yaw stack's heights. The part counts (`PART_COUNTS`) come from `LEG_NAMES`, and the screws and nuts from each
+  part, so the print list and the BOM follow too.
 - **Measured values are outputs stored as inputs.** When one stops holding, the row that guards it prints the value
   to set:
 
   | Value | Row |
   |---|---|
-  | `LIDAR_SCAN_Z` | "lidar scan plane clear" (hard) |
   | `BATT_REAR_LIMIT_X` (and with it `BATT_RAIL_TRAVEL`) | "battery rail travel and limits (R29)" (hard) |
   | `KNEE_MIN_AT_FEMUR_MIN` | "knee floor at the femur's floor (R27)", "R27 boundary pose vs body" |
   | `COMPONENT_POS` | "components don't overlap", "body parts only touch", "airflow over the Jetson and bucks" and "arm keep-out empty" list the placements whose comments' rules now give other values; "ESP32 near the Jetson" and "IMU near the centre" say where to move them |

@@ -49,7 +49,7 @@ def test_prints_standing_without_support():
 def test_registered():
     assert PART_COUNTS["battery_cap"] == 2
     part = build_all()["battery_cap"]
-    assert part.material == "PETG" and part.print_class == "frame" and part.nuts == 0
+    assert part.material == P.BODY_MATERIAL and part.print_class == "frame" and part.nuts == 0
 
 
 def test_too_long_cells_refuse_to_build(monkeypatch):

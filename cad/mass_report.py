@@ -9,7 +9,7 @@ their link frames (cad.leg.link_solids; all six legs share them). The SO-101's b
 arm_base_collar, the pan STS3215: `arm_base_inertial`, its own entry in the JSON with its collision box) is left out of
 the torso: it is the arm's (spec D8). The CoM report stands the robot at the walk stance, every coxa at 0; with the arm
 it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from the
-official model's inertials. A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of
+official model's inertials, with the STS3250's extra 19.5 g on the shoulder (cad.so101.links). A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of
 the triangle its three feet's contact points make, negative outside; the support margin is the same to the six feet's
 polygon (`support_margin`, the pick's CoM rule, spec D6).
 
@@ -33,7 +33,7 @@ from build123d import Location, Shape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 
-from cad import arm, assembly, body, leg, vendor_parts
+from cad import arm, assembly, body, leg, so101, vendor_parts
 from cad import params as P
 from cad.part import effective_density          # R1: it lives in cad.part (the render CLI uses it); used from here
 from cad.parts import PART_COUNTS, build_all
@@ -169,6 +169,18 @@ def masses_g() -> dict[str, float]:
     out["leg"] = sum(out[link] for link in leg.LINKS)
     out["total"] = out["torso"] + 6 * out["leg"]
     return out
+
+
+STRUCTURE_PARTS = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel")
+"""The printed parts that make the body's structure (the closed-box redesign's mass goal counts these)."""
+
+
+def structure_mass_g() -> float:
+    """Grams: the structure's printed parts (STRUCTURE_PARTS that PART_COUNTS lists), each its count x its solid at its
+    effective density."""
+    built = build_all()
+    return sum(PART_COUNTS[k] * solid_inertial(built[k].solid, effective_density(built[k])).mass / KG_PER_G
+               for k in STRUCTURE_PARTS if k in PART_COUNTS)
 
 
 # --- the robot at the walk stance ---
@@ -363,6 +375,7 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
     leg_g = sum(i.mass for i in (props.coxa, props.femur, props.tibia)) / KG_PER_G
     stowed = arm_stowed()
     arm_g, base_g = stowed.mass / KG_PER_G, arm_base_inertial().mass / KG_PER_G
+    lift_g = sum(a.inertial.mass - b.inertial.mass for a, b in zip(so101.links(), so101.official_links())) / KG_PER_G
     ax, ay, az = (v / M_PER_MM for v in stowed.com)
     stow = ", ".join(f"{v:g}" for v in P.ARM_STOW_DEG)
     where = {"no_arm": f"battery at BATT_X {P.BATT_X:g}",
@@ -386,7 +399,8 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         _row("arm base (arm_base, collar, pan STS3215)", props.arm_base, "body"), "",
         f"Each leg {leg_g:.1f} g, six legs {6 * leg_g:.1f} g, torso {props.torso.mass / KG_PER_G:.1f} g. "
         f"**Total {props.total_mass / KG_PER_G:.0f} g** without the arm. The arm adds {arm_g:.0f} g: its base "
-        f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials).", "",
+        f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials, with "
+        f"the STS3250's extra {lift_g:.1f} g on the shoulder).", "",
         "## Centre of mass at the walk stance", "",
         "Every coxa at 0. Tripod margin: the CoM's distance inside the nearer edge of either tripod's support triangle "
         f"(negative outside). The battery rail runs BATT_X {P.BATT_X_MIN:g} .. {P.BATT_X_MAX:g}.", "",

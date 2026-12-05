@@ -6,13 +6,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from build123d import Align, Cylinder, Location, Vector
+from build123d import Align, Cylinder, Location, Plane, Vector
 
-from cad import arm, so101, vendor_parts
+from cad import arm, checks, paths, so101, vendor_parts
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs
-from cad.parts import PART_COUNTS, arm_base, arm_base_collar, body_top
+from cad.parts import PART_COUNTS, arm_base, arm_base_collar, body_top, crush_rib
 
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=f"the SO-101 STEPs aren't here: {arm.FETCH}")
 needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=f"the SO-101 meshes aren't here: {arm.FETCH}")
@@ -134,18 +134,63 @@ def test_pan_servo_fits():
     assert arm.servo_fit_overlaps() == []
 
 
+# --- the crush ribs (G1) ---
+
+def _test_rib(length=20.0):
+    return crush_rib.Rib("t", Plane(origin=(0, 0, 0), x_dir=(1, 0, 0), z_dir=(0, 0, 1)), length)
+
+
+def test_rib_shape():
+    r = _test_rib()
+    bb = crush_rib.solid(r).bounding_box()
+    assert bb.size.X == pytest.approx(20.0) and bb.size.Y == pytest.approx(P.CRUSH_RIB_W)
+    assert bb.size.Z == pytest.approx(P.CRUSH_RIB_H)
+    assert P.CRUSH_RIB_H == pytest.approx(P.SERVO_CLEAR + P.FIT_CRUSH)    # FIT_CRUSH may be tuned (cad/README)
+    assert crush_rib.solid(r).volume == pytest.approx(
+        0.5 * P.CRUSH_RIB_W * P.CRUSH_RIB_H * (20.0 - P.CRUSH_RIB_LEAD / 2), rel=1e-6)
+    full = 0.5 * P.CRUSH_RIB_W * P.FIT_CRUSH ** 2 / P.CRUSH_RIB_H       # the tip's section past SERVO_CLEAR
+    assert full * (20.0 - P.CRUSH_RIB_LEAD) < crush_rib.designed_crush(r) < full * 20.0
+
+
+def test_ribs_where_the_design_puts_them():
+    base, collar = arm_base.ribs(P.ARM_BASE_PAN_Z), arm_base_collar.ribs(P.ARM_BASE_PAN_Z)
+    assert len(base) == 2 * len(P.ARM_TOWER_RIB_X) + len(P.ARM_TOWER_RIB_Y) == 8
+    assert len(collar) == 2 * len(P.ARM_COLLAR_RIB_X) + len(P.ARM_COLLAR_RIB_Y) == 6
+    assert len({r.label for r in base + collar}) == 14
+    for part, ribs in ((arm_base.build(), base), (arm_base_collar.build(), collar)):
+        for r in ribs:                                        # fused on, and standing clear of the lead slot
+            assert paths.hits(part.solid, crush_rib.solid(r)) == pytest.approx(crush_rib.solid(r).volume, rel=1e-3)
+    assert all(abs(r.plane.origin.Y) - P.CRUSH_RIB_W / 2 > P.BUS_CABLE_W / 2
+               for r in base if " rear " in r.label)
+
+
+@needs_servo_step
+def test_ribs_crush_the_servo_as_designed():
+    assert arm.rib_crush_problems() == []
+    assert all(crush_rib.designed_crush(r) > P.CLEAR_VOL
+               for r in arm_base.ribs(P.ARM_BASE_PAN_Z) + arm_base_collar.ribs(P.ARM_BASE_PAN_Z))
+
+
+def test_rib_row_without_steps(monkeypatch):
+    monkeypatch.setattr(arm, "steps_missing", lambda: f"the STEPs aren't here: {arm.FETCH}")
+    row = next(r for r in checks.arm_fit_rows() if r.name == checks.ARM_RIB_ROW)
+    assert row.hard and not row.ok and arm.FETCH in row.value
+
+
 # --- measured values ---
 
 @needs_servo_step
 def test_pan_servo_measures():
     """The STS3215 STEP's values the base and the sweep use: the horns that turn with the shoulder (each within
-    ARM_PAN_TURN_R), the bottom cover the tower steps round, and the housing's far end and half-width."""
+    ARM_PAN_TURN_R), the bottom cover the tower steps round, the housing's far end and half-width, and its bottom
+    edge's chamfer, which the tower's crush ribs stop above (G1)."""
     under, idler_top, r = arm.pan_horn_faces()
     assert (under, idler_top) == pytest.approx((P.ARM_PAN_HORN_UNDER, P.ARM_PAN_IDLER_TOP), abs=1e-3)
     assert r <= P.ARM_PAN_TURN_R
     x1, depth = arm.pan_cover()
     assert (x1, depth) == pytest.approx((P.ARM_PAN_SEAT_X, P.ARM_PAN_COVER_DEPTH), abs=1e-3)
     assert arm.pan_housing_extent() == pytest.approx(P.ARM_PAN_HOUSING, abs=1e-3)
+    assert arm.pan_bottom_chamfer() == pytest.approx(P.ARM_PAN_BOTTOM_CHAMFER, abs=1e-3)
 
 
 @needs_steps

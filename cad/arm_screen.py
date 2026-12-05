@@ -65,7 +65,8 @@ def holding_torques_many(frames: dict[str, np.ndarray]) -> np.ndarray:
 
 
 def com_z_many(frames: dict[str, np.ndarray]) -> np.ndarray:
-    """The turning links' CoM height (m, torso frame; the official inertials) for each pose of frames: (n,)."""
+    """The turning links' CoM height (m, torso frame; the official inertials, with the STS3250's extra 19.5 g on the
+    shoulder: so101.links) for each pose of frames: (n,)."""
     total, s = 0.0, 0.0
     for l, _, j in shared._chain():
         if j is None:

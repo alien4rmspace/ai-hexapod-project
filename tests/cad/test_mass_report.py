@@ -36,6 +36,13 @@ def test_effective_density_cube():
     assert effective_density(cube_part) == pytest.approx(1270 * (f + (1 - f) * 0.40), rel=1e-6)
 
 
+def test_effective_density_asa():
+    asa = BuiltPart("cube", Box(20, 20, 20), "ASA", "frame", Location(), {}, [], 0, [])
+    f = min(1, 6 * 400 * 3 * 0.42 / 8000)   # 20 mm cube, frame settings
+    assert effective_density(asa) == pytest.approx(1130 * (f + (1 - f) * 0.20), rel=1e-6)
+    assert P.ASA_DENSITY == 1.13
+
+
 def test_json_round_trip_and_fresh(tmp_path):
     props = mass_report.write(tmp_path / "m.json", tmp_path / "m.md")
     assert load_mass_properties(tmp_path / "m.json") == props and not props.is_stale()
@@ -150,3 +157,11 @@ def test_committed_numbers_match_the_cad():
         pytest.skip(f"the JSON was written from other vendor sources ({built}) than these ({here})")
     ok, text = mass_report.json_numbers()
     assert ok, text
+
+
+def test_structure_mass_counts_the_structure():
+    built, n = build_all(), mass_report.PART_COUNTS
+    want = sum(n[k] * solid_inertial(built[k].solid, effective_density(built[k])).mass / mass_report.KG_PER_G
+               for k in mass_report.STRUCTURE_PARTS if k in n)
+    assert mass_report.structure_mass_g() == pytest.approx(want)
+    assert {"body_bottom", "body_top", "body_servo_pad"} <= set(mass_report.STRUCTURE_PARTS)

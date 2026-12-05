@@ -16,8 +16,8 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 
 **Status:**
 - All 7 planned steps are built. Each passed an independent review, and a final review of the whole branch passed after one round of fixes.
-- `python -m cad.build`: all 130 required checks pass. Three information-only rows fail, all known: the battery's travel, ground clearance at the low stance, and the pan plug estimate.
-- `python -m pytest tests`: 750 passed, 3 skipped.
+- `python -m cad.build`: all 132 required checks pass (130 when `arm` was built; `arm-grip-sts3250` added the hard crush-rib and rib-stress rows, §5). Three information-only rows fail, all known: the battery's travel, ground clearance at the low stance, and the pan plug estimate.
+- `python -m pytest tests`: 766 passed, 3 skipped (750 when `arm` was built).
 - On a copy of the repo without the downloaded vendor files, the tests that need them skip and the rest pass.
 - The videos `videos/arm_pick.mp4` and `videos/arm_walk.mp4` are recorded. They're gitignored.
 - Nothing is merged or pushed.
@@ -26,12 +26,12 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 
 ## 1. Read this first
 
-1. **Which servos come in your SO-101 kit decides whether the specs hold.** Everything here assumes the 12 V STS3215, the same model as the legs (D3). The 7.4 V kit servos give about two-thirds of the torque. With them, the shoulder could not hold 150 g at the pick zone's far edge (it needs 0.918 N·m against about 0.65 sustained), and the arm would need its own 7.4 V rail. Buy the 12 V kit, or tell me and I'll re-run the numbers for 7.4 V.
+1. **Which servos come in your SO-101 kit decides whether the specs hold.** Everything here assumes the 12 V STS3215, the same model as the legs (D3). The 7.4 V kit servos give about two-thirds of the torque. With them, the shoulder could not hold 150 g at the pick zone's far edge (it needs 0.918 N·m against about 0.65 sustained), and the arm would need its own 7.4 V rail. Buy the 12 V kit, or tell me and I'll re-run the numbers for 7.4 V. *Update:* the arm's servos are now bought as 12 V parts, not as a kit, and the shoulder lift is an STS3250 (see §5).
 2. **The `arm` branch also carries one battery-cap commit.** I branched `arm` from `7c9120f`, the first commit of your `feat/battery-cap` work, not from `main`. That branch has moved on since. If `arm` merges first, that early version of the battery caps lands on `main`, and merging `feat/battery-cap` afterwards conflicts in `cad/README.md` and `cad/checks.py`. The order is your call; the options are at the end of my summary message.
 3. **Before you print and power the arm:**
    - check that the pan turns to ±104° by hand with its lead plugged in;
    - dress the pan lead rearward into the base's slot;
-   - rock the pan servo in the printed base and collar, and shim it if it moves.
+   - rock the pan servo in the printed base and collar; its crush ribs should hold it (§5). If the servo still rocks, reprint with `FIT_CRUSH` + 0.1 mm (this replaces shimming it). If instead the collar shifts on the tower, more crush won't help: the fix is a locating step between them.
    The second Waveshare servo adapter for the arm's bus is not in the BOM yet.
 
 ---
@@ -112,3 +112,89 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 - **Minor review findings left as they are:** about 30, triaged by the final reviewer as fine to leave: wording, small duplications, file sizes, internal helpers. The few that could mislead a builder or a fresh clone were fixed in the last commit.
 - **Fixed in the last commit, found on a fresh copy of the repo without the downloaded vendor files:** 8 older body tests failed without `cad/vendor/STS3215_03a.step` instead of skipping. They failed the same way on `main`, so this predates the arm. They now skip, and every arm test skips or passes as it should. The build's arm checks fail with the "run python -m cad.vendor_fetch so101" message.
 - Still outstanding from before this work: the Jetson STEP, the D500 model (needs your yes), STS3250 measurements (R48 femur rework), the Feetech lead measurement, and the Waveshare adapter's port count.
+
+---
+
+## 5. Addendum: grip and STS3250 (branch `arm-grip-sts3250`)
+
+Design: `2026-12-02-arm-grip-and-sts3250-design.md`; plan: `../plans/2026-12-02-arm-grip-and-sts3250.md`. Written
+after the fact, from the build log; nothing here is merged or pushed.
+
+- **The turntable draft: not pursued.** `2026-12-02-arm-turntable-design.md` would have put the arm's weight on two
+  6808 bearings in a printed turntable and left the pan servo to turn it only. You kept the original two-part base
+  after a builder check found the coupling's problem: a single disc stiff enough in twist is about 1,000–2,000 N/mm
+  stiff sideways, so 0.2–0.5 mm of offset would push the shaft with 200–1,000 N. The fixes were two discs with a
+  floating spacer (8–12 mm taller) or a servo free to float in the base, and the height rise was about +22 to +32 mm.
+  The draft stays as a record.
+- **The crush ribs (G1).** The servo's fit in the base and collar had 0.5 mm a side of play (`SERVO_CLEAR`). Small
+  ribs now stand `FIT_CRUSH` (0.2 mm a side) proud of the pockets and the servo crushes them as it goes in. The shape
+  is `CRUSH_RIB_W` 1.0 mm, `CRUSH_RIB_H` 0.7 mm and `CRUSH_RIB_LEAD` 2.0 mm.
+  - Collar: 6 ribs, 18 mm long: 2 per side at servo x 0 and 15 mm, and 2 at the near (output) end, at y ±6 mm.
+  - Tower: 8 ribs, 7.1 mm long: 2 per side at servo x 29.5 and 32.5 mm, and 4 on the rear wall at y ±5 and ±9 mm,
+    beside the lead slot.
+  - All 14 ribs crush the servo's STEP at 1.000 of their designed volume. *Check on the real parts:* print the collar
+    first and try it on the servo, since the right crush depends on the printer. If a rib is too tight, scrape it; if
+    the servo still rocks, reprint with `FIT_CRUSH` + 0.1 mm.
+- **Tower ribs: a ruling.** The design said ribs of full height. The STS3215's housing has a chamfered bottom edge
+  (`ARM_PAN_BOTTOM_CHAMFER`, 1.5 mm), so full-height ribs crushed only 0.82 of their designed volume. The tower's
+  ribs now stop 1.5 mm above the seat. The far-end rib station moved from x 33.5 to 32.5 mm, because the housing's
+  corner starts to round at about x 33.2 mm.
+- **Rib stress: `PETG_YIELD_MPA`, not `PETG_STRENGTH_MPA`.** The design compared the ribs' bearing stress with
+  `PETG_STRENGTH_MPA` (14 MPa, the layer-bond strength). The ribs stand upright and are pushed sideways, along their
+  layers, so the plan compares with the printed in-layer yield, `PETG_YIELD_MPA` (47 MPa, same Prusament datasheet).
+  Against 14 MPa the tower's rear ribs and the collar's near-end ribs would fail; against 47 they pass. *Alternative:*
+  hold to 14 MPa and redesign the ribs larger. *Cost:* new geometry and a reprint.
+  - The worst pick tips the pan with (Mx, My) = (0.24, 1.09) N·m. At ×2 shock and dz 12.55 mm the stresses are: tower
+    rear 28.1 MPa, collar near end 18.7, tower sides 12.5 each, collar sides 4.1 each.
+  - Each rib's bearing area is its exact section on the housing's face. Over the lead-in the rib's apex rises from the
+    wall, so the crushed face narrows to nothing there. The plan's formula counted that stretch at full width, about
+    0.07 mm² too much per rib, and gave the tower's rear 26.8 MPa (from the final review).
+  - This row is hard, though the design called the new rows "reported (hard if a printed part could fail)": a rib
+    stressed past yield is a printed part failing, so it is the design's own exception (the controller's ruling).
+  - **The pan servo's own twist:** a reported row, "pan servo grip: rib stress at the pan's stall twist (G1)". G1 says
+    the ribs stop the servo twisting about the pan axis. At its stall, 2.94 N·m, its reaction is a couple between the
+    collar's side ribs (mean servo x 7.5 mm) and the tower's (31 mm), 23.5 mm apart: 125 N a side. That is 40.4 MPa
+    on the tower's smaller side ribs against 47, and 13.4 on the collar's. No shock factor: stall is the ceiling. It is
+    an upper bound, since the end ribs and the case screws share the twist, so the row is reported (from the final
+    review).
+  - Collar slip: 173.9 N against 250 N needed, from 2 M3 bolts × `M3_CLAMP_N` 500 N (an estimate) × `PETG_FRICTION`
+    0.25 (an estimate). This row is reported, not a hard check. If the collar slips on the real arm, the fix is a
+    locating step.
+- **The STS3250 on the shoulder lift.** Each arm joint now has its own servo spec (`hexapod.config.arm_servo(joint)`;
+  `ARM_LIFT_SERVO = "sts3250"`): the STS3250 has 4.90 N·m stall and holds 0.50 of it, 2.45 N·m sustained; the STS3215 has
+  2.94 N·m stall and holds 0.33 of it, 0.9702 N·m sustained (both at 12 V). The shoulder link
+  carries the STS3250's extra 19.5 g at the lift servo's centre (74.5 g against 55 g).
+- **Per-joint caps.** The arm's torque checks compare each joint with its own servo's sustained torque (2.45 N·m on
+  the shoulder lift, 0.9702 elsewhere). The stow cap is 25 % of each joint's own sustained torque. The heaviest item
+  the arm can hold is now set by the elbow flex, about 0.705 kg, no longer by the shoulder lift. The 150 g pick's
+  worst joint is still the shoulder lift, at 0.918 of its 2.45 N·m (0.375 of its limit), with the elbow flex close
+  behind at 0.353 of 0.970 (0.364). The test `test_holding_150g_every_zone_point`'s guard against a vacuous run went
+  from 0.5 to 0.3, because the shoulder lift now carries about 0.37 of its larger limit.
+- **Figures in §2 and §3 that this supersedes.** They stay as written, as the record of that build. With the STS3250:
+  the arm and its base weigh 596 g (505 g of links, 91 g of base), not 576 g; the stow's CoM is (2.12, 0.33, 46.62) mm
+  and the tripod margin 120.0 mm; the 150 g pick's worst torque is 0.918 N·m at `shoulder_lift` of its 2.45 N·m
+  sustained (0.897 in the sim); the heaviest item at the far corners is 705 g, limited by `elbow_flex`, not 174 g; the
+  CAD export's robot with the arm weighs 5.11 kg (5114.4 g), not 5.09.
+- **The stow: unchanged.** The stow search was re-run with the new caps and returned the same pose. `ARM_STOW_DEG`:
+  old `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`, new `(0.0, -70.0, 45.0, -95.0, 0.0, -10.0)`.
+- **The BOM's servo counts.** The arm's servos are bought as 12 V parts, not as a kit. STS3215: 17 (12 in the legs;
+  5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper). STS3250: 7 (6 in the legs;
+  1 in the arm: shoulder_lift). The *so101* row is the arm's printed links. Its 505 g is the links with their five
+  servos, all but the pan servo (the official inertials, with the STS3250's extra 19.5 g; the official model puts the
+  pan servo in its stock base, which `links()` leaves out). So the row says not to add those five servos' mass to it,
+  and that the pan servo's still counts (from the final review: a reader adding up the BOM would count about 295 g
+  twice). The CAD places only the pan servo; `cad.build.arm_servo_parts()` counts the other five.
+- **Not verified:**
+  - the STS3250's housing, horn and rear shaft are taken equal to the STS3215's, so caliper them before printing the
+    motor holder and upper arm;
+  - `FIT_CRUSH` depends on the printer;
+  - the slip row's friction and clamp force are estimates;
+  - **the ribs hold the pitch one way only.** The collar's ribs bear on the servo's near end at the top, and the
+    tower's on its rear at the bottom, so they hold a top-forward pitch. A top-backward pitch unloads both, and that
+    moment goes to the two far-end self-tappers again. The ribs' own preload is a top-backward couple those screws
+    carry too. Every static moment tips it forward today (+0.51 to +0.72 N·m at the picks without the item, +0.04 at
+    the stow), so it holds, but a reversal while walking stowed could still clunk. *Option:* ribs on the collar's
+    far-end wall too, for an opposed pair at the top. No geometry change on this branch (the controller's ruling).
+- **This branch's results,** after the final review's fixes: `python -m cad.build` passes all 132 hard checks and 30
+  of 33 reported rows. The three that read FAIL are the known ones: the battery's travel, ground clearance at the low
+  stance, and the pan plug estimate. `python -m pytest tests`: 766 passed, 3 skipped.
