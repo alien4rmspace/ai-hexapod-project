@@ -126,6 +126,14 @@ def test_tie_slots_keep_min_wall_to_the_plate_edge(leg_name):
     assert body_bottom.tie_slot_edge_wall(leg_name) >= P.MIN_WALL
 
 
+@pytest.mark.parametrize("leg_name", LEG_NAMES)
+def test_plug_window_keeps_its_wall_to_the_plate_edge(leg_name):
+    """Every coxa plug window is a closed hole in the bottom plate with BODY_PLUG_WINDOW_WALL of plate between it and
+    the plates' edge, so the lobe holding the coxa idler axle joins the plate on both sides of it. (With the collar
+    alone the corner hips' windows met the edge: LF's lobe hung on 1.2 mm.)"""
+    assert body_bottom.plug_window_edge_wall(leg_name) >= P.BODY_PLUG_WINDOW_WALL - 1e-6
+
+
 def _body_parts():
     return [body_bottom.build(), body_top.build(), body_servo_pad.build()]
 

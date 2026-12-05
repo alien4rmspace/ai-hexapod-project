@@ -239,6 +239,20 @@ def _one(shapes) -> Face:
     return faces_[0]
 
 
+def plug_window_xy() -> tuple[float, float, float, float]:
+    """The bottom plate's coxa plug window at a hip (leg frame, [x0, x1] x [y0, y1]): BUS_PLUG_WINDOW round the coxa
+    STS3215's connector, run out past the servo's -y flank to the coxa lead's line (BUS_CABLE_W / 2 beyond it)."""
+    g = P.STS3215_GEOM
+    xc = _at(coxa_bracket.build().datums["coxa_servo"], *g.cable_exit).X
+    wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
+    return xc - wx, xc + wx, P.COXA_LEAD_Y - P.BUS_CABLE_W / 2, wy
+
+
+def plug_window() -> Face:
+    """The coxa plug window's plan rectangle at a hip (leg frame, `plug_window_xy`)."""
+    return _rect(*plug_window_xy())
+
+
 @functools.cache
 def hip_tie_tab() -> Face:
     """The tab a lobe keeps round the coxa lead's body-side tie (leg frame): both slots' rectangle (COXA_LEAD_TIE_X,
@@ -250,10 +264,15 @@ def hip_tie_tab() -> Face:
 
 @functools.cache
 def hip_nose() -> Face:
-    """What each plate keeps round a hip (leg frame): a collar of BODY_HIP_COLLAR_R and the coxa lead's tie tab
-    (hip_tie_tab), their concave corners rounded to BODY_LOBE_FILLET_R. No fan over the lead's slack loop since
-    2026-12-04 (the user's choice: the lead is zip-tied and its slack hangs free)."""
-    nose = _one(_disc(P.BODY_HIP_COLLAR_R).fuse(hip_tie_tab()))
+    """What each plate keeps round a hip (leg frame): a collar of BODY_HIP_COLLAR_R, the coxa lead's tie tab
+    (hip_tie_tab) and a tab round the coxa plug window (`plug_window` grown by BODY_PLUG_WINDOW_WALL, square), their
+    concave corners rounded to BODY_LOBE_FILLET_R. No fan over the lead's slack loop since 2026-12-04 (the user's
+    choice: the lead is zip-tied and its slack hangs free); the window's tab since the same day (the user's call: at
+    the corner hips the window met the plates' edge)."""
+    w0, w1, v0, v1 = plug_window_xy()
+    m = P.BODY_PLUG_WINDOW_WALL
+    window_tab = _rect(w0 - m, w1 + m, v0 - m, v1 + m)
+    nose = _one(_disc(P.BODY_HIP_COLLAR_R).fuse(hip_tie_tab()).fuse(window_tab))
     r = P.BODY_LOBE_FILLET_R
     return _one(offset(_one(offset(nose, amount=r, kind=Kind.ARC)), amount=-r, kind=Kind.ARC))
 
@@ -373,10 +392,8 @@ def hip_core() -> tuple[Face, ...]:
     channel between them; the plug window; the body lead's groove; the bottom case screws' counterbores. The rest of
     hip_keep is thinned. Its pieces: the case screws' pads stand apart from the rest."""
     from cad.parts import body_servo_pad                               # it imports this module
-    g = P.STS3215_GEOM
     servo = coxa_bracket.build().datums["coxa_servo"]
-    xc = _at(servo, *g.cable_exit).X
-    wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
+    w0 = plug_window_xy()[0]
     c = P.BUS_CABLE_W / 2
     slot_w, slot_h, off = P.FEMUR_TIE_SLOT
     x, y = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y
@@ -387,8 +404,8 @@ def hip_core() -> tuple[Face, ...]:
     features = [_disc(max(P.PITCH_SPACER_D / 2, P.M3_NUT_AF / math.sqrt(3))),
                 _rect(0.0, P.COXA_SPINE_X + P.BODY_LEG_CLEAR, -a, a),
                 _rect(x - slot_w / 2, x + slot_w / 2, y - off - slot_h / 2, y + off + slot_h / 2),
-                _rect(xc - wx, xc + wx, P.COXA_LEAD_Y - c, wy),
-                _rect(P.BODY_LEAD_EXIT_X - P.BUS_LEAD[1], xc - wx, -c, c)]
+                plug_window(),
+                _rect(P.BODY_LEAD_EXIT_X - P.BUS_LEAD[1], w0, -c, c)]
     features += [_disc(P.SERVO_SCREW_CBORE_D / 2, p.X, p.Y)
                  for p in (_at(servo, *h) for h in body_servo_pad.screw_holes())]
     core = None

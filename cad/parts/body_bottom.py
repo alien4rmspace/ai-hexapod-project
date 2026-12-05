@@ -81,6 +81,20 @@ def tie_slot_edge_wall(leg: str) -> float:
     return min(s.distance_to(edge) * (1.0 if body.plate_outline_contains(s.center()) else -1.0) for s in tie_slots(leg))
 
 
+def plug_window_edge_wall(leg: str) -> float:
+    """mm of plate between the hip's coxa plug window and the plates' outer edge; negative, how far a corner of the
+    window lies off the plate (0 where it meets the edge). It must be BODY_PLUG_WINDOW_WALL: the lobe that holds the
+    coxa idler axle joins the plate on both sides of the window. test_body and cad.checks.run_all check it."""
+    loc = body.hip_location(leg)
+    w0, w1, v0, v1 = body.plug_window_xy()
+    corners = [(loc * Location((x, y, 0.0))).position for x in (w0, w1) for y in (v0, v1)]
+    edge = body.plate_outline().outer_wire()
+    off = [edge.distance_to(p) for p in corners if not body.plate_outline_contains(p)]
+    if off:
+        return -max(off)
+    return body.plug_window().moved(loc).outer_wire().distance_to(edge)
+
+
 def axle_nut_slot(leg: str) -> NutSlot:
     """The coxa axle's nut slot at that hip, body frame."""
     return NutSlot(body.hip_location(leg) * _local_nut_slot())
@@ -90,7 +104,7 @@ def axle_nut_slot(leg: str) -> NutSlot:
 def _hip_cuts() -> Part:
     """Everything cut at a hip, leg frame: the axle hole and nut slot, the plug window, the two lead
     paths, the coxa lead's tie and its strap channel, the case screws' holes and counterbores."""
-    g, s = P.STS3215_GEOM, pitch_stack(P.STS3215_GEOM)
+    s = pitch_stack(P.STS3215_GEOM)
     z0, z1 = body.bottom_z()
     servo = coxa_bracket.build().datums["coxa_servo"]
     z_boss = P.COXA_SERVO_Z + s.boss_end
@@ -99,11 +113,10 @@ def _hip_cuts() -> Part:
 
     # plug window round the connector (BUS_PLUG_WINDOW), through, run out past the servo's -y flank to
     # the coxa lead's line; the body lead's groove from it inward under the servo
-    xc = _at(servo, *g.cable_exit).X
-    wx, wy = P.BUS_PLUG_WINDOW[0] / 2, P.BUS_PLUG_WINDOW[1] / 2
+    w0, w1, v0, v1 = body.plug_window_xy()
     c = P.BUS_CABLE_W / 2
-    cuts.append(_box(xc - wx, xc + wx, P.COXA_LEAD_Y - c, wy, z0 - _OVER, z1 + _OVER))
-    cuts.append(_box(P.BODY_LEAD_EXIT_X - P.BUS_LEAD[1], xc - wx + _EPS, -c, c, z1 - P.FEMUR_CABLE_GROOVE, z1 + _OVER))
+    cuts.append(_box(w0, w1, v0, v1, z0 - _OVER, z1 + _OVER))
+    cuts.append(_box(P.BODY_LEAD_EXIT_X - P.BUS_LEAD[1], w0 + _EPS, -c, c, z1 - P.FEMUR_CABLE_GROOVE, z1 + _OVER))
 
     # the coxa lead's tie: a slot pair through the plate either side of its line, the strap's channel
     # between them in the underside

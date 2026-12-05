@@ -656,7 +656,12 @@ BODY_HALF_W = 124.5        # the plates' y bound (bed fit: 249 mm); since 2026-1
 BODY_BOTTOM_RIM = 6.0      # bottom plate rim round its lightening windows and thinned floor, and its webs: the
                            # isogrid's ribs between its windows (2 MIN_WALL; over the shell model's MESH sqrt 2, 5.7,
                            # so it reads every rib as an unbroken chain of cells at any angle)
-BODY_BOTTOM_THIN = 4.0     # bottom plate thickness (MIN_WALL + 1) away from the hip cores, the wall bolts' and the
+BODY_PLUG_WINDOW_WALL = BODY_BOTTOM_RIM  # = 6: each lobe keeps a tab round the coxa plug window (cad.body.plug_window:
+                           # the window grown by this), so the window keeps the plate's rim rule to the edge and the
+                           # lobe holding the coxa idler axle joins the plate on both sides of it. Without it the
+                           # corner hips' windows met the edge (the user's call, 2026-12-04: the collar alone left LF's
+                           # lobe on a 1.2 mm sliver)
+BODY_BOTTOM_THIN = 4.0    # bottom plate thickness (MIN_WALL + 1) away from the hip cores, the wall bolts' and the
                            # rail's pads, the IMU, the fuse panel's lap, its rim and webs: its underside steps up
                            # there, the top face stays flat
 BODY_BOTTOM_THIN_MIN_W = MIN_WALL  # the thinned floor leaves out any part of it narrower than this (it stays full
