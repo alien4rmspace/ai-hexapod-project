@@ -110,13 +110,13 @@ ignored for the box; the build warns, naming the file.
 - **No supports.** Every part is posed to print without supports. Holes lying along the bed, 6 mm and up, have a
   teardrop roof. What is left is bridges and short overhangs; the longest bridge is the coxa bracket's, about
   26 mm across its servo pocket.
-- **The two plates are 249 mm across, on a 250 mm usable bed** (256 mm less a 3 mm margin). ASA warps more than
+- **The two plates are 249 × 246.5 mm, on a 250 mm usable bed** (256 mm less a 3 mm margin). ASA warps more than
   PETG on a sheet that size: print both plates in an enclosed printer, and use a brim of 3 mm at most (a wider one,
   such as a 5 mm automatic brim, runs past the 256 mm bed) and a draft shield.
-- **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 245.5 × 249 ×
+- **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 237.6 × 246.5 ×
   42 mm. The walls stiffen its sheet against curl, but the enclosed printer matters most here: ASA warps
   more than PETG, and this plate stands about 42 mm tall, walls up. The brim advice still applies. It takes about
-  198 g of ASA (the BOM's body_top row) against the old flat top plate's 129.7 g of PETG, and 42 mm of layers instead
+  188 g of ASA (the BOM's body_top row) against the old flat top plate's 129.7 g of PETG, and 42 mm of layers instead
   of 8: expect roughly twice that plate's print time, or more (your slicer gives the real figure). The bottom plate
   prints on its top face, as before.
 - **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
@@ -143,8 +143,8 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.1 x 50.0 | 85.5 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 192.1 x 65.2 x 24.4 | 77.9 | `tibia_x6.step` |
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.8 | `foot_cap_x6.step` |
-| body_bottom | 1 | ASA | 3 walls, 20% infill | 249.0 x 249.0 x 8.0 | 194.2 | `body_bottom_x1.step` |
-| body_top | 1 | ASA | 3 walls, 20% infill | 245.5 x 249.0 x 42.0 | 197.5 | `body_top_x1.step` |
+| body_bottom | 1 | ASA | 3 walls, 20% infill | 249.0 x 246.5 x 8.0 | 173.7 | `body_bottom_x1.step` |
+| body_top | 1 | ASA | 3 walls, 20% infill | 237.6 x 246.5 x 42.0 | 188.2 | `body_top_x1.step` |
 | body_servo_pad | 6 | ASA | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.7 | `body_servo_pad_x6.step` |
 | battery_rail | 1 | ASA | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 18.5 | `battery_rail_x1.step` |
 | battery_latch | 1 | ASA | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
@@ -155,7 +155,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.9 | `arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 11.0 | `fuse_panel_x1.step` |
 
-Filament for one robot, from the mass model: 1680 g of PETG, 35 g of TPU, 527 g of ASA (add some for brims and purging).
+Filament for one robot, from the mass model: 1680 g of PETG, 35 g of TPU, 497 g of ASA (add some for brims and purging).
 
 ### Fasteners
 
@@ -342,9 +342,11 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
     below, through the window. Bring it out onto the plate beside the servo's -y side, run it along the servo and tie it
     through the pair past the servo's near end (the strap runs in the channel under the plate). The rest is the
-    slack loop in front of the servo. Then slide the bracket on at zero yaw, toward the body: its hub through the top
-    plate's slot onto the horn, its bearing arm under the bottom plate. Fit the M3 × 10 axle from below, then the
-    joint order above.
+    slack loop in front of the servo, up to the spine's two ties. The plates don't cover it (no fan since
+    2026-12-04): leave enough slack to swing the leg ±42° without pulling, and keep the loop level with the plates,
+    clear of the bracket's arms above and below. Then slide the bracket on at zero yaw, toward the body: its hub
+    through the top plate's slot onto the horn, its bearing arm under the bottom plate. Fit the M3 × 10 axle from
+    below, then the joint order above.
 11. **Tighten the walls' foot bolts** from below once all six brackets turn freely: the bottom plate isn't keyed
     to the servos or the walls, so it settles where the six axles put it.
 12. **The arm** (below).
@@ -413,7 +415,7 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
   switch on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
-  the 60 mm first asked for. It is enough for the SO-101: with the arm stowed, the battery at x −75.7 mm, inside the
+  the 60 mm first asked for. It is enough for the SO-101: with the arm stowed, the battery at x −76.3 mm, inside the
   rail's −86 to −52, would centre the CoM (the "CoM: arm_battery_rearmost" row).
 
 ## Joint ranges
@@ -483,8 +485,8 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   - Its foremost point is at x 157.5 mm, behind the front feet at 232.9, and it stays within |y| ≤ 35.5 mm (60
     allowed).
   - Holding it takes 0.239 N·m at `elbow_flex`, just inside the 25 % allowance (0.243 of the sustained 0.970).
-  - The robot's CoM with it is at (3.38, 0.33, 45.19) mm at the walk stance, and the tripod's stability margin is
-    118.9 mm (114.1 without the arm).
+  - The robot's CoM with it is at (3.47, 0.34, 45.43) mm at the walk stance, and the tripod's stability margin is
+    118.8 mm (114.1 without the arm).
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm's joints stay within 0.47° of the stow, and it
     touches nothing.
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
@@ -534,14 +536,14 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   mass against `BODY_STRUCTURE_BASELINE_G`.
 - **Which material each check uses:** the body's shell model, ASA (`ASA_E` 1965 MPa, the Z direction's);
   the baselines, today's PETG body; the legs' beam check (R42), PETG.
-- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 29.09 N*m/deg,
+- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 29.07 N*m/deg,
   3.63 x the baseline 8.00 (goal 3 x); the worst hip 0.43 of its baseline (RM walk), the arm pad 0.15 (pick) and the
   battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
-  rows: the build fails if any is softer than its goal. The peak stress is 8.4 MPa (body_top, hip RM low) against
-  `ASA_STRENGTH_MPA` 30. The structure is 412.7 g in ASA against the goal of at most 346.5 g (15 % under the PETG
-  baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 412.7 g and the 29.09 N*m/deg need the
+  rows: the build fails if any is softer than its goal. The peak stress is 8.3 MPa (body_top, hip RM low) against
+  `ASA_STRENGTH_MPA` 30. The structure is 382.9 g in ASA against the goal of at most 346.5 g (15 % under the PETG
+  baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 382.9 g and the 29.07 N*m/deg need the
   STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads are trimmed to it
-  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 410.3 g and 29.06. Without the arm's STEPs the arm pad
+  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 380.6 g and 29.04. Without the arm's STEPs the arm pad
   isn't measured, and its row reads "skipped" and is reported. Twist and mass could not both be met, and the user
   chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
   Polymaker ASA.
@@ -555,7 +557,8 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
     opening edge (y about 1) to its first boss is bonded in the model, while only its far end is bolted (BR17).
   - The tie rule moves the twist ratio (BR28). Strict ties (a wall node ties only where it lies over plate
     material; the slack fallback only for a wall with no such node): 29.09 N*m/deg, 3.63 x the baseline 8.00. Slack ties
-    on every wall: 29.34 N*m/deg, 2.78 x the baseline's slack-tie 10.55. The baseline gains more from slack ties than
+    on every wall: 29.34 N*m/deg, 2.78 x the baseline's slack-tie 10.55. (Both measured before the fan came off,
+    2026-12-04; strict ties now read 29.07, still 3.63 x.) The baseline gains more from slack ties than
     this body, so the gain over the baseline reads 3.63 x or 2.78 x by the rule, and the 3 x goal is judged on the
     strict one (the user kept it on 2026-12-04, seeing both).
   - The main box is no longer a closed cell after the wall trim. W1 stops at x 25, so W3's ends join no wall, and a
@@ -615,7 +618,8 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
 - **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths
   aren't checked.
 - **Not analysed:** the deck's rear overhang (about 89 mm, carrying the kill switch in its cradle), and
-  the coxa lead's slack loop at the front hips, which nothing holds in (its room is only kept free).
+  the coxa leads' slack loops, which hang free between their zip ties (no fan over them since 2026-12-04): whether one
+  can drop into a bracket's arm as the leg swings (their room is only kept free).
 
 ## MuJoCo
 
@@ -629,7 +633,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo or bearing sets th
   meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
   they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (5047.6 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (5017.8 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 

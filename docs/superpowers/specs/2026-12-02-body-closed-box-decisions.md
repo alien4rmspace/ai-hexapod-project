@@ -6,8 +6,9 @@ Date: 2026-12-04. Branch: `feat/body-closed-box`. Companion to the design
 This page lists every call made while the closed-box body was built: first the user's own decisions, then each
 ruling made along the way. Each ruling gives what was decided, why, and what it costs if it was wrong.
 
-The ruling labels are **BR1** to **BR45** ("body ruling"), numbered as in the build log
-(`.superpowers/sdd/2026-12-02-body-closed-box/progress.md`, not in git). The code, the tests and `cad/README.md`
+The ruling labels are **BR1** to **BR46** ("body ruling"), numbered as in the build log
+(`.superpowers/sdd/2026-12-02-body-closed-box/progress.md`, not in git; BR46 is from the fan removal's,
+`../plans/2026-12-04-hip-fan-removal.md`). The code, the tests and `cad/README.md`
 cite them by these labels. They are not the R-numbers of `2026-11-26-hexapod-cad-decisions.md` (R21, R28, R42 and
 so on, which the code still cites for the yaw stack, the nut slots and the rest), nor the R-A labels of
 `2026-12-02-so101-arm-decisions.md`.
@@ -39,6 +40,11 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
 - **2026-12-04, the tie rule (BR28) kept.** The user was shown the twist under both tie rules: 3.63 × with strict
   ties (about 3.33 × from the geometry alone, the rest ASA's stiffer modulus) and 2.78 × with slack ties on every
   wall. They chose "Keep current rule": the 3 × goal is judged on strict ties.
+- **2026-12-04, no fan over the coxa leads' loops.** Asked about rectangular hips, then about removing the fan, the
+  user was shown both (a rectangle holding all of the lobe ~+20 g; one no leg touches ~−9 g with 43 % of each loop
+  uncovered; no fan ~−35 g with 85 % uncovered and a pinch risk under the bracket's arms) and a reroute of the lead
+  through the hip pivot (recommended). They chose: "lets remove the loop fan and we'll zip tie the cable to the
+  hexapod instead". Design: `2026-12-04-hip-fan-removal-design.md`; BR46.
 
 ---
 
@@ -197,3 +203,13 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
   export of 2194054, without measuring them again after the merge. Nothing since changes the body's geometry or its
   model's numbers: the merge brought arm changes only, and the fixes touch NaN handling, the skipped pad row, docs
   and colours. If wrong: a fresh-clone figure off in its last digit.
+
+### The fan removal (2026-12-04)
+
+- **BR46:** each lobe keeps a tab round the coxa lead's body-side tie (both slots' rectangle grown by
+  `BODY_TIE_TAB_WALL`, `MIN_WALL` + 1), so the plates come out 249 × 246.5 mm, not the design's estimated 224:
+  every hip has the same bracket, so the tie is on the same side of each leg, and at LR and RF that side faces
+  straight out. Kept, because the tie is the lead's strain relief: without it the servo's plug takes every tug.
+  If wrong: the user wanted the 224 mm width, and the body-side tie goes.
+  The README's fresh-clone figures were measured again for it (BR45's stand no longer): 380.6 g and
+  29.04 N·m/deg, in a checkout of the branch without `cad/vendor/STS3215_03a.step`.
