@@ -404,7 +404,7 @@ gives what was decided and why, and what it costs if it is wrong.
 **Status:**
 - `python -m cad.build` passes 142 of 142 must-pass checks, and 33 of 36 reported rows. The three misses are the
   known ones: battery travel 34 of 60 mm, ground clearance 74 mm at the low stance, the arm's pan servo plugs.
-- The full test suite gives 914 passed, 3 skipped.
+- The full test suite gives 920 passed, 3 skipped (with bar A, R64, 2026-12-04).
 - Nothing is merged or pushed; that's your call.
 
 **The old leg and the new, on the same model.** The old leg's figures are Task 3's baseline, measured before any
