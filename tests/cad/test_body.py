@@ -535,7 +535,7 @@ def test_print_poses():
         assert first_layer_area(part) > area, part.name
 
 
-# --- slimmer hip lobes (Task 4) ---
+# --- slimmer hip lobes (Task 4; the fan came off 2026-12-04) ---
 
 R_NOSE = P.COXA_SPINE_X - P.BODY_LEG_CLEAR
 
@@ -547,18 +547,40 @@ def test_outline_only_shrinks():
     assert extra is None or extra.area < 1e-3
 
 
+def test_hip_lobe_is_the_collar_and_the_tie_tab():
+    """No fan over the coxa lead's slack loop (the user's choice, 2026-12-04): each lobe is the collar and the tab
+    round the lead's tie, their inside corners rounded."""
+    core = body._one(body._disc(P.BODY_HIP_COLLAR_R).fuse(body.hip_tie_tab()))
+    nose = body.hip_nose()
+    missing = core.cut(nose)
+    assert missing is None or sum(f.area for f in body.faces(missing)) < 1e-3   # all of the collar and the tab
+    assert nose.area - core.area < 20.0                                         # plus only the inside fillets
+
+
+def test_tie_tab_holds_both_tie_slots_with_its_wall():
+    bb = body.hip_tie_tab().bounding_box()
+    w, h, off = P.FEMUR_TIE_SLOT
+    x, y, m = P.COXA_LEAD_TIE_X, P.COXA_LEAD_Y, P.BODY_TIE_TAB_WALL
+    assert (bb.min.X, bb.max.X) == pytest.approx((x - w / 2 - m, x + w / 2 + m))
+    assert (bb.min.Y, bb.max.Y) == pytest.approx((y - off - h / 2 - m, y + off + h / 2 + m))
+
+
 @pytest.mark.parametrize("leg_name", LEG_NAMES)
-def test_hip_lobes_cover_the_coxa_loops(leg_name):
-    lo, hi = P.COXA_LOOP_DEG
-    loop = body._sector(*P.COXA_LOOP_R, lo, hi).moved(body.hip_location(leg_name))
-    covered_today = body.faces(loop.intersect(body.outline_with(body._disc(R_NOSE))))
-    left = [piece for f in covered_today for piece in body.faces(f.cut(body.plate_outline()))]
-    assert sum(f.area for f in left) < 1.0
+def test_coxa_loops_hang_free(leg_name):
+    """The fan is gone: where it covered the loop ahead of the hip and on its +y side (leg frame, outside the
+    collar and the tab), the plates aren't."""
+    for x, y in ((30.0, 0.0), (35.0, 0.0), (26.0, 15.0)):
+        assert not body.plate_outline_contains((body.hip_location(leg_name) * Location((x, y, 0))).position)
 
 
-def test_plates_stay_249_square():
+def test_plates_249_long_and_the_tie_tabs_set_their_width():
+    """Without the fan the plates are narrower; the LR and RF tie tabs, pointing straight out sideways, set the width
+    (246.5 mm, from 249)."""
     bb = body.plate_outline().bounding_box()
-    assert (bb.size.X, bb.size.Y) == pytest.approx((249.0, 249.0))
+    tabs = max(abs(y) for n in LEG_NAMES for b in [body.hip_tie_tab().moved(body.hip_location(n)).bounding_box()]
+               for y in (b.min.Y, b.max.Y))
+    assert bb.size.X == pytest.approx(249.0)
+    assert bb.size.Y == pytest.approx(2 * tabs) and bb.size.Y < 247.0
 
 
 def test_lobe_corners_rounded():

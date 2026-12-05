@@ -448,11 +448,15 @@ KNEE_MIN_AT_FEMUR_MIN = 34.5  # R27, measured (Task 10, cad.leg): with the femur
 BODY_LEG_CLEAR = PITCH_AXIAL_GAP  # the plates keep this far (plan view) off every leg's swept bracket,
                                   # STS3250 and femur over COXA_RANGE_DEG: r 37.48 where the spine passes
 BODY_HIP_COLLAR_R = 22.0   # each plate's lobe round a hip keeps a collar this far from the yaw axis (past the coxa
-                           # axle's nut slot and the case screws' pads), plus a fan over the coxa lead's slack loop
-BODY_LOBE_FILLET_R = 5.0   # the lobe's concave corners (collar to fan) are rounded to this radius
+                           # axle's nut slot and the case screws' pads), plus a tab round the coxa lead's tie (no fan
+                           # over its slack loop since 2026-12-04, the user's choice: the lead is zip-tied)
+BODY_LOBE_FILLET_R = 5.0   # the lobe's concave corners (collar to tie tab) are rounded to this radius
+BODY_TIE_TAB_WALL = MIN_WALL + 1.0  # = 4: the tie tab is the coxa lead's two tie slots' rectangle grown by this, so
+                                    # the slots keep MIN_WALL to the plates' edge with a mm to spare
 BODY_FRONT_X, BODY_REAR_X = 118.0, -131.0  # the plates' x extent (bed fit: 249 mm), front at the arm pad, rear at
                                            # the battery bay's floor; the legs' sweeps trim the corners
-BODY_HALF_W = 124.5        # the plates' y extent (bed fit: 249 mm): it trims the middle hips' noses
+BODY_HALF_W = 124.5        # the plates' y bound (bed fit: 249 mm); since 2026-12-04 nothing reaches it: the LR and
+                           # RF hips' tie tabs set the plates' width, 246.5
 BODY_BOTTOM_RIM = 6.0      # bottom plate rim round its lightening windows and thinned floor, and its webs: the
                            # isogrid's ribs between its windows (2 MIN_WALL; over the shell model's MESH sqrt 2, 5.7,
                            # so it reads every rib as an unbroken chain of cells at any angle)
@@ -742,16 +746,17 @@ BATT_BAY_FRONT_X = -17.0   # the bay's front end: the middle hips' coxa servos a
 # Coxa lead's yaw crossing (R25; the lead runs up the bracket spine's inner face to z 30.75, Task 10).
 # Body side, leg frame: from the coxa STS3215's plug 0 the lead turns in the plug window, runs out
 # along the servo's -y flank on the bottom plate, is tied there through the plate past the servo's
-# near end, and rises into a slack loop that reaches the spine over the coxa range
+# near end, and rises into a slack loop that reaches the spine over the coxa range. Since 2026-12-04 the plates
+# don't cover the loop (no fan, the user's choice): it hangs free between this tie and the spine's (COXA_TIE_Z)
 COXA_LEAD_Y = -15.5        # the lead's line along the coxa servo's -y flank (the spine's tie side, COXA_TIE_Y): its
                            # tie slots 6.5 either side keep MIN_WALL off the coxa axle's nut slot channel
 COXA_LEAD_TIE_X = 13.0     # centre x of the body-side tie pair (FEMUR_TIE_SLOT size) through the bottom plate, past
-                           # the servo's near end (10.2 + SERVO_CLEAR) and MIN_WALL inside the bed-trimmed front edge
-                           # at LF, where the leg's -y side faces it
+                           # the servo's near end (10.2 + SERVO_CLEAR), in the lobe's tie tab (BODY_TIE_TAB_WALL)
 TIE_STRAP_RECESS = 1.5     # strap channel in a plate's underside between a tie pair's slots: a zip tie's strap
                            # (about 1.1 thick, estimate) lies flush, clear of the bracket's idler arm 1.15 below
-COXA_LOOP_R = (18.0, COXA_SPINE_X - PITCH_AXIAL_GAP)  # the slack loop's annular sector about the yaw axis, between
-                           # the plates: outside the coxa servo's SERVO_CLEAR envelope, inside the spine's sweep
+COXA_LOOP_R = (18.0, COXA_SPINE_X - PITCH_AXIAL_GAP)  # the slack loop's annular sector about the yaw axis, at the
+                           # plates' height (kept clear, no longer covered): outside the coxa servo's SERVO_CLEAR
+                           # envelope, inside the spine's sweep
 COXA_LOOP_DEG = (-75.0, 35.0)  # its span from the leg's direction: from past the tie to past the spine's lead at
                                # +45 deg yaw (27.4 deg, plus its width); sized at the brief's +-45, so R36's +-42 coxa
                                # range stays inside it
