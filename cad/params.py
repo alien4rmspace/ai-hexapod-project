@@ -442,9 +442,11 @@ ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and besid
 ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, mast and legs by this (spec D5)
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
-ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -16.5)   # measured (cad.arm.stow_search): the stowed arm's
+ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -4.8)   # measured (cad.arm.stow_search): the stowed arm's
                            # joint angles, deg (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll,
-                           # gripper; spec D5), the gripper closed. test_stow_is_the_search_result re-runs it
+                           # gripper; spec D5), the gripper closed: TWIN_GRIPPER_RANGE_DEG's closed end. The other five
+                           # are the search's on the Fin-Ray gripper, re-searched in Task 8 (the stow fold).
+                           # test_stow_is_the_search_result re-runs it
 ARM_PICK_X = (260.0, 340.0)  # mm: pick zone, ground points in the body frame x (27 to 107 mm ahead of the front feet; spec D6)
 ARM_PICK_Y = (-60.0, 60.0)   # mm: pick zone, y
 ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_GRID over the zone
@@ -542,60 +544,11 @@ ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan 
                            # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact
 ARM_PAN_HORN_UNDER = 0.8   # measured (STS3215 STEP): the horn disc's underside below the housing top
 ARM_PAN_IDLER_TOP = 32.6   # measured (STS3215 STEP): the rear idler horn's top face below the housing top
-ARM_COLLISION = {          # measured (fit from the official collision meshes, group 3): the SO-101 links' collision
-                           # shapes for the sim (spec D1), mm in each link's frame, ("box", (hx, hy, hz), (x, y, z),
-                           # (w, x, y, z)) or ("capsule", r, (x0, y0, z0), (x1, y1, z1)). The fit: each mesh's bounding
-                           # box in its link's frame (every official mesh pose is quarter turns there, so the boxes are
-                           # square to it), its centre to the nearest 0.1 and its half-sizes up to the 0.1 that still
-                           # covers. The two jaws' meshes are split across their length where the two boxes' volume is
-                           # least (finger, root), which leaves the gap between the jaws open for the grasp. The
-                           # Fin-Ray gripper's two links (cad.finray_fit.fit_collision; test_collision_fit_is_params):
-                           # each jaw's root is its mesh's bounding box, square to the link, and its finger one box
-                           # over both blade plates, turned to lie along their ridged faces (axes: the ridge-crest
-                           # line, 7.5 deg off the plate's length; the thickness; their cross product), so its inner
-                           # face sits on the ridge crests (test_finger_box_faces_lie_on_the_crests)
-                           # test_collision_primitives_cover_the_meshes re-measures: every vertex within 1 mm (all
-                           # inside), the volume at most 2.5 x the meshes' hulls (1.34). The stock base has none: the
-                           # hexapod's arm base replaces it
-    "shoulder": (
-        ("box", (12.5, 19.9, 22.8), (-30.4, 0.0, -41.7), (1.0, 0.0, 0.0, 0.0)),     # the shoulder-lift STS3215
-        ("box", (19.1, 27.6, 14.1), (-31.6, 1.2, -24.0), (1.0, 0.0, 0.0, 0.0)),     # its holder
-        ("box", (30.0, 23.1, 42.1), (-17.7, 0.0, 4.1), (1.0, 0.0, 0.0, 0.0)),      # the bracket (rotation_pitch)
-    ),
-    "upper_arm": (
-        ("box", (12.5, 22.8, 19.9), (-112.6, -15.5, 18.3), (1.0, 0.0, 0.0, 0.0)),  # the elbow STS3215
-        ("box", (71.1, 12.3, 33.7), (-59.1, -0.2, 20.1), (1.0, 0.0, 0.0, 0.0)),    # the upper arm
-    ),
-    "lower_arm": (
-        ("box", (65.4, 12.1, 32.3), (-53.3, 0.0, 20.2), (1.0, 0.0, 0.0, 0.0)),     # the lower arm (under_arm)
-        ("box", (14.1, 18.5, 28.3), (-104.7, 3.5, 20.0), (1.0, 0.0, 0.0, 0.0)),    # the wrist servo's holder
-        ("box", (22.8, 12.5, 19.9), (-122.4, 5.2, 18.3), (1.0, 0.0, 0.0, 0.0)),    # the wrist-flex STS3215
-    ),
-    "wrist": (
-        ("box", (12.5, 19.9, 22.8), (0.0, -42.8, 30.6), (1.0, 0.0, 0.0, 0.0)),     # the wrist-roll STS3215
-        ("box", (17.9, 39.0, 31.2), (-2.2, -26.9, 22.1), (1.0, 0.0, 0.0, 0.0)),    # the wrist (wrist_roll_pitch)
-    ),
-    "gripper": (
-        ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0)),      # the gripper STS3215
-        ("box", (32.6, 26.1, 24.8), (-2.6, -2.0, -23.7), (1.0, 0.0, 0.0, 0.0)),    # the Fin-Ray fixed jaw: root
-        ("box", (34.3, 13.6, 14.4), (-24.7, 0.3, -72.9), (0.6593458, 0.0, 0.7518398, 0.0)),  # its finger: both plates
-    ),
-    "moving_jaw_so101_v1": (
-        ("box", (10.0, 20.0, 24.0), (0.0, -10.0, 18.9), (1.0, 0.0, 0.0, 0.0)),     # the Fin-Ray moving jaw: root
-        ("box", (34.3, 13.5, 14.4), (-0.5, -54.4, 18.9), (0.531631, 0.531631, -0.4662279, -0.4662279)),  # its finger
-    ),
-}
-ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
-                           # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
-FINRAY_GRIPPER_RANGE_DEG = (-16.5, 100.0)  # measured (cad.finray_fit.gripper_range_deg; spec F3 of the Fin-Ray design):
-                           # the gripper joint's (closed, open), deg. Closed: the first 0.1 deg clear of the moving
-                           # jaw's plates touching the fixed jaw's (below the official -10: the Fin-Ray plates stand
-                           # proud of the stock jaws' faces). Open: the official 100, the moving jaw clear of the
-                           # gripper link's solids there. ARM_STOW_DEG's last angle is the closed end
 FINRAY_PLATE_POSES = {     # measured (cad.finray_fit.plate_poses, from the Fin-Ray gripper's 3MF; spec F2 of the
                            # 2026-12-02 Fin-Ray design): its four blade plates, two on each jaw, each ((x, y, z) mm,
                            # (w, x, y, z)) in its jaw's frame, which is the stock jaw mesh's (wrist_roll_follower_so101_v1
-                           # for the Fixed Jaw, moving_jaw_so101_v1 for the Moving Jaw; cad.so101.links places them), in
+                           # for the Fixed Jaw, moving_jaw_so101_v1 for the Moving Jaw; the twin jaws carry the Moving
+                           # Jaw's: TWIN_PLATE_POSES), in
                            # order along the bolt holes' axis. Each plate's two bolt holes on two of its jaw's, the
                            # plate centred in its 11 mm slot (0.5 mm clear each side), its tip out of the jaw and its
                            # ridged edge toward the other finger (the designer's photo). To 0.01 mm;
@@ -612,37 +565,18 @@ FINRAY_PART_MASSES_G = {   # measured (cad.finray_fit.part_masses_g, from the Fi
     "finray_fixed_jaw": 55.5,
     "finray_moving_jaw": 14.7,
     "finray_blade": 7.9}
-FINRAY_INERTIALS = {       # measured (cad.finray_fit.link_inertials; spec F5): the two gripper links' inertials from their
-                           # parts, {link: (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz))}, in the
-                           # link's body frame. SI, the units cad.so101 uses, unlike the rest of this file. `gripper`: the
-                           # STS3215 (STS3215_MASS_G spread through its STEP), the Fixed Jaw, 2 plates and 4 screws
-                           # (M3X20_MASS_G each, point masses at the plates' holes); `moving_jaw_so101_v1`: the Moving Jaw,
-                           # 2 plates and 4 screws. test_link_inertials_are_params re-measures them
-    "gripper": (0.132719681,
-            (-0.00623152657, 0.000323109262, -0.0278399224),
-            (5.85866804e-05, 8.46810808e-05, 6.00307917e-05, -3.87262971e-07, -1.5347382e-05, 2.0371247e-07)),
-    "moving_jaw_so101_v1": (0.0369306246,
-            (-0.00216019251, -0.0293093798, 0.0191882239),
-            (1.88460954e-05, 7.32866406e-06, 1.48376628e-05, -1.42222866e-06, -1.66650542e-08, -2.44672556e-07)),
-}
-FINRAY_GRIP_DEPTH = 5.6    # measured (cad.finray_fit.tip_clearance_mm; spec F4 of the Fin-Ray design): mm, the tool
-                           # point back from the fixed finger's tip along the approach axis, to 0.1, so that the lower
-                           # fingertip clears the ground by ARM_TIP_CLEAR at every pick pose: both fingers' plates and
-                           # finger boxes, the gripper at the poses' 0, where the moving finger's box is the lowest
-                           # (5.00 mm at this rounding). Newton steps from 18.0: depth += (clearance - ARM_TIP_CLEAR) /
-                           # cos(hexapod.arm.IK_LEAN_DEG) until within 0.1 (18.0: -6.66 mm; 5.59: 5.00).
-                           # test_tips_clear_the_ground re-measures
-FINRAY_TOOL_POS = (-14.14, 0.3, -102.78)  # measured (cad.finray_fit.tool_pos_mm(FINRAY_GRIP_DEPTH); spec F4): the
-                           # tool point, mm in the gripper body's frame, to 0.01: cad.so101.site's `gripperframe` (the
-                           # official site's orientation; the official one was at (-7.9, -0.22, -98.13), the stock fixed
-                           # jaw's tip). On the fixed finger box's inner face (ARM_COLLISION: the ridge crests'
-                           # supporting plane), midway across its two plates, FINRAY_GRIP_DEPTH back from its tip.
-                           # test_tool_point_is_measured re-measures
+FINRAY_GRIP_DEPTH = 5.6    # measured (on the Fin-Ray gripper, spec F4 of the Fin-Ray design): mm, the tool point back
+                           # from the fingertips along the approach axis, to 0.1, so that the lower fingertip clears the
+                           # ground by ARM_TIP_CLEAR at every pick pose: both fingers' plates and finger boxes, the
+                           # gripper at the poses' 0, where the moving finger's box was the lowest (5.00 mm at this
+                           # rounding). Newton steps from 18.0: depth += (clearance - ARM_TIP_CLEAR) /
+                           # cos(hexapod.arm.IK_LEAN_DEG) until within 0.1 (18.0: -6.66 mm; 5.59: 5.00). The twin
+                           # gripper's tool point (TWIN_TOOL_POS) takes it as it is; G11 re-measures it on the twin jaws
 
 # --- The twin-jaw gripper (the 2026-12-03 twin-jaw design; cad.twin_jaw) ---
 # Both jaws turn: jaw A on the gripper STS3215's shaft (the gripper joint, as the Fin-Ray moving jaw today), jaw B on an
 # M3 pin in the palm, 2 TWIN_PITCH_R along -x from the shaft, and a 1:1 pair of spur-gear sectors ties them (spec G1).
-# Gripper frame, mm. Not on the arm until cad.so101.links() switches over (G10 of its plan).
+# Gripper frame, mm. cad.so101.links() carries it (G10 of its plan).
 TWIN_PITCH_R = 20.7        # measured (cad.twin_jaw.pitch_radius; spec G2): mm, each gear sector's pitch radius. Jaw B's
                            # pin is at x 20.2 - 2R = -21.2 and the jaws mirror about x 20.2 - R = -0.5, 0.5 mm off the
                            # wrist's twist axis. The search starts at the hinge's x, 20.2 (the mirror plane on the
@@ -711,6 +645,19 @@ TWIN_GRIPPER_RANGE_DEG = (-4.8, 96.0)  # measured (cad.twin_jaw.gripper_range_de
                            # range's. Open: the palm's top plate stops jaw B's blade carrier at its -x edge (S26): jaw B
                            # touches the palm at 97 deg (96.63), so 96 is the last clear whole degree, short of the 100
                            # travel. test_gripper_range_is_measured re-measures
+TWIN_WRIST_CLEAR = 1.0     # mm: over the wrist roll's window (TWIN_WRIST_ROLL_DEG) each jaw link's meshes, the jaw and
+                           # its blades, clear the wrist link's (its STS3215 and bracket) by this (rulings S30, S31)
+TWIN_WRIST_ROLL_DEG = (-92.0, 97.0)  # measured (cad.twin_jaw.wrist_roll_range_deg; ruling S31): deg, the wrist_roll
+                           # joint's range, narrowed from the official (-157.21, 162.79): the widest whole-degree window
+                           # about 0 at every degree of which, at every gripper angle of TWIN_GRIPPER_RANGE_DEG (its
+                           # ends and every whole degree), each jaw link's meshes clear the wrist link's by
+                           # TWIN_WRIST_CLEAR and the palm doesn't touch them. A degree past each end the closed jaw
+                           # comes within 1 mm of the wrist bracket (jaw A at 98, jaw B at -93; their gear sectors reach
+                           # under it); inside, the least clearance is jaw B's 1.018 mm at -92 (gripper 8), jaw A's
+                           # 1.344 at 97 (gripper 0). 189 deg: the twin gripper is the same turned a half turn (its jaws
+                           # swap), so every grasp has a roll inside it, the picks' (-87.2; the other level root +92.8)
+                           # among them. cad.so101.links() carries it. test_wrist_roll_range_is_measured re-measures;
+                           # test_wrist_roll_window_is_a_half_turn and test_wrist_clearance_is_the_measured check
 TWIN_HOLD_MARGIN = 2.0     # the hold check's least margin: the squeeze's friction over the item's weight (spec G6)
 TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7): mm, the farthest point of jaw A's two blades
                            # (at FINRAY_PLATE_POSES["finray_moving_jaw"], R10) from its hinge axis, 90.33 rounded up to
@@ -765,9 +712,9 @@ TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the
                            # its inner face, toward the mirror plane, sits on the ridge crests
                            # (test_finger_box_faces_lie_on_the_crests). Jaw B's finger box is jaw A's mirrored
                            # (test_finger_boxes_mirror); their roots differ, as the jaws do (jaw A keeps the stock hub).
-                           # Not on the arm until cad.so101.links() takes the twin gripper up (G10).
-                           # test_collision_fit_is_params re-measures; test_twin_boxes_cover_the_meshes: every vertex of
-                           # the STLs within 1 mm (0.009 at most), the volume at most 2.5 x the meshes' hulls (1.71)
+                           # ARM_COLLISION takes them up. test_collision_fit_is_params re-measures;
+                           # test_collision_primitives_cover_the_meshes (tests/test_arm_kinematics.py): every vertex of
+                           # the STLs within 1 mm, the volume at most 2.5 x the meshes' hulls
     "gripper": (
         ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0)),      # the gripper STS3215
         ("box", (32.6, 26.1, 19.3), (-2.6, -2.0, -18.3), (1.0, 0.0, 0.0, 0.0)),    # the palm
@@ -786,8 +733,8 @@ TWIN_TOOL_POS = (-0.5, -0.1, -107.78)  # measured (cad.twin_jaw.tool_pos_mm(FINR
                            # (x = cad.twin_jaw.mirror_x(), 20.2 - TWIN_PITCH_R), midway across the four blades (their
                            # y extent, -13.6 to 13.4) and FINRAY_GRIP_DEPTH back from the fingertips
                            # (cad.twin_jaw.tip_z_mm, -113.375) along the approach axis, the gripper's -z.
-                           # FINRAY_GRIP_DEPTH stays the Fin-Ray's until the pick re-measures it by spec F4's rule. Not
-                           # on the arm until G10.
+                           # FINRAY_GRIP_DEPTH stays the Fin-Ray's until the pick re-measures it by spec F4's rule
+                           # (G11). cad.so101.site's `gripperframe` (the official site's orientation).
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
 TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7): g, to 0.1, each printed part at the "link" print class
                            # in PETG (cad.part.printed_density). The blades are FINRAY_PART_MASSES_G's (TPU). Palm 42.6, jaw A
@@ -801,12 +748,13 @@ TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MAS
                            # screws), what cad.twin_jaw.gripper_mass_g (129.6: palm 42.6, jaws 20.4 and 19.7, four blades
                            # 31.6, eight bolts 12.8, pin stack 2.34) is read against. Over it is not a stop (G7): G13 notes it
 TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): the twin gripper's three links' inertials from
-                           # their parts, in FINRAY_INERTIALS' form (SI, the link's body frame). `gripper`: the STS3215
-                           # (STS3215_MASS_G spread through its STEP), the palm and the pin stack (cad.twin_jaw.pin_stack_g, a
-                           # point mass on the pin at the middle of the stack's span); `moving_jaw_so101_v1`: jaw A, its two
-                           # TPU blades and four screws (M3X20_MASS_G each, point masses at the blades' holes); `jaw_b`: jaw B,
-                           # its blades and screws. Not on the arm until cad.so101.links() takes the twin gripper up (G10).
-                           # test_link_inertials_are_params re-measures them
+                           # their parts, {link: (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz
+                           # Iyz))}, in the link's body frame: SI, the units cad.so101 uses, unlike the rest of this
+                           # file. `gripper`: the STS3215 (STS3215_MASS_G spread through its STEP), the palm and the
+                           # pin stack (cad.twin_jaw.pin_stack_g, a point mass on the pin at the middle of the stack's
+                           # span); `moving_jaw_so101_v1`: jaw A, its two TPU blades and four screws (M3X20_MASS_G each,
+                           # point masses at the blades' holes); `jaw_b`: jaw B, its blades and screws.
+                           # cad.so101.links() carries them. test_link_inertials_are_params re-measures them
     "gripper": (0.099982994,
             (-0.00121270799, 0.000392277826, -0.0202541215),
             (2.19011524e-05, 3.81888448e-05, 4.3289209e-05, -1.31166498e-06, -9.61548357e-09, 2.69608879e-07)),
@@ -817,6 +765,38 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
             (0.00236742387, -0.0262758023, 0.0227710552),
             (2.41142251e-05, 8.86480028e-06, 1.97594603e-05, 1.08570929e-06, -1.0929717e-07, -4.37959098e-06)),
 }
+ARM_COLLISION = {          # the SO-101 links' collision shapes for the sim (spec D1), mm in each link's frame, ("box",
+                           # (hx, hy, hz), (x, y, z), (w, x, y, z)) or ("capsule", r, (x0, y0, z0), (x1, y1, z1)). The
+                           # four arm links' are measured (fit from the official collision meshes, group 3): each mesh's
+                           # bounding box in its link's frame (every official mesh pose is quarter turns there, so the
+                           # boxes are square to it), its centre to the nearest 0.1 and its half-sizes up to the 0.1
+                           # that still covers. The twin-jaw gripper's three links are TWIN_COLLISION's
+                           # (cad.twin_jaw.fit_collision), fitted to its parts as built.
+                           # test_collision_primitives_cover_the_meshes re-measures: every vertex within 1 mm (all
+                           # inside), the volume at most 2.5 x the meshes' hulls. The stock base has none: the hexapod's
+                           # arm base replaces it
+    "shoulder": (
+        ("box", (12.5, 19.9, 22.8), (-30.4, 0.0, -41.7), (1.0, 0.0, 0.0, 0.0)),     # the shoulder-lift STS3215
+        ("box", (19.1, 27.6, 14.1), (-31.6, 1.2, -24.0), (1.0, 0.0, 0.0, 0.0)),     # its holder
+        ("box", (30.0, 23.1, 42.1), (-17.7, 0.0, 4.1), (1.0, 0.0, 0.0, 0.0)),      # the bracket (rotation_pitch)
+    ),
+    "upper_arm": (
+        ("box", (12.5, 22.8, 19.9), (-112.6, -15.5, 18.3), (1.0, 0.0, 0.0, 0.0)),  # the elbow STS3215
+        ("box", (71.1, 12.3, 33.7), (-59.1, -0.2, 20.1), (1.0, 0.0, 0.0, 0.0)),    # the upper arm
+    ),
+    "lower_arm": (
+        ("box", (65.4, 12.1, 32.3), (-53.3, 0.0, 20.2), (1.0, 0.0, 0.0, 0.0)),     # the lower arm (under_arm)
+        ("box", (14.1, 18.5, 28.3), (-104.7, 3.5, 20.0), (1.0, 0.0, 0.0, 0.0)),    # the wrist servo's holder
+        ("box", (22.8, 12.5, 19.9), (-122.4, 5.2, 18.3), (1.0, 0.0, 0.0, 0.0)),    # the wrist-flex STS3215
+    ),
+    "wrist": (
+        ("box", (12.5, 19.9, 22.8), (0.0, -42.8, 30.6), (1.0, 0.0, 0.0, 0.0)),     # the wrist-roll STS3215
+        ("box", (17.9, 39.0, 31.2), (-2.2, -26.9, 22.1), (1.0, 0.0, 0.0, 0.0)),    # the wrist (wrist_roll_pitch)
+    ),
+    **TWIN_COLLISION,
+}
+ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
+                           # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
 
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),

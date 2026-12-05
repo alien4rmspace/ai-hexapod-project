@@ -1350,8 +1350,9 @@ def arm_pick_checks() -> list[CheckResult]:
     (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's own servo's sustained torque; the
     CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
     largest lidar shadow over the poses (spec D4), and the heaviest item the arm holds at the zone's far corners, at
-    the tool point and at the held item's centre (cad.arm.held_item_point). The rows that need the STEPs fail without
-    them, naming them."""
+    the tool point and at the held item's centre (cad.arm.held_item_point: the same point, as the twin jaws close on
+    the item from both sides; hexapod.arm.GRASP_OFFSET 0). The rows that need the STEPs fail without them, naming
+    them."""
     poses, kg = arm.pick_poses(), arm.item_kg()
     err = max(poses, key=lambda p: p[1].error)
     tilt = max(poses, key=lambda p: p[1].tilt_deg)
@@ -1397,7 +1398,7 @@ def arm_pick_checks() -> list[CheckResult]:
                            f"{tool[0] * arm.G_PER_KG:.0f} g at the tool point ({tool[2]} at its sustained "
                            f"{tool_sustained:.3f} N*m, {arm._target_text(tool[1])}); "
                            f"{centre[0] * arm.G_PER_KG:.0f} g at the "
-                           f"held item's centre, ARM_ITEM_SIZE[1] / 2 = {P.ARM_ITEM_SIZE[1] / 2:g} mm across the jaws "
+                           f"held item's centre, {arm.shared.GRASP_OFFSET * arm.MM:g} mm across the jaws from it "
                            f"({centre[2]}, {arm._target_text(centre[1])}); {P.ARM_ITEM_MASS_G:g} g at the held item's "
                            f"centre over the zone: worst {c_tau:.3f} N*m at {c_joint}, {arm._target_text(c_at)}",
                            False))

@@ -1,20 +1,20 @@
 """The LeRobot SO-101 follower arm's official model (TheRobotStudio/SO-ARM100, Simulation/SO101/so101_new_calib.xml),
 parsed with the standard library only: the kinematic tree, joint ranges, link inertials, mesh placements and sites.
 `official_links()` is the XML as parsed; `links()` is the arm as fitted on the hexapod (spec S1 of the 2026-12-02 grip
-and STS3250 design): the official model's, with the STS3250's extra 19.5 g on the shoulder for its shoulder lift.
-Everything else reads `links()`.
+and STS3250 design): the official model's, with the STS3250's extra 19.5 g on the shoulder for its shoulder lift and
+the twin-jaw gripper on its gripper links. Everything else reads `links()`.
 
 Units are the XML's: metres, radians, kilograms; quaternions are MuJoCo's (w, x, y, z); every position and
 orientation is in the parent body's frame. The XML is committed (cad/vendor/so101/); its meshes and the STEP files
 are gitignored and come from `python -m cad.vendor_fetch so101`. Parsing needs none of them.
 
-`links()` is the arm as fitted on the hexapod: the STS3250's mass on the shoulder, and the Fin-Ray gripper's jaws and
-blade plates (FINRAY_MESHES) in place of the stock jaws. Their STLs come from the user's 3MF (`python -m cad.finray`,
-gitignored like the 3MF). Likewise `site()` gives the tool point (`gripperframe`) on the Fin-Ray fixed finger's ridged
-face (P.FINRAY_TOOL_POS); `official_site()` gives the XML's.
-
-The twin-jaw gripper (the 2026-12-03 twin-jaw design) is measured before links() takes it up: `twin_meshes()` gives its
-three links' meshes (the palm, jaw A, and jaw B on the JAW_B link at `jaw_b_pose()`), each jaw with its two blades.
+`links()` is the arm as fitted on the hexapod: the STS3250's mass on the shoulder, and the twin-jaw gripper (the
+2026-12-03 twin-jaw design) in place of the stock jaws: `twin_meshes()` on its three links (the palm on `gripper`, jaw A
+on `moving_jaw_so101_v1`, and jaw B on the JAW_B link at `jaw_b_pose()`, a mimic of the gripper joint), each jaw with
+its two Fin-Ray blades. The parts' STLs are built from the official STEPs (TWIN_FETCH), the blade's comes from the
+user's 3MF (`python -m cad.finray`); all are gitignored. The wrist roll's range is the window the twin jaws clear the
+wrist over (P.TWIN_WRIST_ROLL_DEG). Likewise `site()` gives the tool point (`gripperframe`) on the jaws' mirror plane
+between the fingertips (P.TWIN_TOOL_POS); `official_site()` gives the XML's.
 """
 from __future__ import annotations
 
@@ -37,8 +37,8 @@ FETCH = "run python -m cad.vendor_fetch so101"     # what writes the official me
 # controller board's plate has no STEP). The two STS3215 meshes use the repo's own cad/vendor/STS3215_03a.step, which
 # is outside STEP_DIR, so their value climbs out of it: STEP_DIR / value resolves to cad/vendor/STS3215_03a.step.
 # The stock base meshes are listed too: the base-motor holder's STEP is the envelope of the hexapod mount's collar.
-# So are the stock jaws' (fetched and checked by official_steps_present), though links() carries the Fin-Ray jaws in
-# their place.
+# So are the stock jaws' (fetched and checked by official_steps_present, and the twin gripper's parts are cut from
+# them), though links() carries the twin jaws in their place.
 STEP_FOR_MESH: dict[str, str] = {
     "base_so101_v2": "Base_SO101.step",
     "base_motor_holder_so101_v1": "Base_motor_holder_SO101.step",
@@ -53,19 +53,20 @@ STEP_FOR_MESH: dict[str, str] = {
     "wrist_roll_follower_so101_v1": "Wrist_Roll_Follower_SO101.step",
     "moving_jaw_so101_v1": "Moving_Jaw_SO101.step",
 }
-# The Fin-Ray gripper's parts (cad.finray; spec F2 of the 2026-12-02 Fin-Ray design): its two jaws and its blade plate.
-# Each jaw stands in for a stock jaw's mesh, in that mesh's frame (_FINRAY_FOR_STOCK), and carries two plates at
-# P.FINRAY_PLATE_POSES. They have no STEP: the CAD builds their solids from their STLs (cad.arm.mesh_solid).
+# The Fin-Ray gripper's parts (cad.finray; spec F2 of the 2026-12-02 Fin-Ray design), from the user's 3MF: its two
+# jaws and its blade. The twin jaws carry its blades (_FINRAY_PLATE); its jaws are on no link now, but cad.finray writes
+# all three STLs and cad.finray_fit measures the blades' mount on them. They have no STEP: the CAD builds their solids
+# from their STLs (cad.arm.mesh_solid).
 FINRAY_MESHES = ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade")
 _FINRAY_PLATE = "finray_blade"
 _GRIPPER_LINK = "moving_jaw_so101_v1"   # the link that carries the gripper joint
-_FINRAY_FOR_STOCK = {"wrist_roll_follower_so101_v1": "finray_fixed_jaw", "moving_jaw_so101_v1": "finray_moving_jaw"}
-_TOOL_SITE = "gripperframe"  # the tool point's site, on the gripper body: site() moves it for the Fin-Ray gripper (F4)
+_ROLL_LINK = "gripper"      # the link that turns on the wrist_roll joint: its range is P.TWIN_WRIST_ROLL_DEG (S31)
+_TOOL_SITE = "gripperframe"  # the tool point's site, on the gripper body: site() moves it for the twin gripper (G8)
 JAW_B = "jaw_b"         # the twin-jaw gripper's second moving jaw's link (spec G1 of the 2026-12-03 twin-jaw design)
 # The twin-jaw gripper's printed parts (spec G3, G4 of the 2026-12-03 twin-jaw design): the palm and the two jaws. Each
 # stands in for a stock mesh, in that mesh's frame (_TWIN_FOR_STOCK; jaw B in the stock moving jaw's, on JAW_B), each
 # jaw carrying two blades at P.TWIN_PLATE_POSES (twin_meshes). Their STLs are built from the official STEPs
-# (TWIN_FETCH), into ASSETS_DIR, gitignored.
+# (TWIN_FETCH), into ASSETS_DIR, gitignored; the CAD builds their solids from cad.parts (cad.arm.mesh_solid).
 TWIN_MESHES = ("gripper_palm", "gripper_jaw_a", "gripper_jaw_b")
 TWIN_FETCH = "run python -m cad.twin_jaw (it builds the gripper's parts from the SO-101 STEPs)"
 _TWIN_FOR_STOCK = {"wrist_roll_follower_so101_v1": "gripper_palm", "moving_jaw_so101_v1": "gripper_jaw_a"}
@@ -199,12 +200,6 @@ def _swap_meshes(meshes: tuple[Mesh, ...], swap: dict[str, str], plates: dict[st
     return tuple(out)
 
 
-def _finray_meshes(meshes: tuple[Mesh, ...]) -> tuple[Mesh, ...]:
-    """The meshes with each stock jaw's entry made its Fin-Ray jaw's (same pose and class), followed by its two plates
-    at P.FINRAY_PLATE_POSES (_swap_meshes)."""
-    return _swap_meshes(meshes, _FINRAY_FOR_STOCK, P.FINRAY_PLATE_POSES)
-
-
 def _official_link(name: str) -> Link:
     """The official model's link `name` (official_links). ValueError if it has none."""
     link = next((l for l in official_links() if l.name == name), None)
@@ -231,25 +226,31 @@ def links() -> tuple[Link, ...]:
     """The arm as fitted on the hexapod: official_links() with
     - the shoulder-lift servo's extra mass (STS3250 over the official STS3215; spec S1 of the 2026-12-02 grip and
       STS3250 design) added to the shoulder link as a point mass at the servo's box centre;
-    - the Fin-Ray gripper (spec F2 of the 2026-12-02 Fin-Ray design): on `gripper` and `moving_jaw_so101_v1`, the
-      Fin-Ray jaws' meshes where the stock jaws' were, each with its two blade plates (_finray_meshes).
-    - the two gripper links' inertials from their Fin-Ray parts (P.FINRAY_INERTIALS; spec F5), not the XML's;
-    - the gripper joint's range, the Fin-Ray jaws' measured one (P.FINRAY_GRIPPER_RANGE_DEG; spec F3).
+    - the twin-jaw gripper (spec G8, G9 of the 2026-12-03 twin-jaw design): on `gripper` and `moving_jaw_so101_v1`,
+      twin_meshes()' palm and jaw A where the stock follower and moving jaw were, and their inertials from the twin
+      parts (P.TWIN_INERTIALS), not the XML's;
+    - the gripper joint's range, the twin jaws' measured one (P.TWIN_GRIPPER_RANGE_DEG; spec G5);
+    - the wrist_roll joint's range, the window over which the twin jaws clear the wrist (P.TWIN_WRIST_ROLL_DEG; ruling
+      S31: they reach its bracket past it);
+    - jaw B's link, last (jaw_b_link, from the fitted moving jaw: a mimic of the gripper joint), with its twin_meshes()
+      and P.TWIN_INERTIALS.
     Everything else is the XML's."""
     extra = (P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G) / 1000
     at = tuple(v / 1000 for v in P.ARM_LIFT_SERVO_AT)
+    twin = twin_meshes()
     out = []
     for l in official_links():
         if l.name == "shoulder":
             l = replace(l, inertial=_plus_point_mass(l.inertial, extra, at))
-        if any(m.name in _FINRAY_FOR_STOCK for m in l.meshes):
-            l = replace(l, meshes=_finray_meshes(l.meshes))
-        if l.name in P.FINRAY_INERTIALS:
-            l = replace(l, inertial=Inertial(*P.FINRAY_INERTIALS[l.name]))
+        if l.name in twin:
+            l = replace(l, meshes=twin[l.name], inertial=Inertial(*P.TWIN_INERTIALS[l.name]))
         if l.name == _GRIPPER_LINK:
-            l = replace(l, range_rad=tuple(math.radians(d) for d in P.FINRAY_GRIPPER_RANGE_DEG))
+            l = replace(l, range_rad=tuple(math.radians(d) for d in P.TWIN_GRIPPER_RANGE_DEG))
+        if l.name == _ROLL_LINK:
+            l = replace(l, range_rad=tuple(math.radians(d) for d in P.TWIN_WRIST_ROLL_DEG))
         out.append(l)
-    return tuple(out)
+    moving = next(l for l in out if l.name == _GRIPPER_LINK)
+    return (*out, jaw_b_link(moving, Inertial(*P.TWIN_INERTIALS[JAW_B]), twin[JAW_B]))
 
 
 def jaw_b_pose() -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
@@ -284,30 +285,33 @@ def official_site(name: str) -> tuple[str, tuple[float, float, float], tuple[flo
 
 def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float, float, float]]:
     """(body, pos, quat) of a named site, in its body's frame: the XML's (official_site), but for the tool point,
-    `gripperframe`. The Fin-Ray gripper moves that onto its fixed finger's ridged face, P.FINRAY_GRIP_DEPTH back from
-    its tip (spec F4 of the 2026-12-02 Fin-Ray design): at P.FINRAY_TOOL_POS (mm there), on the official site's body
-    and with its orientation (x the approach axis, z the closing axis). Read when called, so a changed params moves
-    it."""
+    `gripperframe`. The twin gripper moves that onto its jaws' mirror plane, midway across the blades and
+    P.FINRAY_GRIP_DEPTH back from the fingertips (spec G8 of the 2026-12-03 twin-jaw design): at P.TWIN_TOOL_POS (mm
+    there), on the official site's body and with its orientation (x the approach axis, z the closing axis). Read when
+    called, so a changed params moves it."""
     body, pos, quat = official_site(name)
     if name == _TOOL_SITE:
-        pos = tuple(v / 1000 for v in P.FINRAY_TOOL_POS)
+        pos = tuple(v / 1000 for v in P.TWIN_TOOL_POS)
     return body, pos, quat
 
 
 def assets_present() -> bool:
-    """Every mesh links() names has its STL in ASSETS_DIR: the official ones (cad.vendor_fetch) and the Fin-Ray parts'
-    (python -m cad.finray). The stock jaws' aren't needed: no link carries them."""
+    """Every mesh links() names has its STL in ASSETS_DIR: the official ones (cad.vendor_fetch), the twin gripper's
+    parts' (TWIN_FETCH) and the Fin-Ray blade's (python -m cad.finray). The stock jaws' aren't needed: no link carries
+    them."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
 
 
 def assets_missing() -> str:
     """'' when assets_present(), else which meshes are missing and how to get them: the official ones from FETCH, the
-    Fin-Ray parts' from the user's 3MF (cad.finray.FETCH)."""
+    twin gripper's parts' from TWIN_FETCH, the Fin-Ray blade's from the user's 3MF (cad.finray.FETCH)."""
     from cad import finray                  # imported here: it imports this module
     missing = {m.name for l in links() for m in l.meshes if not (ASSETS_DIR / f"{m.name}.stl").is_file()}
     out = []
-    if missing - set(FINRAY_MESHES):
+    if missing - set(FINRAY_MESHES) - set(TWIN_MESHES):
         out.append(f"the SO-101's meshes aren't in cad/vendor/so101/assets: {FETCH}")
+    if missing & set(TWIN_MESHES):
+        out.append(f"the twin-jaw gripper's STLs aren't in cad/vendor/so101/assets: {TWIN_FETCH}")
     if missing & set(FINRAY_MESHES):
         out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
     return "; ".join(out)
@@ -315,7 +319,7 @@ def assets_missing() -> str:
 
 def finray_present() -> bool:
     """The Fin-Ray gripper's three STLs (FINRAY_MESHES) are in ASSETS_DIR: python -m cad.finray writes them from the
-    user's 3MF."""
+    user's 3MF (the twin jaws carry its blade; the blade's mount is measured on its jaws)."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in FINRAY_MESHES)
 
 
@@ -326,6 +330,6 @@ def official_steps_present() -> bool:
 
 
 def steps_present() -> bool:
-    """What the CAD's arm solids need: the STEPs (official_steps_present) and the Fin-Ray STLs (finray_present), whose
-    parts' solids are built from them."""
+    """What the CAD's arm solids need: the STEPs (official_steps_present; the twin gripper's parts are built from them)
+    and the Fin-Ray STLs (finray_present), the blade's solid built from its."""
     return official_steps_present() and finray_present()

@@ -257,15 +257,16 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
                           pos=_fmt(*mesh.pos), quat=_fmt(*mesh.quat), group="2",
                           rgba=_SERVO_RGBA if mesh.name.startswith("sts3215") else _ARM_RGBA, **_NO_COLLISION)
 
-    # The tool point (so101.site's gripperframe: on the Fin-Ray fixed finger's ridged face, FINRAY_GRIP_DEPTH back
-    # from its tip) and the grasp point: the held item's centre, half its ARM_ITEM_SIZE[1] side on along the tool
-    # frame's z, the jaws' closing axis (as cad.arm.held_item_point).
+    # The tool point (so101.site's gripperframe: on the twin jaws' mirror plane, midway across their blades and
+    # FINRAY_GRIP_DEPTH back from the fingertips) and the grasp point: the held item's centre, hexapod.arm.GRASP_OFFSET
+    # on along the tool frame's z, the jaws' closing axis (as cad.arm.held_item_point). The offset is 0: both jaws
+    # close on the item, so the grasp point is the tool point.
     link_name, pos, quat = so101.site(harm.TOOL_SITE)
     gripper = bodies[f"arm_{link_name}"]
     ET.SubElement(gripper, "site", name="arm_tool", pos=_fmt(*pos), quat=_fmt(*quat), size="0.004", rgba="0 1 0 1")
     closing = np.zeros(3)
     mujoco.mju_rotVecQuat(closing, np.array([0.0, 0.0, 1.0]), np.divide(quat, np.linalg.norm(quat)))
-    grasp = np.add(pos, P.ARM_ITEM_SIZE[1] / 2 / _MM * closing)
+    grasp = np.add(pos, harm.GRASP_OFFSET * closing)
     ET.SubElement(gripper, "site", name="arm_grasp", pos=_fmt(*grasp), quat=_fmt(*quat), size="0.004",
                   rgba="1 0 1 1")
 
@@ -291,8 +292,9 @@ def _add_arm_contacts(root: ET.Element, cfg: RobotConfig) -> None:
     """Contacts left out (spec D9): the torso (a crude ground shape; the CAD checks the arm's clearance to the body)
     and the payload block (a notional mass on top, where the stowed arm stands) with every arm body, and each pair of
     arm bodies that share a joint (hexapod.arm.adjacent: each with its parent, the arm base with the shoulder too, and
-    two links one joint turns, the moving jaw and jaw B: their primitives overlap at their joints). Every other arm-arm
-    and arm-leg pair collides (_ARM_COLLISION)."""
+    two links one joint turns, the moving jaw and jaw B: their primitives overlap at their joints), and the wrist with
+    each jaw link (hexapod.arm.WRIST_JAW_EXCLUDES: their boxes overlap, their meshes clear over the wrist roll's
+    window; rulings S30, S31). Every other arm-arm and arm-leg pair collides (_ARM_COLLISION)."""
     contact = ET.SubElement(root, "contact")
     links = so101.links()
     for link in links:
@@ -302,6 +304,8 @@ def _add_arm_contacts(root: ET.Element, cfg: RobotConfig) -> None:
         for b in links[i + 1:]:
             if harm.adjacent(a.name, b.name):
                 ET.SubElement(contact, "exclude", body1=f"arm_{a.name}", body2=f"arm_{b.name}")
+    for a, b in harm.WRIST_JAW_EXCLUDES:
+        ET.SubElement(contact, "exclude", body1=f"arm_{a}", body2=f"arm_{b}")
 
 
 def _add_item(world: ET.Element, root: ET.Element, cfg: RobotConfig) -> None:

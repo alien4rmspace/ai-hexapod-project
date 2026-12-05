@@ -6,9 +6,10 @@ it in the torso frame by a translation only: the `shoulder` frame (the pan outpu
 z axis down along the pan axis) lands at (ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z), `pan_output`. The placement and
 the links' frames (`link_locations`) are the sim's: hexapod.arm's forward kinematics, in metres; every Location here
 is in mm. A link's STEP solids sit in its frame by the official mesh poses (each STEP shares its mesh's frame:
-test_step_alignment_matches_meshes measures it), so nothing is placed by hand. The two gripper links carry the Fin-Ray
-gripper in place of the stock jaws (spec F7 of the 2026-12-02 Fin-Ray design): its jaws and blade plates as solids
-built from their meshes (`mesh_solid`), where so101.links() puts them.
+test_step_alignment_matches_meshes measures it), so nothing is placed by hand. The three gripper links carry the
+twin-jaw gripper in place of the stock jaws (spec G8, G9 of the 2026-12-03 twin-jaw design): its palm and jaws as
+solids built by cad.parts from the official STEPs and its Fin-Ray blades as solids built from their mesh
+(`mesh_solid`), where so101.links() puts them.
 
 The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod's own: `arm_base` on the pad and
 `arm_base_collar` round the pan servo's output end (cad.parts), with the pan STS3215 where the official model puts it
@@ -50,7 +51,8 @@ held to the base (the shoulder sweep is). Joint angles are in degrees but where 
 - The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
   `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
   the item's torques (`item_torques`, `held_torque`, `heaviest_item` at the zone's far corners, each joint against its own servo's sustained torque, at the tool point or
-  the held item's centre, `held_item_point`) and the CoM's margin in the six feet's polygon (`pick_com_margin`).
+  the held item's centre, `held_item_point`, which is the tool point: the twin jaws close on it) and the CoM's margin
+  in the six feet's polygon (`pick_com_margin`).
 - The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from the official model,
   with the STS3250's extra 19.5 g on the shoulder (so101.links, spec S1).
 """
@@ -58,6 +60,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import importlib
 import math
 from typing import TYPE_CHECKING, NamedTuple, Sequence
 
@@ -212,7 +215,7 @@ def pan_lead_bend(port: int, pan_z: float | None = None) -> Part:
     return _pan_lead_bend(port, _pan_z(pan_z))
 
 
-# --- the links' solids: the STEPs, and the Fin-Ray parts from their meshes ---
+# --- the links' solids: the STEPs, the twin gripper's parts, and the Fin-Ray blade from its mesh ---
 
 def _step_path(mesh: str):
     return so101.STEP_DIR / so101.STEP_FOR_MESH[mesh]
@@ -264,9 +267,13 @@ def _polyhedron(tris) -> Solid:
 
 @functools.cache
 def mesh_solid(mesh: str) -> Shape:
-    """A mesh's solid in its own frame (mm): a stock mesh's is its STEP (step_solid); a Fin-Ray part's
-    (so101.FINRAY_MESHES) is built from its STL in so101.ASSETS_DIR (m, so x 1000; _polyhedron), checked valid and
-    within MESH_VOLUME_TOL of the mesh's signed volume."""
+    """A mesh's solid in its own frame (mm): a stock mesh's is its STEP (step_solid); a twin gripper part's
+    (so101.TWIN_MESHES) is its cad.parts module's build().solid (built from the official STEPs, in its mesh's frame:
+    the stock follower's for the palm, the stock moving jaw's for each jaw); a Fin-Ray part's (so101.FINRAY_MESHES,
+    the blade on the twin jaws) is built from its STL in so101.ASSETS_DIR (m, so x 1000; _polyhedron), checked valid
+    and within MESH_VOLUME_TOL of the mesh's signed volume."""
+    if mesh in so101.TWIN_MESHES:
+        return importlib.import_module(f"cad.parts.{mesh}").build().solid
     if mesh not in so101.FINRAY_MESHES:
         return step_solid(mesh)
     tris = _stl_triangles(so101.ASSETS_DIR / f"{mesh}.stl") * MM
@@ -278,13 +285,14 @@ def mesh_solid(mesh: str) -> Shape:
 
 
 def _placements(link: so101.Link) -> list[tuple[str, so101.Mesh]]:
-    """The link's meshes that have a solid (a STEP, or a Fin-Ray part's mesh: mesh_solid), one per placement (the XML
-    lists most meshes twice at one pose, as visual and as collision geom; a Fin-Ray finger has its plate mesh at two),
-    each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for the mesh's further placements on the link
-    (a finger's second plate is "finray_blade_2"), so no two of a link's solids share a label."""
+    """The link's meshes that have a solid (a STEP, a twin gripper part or a Fin-Ray part's mesh: mesh_solid), one per
+    placement (the XML lists most meshes twice at one pose, as visual and as collision geom; a twin jaw has its blade
+    mesh at two), each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for the mesh's further
+    placements on the link (a jaw's second blade is "finray_blade_2"), so no two of a link's solids share a label."""
     out, seen, count = [], set(), {}
     for m in link.meshes:
-        if (m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES) and (m.name, m.pos, m.quat) not in seen:
+        has_solid = m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES or m.name in so101.TWIN_MESHES
+        if has_solid and (m.name, m.pos, m.quat) not in seen:
             seen.add((m.name, m.pos, m.quat))
             count[m.name] = count.get(m.name, 0) + 1
             out.append((m.name if count[m.name] == 1 else f"{m.name}_{count[m.name]}", m))
@@ -315,12 +323,12 @@ def _link_solids() -> tuple[tuple[str, tuple[tuple[str, Shape], ...]], ...] | No
 
 
 def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
-    """Per SO-101 link that turns (the official names, shoulder to the moving jaw): its solids in the link's frame
-    (mm), each labelled by its mesh's name, a repeated mesh's later placements "<mesh>_2" ... (a finger's second plate
-    "finray_blade_2"; `label_mesh` gives the mesh back): the STEPs, and the Fin-Ray parts on the gripper links built
-    from their meshes (mesh_solid). None when the STEPs aren't in cad/vendor (FETCH) or the Fin-Ray STLs aren't in its
-    assets (finray.FETCH). The base link's stock parts are left out: the hexapod's arm base replaces them
-    (`stock_base` places them)."""
+    """Per SO-101 link that turns (so101.links()' names, shoulder to jaw B): its solids in the link's frame (mm), each
+    labelled by its mesh's name, a repeated mesh's later placements "<mesh>_2" ... (a jaw's second blade
+    "finray_blade_2"; `label_mesh` gives the mesh back): the STEPs, the twin gripper's parts (built from the STEPs) and
+    the Fin-Ray blades on its jaws, built from their mesh (mesh_solid). None when the STEPs aren't in cad/vendor
+    (FETCH) or the Fin-Ray STLs aren't in its assets (finray.FETCH). The base link's stock parts are left out: the
+    hexapod's arm base replaces them (`stock_base` places them)."""
     solids = _link_solids()
     return None if solids is None else {name: list(items) for name, items in solids}
 
@@ -651,9 +659,9 @@ def official_steps_missing() -> str:
 
 
 def steps_missing() -> str:
-    """'' with every file the whole arm's solids need (so101.steps_present: the official STEPs and the Fin-Ray STLs),
-    else what's missing and how to get it: official_steps_missing(), and the Fin-Ray STLs from the user's 3MF
-    (finray.FETCH)."""
+    """'' with every file the whole arm's solids need (so101.steps_present: the official STEPs, which the twin
+    gripper's parts are built from, and the Fin-Ray STLs, the blade's), else what's missing and how to get it:
+    official_steps_missing(), and the Fin-Ray STLs from the user's 3MF (finray.FETCH)."""
     out = [official_steps_missing()]
     if not so101.finray_present():
         out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
@@ -836,8 +844,8 @@ STOW_SHADOW_TOL_DEG = 0.5            # lidar shadows within this of the smallest
                                      # the shoulder servo is in the scan plane in all of them
 SHADOW_TESS = (0.1, 0.1)             # the shadow's tessellation: mm off the surface, rad between facets
 GROUND_SLAB = (2000.0, 10.0)         # mm: the pick sweep's ground, a slab this wide and thick (not a part dimension)
-JAW_MESHES = ("finray_fixed_jaw", "finray_blade", "finray_moving_jaw")   # the gripper's Fin-Ray parts (the fixed
-                                     # jaw, the plates, the moving jaw): exempt from the ground in the pick sweep (F7)
+JAW_MESHES = ("gripper_jaw_a", "gripper_jaw_b", "finray_blade")   # the twin gripper's jaws and their blades: exempt
+                                     # from the ground in the pick sweep (F7; their tips' height is G11's, spec F4)
 G_PER_KG = 1000.0
 
 
@@ -1212,13 +1220,14 @@ def lidar_shadow_deg(q_deg: Sequence[float]) -> float:
 
 @functools.cache
 def _pick_poses() -> tuple[tuple[np.ndarray, shared.IKResult], ...]:
-    return tuple((t, shared.grasp_ik(t, side=shared.grasp_side(t[1]))) for t in shared.pick_targets())
+    return tuple((t, shared.grasp_ik(t)) for t in shared.pick_targets())
 
 
 def pick_poses() -> list[tuple[np.ndarray, shared.IKResult]]:
     """(target, IK result) for each of hexapod.arm.pick_targets (torso frame, m): grasp_ik's pose, as PickScript holds
-    an item there (the held item's centre, arm_grasp, on the target; the closing axis level and on grasp_side's side;
-    the tool point, then, at the target's height too), the gripper at 0. The result's error is the held centre's."""
+    an item there (the held item's centre, arm_grasp, which is the tool point, on the target; the closing axis level,
+    the wrist roll inside its window: hexapod.arm._level_roll), the gripper at 0. The result's error is the held
+    centre's."""
     return list(_pick_poses())
 
 
@@ -1257,11 +1266,11 @@ def pick_shadow() -> tuple[float, np.ndarray]:
 
 
 def held_item_point(q_rad: Sequence[float]) -> np.ndarray:
-    """The held item's centre (torso frame, m): ARM_ITEM_SIZE[1] / 2 from the tool point (on the fixed finger's ridged
-    face, FINRAY_GRIP_DEPTH back from its tip) along the tool frame's z, the jaws' closing axis (from the fixed finger
-    toward the moving one; the gripper body's +x)."""
+    """The held item's centre (torso frame, m): the tool point, on the twin jaws' mirror plane between the fingertips
+    (P.TWIN_TOOL_POS), where both jaws close on it (hexapod.arm.GRASP_OFFSET along the closing axis, which is 0; the
+    sim's arm_grasp)."""
     tool = shared.tool_transform(q_rad)
-    return tool[:3, 3] + P.ARM_ITEM_SIZE[1] / 2 / MM * tool[:3, 2]
+    return tool[:3, 3] + shared.GRASP_OFFSET * tool[:3, 2]
 
 
 def item_torques(q_rad: Sequence[float], kg: float, point: Sequence[float]) -> np.ndarray:

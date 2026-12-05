@@ -1,6 +1,6 @@
 """The SO-101's shared kinematics (hexapod.arm): the FK and the holding torques against MuJoCo on the reference model
-(the official one, its tool site at the Fin-Ray tool point), the pick zone's IK, and the collision primitives
-(params.ARM_COLLISION) against the collision meshes."""
+(the official one with the twin-jaw gripper's inertials and jaw B, its tool site at the twin tool point), the pick
+zone's IK, and the collision primitives (params.ARM_COLLISION) against the collision meshes."""
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -47,9 +47,10 @@ def _with_mimics(xml: str) -> tuple[str, tuple[str, ...]]:
 
 def _reference_model() -> mujoco.MjModel:
     """The official MJCF with its mesh geoms and assets stripped (the chain, joints, inertials and sites stay; it
-    compiles without the meshes), its `gripperframe` site moved to so101.site()'s pose (the Fin-Ray tool point, spec F4
-    of the Fin-Ray design), each mimic link of so101.links() added (_with_mimics: its joints after ARM_JOINTS) and its
-    base body at mount_transform()."""
+    compiles without the meshes), its `gripperframe` site moved to so101.site()'s pose (the twin tool point, spec G8
+    of the twin-jaw design), the gripper's two official bodies' inertials the twin gripper's (P.TWIN_INERTIALS, spec
+    G7), each mimic link of so101.links() added (_with_mimics: jaw B, its joint after ARM_JOINTS) and its base body
+    at mount_transform()."""
     xml = so101.XML_PATH.read_text(encoding="utf-8")
     xml = re.sub(r"<asset>.*?</asset>", "", xml, flags=re.S)
     xml = re.sub(r"<geom[^>]*mesh=[^>]*/>", "", xml)
@@ -60,7 +61,7 @@ def _reference_model() -> mujoco.MjModel:
                                f'quat="{" ".join(map(repr, site_quat))}"/>', xml)
     assert n == 1
     for link in so101.links():
-        if link.name in P.FINRAY_INERTIALS:      # the Fin-Ray gripper's two bodies' inertials (spec F5)
+        if link.name in P.TWIN_INERTIALS and link.mimic is None:     # the twin gripper's official bodies (jaw B: below)
             i = link.inertial
             xml, n = re.subn(rf'(<body name="{link.name}"[^>]*>.*?)<inertial[^>]*/>',
                              lambda s: s[1] + f'<inertial pos="{" ".join(map(repr, i.com))}" mass="{i.mass!r}" '
@@ -92,22 +93,22 @@ def test_joint_and_actuator_names():
 
 def test_joint_limits_clip_the_pan():
     lim = arm.joint_limits()
-    official = np.array([l.range_rad for l in so101.links() if l.joint is not None])
+    official = np.array([l.range_rad for l in so101.links() if l.joint is not None and l.mimic is None])
     assert lim.shape == (6, 2)
     assert lim[0] == pytest.approx([-math.radians(P.ARM_PAN_RANGE_DEG), math.radians(P.ARM_PAN_RANGE_DEG)], abs=1e-12)
     assert official[0, 0] < lim[0, 0] and lim[0, 1] < official[0, 1]
     assert np.array_equal(lim[1:], official[1:])
 
 
-def test_joint_limits_leave_out_mimic_joints(jaw_b_link):
-    """One row per servo: jaw B's joint, a mimic of the gripper's, isn't one; the gripper's row stays the Fin-Ray
-    range (-16.5, 100) deg, not jaw B's mirrored (-100, 16.5)."""
+def test_joint_limits_leave_out_mimic_joints():
+    """One row per servo: jaw B's joint, a mimic of the gripper's, isn't one; the gripper's row is the twin range
+    (-4.8, 96) deg (P.TWIN_GRIPPER_RANGE_DEG), not jaw B's mirrored (-96, 4.8)."""
     lim = arm.joint_limits()
     assert lim.shape == (6, 2)
-    assert lim[5] == pytest.approx(np.radians((-16.5, 100.0)), abs=1e-12)
+    assert lim[5] == pytest.approx(np.radians((-4.8, 96.0)), abs=1e-12)
 
 
-def test_adjacent(jaw_b_link):
+def test_adjacent():
     """Links share a joint when they are one link, a parent and its child, or two links one joint turns: the moving
     jaw and jaw B both turn with the gripper joint (R6)."""
     assert arm.adjacent("moving_jaw_so101_v1", "jaw_b") and arm.adjacent("jaw_b", "moving_jaw_so101_v1")
@@ -138,14 +139,9 @@ def test_link_transforms_need_every_joint():
 
 # --- forward kinematics and statics against MuJoCo ---
 
-def test_fk_matches_the_reference_model():
-    """Every link's frame and the gripperframe site, at 5 random poses, to 1e-9 (m, and the rotation matrices)."""
-    _assert_fk_matches(_reference_model())
-
-
-def test_fk_matches_the_reference_model_with_a_mimic_link(jaw_b_link):
-    """With jaw B's link (tests/conftest.py) in the chain: its frame, every other link's and the site's match MuJoCo's,
-    the reference model's jaw-B hinge at mimic_angles(q), minus the gripper's angle (R6)."""
+def test_fk_matches_the_reference_model_with_a_mimic_link():
+    """Every link's frame and the gripperframe site, at 5 random poses, to 1e-9 (m, and the rotation matrices), jaw B's
+    link in the chain: the reference model's jaw-B hinge at mimic_angles(q), minus the gripper's angle (R6)."""
     m = _reference_model()
     assert m.njnt == 7 and m.neq == 1 and m.body("jaw_b").parentid[0] == m.body("gripper").id
     assert arm.mimic_angles([0.1, -0.2, 0.3, -0.4, 0.5, 0.6]) == pytest.approx([-0.6], abs=1e-15)
@@ -175,17 +171,11 @@ def _assert_fk_matches(m: mujoco.MjModel) -> None:
 
 
 @pytest.mark.parametrize("item_kg", [0.0, P.ARM_ITEM_MASS_G / 1000, 0.5])
-def test_holding_torques_match_the_reference_model(item_kg):
+def test_holding_torques_match_with_a_mimic_link(item_kg):
     """qfrc_bias at rest (gravity on the links), plus the item's weight at the tool point through the site's
-    Jacobian, to 1e-6 N*m at each of the 6 joints."""
-    _assert_torques_match(_reference_model(), np.eye(6), item_kg)
-
-
-@pytest.mark.parametrize("item_kg", [0.0, P.ARM_ITEM_MASS_G / 1000])
-def test_holding_torques_match_with_a_mimic_link(jaw_b_link, item_kg):
-    """With jaw B's link: MuJoCo's 7 joint torques taken to the 6 servos by virtual work, C.T @ them, where q7 = C q
-    (C, 7 x 6: the identity over the six, and jaw B's row -1 at the gripper: R6). The gripper's servo holds the moving
-    jaw's torque less jaw B's."""
+    Jacobian, jaw B's link in the chain: MuJoCo's 7 joint torques taken to the 6 servos by virtual work, C.T @ them,
+    where q7 = C q (C, 7 x 6: the identity over the six, and jaw B's row -1 at the gripper: R6), to 1e-6 N*m. The
+    gripper's servo holds the moving jaw's torque less jaw B's."""
     coupling = np.vstack([np.eye(6), [0.0, 0.0, 0.0, 0.0, 0.0, -1.0]])
     _assert_torques_match(_reference_model(), coupling, item_kg)
 
@@ -210,14 +200,15 @@ def _assert_torques_match(m: mujoco.MjModel, coupling: np.ndarray, item_kg: floa
         assert np.abs(got - want).max() <= 1e-6, (q, got, want)
 
 
-def test_mimic_link_turns_with_its_joint(jaw_b_link):
+def test_mimic_link_turns_with_its_joint():
     """jaw B's frame is the gripper's, then jaw_b_pose, then its turn about its axis by minus the gripper's angle, to
     1e-12. By hand: in the gripper's frame it sits at (-0.0212, 0.0188, -0.0234) m and, the official moving jaw's quat
     being 90 deg about x (to 2e-8), its x axis at gripper 0.5 rad is (cos 0.5, 0, -sin 0.5): the moving jaw's
     (cos 0.5, 0, sin 0.5) mirrored through the plane x = -0.0005 between the two pins (R6)."""
     q = np.array([0.3, -0.4, 0.5, -0.6, 0.7, 0.5])
     frames = arm.link_transforms(q)
-    want = frames["gripper"] @ arm._pose(*so101.jaw_b_pose()) @ arm._turn(jaw_b_link.axis, -q[5])
+    jaw_b = next(l for l in so101.links() if l.name == "jaw_b")
+    want = frames["gripper"] @ arm._pose(*so101.jaw_b_pose()) @ arm._turn(jaw_b.axis, -q[5])
     assert np.abs(frames["jaw_b"] - want).max() <= 1e-12
     to_gripper = np.linalg.inv(frames["gripper"])
     jaw_b, moving = to_gripper @ frames["jaw_b"], to_gripper @ frames["moving_jaw_so101_v1"]
@@ -285,7 +276,7 @@ def test_stow_pose_is_the_params_stow():
 
 def test_collision_primitives_per_link():
     """A tuple of boxes and capsules for each link with collision meshes (the official XML's collision class):
-    shoulder to the moving jaw, not the stock base (the hexapod's own base replaces it)."""
+    shoulder to the moving jaw, and jaw B, not the stock base (the hexapod's own base replaces it)."""
     want = {l.name for l in so101.links() if any(m.collision for m in l.meshes)}
     assert set(P.ARM_COLLISION) == want and "base" not in want
     for prims in P.ARM_COLLISION.values():
@@ -323,13 +314,13 @@ def _corners(prim: tuple, frame: np.ndarray) -> np.ndarray:
 
 def test_approach_axis_runs_out_of_the_jaws():
     """The site's x axis (the approach axis) points out of the jaws: their primitives end FINRAY_GRIP_DEPTH - 1 to
-    FINRAY_GRIP_DEPTH + 10 mm past the tool point along it (the tool point sits FINRAY_GRIP_DEPTH back from the fixed
-    finger's tip, spec F4). With the gripper at 0, the gap between the fingers, on the wrist-roll axis level with the
-    tool point, is at least 6 mm clear of every gripper and jaw primitive."""
+    FINRAY_GRIP_DEPTH + 10 mm past the tool point along it (the tool point sits FINRAY_GRIP_DEPTH back from the
+    fingertips, spec G8). With the gripper at 0, the gap between the fingers, on the wrist-roll axis level with the
+    tool point, is at least 6 mm clear of every primitive of the gripper and both jaws."""
     q = np.zeros(6)
     frames, tool = arm.link_transforms(q), arm.tool_transform(q)
     approach, point = tool[:3, 0], tool[:3, 3]
-    hand = ("gripper", "moving_jaw_so101_v1")
+    hand = ("gripper", "moving_jaw_so101_v1", "jaw_b")
     assert all(p[0] == "box" for n in hand for p in P.ARM_COLLISION[n])
     reach = max(float(((_corners(p, frames[n]) - point) @ approach).max()) for n in hand for p in P.ARM_COLLISION[n])
     assert P.FINRAY_GRIP_DEPTH - 1 <= reach * 1000 <= P.FINRAY_GRIP_DEPTH + 10, reach * 1000

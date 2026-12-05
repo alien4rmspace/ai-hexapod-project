@@ -2,6 +2,8 @@
 the item and keeps the body still, the 150 g hold at every zone point stays inside every servo's sustained limit, the
 pick touches nothing but the item, the stowed arm rides a tripod walk at top speed, and a pick outside the zone is
 refused."""
+import math
+
 import mujoco
 import numpy as np
 import pytest
@@ -14,7 +16,7 @@ from hexapod.sim import Simulation
 from hexapod.telemetry import servo_torques
 
 PICKS = [(300, 0), (340, 60), (260, -60)]      # mm, body frame: the zone's centre and two far corners
-JAWS = ("arm_gripper", "arm_moving_jaw_so101_v1")   # the fixed jaw is on the gripper body
+JAWS = ("arm_moving_jaw_so101_v1", "arm_jaw_b")     # the twin jaws' links, jaw A's and jaw B's (not the palm's)
 ITEM_SPAWN_Z = P.ARM_ITEM_SIZE[2] / 2 / 1000   # m: the item's centre resting on the ground, as it spawns
 SETTLE = 1.0                                   # s: the robot spawns SPAWN_CLEARANCE up and settles before a pick
 HOLD_SETTLE, HOLD_AVERAGE = 1.0, 0.2           # s: the holding test settles this long, then averages over the last
@@ -42,9 +44,12 @@ def _arm_q(sim):
 
 
 def _hold_item_at_grasp(sim, q):
-    """The arm set to q (its joints and targets), the item's centre on arm_grasp and welded there."""
+    """The arm set to q (its joints and targets, jaw B at its mimic angle), the item's centre on arm_grasp and welded
+    there."""
     for name, angle in zip(harm.ARM_JOINTS, q):
         sim.data.joint(f"arm_{name}").qpos[0] = angle
+    (jaw_b,) = harm.mimic_angles(q)
+    sim.data.joint("arm_jaw_b").qpos[0] = jaw_b
     sim.set_arm_targets(q)
     mujoco.mj_kinematics(sim.model, sim.data)
     joint = sim.model.joint("item")
@@ -96,14 +101,14 @@ def test_holding_150g_every_zone_point():
     """Every pick_targets() point: the arm at the script's grasp pose with the item's centre there, the 150 g item
     welded at arm_grasp (where the jaws hold it), settled 1 s; each servo's torque averaged over the last 0.2 s is at
     or under its sustained limit. The item's contacts are off: at the pick height its underside is on the ground,
-    which would carry it. So are the contacts of the two gripper links' geoms (JAWS): at the pick height the loaded arm
+    which would carry it. So are the contacts of the two jaw links' geoms (JAWS): at the pick height the loaded arm
     sags 1.6 mm (x 260) to 4.9 mm (x 340), so at the far rows its finger boxes reach the ground, which would carry the
     arm and understate the servo torques."""
     sim = Simulation(RobotConfig(arm_item=(PICKS[0][0] / 1000, PICKS[0][1] / 1000)))
     model = sim.model
     jaws = {model.body(name).id for name in JAWS}
     off = [model.geom("item").id] + [g for g in range(model.ngeom) if model.geom_bodyid[g] in jaws]
-    assert model.geom_contype[off[1:]].any(), "no collision geoms on the gripper links"
+    assert model.geom_contype[off[1:]].any(), "no collision geoms on the jaw links"
     model.geom_contype[off] = model.geom_conaffinity[off] = 0
     limit = sim.monitor.sustained * sim.monitor.stall
     worst = []
@@ -174,14 +179,41 @@ def test_pick_needs_the_item_where_it_is_said_to_be():
 
 
 def test_grasp_ik_puts_the_grasp_point_on_the_centre():
-    """grasp_ik: arm_grasp (20 mm along the closing axis from the tool point) on the item's centre, the gripper down
-    within the tilt bound, its closing axis level and within 20 deg of y (across the item's 40 mm side; the approach
-    plane turns up to 16 deg at the zone's near corners), pointing away from the centre line."""
+    """grasp_ik: the grasp point, the tool point itself between the twin jaws (GRASP_OFFSET 0), on the item's centre,
+    the gripper down within the tilt bound, its closing axis level and within 20 deg of y either way (across the item's
+    40 mm side; the approach plane turns up to 19.5 deg at the zone's near corners; the twin jaws are the same turned a
+    half turn, so the axis's sign is the roll's choice), the wrist roll inside its window (ruling S31)."""
+    assert harm.GRASP_OFFSET == 0.0
+    lo, hi = harm.joint_limits()[harm.ARM_JOINTS.index("wrist_roll")]
     for centre in harm.pick_targets():
         ik = harm.grasp_ik(centre)
         tool = harm.tool_transform(ik.q)
-        grasp = tool[:3, 3] + P.ARM_ITEM_SIZE[1] / 2 / 1000 * tool[:3, 2]
-        assert ik.ok and np.linalg.norm(grasp - centre) < 1e-4
+        assert ik.ok and np.linalg.norm(tool[:3, 3] - centre) < 1e-4
         assert abs(tool[2, 2]) < np.sin(np.radians(1.0))              # the closing axis level,
-        assert tool[1, 2] * harm.grasp_side(centre[1]) > np.cos(np.radians(20.0))   # out from the centre line
-    assert harm.grasp_side(0.0) == 1.0 and harm.grasp_side(-1e-9) == -1.0             # left on it
+        assert abs(tool[1, 2]) > np.cos(np.radians(20.0))             # across the item's 40 mm side
+        assert lo <= ik.q[harm.ARM_JOINTS.index("wrist_roll")] <= hi
+
+
+def test_level_roll_takes_the_root_inside_the_roll_window(monkeypatch):
+    """_level_roll (ruling S31): of the two rolls that level the closing axis, a half turn apart, the one inside the
+    wrist roll's limits; with both inside, the one nearer the start roll. At the zone's middle pick both roots (about
+    -87 and +93 deg) lie in the window (-92, 97): a start at 80 deg takes +93, one at -80 takes -87. With the window's
+    top end cut to 90 deg, +93 is out and the 80 deg start takes -87 too."""
+    roll = harm.ARM_JOINTS.index("wrist_roll")
+    centre = harm.pick_targets()[len(harm.pick_targets()) // 2]
+    q = harm.grasp_ik(centre).q.copy()
+    q[roll] = math.radians(80.0)
+    up = harm._level_roll(q)
+    q[roll] = math.radians(-80.0)
+    down = harm._level_roll(q)
+    assert 85.0 < math.degrees(up) < 97.0 and -92.0 < math.degrees(down) < -85.0
+    assert up - down == pytest.approx(math.pi, abs=1e-9)                  # the same level, a half turn apart
+    real = harm.joint_limits
+
+    def cut() -> np.ndarray:
+        lim = real().copy()
+        lim[roll, 1] = math.radians(90.0)
+        return lim
+    monkeypatch.setattr(harm, "joint_limits", cut)
+    q[roll] = math.radians(80.0)
+    assert harm._level_roll(q) == pytest.approx(down, abs=1e-9)

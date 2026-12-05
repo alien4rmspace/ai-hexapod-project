@@ -132,13 +132,14 @@ def vendor_status() -> dict[str, str]:
 
 def so101_status() -> str:
     """What this build models the SO-101 with (its committed XML always gives the links, joints and inertials): its
-    meshes (the URDF's visuals, cad.urdf: the official ones and the Fin-Ray gripper's) or its collision boxes in their
-    place, and its STEPs (the arm's checks, the robot's STEP and renders, cad.arm), each with what is missing and how
-    to get it: the official files from the fetch, the Fin-Ray STLs from the user's 3MF (cad.finray.FETCH;
-    so101.assets_missing, arm.steps_missing)."""
+    meshes (the URDF's visuals, cad.urdf: the official ones and the twin-jaw gripper's, its parts and Fin-Ray blades)
+    or its collision boxes in their place, and its STEPs (the arm's checks, the robot's STEP and renders, cad.arm),
+    each with what is missing and how to get it: the official files from the fetch, the twin gripper's STLs from
+    so101.TWIN_FETCH, the Fin-Ray STLs from the user's 3MF (cad.finray.FETCH; so101.assets_missing,
+    arm.steps_missing)."""
     no_meshes = so101.assets_missing()
     meshes = (f"collision boxes in the URDF: {no_meshes}" if no_meshes else
-              "official meshes and the Fin-Ray gripper's in the URDF")
+              "official meshes and the twin-jaw gripper's in the URDF")
     missing = arm.steps_missing()
     return f"{meshes}; " + (f"STEPs: {missing}" if missing else "official STEPs in the checks, STEP and renders")
 

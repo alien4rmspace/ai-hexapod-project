@@ -22,9 +22,9 @@ needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_mis
 
 ITEM_XY = (0.30, 0.0)                  # m: the pick zone's centre, on the ground ahead of the robot
 UPRIGHT_OPEN = np.array([0.0, -math.pi / 2, 0.0, 0.0, 0.0, 1.0])   # the arm straight up, the jaws open wider than
-                                       # the item: an item put at the grasp point touches only the fixed jaw's face
-FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, P.FINRAY_GRIPPER_RANGE_DEG[0])   # cad.arm's self-contact pose: the wrist
-                                                                            # in the shoulder servo, the jaws closed
+                                       # the item: an item put at the grasp point, between them, touches neither
+FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, P.TWIN_GRIPPER_RANGE_DEG[0])   # cad.arm's self-contact pose: the wrist
+                                                                          # in the shoulder servo, the jaws closed
 REACH_LF_KNEE_DEG = (-40.0, 50.0, 0.0, 0.0, 0.0, 0.0)  # the arm swung left and down: its wrist on the LF knee
 LEGS = ("LF", "LM", "LR", "RF", "RM", "RR")
 
@@ -109,9 +109,9 @@ def test_estimate_mode_with_arm():
     assert load_model(cfg).body("arm_base").mass[0] == pytest.approx(P.ARM_BASE_EST_G / 1000)
 
 
-def test_arm_joints_use_the_servo_model(jaw_b_link):
-    """Each servo's joint, its actuator and its sensors; with jaw B's link (tests/conftest.py) on, the gripper servo's
-    armature is shared by the two jaws it turns (R8): half on each."""
+def test_arm_joints_use_the_servo_model():
+    """Each servo's joint, its actuator and its sensors; the gripper servo's armature is shared by the two jaws it
+    turns (R8): half on each."""
     cfg = RobotConfig()
     m = load_model(cfg)
     for joint, (lo, hi) in zip(harm.ARM_JOINTS, harm.joint_limits()):
@@ -127,20 +127,20 @@ def test_arm_joints_use_the_servo_model(jaw_b_link):
     assert m.joint("arm_shoulder_pan").range[1] == pytest.approx(math.radians(P.ARM_PAN_RANGE_DEG))
 
 
-def test_mimic_joint_in_the_sim(jaw_b_link):
-    """jaw B's link (tests/conftest.py) turns on its own hinge, arm_jaw_b, which a joint equality named for it holds
-    at minus arm_gripper (R6; MuJoCo's joint1 = polycoef[0] + polycoef[1] joint2, its solref's time constant two
-    timesteps): no actuator or sensor of its own, its range the Fin-Ray gripper's (-16.5, 100) deg mirrored, no
-    damping (the gripper servo's damps the pair through the equality) and half the servo's armature, as the gripper's
-    (R8). Its contacts with its parent and with the moving jaw (the one joint turns both) are left out, and the stand
-    keyframe has it at minus the stowed gripper."""
+def test_mimic_joint_in_the_sim():
+    """jaw B's link turns on its own hinge, arm_jaw_b, which a joint equality named for it holds at minus arm_gripper
+    (R6; MuJoCo's joint1 = polycoef[0] + polycoef[1] joint2, its solref's time constant two timesteps): no actuator or
+    sensor of its own, its range the twin gripper's (-4.8, 96) deg mirrored, no damping (the gripper servo's damps the
+    pair through the equality) and half the servo's armature, as the gripper's (R8). Its contacts with its parent, with
+    the moving jaw (the one joint turns both) and with the wrist (S30, S31) are left out, and the stand keyframe has it
+    at minus the stowed gripper."""
     cfg = RobotConfig()
     m = load_model(cfg)
     j = m.joint("arm_jaw_b")
     assert m.nu == 24 and j.id not in m.actuator_trnid[:, 0]
     assert mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, "arm_jaw_b") == -1
     assert not [m.sensor(i).name for i in range(m.nsensor) if m.sensor(i).name.startswith("arm_jaw_b")]
-    assert j.range == pytest.approx(np.radians((-100.0, 16.5)), abs=1e-9)        # the MJCF's 10 digits
+    assert j.range == pytest.approx(np.radians((-96.0, 4.8)), abs=1e-9)          # the MJCF's 10 digits
     assert m.dof_damping[j.dofadr[0]] == 0.0
     for name in ("arm_jaw_b", "arm_gripper"):
         assert m.dof_armature[m.joint(name).dofadr[0]] == pytest.approx(cfg.servo_armature / 2), name
@@ -152,13 +152,13 @@ def test_mimic_joint_in_the_sim(jaw_b_link):
     pairs = {frozenset((m.body(m.exclude_signature[i] >> 16).name, m.body(m.exclude_signature[i] & 0xFFFF).name))
              for i in range(m.nexclude)}
     assert {frozenset(("arm_moving_jaw_so101_v1", "arm_jaw_b")), frozenset(("arm_gripper", "arm_jaw_b"))} <= pairs
-    assert frozenset(("arm_wrist", "arm_jaw_b")) not in pairs
+    assert frozenset(("arm_wrist", "arm_jaw_b")) in pairs                          # test_arm_contacts_excluded
     d = _stand(m)
     assert d.joint("arm_jaw_b").qpos[0] == pytest.approx(-harm.stow_pose()[5], abs=1e-9)
     assert [d.joint(f"arm_{j}").qpos[0] for j in harm.ARM_JOINTS] == pytest.approx(harm.stow_pose(), abs=1e-9)
 
 
-def test_jaw_b_follows_the_gripper_in_the_sim(jaw_b_link):
+def test_jaw_b_follows_the_gripper_in_the_sim():
     """Driven from the stow to open at 0.5 rad, the gripper gets there within 1 s and jaw B, which no servo drives,
     follows it through the equality to 1e-3 rad: at minus its angle."""
     sim = Simulation()
@@ -173,14 +173,19 @@ def test_jaw_b_follows_the_gripper_in_the_sim(jaw_b_link):
 
 
 def test_arm_contacts_excluded():
+    """The torso, the arm base-shoulder pair and each arm link with its parent are left out of the arm's contacts, and
+    so is the wrist with each jaw link (ruling S30, S31: their boxes overlap, but their meshes clear by 1 mm and more
+    over the wrist roll's window; tests/cad/test_twin_jaw.py pins that clearance). Nothing of the legs' is."""
+    assert harm.WRIST_JAW_EXCLUDES == (("wrist", "moving_jaw_so101_v1"), ("wrist", "jaw_b"))
     m = load_model()
     pairs = {frozenset((m.body(m.exclude_signature[i] >> 16).name, m.body(m.exclude_signature[i] & 0xFFFF).name))
              for i in range(m.nexclude)}
     arm = _arm_bodies(m)
     assert {frozenset(("torso", b)) for b in arm} <= pairs
     assert frozenset(("arm_base", "arm_shoulder")) in pairs
-    chain = ["arm_base"] + [f"arm_{l.name}" for l in so101.links() if l.parent is not None]
-    assert {frozenset(p) for p in zip(chain, chain[1:])} <= pairs
+    links = [l for l in so101.links() if l.parent is not None]
+    assert {frozenset((f"arm_{l.parent}", f"arm_{l.name}")) for l in links} <= pairs     # each link and its parent
+    assert {frozenset(("arm_wrist", "arm_moving_jaw_so101_v1")), frozenset(("arm_wrist", "arm_jaw_b"))} <= pairs
     assert not any(b.startswith(LEGS) for p in pairs for b in p)
 
 
@@ -211,10 +216,14 @@ def test_arm_collision_class():
 
 
 def _posed(q_deg):
-    """The default robot at the stand keyframe with its arm's joints at q_deg, the contacts found (no step taken)."""
+    """The default robot at the stand keyframe with its arm's joints at q_deg and jaw B's at its mimic angle
+    (harm.mimic_angles), the contacts found (no step taken)."""
     sim = Simulation()
-    for joint, q in zip(harm.ARM_JOINTS, np.radians(q_deg)):
+    q_rad = np.radians(q_deg)
+    for joint, q in zip(harm.ARM_JOINTS, q_rad):
         sim.data.joint(f"arm_{joint}").qpos = q
+    for link, q in zip([l for l in so101.links() if l.mimic is not None], harm.mimic_angles(q_rad)):
+        sim.data.joint(f"arm_{link.joint}").qpos = q
     mujoco.mj_forward(sim.model, sim.data)
     return sim
 
@@ -222,8 +231,8 @@ def _posed(q_deg):
 def test_arm_touching_itself_is_seen():
     pairs = _posed(FOLDED_DEG).contacts("arm_")
     assert ("arm_shoulder", "arm_wrist") in pairs and ("arm_gripper", "arm_shoulder") in pairs
-    chain = ["arm_base"] + [f"arm_{l.name}" for l in so101.links() if l.parent is not None]
-    assert not any(tuple(sorted(p)) in pairs for p in zip(chain, chain[1:]))   # neighbours: left out
+    links = [l for l in so101.links() if l.parent is not None]
+    assert not any(tuple(sorted((f"arm_{l.parent}", f"arm_{l.name}"))) in pairs for l in links)  # neighbours: left out
 
 
 def test_arm_touching_a_leg_is_seen():
@@ -255,12 +264,11 @@ def test_tool_site_matches_shared_fk():
 
 
 def test_grasp_site_is_the_held_items_centre():
-    """arm_grasp is where cad.arm.held_item_point puts the item: half its 40 mm side from the tool point along the tool
-    frame's z (the jaws' closing axis), the item held against the fixed finger's ridged face (the tool point)."""
+    """arm_grasp is where cad.arm.held_item_point puts the item: the tool point (arm_tool), between the twin jaws on
+    their mirror plane (spec G8), with the tool frame's axes."""
     d = _stand(load_model())
-    tool = _pose(d.site("arm_tool").xpos, d.site("arm_tool").xmat)
-    want = tool[:3, 3] + P.ARM_ITEM_SIZE[1] / 2000 * tool[:3, 2]
-    assert d.site("arm_grasp").xpos == pytest.approx(want, abs=1e-9)
+    assert d.site("arm_grasp").xpos == pytest.approx(d.site("arm_tool").xpos, abs=1e-9)
+    assert d.site("arm_grasp").xmat == pytest.approx(d.site("arm_tool").xmat, abs=1e-9)
 
 
 def test_model_builds_without_meshes(monkeypatch):
@@ -286,30 +294,32 @@ def test_capsule_primitives(monkeypatch):
     assert m.geom_pos[g] == pytest.approx([0.0, -0.040, 0.030])
 
 
-def test_model_builds_without_finray_meshes(tmp_path, monkeypatch):
-    """Spec F8: without the user's 3MF (the official meshes here, the Fin-Ray STLs not) the model still compiles, with
-    no Fin-Ray mesh in it and the gripper drawn as its ARM_COLLISION boxes (group 0). so101.ASSETS_DIR is the asset
-    folder's one binding: so101.assets_present() and model_builder read it when called, not at import (R6)."""
+def test_model_builds_without_gripper_meshes(tmp_path, monkeypatch):
+    """Spec F8, G10: with the official meshes alone (not the Fin-Ray blade's STL from the user's 3MF, nor the twin
+    gripper's from python -m cad.twin_jaw) the model still compiles, with no blade or twin part mesh in it and the
+    gripper's three links drawn as their ARM_COLLISION boxes (group 0). so101.ASSETS_DIR is the asset folder's one
+    binding: so101.assets_present() and model_builder read it when called, not at import (R6)."""
     for stl in so101.ASSETS_DIR.glob("*.stl"):
-        if not stl.name.startswith("finray_"):
+        if not stl.name.startswith(("finray_", "gripper_")):
             shutil.copyfile(stl, tmp_path / stl.name)
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     assert not so101.assets_present()
     m = mujoco.MjModel.from_xml_string(build_mjcf(RobotConfig(arm=True), GaitParams()))
-    assert not [m.mesh(i).name for i in range(m.nmesh) if m.mesh(i).name.startswith("arm_finray_")]
-    gripper = {m.body(f"arm_{link}").id for link in ("gripper", "moving_jaw_so101_v1")}
+    assert not [m.mesh(i).name for i in range(m.nmesh) if m.mesh(i).name.startswith(("arm_finray_", "arm_gripper_"))]
+    links = ("gripper", "moving_jaw_so101_v1", "jaw_b")
+    gripper = {m.body(f"arm_{link}").id for link in links}
     boxes = [g for g in range(m.ngeom) if m.geom_bodyid[g] in gripper]
-    assert len(boxes) == len(P.ARM_COLLISION["gripper"]) + len(P.ARM_COLLISION["moving_jaw_so101_v1"])
+    assert len(boxes) == sum(len(P.ARM_COLLISION[link]) for link in links) == 6
     assert all(m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX and m.geom_group[g] == 0 for g in boxes)
 
 
 @needs_steps
 def test_pick_open_clears_the_item():
-    """The scripted pick opens the gripper to cad.finray_fit.pick_open_deg() (spec F8, ruling R24): the smallest whole
-    degree at which the Fin-Ray fingers clear the item's widest footprint plus PICK_JAW_MARGIN each side all the way
+    """The scripted pick opens the gripper to cad.twin_jaw.pick_open_deg() (spec F8, G5, ruling R24): the smallest whole
+    degree at which the twin jaws' fingers clear the item's widest footprint plus PICK_JAW_MARGIN each side all the way
     from the tool point's level up to the item's top, where they pass it coming down."""
-    from cad import finray_fit
-    want = finray_fit.pick_open_deg()
+    from cad import twin_jaw
+    want = twin_jaw.pick_open_deg()
     assert math.degrees(harm.PICK_OPEN) == pytest.approx(want), f"re-measure hexapod.arm.PICK_OPEN: {want:g} deg"
 
 
@@ -398,7 +408,7 @@ def test_grasp_holds_the_item_where_it_is():
     _run(sim, 0.2)
     mujoco.mj_kinematics(sim.model, sim.data)
     assert np.linalg.norm(sim.data.body("item").xpos - sim.data.site("arm_grasp").xpos) < 0.001
-    assert sim.contacts("arm_") in ([], [("arm_gripper", "item")])            # at most the fixed jaw's face
+    assert sim.contacts("arm_") == []                                         # between the open jaws: neither
     assert sim.set_grasp(False) is False and not sim.data.eq_active[weld]
     _run(sim, 0.1)
     assert sim.data.body("item").xpos[2] < start[2] - 0.02

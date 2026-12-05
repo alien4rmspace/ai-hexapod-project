@@ -106,24 +106,30 @@ def test_obb_apart_by_hand():
 
 
 def test_self_pairs_skip_links_that_share_a_joint():
-    """The self pairs are every pair of boxes on two links that share no joint (neither is the other's parent), each
-    once."""
+    """The self pairs are every pair of boxes on two links that share no joint (neither is the other's parent, nor
+    are they the twin jaws, which the gripper joint turns both of), each once. The wrist pairs with each jaw link: the
+    sim and the MJCF exclude those pairs (hexapod.arm.WRIST_JAW_EXCLUDES), the screen doesn't."""
     links = [b[0] for b in arm_screen.collision_boxes()]
     parent = {l.name: l.parent for l, *_ in harm._chain()}
+    twins = {"moving_jaw_so101_v1", "jaw_b"}
     pi, pj = arm_screen.self_pairs()
     got = {(int(i), int(j)) for i, j in zip(pi, pj)}
     want = {(i, j) for i in range(len(links)) for j in range(i + 1, len(links))
-            if links[i] != links[j] and parent[links[i]] != links[j] and parent[links[j]] != links[i]}
+            if links[i] != links[j] and parent[links[i]] != links[j] and parent[links[j]] != links[i]
+            and {links[i], links[j]} != twins}
     assert got == want and len(got) == len(pi)
-    assert ("upper_arm", "wrist") in {(links[i], links[j]) for i, j in got}
-    assert not any({links[i], links[j]} == {"upper_arm", "lower_arm"} for i, j in got)
+    named = {(links[i], links[j]) for i, j in got}
+    assert ("upper_arm", "wrist") in named
+    assert {("wrist", "moving_jaw_so101_v1"), ("wrist", "jaw_b")} <= named
+    assert not any({links[i], links[j]} in ({"upper_arm", "lower_arm"}, twins) for i, j in got)
 
 
-def test_many_match_the_shared_with_a_mimic_link(jaw_b_link):
-    """With jaw B's link (tests/conftest.py), at 3 random poses: the vectorised FK, statics and CoM height are
-    hexapod.arm's per pose to 1e-12, jaw B's frame, its turn at minus the gripper's angle and its mass among them. Its
-    boxes pair with those of links that share no joint with it (the wrist's), never with the moving jaw's: one joint
-    turns both."""
+def test_many_match_the_shared_with_a_mimic_link():
+    """With jaw B's link on the arm (so101.links(), a mimic of the gripper joint), at 3 random poses: the vectorised
+    FK, statics and CoM height are hexapod.arm's per pose to 1e-12, jaw B's frame, its turn at minus the gripper's angle
+    and its mass among them. Its boxes pair with those of links that share no joint with it (the wrist's: the sim
+    excludes that pair, hexapod.arm.WRIST_JAW_EXCLUDES, but the screen keeps it), never with the moving jaw's: one
+    joint turns both."""
     q = _poses(3)
     frames = arm_screen.link_transforms_many(q)
     tau, z = arm_screen.holding_torques_many(frames), arm_screen.com_z_many(frames)

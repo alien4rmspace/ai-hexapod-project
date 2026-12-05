@@ -30,8 +30,9 @@ D2), effort and velocity each joint's own servo's (hexapod.config.arm_servo: the
 legs' STS3215 model on the rest). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns on a joint of its own
 that `<mimic>`s the joint it follows (its multiplier, offset 0; MuJoCo compiles it as a joint equality), limited to
 its own range, with the followed servo's effort and velocity.
-`arm_tool`, a frame without mass fixed to the gripper at the tool point (so101.site's `gripperframe`: on the Fin-Ray
-fixed finger's ridged face, FINRAY_GRIP_DEPTH back from its tip), is the sim's arm_tool site. Each link collides as its
+`arm_tool`, a frame without mass fixed to the gripper at the tool point (so101.site's `gripperframe`: on the twin
+jaws' mirror plane, midway across their blades, FINRAY_GRIP_DEPTH back from the fingertips), is the sim's arm_tool site
+(and its arm_grasp, the held item's centre: the jaws close on it from both sides). Each link collides as its
 ARM_COLLISION boxes, as in the sim; its visuals are the official meshes (their visual-class ones, in m) copied from
 cad/vendor/so101/assets when they're there, else the same boxes. The official placements are quaternions; URDF takes
 roll, pitch and yaw (`quat_rpy`).
@@ -54,7 +55,8 @@ in its header). The arm base is a piece of its own ("arm_base"); the shoulder tu
 base_link-arm_shoulder contact is excluded the same way. The other arm links collide with base_link, the legs and each
 other (MuJoCo's parent-child filter leaves out each link and its neighbour, as the sim's excludes do); `write_mjcf`
 also excludes two siblings that one joint turns (hexapod.arm.adjacent: the moving jaw and jaw B), which that filter
-misses.
+misses, and the wrist with each jaw link (hexapod.arm.WRIST_JAW_EXCLUDES: their boxes overlap, their meshes clear over
+the wrist roll's window; rulings S30, S31), as the sim does.
 
 The <mujoco> element sets MuJoCo's compiler: meshdir, the visual geoms kept (discardvisual false), inertias balanced
 and the static foot bodies kept (fusestatic false, for the tests); and strippath, so MuJoCo finds a mesh as meshdir
@@ -495,9 +497,9 @@ def write_urdf(out_dir: Path = URDF_DIR) -> Path:
 def write_mjcf(urdf_path: Path) -> Path:
     """Compile the URDF in MuJoCo, save MuJoCo's XML of it beside it as hexapod_cad.xml with a contact exclude between
     base_link and each {LEG}_coxa (R44: what the URDF can't say), between base_link and the arm link on the pan joint
-    (arm_shoulder), and between two arm links that share a joint but aren't parent and child (hexapod.arm.adjacent: the
-    moving jaw and jaw B, both turned by the gripper joint; MuJoCo's parent-child filter has the others), and return
-    its path."""
+    (arm_shoulder), between two arm links that share a joint but aren't parent and child (hexapod.arm.adjacent: the
+    moving jaw and jaw B, both turned by the gripper joint; MuJoCo's parent-child filter has the others), and between
+    the wrist and each jaw link (hexapod.arm.WRIST_JAW_EXCLUDES, as the sim's), and return its path."""
     import mujoco                                                   # mujoco only for the MJCF
     urdf_path = Path(urdf_path)
     model = mujoco.MjModel.from_xml_path(str(urdf_path))
@@ -515,6 +517,8 @@ def write_mjcf(urdf_path: Path) -> Path:
         for b in links[i + 1:]:
             if harm.adjacent(a.name, b.name) and a.name != b.parent and b.name != a.parent:
                 ET.SubElement(contact, "exclude", body1=arm_body(a.name), body2=arm_body(b.name))
+    for a, b in harm.WRIST_JAW_EXCLUDES:
+        ET.SubElement(contact, "exclude", body1=arm_body(a), body2=arm_body(b))
     ET.indent(root)
     path.write_text(ET.tostring(root, encoding="unicode") + "\n", encoding="utf-8")
     return path
@@ -522,7 +526,7 @@ def write_mjcf(urdf_path: Path) -> Path:
 
 def check(out_dir: Path | None = None) -> tuple[bool, str]:
     """Write the URDF and the MJCF into out_dir (default URDF_DIR) and load both in MuJoCo: whether each has the
-    joints (the legs' 18 and one per arm link that turns, a mimic link's too: 24 without one), no actuators and the
+    joints (the legs' 18 and one per arm link that turns, jaw B's mimic too: 25), no actuators and the
     CAD's mass with the arm (R-C: mass_report's total, the arm base and the SO-101's links; the MJCF to the 6
     significant digits mj_saveLastXML writes) and the MJCF no self-contact at qpos 0 and the stances, the arm's joints
     at 0 and stowed (ARM_STOW_DEG, as the robot walks), and a line saying so with each of its own meshes' triangle

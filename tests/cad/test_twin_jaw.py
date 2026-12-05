@@ -1,6 +1,7 @@
 """The twin-jaw gripper (the 2026-12-03 twin-jaw design): its gears' size, jaw B's pin and the stack along it, the
 jaws' mirror, jaw B's swing room, the parts' STLs and check rows, the hold and teeth checks, the range and the finger
-gaps, and the collision boxes and the tool point (spec G1 to G6, G8 to G10)."""
+gaps, the wrist roll's window, and the collision boxes and the tool point (spec G1 to G6, G8 to G10; rulings
+S30, S31)."""
 import math
 import struct
 
@@ -14,9 +15,9 @@ from cad import params as P
 from cad.twin_jaw import (BORE, gear_choice, gear_inner_y, gripper_torque_cap, hold_lever_mm, hold_margin,
                           housing_min_y, involute, item_friction, jaw_b_torque_nm, lewis_y, max_face_mm,
                           pin_clearance_mm, pitch_radius, profile_shift, teeth_torque_nm, tooth_stress_mpa)
+from hexapod import arm as harm
 from hexapod.arm import GRAVITY
 from hexapod.config import arm_servo
-from tests.arm_meshes import hull_volumes, primitive_distance, primitive_volume, quat_matrix, stl_vertices
 
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 needs_blade = pytest.mark.skipif(not so101.finray_present(), reason=f"no Fin-Ray STLs: {finray.FETCH}")
@@ -804,6 +805,60 @@ def test_tip_points_mirror_through_the_plane():
         assert b == approx(a * (-1, 1, 1) + (2 * x0, 0, 0), abs=0.01), deg
 
 
+# --- the wrist roll's window (rulings S30, S31) ---
+
+def test_touch_with_a_gap():
+    """_touch(a, b, gap), which wrist_clash uses: whether the meshes come nearer than gap, as finray_fit.mesh_distance
+    says. A big facet (paired by its box) and a small one (by its centroid), each 1.5 mm across z from its shifted
+    copy: not touching, nor within 1 or 1.5 mm, but within 1.6."""
+    from cad.finray_fit import mesh_distance
+    for size in (10.0, 0.5):     # mm: over and under SMALL_R_MM
+        a = np.array([[[0.0, 0.0, 0.0], [size, 0.0, 0.0], [0.0, size, 0.0]]])
+        b = a + (size / 5, size / 5, 1.5)
+        assert mesh_distance(a, b) == approx(1.5, abs=1e-12)
+        assert [twin_jaw._touch(a, b, gap) for gap in (0.0, 1.0, 1.5, 1.6)] == [False, False, False, True], size
+
+
+def test_wrist_roll_window_is_a_half_turn():
+    """The twin gripper is the same turned a half turn (its jaws swap), so a wrist-roll window 180 deg wide or more
+    reaches every grasp (ruling S31): P.TWIN_WRIST_ROLL_DEG is 189 deg wide, holds 0 (the stow) and both rolls that
+    level the picks' closing axis (-87.2, the picks', and +92.8), and cad.so101.links() sets the wrist_roll joint's
+    range to it."""
+    lo, hi = P.TWIN_WRIST_ROLL_DEG
+    assert (lo, hi) == (-92.0, 97.0)
+    assert hi - lo >= 180.0 and lo < -87.2 < 0.0 < 92.8 < hi
+    (link,) = [l for l in so101.links() if l.joint == "wrist_roll"]
+    assert link.range_rad == approx((math.radians(lo), math.radians(hi)), abs=1e-12)
+
+
+@needs_all
+def test_wrist_roll_range_is_measured():
+    """Re-measures P.TWIN_WRIST_ROLL_DEG at its ends (twin_jaw.wrist_roll_range_deg walks out from 0 a whole degree at
+    a time, some 15 min; this checks its last steps): at each end nothing comes too near the wrist at any gripper angle
+    of grip_degs() (the closed end, every whole degree, the open end), and a degree past it a jaw, the closed one, comes
+    within P.TWIN_WRIST_CLEAR of the wrist bracket: jaw A at 98, jaw B at -93."""
+    lo, hi = P.TWIN_WRIST_ROLL_DEG
+    degs = twin_jaw.grip_degs()
+    assert len(degs) == 102 and degs[:2] == [-4.8, -4.0] and degs[-2:] == [95.0, 96.0]
+    assert twin_jaw.wrist_clash(lo, degs) == "" and twin_jaw.wrist_clash(hi, degs) == ""
+    assert twin_jaw.wrist_clash(hi + 1, degs) == "jaw A within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.8"
+    assert twin_jaw.wrist_clash(lo - 1, degs) == "jaw B within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.8"
+
+
+@needs_all
+def test_wrist_clearance_is_the_measured():
+    """The least clearance inside the window, pinned (rulings S30 step 2, S31): at its ends, where it binds, the least
+    over grip_degs() is jaw B's to the wrist bracket, 1.018 mm at -92 deg (gripper 8), and jaw A's, 1.344 mm at 97
+    (gripper 0), both over P.TWIN_WRIST_CLEAR, so the sim's and the MJCF's wrist-jaw excludes
+    (hexapod.arm.WRIST_JAW_EXCLUDES) hide no contact; at the stow's roll, 0, the jaws clear the wrist by more than
+    WRIST_REACH_MM (10.6 mm, to its servo)."""
+    lo, hi = P.TWIN_WRIST_ROLL_DEG
+    assert twin_jaw.wrist_clearance_mm(lo, 8.0) == approx(1.018, abs=0.001)
+    assert twin_jaw.wrist_clearance_mm(hi, 0.0) == approx(1.344, abs=0.001)
+    assert min(1.018, 1.344) >= P.TWIN_WRIST_CLEAR
+    assert twin_jaw.wrist_clearance_mm(0.0, P.TWIN_GRIPPER_RANGE_DEG[0]) > twin_jaw.WRIST_REACH_MM
+
+
 # --- the collision boxes and the tool point (spec G8, G9) ---
 
 needs_3mf = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF (finray_fit.crest_line reads it): "
@@ -819,13 +874,16 @@ def _box_corners(prim: tuple) -> np.ndarray:
 
 
 def test_twin_collision_has_arm_collisions_form():
-    """P.TWIN_COLLISION is in P.ARM_COLLISION's form for the twin gripper's three links (G10 puts it on the arm): one to
-    three boxes each, the gripper's first the STS3215's own (P.ARM_COLLISION's, the stock fit)."""
+    """P.TWIN_COLLISION is in P.ARM_COLLISION's form for the twin gripper's three links, and P.ARM_COLLISION carries it
+    (G10): one to three boxes each, the gripper's first the STS3215's own (the stock fit, as the other links' servo
+    boxes)."""
     assert list(P.TWIN_COLLISION) == ["gripper", twin_jaw.MOVING, so101.JAW_B]
     for prims in P.TWIN_COLLISION.values():
         assert 1 <= len(prims) <= 3
         assert all(p[0] == "box" and len(p) == 4 and len(p[1]) == len(p[2]) == 3 and len(p[3]) == 4 for p in prims)
-    assert P.TWIN_COLLISION["gripper"][0] == P.ARM_COLLISION["gripper"][0]
+    assert P.TWIN_COLLISION["gripper"][0] == ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0))
+    assert {link: P.ARM_COLLISION[link] for link in P.TWIN_COLLISION} == P.TWIN_COLLISION
+    assert list(P.ARM_COLLISION) == ["shoulder", "upper_arm", "lower_arm", "wrist", *P.TWIN_COLLISION]
 
 
 def test_finger_boxes_mirror():
@@ -905,34 +963,6 @@ def test_finger_box_faces_lie_on_the_crests():
 
 
 @needs_all
-def test_twin_boxes_cover_the_meshes():
-    """Re-measures P.TWIN_COLLISION against the STLs the sim will read, as test_arm_kinematics'
-    test_collision_primitives_cover_the_meshes does P.ARM_COLLISION (G10 puts the twin gripper on the arm and retires
-    this): every vertex of each link's collision meshes in so101.twin_meshes() (the gripper STS3215 and the palm; each
-    jaw and its two blades), at their entries' poses, lies within 1 mm of the link's boxes, and the boxes' total volume
-    is at most 2.5 x the meshes' convex hulls."""
-    for name in so101.TWIN_MESHES:
-        path = so101.ASSETS_DIR / f"{name}.stl"
-        assert path.is_file(), f"{path} is missing: {so101.TWIN_FETCH}"
-    meshes = {link: [m for m in ms if m.collision] for link, ms in so101.twin_meshes().items()}
-    assert {link: [m.name for m in ms] for link, ms in meshes.items()} == {
-        "gripper": ["sts3215_03a_v1", "gripper_palm"],
-        twin_jaw.MOVING: ["gripper_jaw_a", twin_jaw.BLADE, twin_jaw.BLADE],
-        so101.JAW_B: ["gripper_jaw_b", twin_jaw.BLADE, twin_jaw.BLADE]}
-    hulls = hull_volumes({m.name for ms in meshes.values() for m in ms})
-    box_total = hull_total = 0.0
-    for link, ms in meshes.items():
-        prims = P.TWIN_COLLISION[link]
-        for mesh in ms:
-            v = (stl_vertices(mesh.name) @ quat_matrix(mesh.quat).T + np.array(mesh.pos)) * 1000
-            dist = np.min([primitive_distance(p, v) for p in prims], axis=0)
-            assert dist.max() <= 1.0, (link, mesh.name, float(dist.max()), v[dist.argmax()].round(1))
-            hull_total += hulls[mesh.name]
-        box_total += sum(primitive_volume(p) for p in prims)
-    assert box_total <= 2.5 * hull_total, (box_total, hull_total)
-
-
-@needs_all
 def test_tool_point_is_measured():
     """Spec G8: on the mirror plane (x -0.5: the hinge's 20.2 less TWIN_PITCH_R 20.7), midway across the four blades
     (each 10 mm thick about its mid-thickness at mesh z -+8.5, TWIN_PLATE_POSES, and the gripper's y is -0.1 less the
@@ -947,6 +977,21 @@ def test_tool_point_is_measured():
 def test_tool_point_on_the_mirror_plane():
     """Spec G8: the tool point sits on the plane the jaws mirror about (mirror_x reads the committed XML)."""
     assert P.TWIN_TOOL_POS[0] == approx(twin_jaw.mirror_x(), abs=0.01)
+
+
+@needs_all
+def test_jaw_frames_are_the_fk():
+    """jaw_frames is the arm's own FK now that links() carries jaw B (G10): at the closed end, 0 and 50 deg, the other
+    joints at 0, each jaw link's frame in the gripper's from hexapod.arm.link_transforms (m; its translation alone
+    scaled to mm, S13) is jaw_frames' to 1e-9."""
+    for deg in (P.TWIN_GRIPPER_RANGE_DEG[0], 0.0, 50.0):
+        q = np.zeros(len(harm.ARM_JOINTS))
+        q[harm.ARM_JOINTS.index(twin_jaw.GRIPPER_JOINT)] = math.radians(deg)
+        frames, want = harm.link_transforms(q), twin_jaw.jaw_frames(deg)
+        for link in (twin_jaw.MOVING, so101.JAW_B):
+            t = np.linalg.inv(frames[twin_jaw.GRIPPER]) @ frames[link]
+            t[:3, 3] *= 1000
+            assert t == approx(want[link], abs=1e-9), (deg, link)
 
 
 # --- masses and inertials (spec G7, G9) ---

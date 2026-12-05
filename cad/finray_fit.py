@@ -1,6 +1,8 @@
 """Where the Fin-Ray gripper's four blade plates sit on its two jaws (spec F2 of the 2026-12-02 Fin-Ray design),
 measured from the 3MF's meshes (cad.finray.triangles): `plate_poses`, the source of P.FINRAY_PLATE_POSES, which
-tests/cad/test_finray.py re-measures whenever the file is here.
+tests/cad/test_finray.py re-measures whenever the file is here. The parts' printed masses (`part_masses_g`), and the
+mesh geometry and rules cad.twin_jaw measures the twin-jaw gripper with (`mesh_distance`, `_clip_z`, `_box`,
+`crest_line` and the range's and gaps' constants), are here too; the arm carries the twin jaws, with these blades.
 
 Two M3 bolts hold each plate to its jaw through the two holes at its base. The holes line up with the jaw's: that fixes
 where the plate sits across their axis. The plate stands in a slot, between one of the jaw's outer ears and its centre
@@ -292,30 +294,13 @@ def plate_poses() -> dict[str, tuple[tuple[tuple[float, float, float], tuple[flo
     return out
 
 
-# --- the gripper joint's measured range (spec F3) ---
+# --- the range's and the gaps' rules (spec F3, F8; cad.twin_jaw measures the twin jaws by them) and mesh geometry ---
 
 RANGE_STEP_DEG = 0.1      # the closed end is found, and rounded up into the clear side, to this
 OPEN_DEG = 100.0          # the open end, unless the moving jaw meets the gripper link's solids before it
 HORN_SEAT_MM = 11.0       # the moving jaw's facets nearer than this to the hinge axis sit on the STS3215's horn
 SLAB_HALF_MM = 1.0        # jaw_gaps_mm measures within this of the depth, either side, along the approach axis
 SEARCH_DEG = (-30.0, 30.0)    # the closed end is looked for between: touching at the first, clear at the second
-MOVING, FIXED = "moving_jaw_so101_v1", "gripper"
-
-
-def _parts():
-    """The solids that matter: the moving jaw's parts (its jaw and plates) and the gripper link's (the STS3215, fixed
-    jaw and plates), each (label, solid in its link's frame, mm), and the plates of each."""
-    from cad import arm
-    solids = arm.link_solids()
-    if solids is None:
-        raise RuntimeError(f"the SO-101 STEPs or the Fin-Ray STLs aren't here: {arm.FETCH}")
-    plates = {link: [s for label, s in solids[link] if arm.label_mesh(link, label) == PLATE] for link in (MOVING, FIXED)}
-    return solids, plates
-
-
-def _placed(deg: float):
-    from cad import arm
-    return arm.link_locations(np.radians([0, 0, 0, 0, 0, deg]))
 
 
 _MESHES: dict[int, tuple[object, np.ndarray]] = {}
@@ -445,63 +430,6 @@ def mesh_distance(a: np.ndarray, b: np.ndarray) -> float:
     return best
 
 
-def _min_distance(a, b) -> float:
-    """The shortest distance between any of the solids a and any of b, each (solid in its link's frame, the link's
-    Location): 0 once they touch (mesh_distance on their tessellations: build123d's distance_to takes minutes on these)."""
-    ma, mb = [_mesh_of(s, at) for s, at in a], [_mesh_of(s, at) for s, at in b]
-    return min(mesh_distance(x, y) for x in ma for y in mb)
-
-
-def plate_gap_mm(deg: float) -> float:
-    """The distance between the moving jaw's two plates and the fixed jaw's two, placed at the gripper angle deg."""
-    _, plates = _parts()
-    locs = _placed(deg)
-    return _min_distance([(s, locs[MOVING]) for s in plates[MOVING]], [(s, locs[FIXED]) for s in plates[FIXED]])
-
-
-def moving_jaw_clash(deg: float) -> bool:
-    """The moving jaw or its plates touch a solid of the gripper link (the STS3215, fixed jaw, plates) at deg. The jaw
-    is bolted on the STS3215's horn: its facets within HORN_SEAT_MM of the hinge axis (the z axis of its link frame)
-    stay against the horn at every angle and are left out of the jaw-to-STS3215 pair; the rest of the jaw is not."""
-    solids, _ = _parts()
-    locs = _placed(deg)
-    for ml, ms in solids[MOVING]:
-        tris = _mesh_of(ms)
-        seat = ml == "finray_moving_jaw"
-        if seat:
-            radius = np.linalg.norm(tris[:, :, :2], axis=2).min(axis=1)
-        for gl, gs in solids[FIXED]:
-            mine = tris[radius >= HORN_SEAT_MM] if seat and gl.startswith("sts3215") else tris
-            if len(mine) and mesh_distance(_apply(mine, locs[MOVING]), _mesh_of(gs, locs[FIXED])) == 0.0:
-                return True
-    return False
-
-
-def gripper_range_deg() -> tuple[float, float]:
-    """The gripper joint's (closed, open) range in degrees, measured on cad.arm.link_solids().
-
-    Closed: the angle where the moving jaw's plates first touch the fixed jaw's, bisected on the RANGE_STEP_DEG grid, the
-    first angle on the clear side. Open: OPEN_DEG, unless the moving jaw or its plates touch the gripper link's solids
-    at a whole degree from 0 to OPEN_DEG: then the last clear whole degree before the first clash."""
-    lo, hi = SEARCH_DEG
-    k_touch, k_clear = round(lo / RANGE_STEP_DEG), round(hi / RANGE_STEP_DEG)
-    if plate_gap_mm(k_touch * RANGE_STEP_DEG) > 0 or plate_gap_mm(k_clear * RANGE_STEP_DEG) == 0:
-        raise ValueError(f"the plates don't first touch between {lo} and {hi} deg")
-    while k_clear - k_touch > 1:
-        mid = (k_touch + k_clear) // 2
-        if plate_gap_mm(mid * RANGE_STEP_DEG) == 0:
-            k_touch = mid
-        else:
-            k_clear = mid
-    closed = round(k_clear * RANGE_STEP_DEG, 1)
-    open_ = OPEN_DEG
-    for whole in range(0, int(OPEN_DEG) + 1):        # whole degrees up from 0 (not assumed monotonic): the first clash
-        if moving_jaw_clash(float(whole)):
-            open_ = float(whole - 1)
-            break
-    return closed, open_
-
-
 def _clip_z(tris: np.ndarray, lo: float, hi: float) -> np.ndarray:
     """The triangles (n, 3, 3) cut to the slab lo <= z <= hi (each clipped polygon fanned into triangles)."""
     out = []
@@ -522,103 +450,8 @@ def _clip_z(tris: np.ndarray, lo: float, hi: float) -> np.ndarray:
     return np.array(out).reshape(-1, 3, 3)
 
 
-def _tip_point(link: str, at: Location) -> np.ndarray:
-    """The finger's tip point in the frame `at` puts the link in: the midpoint of its two plates' furthest points along
-    the plates' own tip direction (the plate's local +z, placed in the link)."""
-    from cad import arm
-    meshes = [m for label, m in arm._placements(so101_link(link)) if m.name == PLATE]
-    solids = [s for label, s in arm.link_solids()[link] if arm.label_mesh(link, label) == PLATE]
-    ends = []
-    for m, solid in zip(meshes, solids):
-        w, x, y, z = m.quat
-        up = np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])   # R @ (0, 0, 1)
-        tris = _mesh_of(solid).reshape(-1, 3)
-        ends.append(tris[np.argmax(tris @ up)])
-    pts = np.array(ends)
-    return (_mesh_of_points(pts.mean(axis=0), at))
-
-
-def _mesh_of_points(p: np.ndarray, at: Location) -> np.ndarray:
-    v = (at * Location(tuple(float(c) for c in p))).position
-    return np.array((v.X, v.Y, v.Z))
-
-
-def so101_link(name: str):
-    from cad import so101
-    return next(l for l in so101.links() if l.name == name)
-
-
-def jaw_gaps_mm(deg: float, depth: float) -> tuple[float, float]:
-    """(the tip gap, the gap `depth` mm back from the fixed finger's tip), the gripper at deg.
-
-    The tip gap is the distance between the two fingers' tip points: a finger's is the midpoint of its two plates'
-    furthest points along the plates' own tip direction (their local +z, placed): _tip_point.
-
-    The slab gap: the approach axis is the gripperframe site's x, the gripper body's -z; the fixed finger's tip is its
-    plates' lowest point along it and "back" is toward +z. The gap is the shortest distance between the moving plates
-    and the fixed plates (both of each finger), measured in the gripper body's frame on the parts of their surfaces
-    within SLAB_HALF_MM (+-1 mm) either side of that depth, a slab square to the approach axis: the plates' facets are
-    clipped to the slab, then mesh_distance. Where one finger has nothing in the slab (the opened moving finger has
-    swung out of it), math.inf."""
-    _, plates = _parts()
-    locs = _placed(deg)
-    to_gripper = locs[FIXED].inverse()
-    fixed = [_mesh_of(s) for s in plates[FIXED]]                           # the gripper body's frame
-    moving = [_mesh_of(s, to_gripper * locs[MOVING]) for s in plates[MOVING]]
-    tip = min(float(m[:, :, 2].min()) for m in fixed)
-    tip_gap = float(np.linalg.norm(_tip_point(FIXED, Location()) - _tip_point(MOVING, to_gripper * locs[MOVING])))
-
-    def gap_at(back: float) -> float:
-        z = tip + back
-        cut = [[c for c in (_clip_z(m, z - SLAB_HALF_MM, z + SLAB_HALF_MM) for m in group) if len(c)]
-               for group in (moving, fixed)]
-        return math.inf if not all(cut) else min(mesh_distance(x, y) for x in cut[0] for y in cut[1])
-    return tip_gap, gap_at(depth)
-
-
-PICK_DEPTH_STEP_MM = 1.0   # pick_open_deg samples the fingers' gap this often along the approach axis (not a part dim)
-
-
-def pick_open_deg() -> float:
-    """The scripted pick's opening (hexapod.arm.PICK_OPEN; spec F8, ruling R24), deg: the smallest whole degree, up
-    from the closed end of P.FINRAY_GRIPPER_RANGE_DEG, at which the open fingers clear the item's footprint all the
-    way up the span where they pass it at "down". jaw_gaps_mm's slab gap, sampled every PICK_DEPTH_STEP_MM from the
-    tool point's level (P.FINRAY_GRIP_DEPTH back from the fixed finger's tip) and at the item's top level, must be at
-    least E + 2 PICK_JAW_MARGIN at every sample. E is the item's largest extent along the closing axis over
-    hexapod.arm.pick_targets() (item_extent_along_closing at each grasp_ik pose, the item unturned). The item's top is
-    ARM_ITEM_SIZE[2] / 2 over the tool point (at the item's centre height), along the approach axis, which leans off
-    straight down (hexapod.arm.IK_LEAN_DEG), so that over the cosine of its lean: the deepest over the zone. A slab the
-    opened moving finger has swung out of has an inf gap, nothing of it there. ValueError if a target has no IK, if
-    the first such degree qualifies only because the moving finger has left the whole span (every gap inf), or if
-    none does up to the open end."""
-    from cad import params as P
-    from hexapod import arm as shared
-    extents, tops = [], []
-    for target in shared.pick_targets():
-        ik = shared.grasp_ik(target)
-        if not ik.ok:
-            raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm")
-        extents.append(shared.item_extent_along_closing(ik.q))
-        rise = -float(shared.tool_transform(ik.q)[2, 0])        # mm up per mm back along the approach axis
-        tops.append(P.ARM_ITEM_SIZE[2] / 2 / rise)
-    need = (max(extents) + 2 * shared.PICK_JAW_MARGIN) * 1000
-    top = P.FINRAY_GRIP_DEPTH + max(tops)
-    depths = np.append(np.arange(P.FINRAY_GRIP_DEPTH, top, PICK_DEPTH_STEP_MM), top)
-    closed, open_ = P.FINRAY_GRIPPER_RANGE_DEG
-    for deg in range(math.ceil(closed), math.floor(open_) + 1):
-        gaps = []
-        for depth in depths[::-1]:            # the deepest first: the gap narrows toward the fingers' roots
-            gaps.append(jaw_gaps_mm(float(deg), float(depth))[1])
-            if gaps[-1] < need:
-                break
-        else:
-            if math.isinf(min(gaps)):
-                raise ValueError(f"at {deg} deg the moving finger has left the span from the tool point's level up to "
-                                 f"the item's top ({P.FINRAY_GRIP_DEPTH:g} to {top:.2f} mm back from the fixed "
-                                 f"finger's tip) before its gap reached {need:.2f} mm")
-            return float(deg)
-    raise ValueError(f"the fingers never open {need:.2f} mm apart from the tool point's level up to the item's top "
-                     f"by the open end, {open_:g} deg")
+PICK_DEPTH_STEP_MM = 1.0   # cad.twin_jaw.pick_open_deg samples the fingers' gap this often along the approach axis (not
+                           # a part dimension)
 
 
 # --- the collision boxes (spec F6) ---
@@ -639,21 +472,6 @@ def _box(points: np.ndarray, axes: np.ndarray) -> tuple:
     quat = _quat(axes)
     return ("box", tuple(round(float(h), 1) for h in half),
             tuple(round(float(c), 1) + 0.0 for c in axes @ centre), tuple(round(c, 7) for c in quat))
-
-
-def _link_points(link: str, mesh: str) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Each collision mesh `mesh` of the so101 link as (its vertices (n, 3) in the link's frame, mm; its rotation
-    (3x3))."""
-    out = []
-    for m in so101_link(link).meshes:
-        if m.name == mesh and m.collision:
-            w, x, y, z = m.quat
-            r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                          [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-            v = np.array(sorted({p for t in finray.triangles(mesh) for p in t}), dtype=float)
-            out.append((v @ r.T + np.array(m.pos) * 1000, r))
-    return out
 
 
 @functools.cache
@@ -685,106 +503,9 @@ def crest_line() -> tuple[np.ndarray, np.ndarray]:
     return tuple(np.array([e[0], 0.0, e[1]]) for e in ends)
 
 
-def _finger(link: str) -> tuple[np.ndarray, np.ndarray]:
-    """The link's finger: its two plates' vertices (n, 3; the link's frame, mm) and its box's axes (fit_collision's;
-    3x3, as columns): the ridge-crest line's direction, base to tip (crest_line, placed), the plate's local y (the
-    thickness) and their cross product."""
-    plates = _link_points(link, PLATE)
-    if len(plates) != 2 or not np.allclose(plates[0][1], plates[1][1]):
-        raise ValueError(f"{link}: want two plates of one orientation, found {len(plates)}")
-    r = plates[0][1]
-    base, tip = crest_line()
-    along = r @ ((tip - base) / np.linalg.norm(tip - base))
-    return np.vstack([v for v, _ in plates]), np.column_stack([along, r[:, 1], np.cross(along, r[:, 1])])
-
-
-def fit_collision() -> dict[str, tuple[tuple, ...]]:
-    """The two gripper links' P.ARM_COLLISION entries, fitted to the Fin-Ray parts (mm, in each link's frame):
-    - gripper: the STS3215's box as it is (the stock fit), then the fixed jaw's root, its mesh's bounding box square to
-      the link, then the fixed finger;
-    - moving_jaw_so101_v1: the moving jaw's root (square), then its finger.
-    A finger is one box over both its plates, turned to lie along their ridged faces (spec F6; _finger): its axes are
-    the ridge-crest line's direction (crest_line: 7.5 deg off the plate's local z, leaning away from the other finger
-    toward the tip), the thickness axis (local y) and their cross product, and its extent is the plates' bounding box
-    in that frame, so its inner face is the crests' supporting plane."""
-    from cad import params as P
-    out = {}
-    for link, jaw, head in (("gripper", "finray_fixed_jaw", P.ARM_COLLISION["gripper"][:1]),
-                            (MOVING, "finray_moving_jaw", ())):
-        (root, _), = _link_points(link, jaw)
-        out[link] = (*head, _box(root, np.eye(3)), _box(*_finger(link)))
-    return out
-
-
-# --- the tool point (spec F4) ---
-
-def _site_axes() -> np.ndarray:
-    """The official `gripperframe` site's axes in the gripper body's frame (3x3, as columns): x the approach axis (the
-    body's -z, out of the fingers), z the closing axis (the body's +x, from the fixed finger toward the moving one)."""
-    from cad import so101
-    from hexapod.arm import _quat_matrix
-    return _quat_matrix(so101.official_site("gripperframe")[2])
-
-
-def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
-    """The tool point (spec F4) in the gripper body's frame, mm, from the fixed finger's two plates (their mesh
-    vertices where so101.links() puts them) and its box's axes (_finger: fit_collision's, unrounded), at the point
-    - on the box's inner face: the plates' furthest extent along the box axis nearest the closing axis (the official
-      site's z), toward the moving finger: where fit_collision puts that face before rounding it out to BOX_STEP_MM;
-    - midway across the two plates along the box axis nearest the site's y, their thickness;
-    - grip_depth back from the plates' furthest point along the approach axis (the site's x, the body's -z).
-    ValueError if the two box axes are one."""
-    pts, axes = _finger(FIXED)
-    site = _site_axes()
-    near = np.abs(axes.T @ site)                     # [box axis, site axis]
-    i, j = int(np.argmax(near[:, 1])), int(np.argmax(near[:, 2]))
-    if i == j:
-        raise ValueError(f"the fixed finger box's axes {axes.round(6).tolist()} don't sort onto the tool site's")
-    face = axes[:, j] * np.sign(axes[:, j] @ site[:, 2])       # the inner face's normal, toward the moving finger
-    rows = np.array([site[:, 0], axes[:, i], face])
-    along = pts @ rows.T
-    want = (along[:, 0].max() - grip_depth, (along[:, 1].min() + along[:, 1].max()) / 2, along[:, 2].max())
-    return tuple(float(c) + 0.0 for c in np.linalg.solve(rows, want))
-
-
-def _box_corners(prim: tuple) -> np.ndarray:
-    """A P.ARM_COLLISION box's 8 corners (8, 3; mm, its link's frame)."""
-    from hexapod.arm import _quat_matrix
-    _, half, centre, quat = prim
-    signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
-    return np.array(centre) + (signs * np.array(half)) @ _quat_matrix(quat).T
-
-
-def tip_clearance_mm() -> float:
-    """How far the lower fingertip clears the ground at the pick, mm (spec F4: P.ARM_TIP_CLEAR): the lowest point of
-    both fingers, their plates' vertices and their finger boxes' corners in P.ARM_COLLISION (each link's last entry,
-    fit_collision's; the sim's contact shapes, whose lowest corner sits about 0.3 mm below the plates'), over every
-    cad.arm.pick_poses() pose, at the pose's own gripper angle (0, grasp_ik's), above the ground at the walk stance
-    (z = -WALK_HEIGHT, torso frame). With the current params: the pick poses' cache and hexapod.arm's (its tool
-    site's among them) are cleared first, so a changed P.FINRAY_TOOL_POS moves the poses. ValueError if a pose's IK
-    isn't ok."""
-    from cad import arm
-    from cad import params as P
-    from hexapod import arm as shared
-    for cached in (arm._pick_poses, shared._site, shared._chain, shared._subtrees):
-        cached.cache_clear()
-    fingers = {link: np.vstack([_finger(link)[0], _box_corners(P.ARM_COLLISION[link][-1])]) / 1000
-               for link in (FIXED, MOVING)}                                    # m, each link's frame
-    low = math.inf
-    for target, ik in arm.pick_poses():
-        if not ik.ok:
-            raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm: error {ik.error * 1000:.2f} mm, "
-                             f"tilt {ik.tilt_deg:.1f} deg")
-        frames = shared.link_transforms(ik.q)
-        for link, pts in fingers.items():
-            low = min(low, float((pts @ frames[link][2, :3]).min() + frames[link][2, 3]))
-    return low * 1000 + P.WALK_HEIGHT
-
-
 # --- masses (spec F5) ---
 
 _MATERIAL = {"finray_fixed_jaw": "PETG", "finray_moving_jaw": "PETG", PLATE: "TPU"}
-_LINK_JAW = {FIXED: "finray_fixed_jaw", MOVING: "finray_moving_jaw"}
 
 
 def _density_kg_m3(mesh: str, solid) -> float:
@@ -797,41 +518,3 @@ def part_masses_g() -> dict[str, float]:
     """Each Fin-Ray mesh's printed mass, g: its material (the jaws PETG, the plate TPU) at the designer's profile."""
     from cad import arm, so101
     return {m: _density_kg_m3(m, s := arm.mesh_solid(m)) * s.volume * 1e-6 for m in so101.FINRAY_MESHES}
-
-
-def link_inertials() -> dict:
-    """The gripper's two links' inertials from their parts (combine; link frame, SI): `gripper` the STS3215 (its mass
-    spread through its STEP's solid), the Fixed Jaw and its plates (printed, at the designer's profile) and four bolts
-    (P.M3X20_MASS_G, point masses at the plates' holes); `moving_jaw_so101_v1` the Moving Jaw, its plates and four
-    bolts."""
-    from cad import arm, so101
-    from cad import params as P
-    from cad.mass_report import combine, solid_inertial
-    from hexapod.cad_props import Inertial
-    solids, out = arm.link_solids(), {}
-    if solids is None:
-        raise RuntimeError(f"the SO-101 STEPs or the Fin-Ray STLs aren't here: {arm.FETCH}")
-    links = {l.name: l for l in so101.links()}
-    bolts = 0
-    for link in (FIXED, MOVING):
-        items = []
-        for label, solid in solids[link]:
-            mesh = arm.label_mesh(link, label)
-            if mesh in _MATERIAL:
-                items.append(solid_inertial(solid, _density_kg_m3(mesh, solid)))
-            elif mesh == "sts3215_03a_v1":
-                items.append(solid_inertial(solid, P.STS3215_MASS_G * 1e-3 / (solid.volume * 1e-9)))
-            else:
-                raise ValueError(f"{link}: no mass for the mesh {mesh!r} ({label})")
-        jaw = _LINK_JAW[link]
-        at = next(m for m in links[link].meshes if m.name == jaw)        # the jaw's pose in the link (m, quat)
-        for pos, _ in plate_poses()[jaw]:                                 # a bolt at each of each plate's holes
-            for h in _plate_hole_points(jaw):
-                q = so101._qrot(at.quat, tuple((h + np.array(pos)) / 1000))
-                items.append(Inertial(P.M3X20_MASS_G * 1e-3, tuple(float(a + b) for a, b in zip(at.pos, q)),
-                                      (0.0,) * 6))
-                bolts += 1
-        out[link] = combine(items)
-    if bolts != P.FINRAY_BOLTS:
-        raise ValueError(f"the gripper links place {bolts} bolts; P.FINRAY_BOLTS is {P.FINRAY_BOLTS}")
-    return out

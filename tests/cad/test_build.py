@@ -209,10 +209,12 @@ def test_vendor_status_follows_the_files():
 def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     """The SO-101's line: its meshes (the URDF's visuals) or the collision boxes in their place, and its STEPs (the
     arm's checks, the robot's STEP and renders) or what is missing; the way to get whichever is missing: the official
-    fetch, or the Fin-Ray STLs from the user's 3MF (finray.FETCH). The meshes are empty files in tmp_path: every one
-    links() names, the official ones alone (no 3MF), or none."""
+    fetch, the twin-jaw gripper's STLs (so101.TWIN_FETCH), or the Fin-Ray STLs from the user's 3MF (finray.FETCH). The
+    meshes are empty files in tmp_path: every one links() names, the official ones alone (no 3MF, no twin parts), or
+    none."""
     names = {m.name for link in so101.links() for m in link.meshes}
-    for name in {"all": names, "official": names - set(so101.FINRAY_MESHES), "none": set()}[meshes]:
+    official = names - set(so101.FINRAY_MESHES) - set(so101.TWIN_MESHES)
+    for name in {"all": names, "official": official, "none": set()}[meshes]:
         (tmp_path / f"{name}.stl").write_bytes(b"")
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     monkeypatch.setattr(arm, "steps_missing", lambda: steps)
@@ -221,6 +223,8 @@ def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     assert ("official STEPs" in text) == (not steps) and steps in text
     assert (so101.FETCH in text) == (meshes == "none" or so101.FETCH in steps)
     assert (finray.FETCH in text) == (meshes != "all" or finray.FETCH in steps)
+    assert (so101.TWIN_FETCH in text) == (meshes != "all")
+    assert "twin-jaw gripper" in text and "Fin-Ray gripper's in the URDF" not in text   # its meshes, or their fetch
 
 
 def test_build_says_what_models_the_arm(monkeypatch, capsys):

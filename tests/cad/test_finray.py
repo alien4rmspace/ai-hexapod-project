@@ -306,119 +306,33 @@ def test_plates_sit_in_the_slots():
 
 @needs_finray
 def test_ridged_faces_face_each_other():
-    """In the gripper body's frame at gripper 0, each plate's ridged edge (its local -x edge) is nearer the other
-    finger's plates than its back edge (local +x) is: halfway up the plate, its farthest points either way."""
+    """The twin jaws' blades (spec G4, R10: the Fin-Ray blade on each jaw): in the gripper frame at gripper 0, each
+    blade's ridged edge (its local -x edge) faces the mirror plane the jaws close on (x -0.5, halfway between the jaw
+    links' hinges at x 20.2 and -21.2), its ridged face's normal pointing toward it, and lies nearer the other jaw's
+    blades than its back edge (local +x) does: halfway up the blade, its farthest points either way."""
     v = np.unique(_tris("finray_blade").reshape(-1, 3), axis=0)
     mid = v[np.abs(v[:, 2]) < 3.0]
     edges = np.array([mid[mid[:, 0].argmin()], mid[mid[:, 0].argmax()]])     # ridged, back
     links = {l.name: l for l in so101.links()}
-    hinge = _transform(np.array(links["moving_jaw_so101_v1"].pos) * 1000, links["moving_jaw_so101_v1"].quat)
+    jaws = ("moving_jaw_so101_v1", "jaw_b")
+    hinges = {name: _transform(np.array(links[name].pos) * 1000, links[name].quat) for name in jaws}
+    mirror_x = (hinges[jaws[0]][0, 3] + hinges[jaws[1]][0, 3]) / 2
+    assert mirror_x == approx(-0.5, abs=1e-9)
     fingers = {}
-    for name, at in (("gripper", np.eye(4)), ("moving_jaw_so101_v1", hinge)):
-        fingers[name] = [at @ _transform(np.array(m.pos) * 1000, m.quat)
+    for name in jaws:
+        assert links[name].parent == "gripper", name
+        fingers[name] = [hinges[name] @ _transform(np.array(m.pos) * 1000, m.quat)
                          for m in links[name].meshes if m.name == "finray_blade" and not m.collision]
         assert len(fingers[name]) == 2, name
-    for name, other in (("gripper", "moving_jaw_so101_v1"), ("moving_jaw_so101_v1", "gripper")):
+    for name, other in zip(jaws, jaws[::-1]):
         them = np.concatenate([v @ t[:3, :3].T + t[:3, 3] for t in fingers[other]])
         for t in fingers[name]:
             ridged, back = edges @ t[:3, :3].T + t[:3, 3]
+            toward = np.sign(mirror_x - t[0, 3])                             # from the blade toward the plane, x
+            assert toward != 0 and (-t[0, 0]) * toward > 0.9, (name, t[:3, 0].round(3))  # the ridged face's normal
+            assert abs(ridged[0] - mirror_x) < abs(back[0] - mirror_x), (name, ridged.round(2), back.round(2))
             near = [float(np.linalg.norm(them - e, axis=1).min()) for e in (ridged, back)]
             assert near[0] < near[1], (name, t[:3, 3].round(2), near)
-
-
-@needs_finray
-def test_tool_point_is_measured():
-    """P.FINRAY_TOOL_POS is what cad.finray_fit measures at P.FINRAY_GRIP_DEPTH (spec F4)."""
-    from cad import finray_fit
-    got = finray_fit.tool_pos_mm(P.FINRAY_GRIP_DEPTH)
-    assert got == approx(P.FINRAY_TOOL_POS, abs=0.01), (
-        f"P.FINRAY_TOOL_POS is stale: cad.finray_fit.tool_pos_mm({P.FINRAY_GRIP_DEPTH}) measures {got}")
-
-
-def test_tool_point_on_the_fixed_finger_box():
-    """The stored tool point against the fixed finger's box (P.ARM_COLLISION["gripper"][2]: fitted over the same two
-    plates, its centre rounded to 0.1 mm and its half sizes out to 0.1, so to 0.15 here): on its inner face, the one
-    toward the moving finger (the official site's z, the closing axis), and midway across it along the plates'
-    thickness (the site's y) (spec F4). Its depth from the tip is test_tool_point_is_measured's."""
-    from hexapod.arm import _quat_matrix
-    _, half, centre, quat = P.ARM_COLLISION["gripper"][2]
-    site = _quat_matrix(so101.official_site("gripperframe")[2])
-    box = _quat_matrix(quat)
-    near = np.abs(box.T @ site)                            # [box axis, site axis]
-    i, j = int(np.argmax(near[:, 1])), int(np.argmax(near[:, 2]))
-    assert i != j, ('P.ARM_COLLISION["gripper"][2] is off: no box axis lies along the site\'s y (the thickness) and '
-                    "another along its z (the face): rerun finray_fit.fit_collision()")
-    tool = box.T @ (np.array(P.FINRAY_TOOL_POS) - centre)  # in the box's frame
-    which = (f'P.FINRAY_TOOL_POS {P.FINRAY_TOOL_POS} or P.ARM_COLLISION["gripper"][2] is off. If '
-             "test_collision_fit_is_params fails, the box is: rerun finray_fit.fit_collision(), then tool_pos_mm. "
-             "Otherwise the tool point is: test_tool_point_is_measured re-measures it")
-    face = tool[j] * np.sign(box[:, j] @ site[:, 2])
-    assert face == approx(half[j], abs=0.15), (
-        f"the tool point stands {face - half[j]:+.2f} mm off the box's inner face. {which}")
-    assert tool[i] == approx(0.0, abs=0.15), (
-        f"the tool point stands {tool[i]:+.2f} mm off the box's mid-thickness. {which}")
-
-
-@needs_finray
-def test_tips_clear_the_ground():
-    """At every pick pose the lower fingertip clears the ground by ARM_TIP_CLEAR, to 0.1 mm (spec F4): the lower of
-    both fingers' plates and their two finger boxes in P.ARM_COLLISION (the sim's contact shapes, whose lowest corner
-    sits about 0.3 mm below the plates'), the gripper at the poses' 0."""
-    from cad import finray_fit
-    c = finray_fit.tip_clearance_mm()
-    assert c == approx(P.ARM_TIP_CLEAR, abs=0.1), (
-        f"P.FINRAY_GRIP_DEPTH ({P.FINRAY_GRIP_DEPTH}) / P.FINRAY_TOOL_POS are stale: clearance {c:.3f} mm, want "
-        f"P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) to 0.1; rerun the Newton steps in FINRAY_GRIP_DEPTH's comment, then "
-        f"tool_pos_mm")
-
-
-CREST_FACE_MM = 1.0        # spec F6: each finger box's inner face lies within this of its blades' ridge crests
-
-
-@needs_finray
-def test_finger_box_faces_lie_on_the_crests():
-    """Each finger's box in P.ARM_COLLISION (the gripper's third, the moving jaw's second) has its inner face, the one
-    toward the other finger, on the ridge crests (spec F6): along the finger's length (the crest line's span,
-    finray_fit.crest_line), every point of that face over each plate's mid-thickness lies within CREST_FACE_MM of the
-    plate's surface (sampled every 0.25 mm)."""
-    from cad import finray_fit
-    base, tip = finray_fit.crest_line()
-    tris = _tris("finray_blade")
-    for link, k in (("gripper", 2), ("moving_jaw_so101_v1", 1)):
-        _, half, centre, quat = P.ARM_COLLISION[link][k]
-        axes, centre = _rot(quat), np.array(centre)
-        plates = [m for m in finray_fit.so101_link(link).meshes if m.name == "finray_blade" and m.collision]
-        assert len(plates) == 2, link
-        for m in plates:
-            r, pos = _rot(m.quat), np.array(m.pos) * 1000
-            facing = -r[:, 0]                                  # the ridged side, toward the other finger
-            f = int(np.argmax(np.abs(axes.T @ facing)))
-            normal = axes[:, f] * np.sign(axes[:, f] @ facing)
-            ends = [r @ e + pos for e in (base, tip)]          # the crest line, at the plate's mid-thickness
-            ends = [e + (half[f] - (e - centre) @ normal) * normal for e in ends]      # onto the face
-            n = int(np.ceil(np.linalg.norm(ends[1] - ends[0]) / 0.25)) + 1
-            placed = tris @ r.T + pos
-            worst = max(float(np.linalg.norm(finray_fit._point_tri(np.broadcast_to(p, (len(placed), 3)), placed) - p,
-                                             axis=1).min())
-                        for p in np.linspace(ends[0], ends[1], n))
-            assert worst <= CREST_FACE_MM, (
-                f"P.ARM_COLLISION[{link!r}][{k}]'s inner face stands {worst:.2f} mm off the plate at {pos.round(2)}'s "
-                f"ridge crests: rerun finray_fit.fit_collision()")
-
-
-@needs_finray
-def test_collision_fit_is_params():
-    """P.ARM_COLLISION's two gripper links' entries are the Fin-Ray fit (finray_fit.fit_collision), to 0.1."""
-    from cad import finray_fit
-    for link, fit in finray_fit.fit_collision().items():
-        have = P.ARM_COLLISION[link]
-        assert len(have) == len(fit), f"P.ARM_COLLISION[{link!r}] has {len(have)} entries, the fit {len(fit)}"
-        for h, f in zip(have, fit):
-            msg = f"P.ARM_COLLISION[{link!r}]: {h} is not the fit {f}: rerun finray_fit.fit_collision()"
-            assert h[0] == f[0] == "box", msg
-            for a, b in ((h[1], f[1]), (h[2], f[2])):
-                assert tuple(a) == approx(tuple(b), abs=0.1), msg
-            assert tuple(h[3]) == approx(tuple(f[3]), abs=1e-6), msg
 
 
 # --- masses (spec F5) ---
@@ -435,16 +349,3 @@ def test_part_masses():
     for name, g in got.items():
         assert g == approx(P.FINRAY_PART_MASSES_G[name], abs=0.05), (
             f"{name}: part_masses_g() is {g:.3f} g; P.FINRAY_PART_MASSES_G has {P.FINRAY_PART_MASSES_G[name]}: re-measure it")
-
-
-@needs_steps
-def test_link_inertials_are_params():
-    from cad import finray_fit
-    got = finray_fit.link_inertials()
-    assert set(got) == set(P.FINRAY_INERTIALS)
-    for link, (mass, com, inertia) in P.FINRAY_INERTIALS.items():
-        i = got[link]
-        msg = f"{link}: link_inertials() is {i}; P.FINRAY_INERTIALS has {(mass, com, inertia)}: re-measure it"
-        assert i.mass == approx(mass, abs=1e-6), msg
-        assert i.com == approx(com, abs=1e-6), msg
-        assert i.inertia == approx(inertia, abs=1e-9), msg

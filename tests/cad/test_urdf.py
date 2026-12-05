@@ -30,11 +30,14 @@ RANGES_DEG = {"coxa": P.COXA_RANGE_DEG, "femur": P.FEMUR_RANGE_DEG,
 FOOT_MM = P.TIBIA_LEN - P.FOOT_R          # knee axis -> foot centre, down the tibia
 ARM_LINKS = tuple(link for link in so101.links() if link.parent is not None)   # the stock base is ours, in base_link
 LEG_JOINTS = len(LEG_NAMES) * len(JOINT_NAMES)
-FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, P.FINRAY_GRIPPER_RANGE_DEG[0])   # cad.arm's self-contact pose: the wrist
-                                                                            # in the shoulder servo, the jaws closed
+FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, P.TWIN_GRIPPER_RANGE_DEG[0])   # cad.arm's self-contact pose: the wrist
+                                                                          # in the shoulder servo, the jaws closed
 REACH_LF_KNEE_DEG = (-40.0, 50.0, 0.0, 0.0, 0.0, 0.0)  # the arm swung left and down: its wrist on the LF knee
 BASE_COXA = {tuple(sorted(("base_link", f"{n}_coxa"))) for n in LEG_NAMES}
 BASE_SHOULDER = ("arm_shoulder", "base_link")
+TWIN_JAWS = ("arm_jaw_b", "arm_moving_jaw_so101_v1")     # siblings the gripper joint turns (hexapod.arm.adjacent)
+WRIST_JAWS = {("arm_moving_jaw_so101_v1", "arm_wrist"), ("arm_jaw_b", "arm_wrist")}   # boxes overlap, meshes clear
+ARM_EXCLUDED = {BASE_SHOULDER, TWIN_JAWS} | WRIST_JAWS   # (rulings S30, S31): the MJCF's arm excludes
 needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 
 
@@ -66,13 +69,17 @@ def mjcf(mjcf_path):
 
 
 def _pose(model, angles_deg: dict[str, tuple[float, float, float]], arm=None):
-    """MjData at the legs' angles (deg, per leg) and the arm's joints at arm (rad, ARM_JOINTS order; None: 0)."""
+    """MjData at the legs' angles (deg, per leg) and the arm's joints at arm (rad, ARM_JOINTS order; None: 0), jaw B's
+    mimic joint at its angle (hexapod.arm.mimic_angles)."""
     data = mujoco.MjData(model)
     for n, a in angles_deg.items():
         for j, v in zip(JOINT_NAMES, np.radians(a)):
             data.qpos[model.joint(f"{n}_{j}").qposadr[0]] = v
-    for j, v in zip(harm.ARM_JOINTS, np.zeros(6) if arm is None else arm):
+    q = np.zeros(6) if arm is None else np.asarray(arm, dtype=float)
+    for j, v in zip(harm.ARM_JOINTS, q):
         data.qpos[model.joint(f"arm_{j}").qposadr[0]] = v
+    for link, v in zip([l for l in ARM_LINKS if l.mimic is not None], harm.mimic_angles(q)):
+        data.qpos[model.joint(f"arm_{link.joint}").qposadr[0]] = v
     mujoco.mj_kinematics(model, data)
     return data
 
@@ -81,8 +88,8 @@ def _pose(model, angles_deg: dict[str, tuple[float, float, float]], arm=None):
 
 def test_joints_and_limits(model):
     """The legs' 18 hinges, every one limited to params' range (R26: derived, not the brief's -70 .. 70 for the
-    tibia), and the arm's 6."""
-    assert model.njnt == LEG_JOINTS + len(harm.ARM_JOINTS)
+    tibia), and the arm's 6 and jaw B's mimic hinge."""
+    assert model.njnt == LEG_JOINTS + len(harm.ARM_JOINTS) + 1
     for n in LEG_NAMES:
         for j in JOINT_NAMES:
             jnt = model.joint(f"{n}_{j}")
@@ -93,10 +100,11 @@ def test_joints_and_limits(model):
 
 
 def test_arm_in_the_urdf(model):
-    """The arm plan's: 24 hinges, the SO-101's six named as the sim's (arm_<joint>) and limited to
-    hexapod.arm.joint_limits() (the official ranges, the pan narrowed to +-ARM_PAN_RANGE_DEG by spec D2); at the stow
-    the tool frame (arm_tool, at the Fin-Ray tool point: so101.site's gripperframe) is where the shared FK puts it."""
-    assert model.njnt == 24
+    """The arm plan's: 25 hinges, the legs' 18, the SO-101's six named as the sim's (arm_<joint>) and limited to
+    hexapod.arm.joint_limits() (the official ranges, the pan narrowed to +-ARM_PAN_RANGE_DEG by spec D2, the gripper
+    the twin range), and jaw B's mimic (arm_jaw_b); at the stow the tool frame (arm_tool, at the twin tool point:
+    so101.site's gripperframe) is where the shared FK puts it."""
+    assert model.njnt == 25
     for j, (lo, hi) in zip(harm.ARM_JOINTS, harm.joint_limits()):
         jnt = model.joint(f"arm_{j}")
         assert jnt.type[0] == mujoco.mjtJoint.mjJNT_HINGE and model.jnt_limited[jnt.id]
@@ -128,13 +136,14 @@ def test_feet_at_walk_stance(model):
 
 def test_mjcf_written(urdf_path, mjcf_path, mjcf):
     """MuJoCo's own XML of the URDF loads beside it (its meshes found: one per file the URDF names) and excludes the
-    base_link-coxa contacts (R44); mj_saveLastXML writes 6 significant digits, so the mass holds to that."""
+    base_link-coxa contacts (R44), the base_link-shoulder one, the twin jaws' and the wrist's with each jaw link (S30,
+    S31); mj_saveLastXML writes 6 significant digits, so the mass holds to that."""
     assert mjcf_path == urdf_path.parent / "hexapod_cad.xml"
     files = {m.get("filename") for m in ET.parse(urdf_path).getroot().iter("mesh")}
-    assert mjcf.nu == 0 and mjcf.njnt == 24 and mjcf.nmesh == len(files)
+    assert mjcf.nu == 0 and mjcf.njnt == 25 and mjcf.nmesh == len(files)
     assert mjcf.body_mass.sum() == pytest.approx(_want_mass(), rel=1e-5)
     excluded = {tuple(sorted(mjcf.body(b).name for b in divmod(int(x), 1 << 16))) for x in mjcf.exclude_signature}
-    assert excluded == BASE_COXA | {BASE_SHOULDER}
+    assert excluded == BASE_COXA | ARM_EXCLUDED
 
 
 # --- joints ---
@@ -342,7 +351,7 @@ def test_export_without_the_meshes(urdf_path, monkeypatch, tmp_path):
     path = tmp_path / urdf.URDF_NAME
     path.write_text(text, encoding="utf-8")
     m = mujoco.MjModel.from_xml_path(str(path))
-    assert m.njnt == 24 and m.body_mass.sum() == pytest.approx(_want_mass(), abs=1e-6)
+    assert m.njnt == 25 and m.body_mass.sum() == pytest.approx(_want_mass(), abs=1e-6)
     files = {el.get("filename") for el in ET.parse(path).getroot().iter("mesh")}
     assert files and all(f.endswith(("_visual.stl", "_collision.stl")) for f in files)
     for link in ARM_LINKS:
@@ -351,12 +360,12 @@ def test_export_without_the_meshes(urdf_path, monkeypatch, tmp_path):
         assert not _mesh_geoms(m, name)
 
 
-def test_mimic_joint_in_the_urdf(jaw_b_link, urdf_path, monkeypatch, tmp_path):
-    """jaw B's link (tests/conftest.py) on its own joint, arm_jaw_b, a <mimic> of arm_gripper at -1 (R6): limited to
-    its own range, the Fin-Ray gripper's (-16.5, 100) deg mirrored, with the gripper servo's effort and velocity.
+def test_mimic_joint_in_the_urdf(urdf_path, monkeypatch, tmp_path):
+    """jaw B's link on its own joint, arm_jaw_b, a <mimic> of arm_gripper at -1 (R6): limited to its own range, the
+    twin gripper's (-4.8, 96) deg mirrored, with the gripper servo's effort and velocity.
     MuJoCo compiles the mimic as one joint equality, and write_mjcf excludes the two jaws' contact (siblings that one
-    joint turns: MuJoCo's parent-child filter doesn't see them). Without the SO-101 meshes, the URDF's own copied
-    beside it (as test_export_without_the_meshes)."""
+    joint turns: MuJoCo's parent-child filter doesn't see them) and the wrist's with each (S30, S31). Without the
+    SO-101 meshes, the URDF's own copied beside it (as test_export_without_the_meshes)."""
     monkeypatch.setattr(so101, "assets_present", lambda: False)
     text = urdf.urdf_text()
     (tmp_path / "meshes").mkdir()
@@ -369,7 +378,7 @@ def test_mimic_joint_in_the_urdf(jaw_b_link, urdf_path, monkeypatch, tmp_path):
     assert joint.find("mimic").attrib == {"joint": "arm_gripper", "multiplier": "-1", "offset": "0"}
     assert (joint.find("parent").get("link"), joint.find("child").get("link")) == ("arm_gripper", "arm_jaw_b")
     lim, servo = joint.find("limit"), arm_servo("gripper")
-    assert (float(lim.get("lower")), float(lim.get("upper"))) == pytest.approx(np.radians((-100.0, 16.5)), abs=1e-11)
+    assert (float(lim.get("lower")), float(lim.get("upper"))) == pytest.approx(np.radians((-96.0, 4.8)), abs=1e-11)
     assert float(lim.get("effort")) == pytest.approx(servo.stall_torque)
     assert float(lim.get("velocity")) == pytest.approx(servo.no_load_speed)
     m = mujoco.MjModel.from_xml_path(str(path))
@@ -378,12 +387,12 @@ def test_mimic_joint_in_the_urdf(jaw_b_link, urdf_path, monkeypatch, tmp_path):
     assert list(m.eq_data[0][:5]) == [0.0, -1.0, 0.0, 0.0, 0.0]
     mjcf = mujoco.MjModel.from_xml_path(str(write_mjcf(path)))
     excluded = {tuple(sorted(mjcf.body(b).name for b in divmod(int(x), 1 << 16))) for x in mjcf.exclude_signature}
-    assert excluded == BASE_COXA | {BASE_SHOULDER, ("arm_jaw_b", "arm_moving_jaw_so101_v1")}
+    assert excluded == BASE_COXA | ARM_EXCLUDED
 
 
-def test_self_contacts_set_the_mimic_joint(jaw_b_link, monkeypatch):
+def test_self_contacts_set_the_mimic_joint(monkeypatch):
     """self_contacts poses the mimic joints too (hexapod.arm.mimic_angles): its mj_forward sees arm_jaw_b (on jaw B's
-    link, tests/conftest.py) at minus the gripper's angle. The model is the sim's (load_model), whose joints are named
+    link) at minus the gripper's angle. The model is the sim's (load_model), whose joints are named
     as the URDF's."""
     model = load_model()
     seen, real = [], mujoco.mj_forward
@@ -534,14 +543,15 @@ def _contact_poses() -> dict[str, tuple[float, float, float] | None]:
 
 def test_no_self_contact(model, mjcf):
     """R44: the MJCF has no contact in any of the poses, the arm's joints at 0 or stowed; the URDF compiled as it is
-    has only the base_link-coxa ones and the base_link-arm_shoulder one the MJCF excludes (the femurs and tibias clear
-    base_link's pieces: one hull of the body or of a plate fills the plates' cut-outs for the legs' sweeps, where the
-    femurs pass at the ends of the coxa range; the shoulder turns on the arm base's pan servo, which is base_link's)."""
+    has only the ones the MJCF excludes: base_link-coxa, base_link-arm_shoulder, the twin jaws' and the wrist's with
+    each jaw link (the femurs and tibias clear base_link's pieces: one hull of the body or of a plate fills the plates'
+    cut-outs for the legs' sweeps, where the femurs pass at the ends of the coxa range; the shoulder turns on the arm
+    base's pan servo, which is base_link's; at 0 the jaw links' boxes meet each other and the wrist's, S30)."""
     poses = {(p, arm): a for p, a in _contact_poses().items() for arm in (None, P.ARM_STOW_DEG)}
     assert {p: h for p, a in poses.items() if (h := urdf.self_contacts(mjcf, a, p[1]))} == {}
     assert {p: h for p, a in poses.items()
-            if (h := set(urdf.self_contacts(model, a, p[1])) - BASE_COXA - {BASE_SHOULDER})} == {}
-    assert set(urdf.self_contacts(model)) == BASE_COXA | {BASE_SHOULDER}
+            if (h := set(urdf.self_contacts(model, a, p[1])) - BASE_COXA - ARM_EXCLUDED)} == {}
+    assert set(urdf.self_contacts(model)) == BASE_COXA | ARM_EXCLUDED
 
 
 def test_arm_contacts_are_seen(mjcf):
@@ -584,14 +594,14 @@ def test_meshing_leaves_the_cad_untouched(tmp_path):
 # --- run_all ---
 
 def test_urdf_row_in_run_all(monkeypatch, tmp_path):
-    """run_all reports (not hard) that the URDF and the MJCF it writes into cad/urdf compile in MuJoCo with the 24
+    """run_all reports (not hard) that the URDF and the MJCF it writes into cad/urdf compile in MuJoCo with the 25
     joints, no actuators and the CAD's mass with the arm, the MJCF free of self-contact at qpos 0 and the stances with
     the arm's joints at 0 and stowed, with each of its own meshes' triangle count."""
     monkeypatch.setattr(urdf, "URDF_DIR", tmp_path)
     assert checks.urdf_checks in checks.CHECKS
     (row,) = checks.urdf_checks()
     assert row.name == "URDF compiles in MuJoCo" and row.ok and not row.hard
-    assert "24 joints, 0 actuators" in row.value and "no self-contact" in row.value
+    assert "25 joints, 0 actuators" in row.value and "no self-contact" in row.value
     assert "walk, low, tall, the arm at 0 and stowed" in row.value
     assert f"{_want_mass() * 1000:.1f} g" in row.value
     assert f"in {len(urdf.base_collision_pieces())} pieces" in row.value

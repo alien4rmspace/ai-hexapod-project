@@ -17,13 +17,14 @@ from hexapod.config import arm_servo, arm_servos
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
 
 SUSTAINED = np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
-FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, -16.5)   # the forearm folded back over the upper arm, the wrist flexed down:
-                                                # the wrist meets the shoulder-lift servo (links that share no joint); the gripper is at the Fin-Ray range's closed end
+FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, P.TWIN_GRIPPER_RANGE_DEG[0])   # the forearm folded back over the upper arm,
+                                                # the wrist flexed down: the wrist meets the shoulder-lift servo (links
+                                                # that share no joint); the gripper at the twin range's closed end
 
 
 def _solids(q_deg):
-    """Every turning link's solids at q (deg), torso frame, by "<link> <label>" (link_solids' labels: a finger's second
-    plate "finray_blade_2"), every one of them: no two share a key."""
+    """Every turning link's solids at q (deg), torso frame, by "<link> <label>" (link_solids' labels: a jaw's second
+    blade "finray_blade_2"), every one of them: no two share a key."""
     locs = arm.link_locations(np.radians(q_deg))
     items = [(f"{link} {label}", s.moved(locs[link])) for link, labelled in arm.link_solids().items()
              for label, s in labelled]
@@ -32,11 +33,11 @@ def _solids(q_deg):
     return out
 
 
-# --- a mimic link (twin-jaw G9). First in the file: its fixture empties cad.arm's caches, which nothing has filled yet
+# --- a mimic link (twin-jaw G9) ---
 
-def test_link_joints_follow_a_mimic(jaw_b_link):
-    """The lidar shadow poses each link by the joints its frame depends on: jaw B's (tests/conftest.py) are the moving
-    jaw's, all six, since its own joint follows the gripper's."""
+def test_link_joints_follow_a_mimic():
+    """The lidar shadow poses each link by the joints its frame depends on: jaw B's are the moving jaw's, all six,
+    since its own joint follows the gripper's."""
     assert arm._link_joints()["jaw_b"] == arm._link_joints()["moving_jaw_so101_v1"] == (0, 1, 2, 3, 4, 5)
     assert arm._link_joints()["gripper"] == (0, 1, 2, 3, 4)
 
@@ -91,7 +92,7 @@ def test_stow_holding_torque():
 
 
 def test_stowed_gripper_is_closed():
-    """D5: the gripper is closed while stowed, at the official range's closed end (the fingers 1.9 mm apart there:
+    """D5: the gripper is closed while stowed, at the twin range's closed end (the blades 0.02 mm apart there:
     test_closed_end_of_the_gripper_range)."""
     assert len(P.ARM_STOW_DEG) == len(harm.ARM_JOINTS)
     assert P.ARM_STOW_DEG[-1] == pytest.approx(math.degrees(harm.joint_limits()[-1, 0]))
@@ -100,45 +101,41 @@ def test_stowed_gripper_is_closed():
 
 @needs_steps
 def test_closed_end_of_the_gripper_range():
-    """The moving jaw's plates touch the fixed jaw's plates just below the range's closed end, and are a hair apart
-    at it (0.1 deg at 60-100 mm from the hinge is 0.1-0.17 mm)."""
-    from cad.finray_fit import plate_gap_mm as gap     # the plates' facet-to-facet distance (distance_to takes minutes)
+    """The arm's gripper joint closes at the twin range's closed end, -4.8 deg: jaw A's blades touch jaw B's just past
+    it, and are a hair apart at it (twin_jaw.finger_gap_mm, 0.0195 mm), opening as the gripper does."""
+    from cad.twin_jaw import finger_gap_mm as gap
     closed = math.degrees(harm.joint_limits()[-1, 0])
-    assert closed == pytest.approx(P.FINRAY_GRIPPER_RANGE_DEG[0])
+    assert closed == pytest.approx(P.TWIN_GRIPPER_RANGE_DEG[0]) == pytest.approx(-4.8)
     assert gap(closed - 0.1) == pytest.approx(0.0, abs=1e-6)
     assert 0 < gap(closed) <= 0.2
     assert gap(closed) < gap(closed + 1) < gap(closed + 10)
 
 
 @needs_steps
-def test_gripper_range_is_measured():
-    from cad import finray_fit
-    assert finray_fit.gripper_range_deg() == pytest.approx(P.FINRAY_GRIPPER_RANGE_DEG, abs=0.1)
-
-
-@needs_steps
-def test_link_solids_carry_the_finray_parts():
-    """The gripper link's solids are its STS3215 (the STEP), the Fin-Ray Fixed Jaw and both its plates; the moving
-    jaw's, the Moving Jaw and both its plates: each Fin-Ray part from its mesh, where links() places it."""
+def test_link_solids_carry_the_twin_parts():
+    """The gripper link's solids are its STS3215 (the STEP) and the palm; jaw A's link, jaw A and both its blades; jaw
+    B's, jaw B and both its blades: the twin parts built from the STEPs (cad.parts), the blades from their mesh, where
+    links() places them."""
     solids = arm.link_solids()
-    assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "finray_fixed_jaw", "finray_blade", "finray_blade_2"]
-    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["finray_moving_jaw", "finray_blade", "finray_blade_2"]
-    assert arm.JAW_MESHES == ("finray_fixed_jaw", "finray_blade", "finray_moving_jaw")
+    assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "gripper_palm"]
+    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["gripper_jaw_a", "finray_blade", "finray_blade_2"]
+    assert [m for m, _ in solids["jaw_b"]] == ["gripper_jaw_b", "finray_blade", "finray_blade_2"]
+    assert arm.JAW_MESHES == ("gripper_jaw_a", "gripper_jaw_b", "finray_blade")
     links = {l.name: l for l in so101.links()}
-    for link in ("gripper", "moving_jaw_so101_v1"):
-        assert [arm.label_mesh(link, label) for label, _ in solids[link]][-2:] == ["finray_blade"] * 2
-        # both plates stay exempt from the ground in the pick sweep (its items are "<link> <label>")
-        assert all(arm._mesh(f"{link} {label}") in arm.JAW_MESHES for label, _ in solids[link] if "finray" in label)
-        entries = [m for m in links[link].meshes if not m.collision and m.name.startswith("finray_")]
-        placed = [(label, s) for label, s in solids[link] if label.startswith("finray_")]
-        assert len(entries) == len(placed) == 3, link
-        for m, (label, s) in zip(entries, placed):
+    for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), ("jaw_b", "gripper_jaw_b")):
+        assert [arm.label_mesh(link, label) for label, _ in solids[link]] == [jaw, "finray_blade", "finray_blade"]
+        # the jaw and both blades stay exempt from the ground in the pick sweep (its items are "<link> <label>")
+        assert all(arm._mesh(f"{link} {label}") in arm.JAW_MESHES for label, _ in solids[link])
+        entries = [m for m in links[link].meshes if not m.collision]
+        assert len(entries) == len(solids[link]) == 3, link
+        for m, (label, s) in zip(entries, solids[link]):
             assert arm.label_mesh(link, label) == m.name
             want = arm.mesh_solid(m.name).moved(arm.frame(m.pos, m.quat)).bounding_box()
             got = s.bounding_box()
             assert (got.min - want.min).length < 1e-6 and (got.max - want.max).length < 1e-6, (link, label)
-        blades = [s.bounding_box().center() for label, s in placed if arm.label_mesh(link, label) == "finray_blade"]
-        assert len(blades) == 2 and (blades[0] - blades[1]).length > 10.0, link     # two plates, side by side
+        blades = [s.bounding_box().center() for label, s in solids[link] if label.startswith("finray_blade")]
+        assert len(blades) == 2 and (blades[0] - blades[1]).length > 10.0, link     # two blades, side by side
+    assert arm._mesh("gripper gripper_palm") not in arm.JAW_MESHES                   # the palm isn't a finger
     assert arm.mesh_solid("finray_blade").volume == pytest.approx(6539.0, rel=0.005)
     assert arm.mesh_solid("sts3215_03a_v1") is arm.step_solid("sts3215_03a_v1")
 
@@ -242,13 +239,16 @@ def test_lidar_shadow_covers_the_shoulder():
 
 def test_pick_zone_reachable():
     """Every pick pose is the one the scripted pick holds an item in (grasp_ik): the held item's centre on the target,
-    the closing axis level and on grasp_side's side of the centre line."""
+    the closing axis level and across the item's 40 mm side (along y, either way: the twin jaws are the same turned a
+    half turn), the wrist roll inside its window (ruling S31)."""
     poses = arm.pick_poses()
     assert len(poses) == P.ARM_PICK_GRID ** 2 and all(r.ok for _, r in poses)
+    lo, hi = np.radians(P.TWIN_WRIST_ROLL_DEG)
     for target, r in poses:
         assert np.linalg.norm(arm.held_item_point(r.q) - target) < 1e-4
         axis = harm.closing_axis(r.q)
-        assert abs(axis[2]) < np.sin(np.radians(1.0)) and axis[1] * harm.grasp_side(target[1]) > 0
+        assert abs(axis[2]) < np.sin(np.radians(1.0)) and abs(axis[1]) > np.cos(np.radians(20.0))
+        assert lo <= r.q[harm.ARM_JOINTS.index("wrist_roll")] <= hi
 
 
 @needs_steps
@@ -265,7 +265,7 @@ def test_pick_report_sees_the_ground():
     ik = harm.solve_ik(np.array([0.28, 0.0, (-P.WALK_HEIGHT - 65.0) / 1000]))
     assert ik.error < 0.002
     r = arm.pick_sweep([ik.q])
-    assert any(c.b == "ground" and not any(m in c.a for m in ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade"))
+    assert any(c.b == "ground" and not any(m in c.a for m in ("gripper_jaw_a", "gripper_jaw_b", "finray_blade"))
                for c in r.collisions), r
 
 
@@ -299,17 +299,17 @@ def test_support_margin_is_the_six_feet_hull():
     assert mass_report.support_margin((0.0, 0.0, 0.0)) > mass_report.tripod_margin((0.0, 0.0, 0.0))
 
 
-def test_held_item_centre_is_between_the_jaws():
-    """The held item's centre is ARM_ITEM_SIZE[1] / 2 from the tool point along the tool frame's z, which runs from
-    the fixed jaw's inner face toward the moving jaw (gripper body +x)."""
-    q = np.radians([0, 0, 0, 0, 0, 0])
-    tool = harm.tool_transform(q)
-    c = arm.held_item_point(q)
-    assert np.linalg.norm(c - tool[:3, 3]) == pytest.approx(P.ARM_ITEM_SIZE[1] / 2000)
-    gripper = harm.link_transforms(q)["gripper"]
-    assert (c - tool[:3, 3]) @ gripper[:3, 0] == pytest.approx(P.ARM_ITEM_SIZE[1] / 2000)
-    jaw = harm.link_transforms(q)["moving_jaw_so101_v1"][:3, 3]
-    assert (jaw - tool[:3, 3]) @ tool[:3, 2] > 0
+def test_held_item_centre_is_the_tool_point():
+    """The held item's centre is the tool point (G8): on the jaws' mirror plane, between the fingertips, where the two
+    jaws close on it from either side."""
+    for q in (np.radians([0, 0, 0, 0, 0, 0]), np.radians([20, -30, 40, 50, 60, 10])):
+        tool = harm.tool_transform(q)
+        assert np.array_equal(arm.held_item_point(q), tool[:3, 3])
+        frames = harm.link_transforms(q)
+        a, b = frames["moving_jaw_so101_v1"][:3, 3], frames["jaw_b"][:3, 3]
+        # the jaws' hinges either side of it along the closing axis, 2 TWIN_PITCH_R = 41.4 mm apart (jaw A on +z)
+        assert (a - tool[:3, 3]) @ tool[:3, 2] > 0 > (b - tool[:3, 3]) @ tool[:3, 2]
+        assert (a - b) @ tool[:3, 2] == pytest.approx(0.0414, abs=1e-6)
 
 
 def test_item_torques_add_up():
@@ -491,14 +491,3 @@ def test_mesh_distance_on_known_shapes():
     big = _cube(0.0) * 2.0
     small = _cube(0.0) * 0.5 + 0.75
     assert finray_fit.mesh_distance(big, small) == pytest.approx(0.75)
-
-
-@needs_steps
-def test_moving_jaw_stays_clear_down_to_the_closed_end():
-    """From 0 down to the closed end nothing of the moving jaw meets the gripper link's parts (the jaw on its horn
-    aside) but the plates at the very end: the jaw bodies stay clear of each other, so the plates are the stop."""
-    from cad import finray_fit
-    closed = P.FINRAY_GRIPPER_RANGE_DEG[0]
-    for deg in (0.0, -5.0, -10.0, closed + 0.5, closed):
-        assert not finray_fit.moving_jaw_clash(deg), deg
-    assert finray_fit.moving_jaw_clash(closed - 0.1)       # past it the plates meet

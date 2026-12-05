@@ -128,7 +128,9 @@ def place_obb(centre: np.ndarray, axes_rows: np.ndarray, half: np.ndarray,
 
 def self_pairs() -> tuple[np.ndarray, np.ndarray]:
     """The collision_boxes pairs (indices i, j) whose links don't share a joint (hexapod.arm.adjacent: not one link, a
-    parent and its child, or two links one joint turns): the arm's own pairs that count, as in the sim."""
+    parent and its child, or two links one joint turns): the arm's own pairs that count, as in the sim, but for the
+    wrist with each jaw link, which the sim excludes (hexapod.arm.WRIST_JAW_EXCLUDES; rulings S30, S31) and this keeps:
+    their boxes overlap at the stow, so the stow screen passes no pose until Task 8 settles it."""
     links = [b[0] for b in collision_boxes()]
     pairs = [(i, j) for i in range(len(links)) for j in range(i + 1, len(links))
              if not shared.adjacent(links[i], links[j])]
