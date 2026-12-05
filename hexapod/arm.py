@@ -62,12 +62,14 @@ IK_LEAN_DEG = 20.0         # solve_ik(down=True) aims the approach axis this far
                            # under that servo's sustained 0.97. With the STS3250 (2.45 sustained) straight down would
                            # pass; the lean stays so the pick's poses and its script don't change (spec S1)
 IK_DOWN_WEIGHT = 0.02      # m per unit of the approach axis' error from that aim: about 20 mm per radian. The tool
-                           # point sits beside the roll axis (14.1 mm on the Fin-Ray gripper this was set on; 0.5 on the
-                           # twin), off the pan plane, so the aim's sideways part can't be met exactly and the solve
-                           # trades it against the position: at this weight grasp_ik's error stayed within 0.05 mm over
-                           # the pick zone (0.023; 0.14 at 0.05)
+                           # point sits beside the roll axis (14.1 mm on the Fin-Ray gripper this was set on; 0.51 on the
+                           # twin, the hypot of P.TWIN_TOOL_POS's x and y), off the pan plane, so the aim's sideways part
+                           # can't be met exactly and the solve trades it against the position: at this weight
+                           # grasp_ik's worst error over pick_targets() is 0.0005 mm on the twin (0.0032 at 0.05; on the
+                           # Fin-Ray 0.023, and 0.14 at 0.05)
 IK_ROLL_WEIGHT = 0.01      # m per rad of the wrist roll from its start: the roll only swings the tool point's offset
-                           # from its axis (the pan can do the same), so it would drift; this holds it
+                           # from its axis (0.51 mm on the twin; the pan can do the same), so it would drift; this
+                           # holds it
 IK_DAMPING = 1e-3          # m: the damping's lambda, in the residual's units
 IK_MAX_STEP = 0.1          # rad: the most any joint moves in one step
 IK_FD_STEP = 1e-7          # rad: the Jacobian's central-difference step
@@ -389,15 +391,17 @@ def stow_pose() -> np.ndarray:
 # --- the scripted pick (spec D6, D10) ---
 
 PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the fingers (at
-                           # PICK_OPEN each jaw's finger box reaches 3.2 mm past the tool point along the approach
-                           # axis, its blades 2.2) then pass 32 mm or more over the item's top (the zone's grasp_ik
-                           # poses, unsagged)
-PICK_OPEN = math.radians(22.0)   # measured (cad.twin_jaw.pick_open_deg; spec F8, G5, ruling R24): the gripper opened,
-                                 # the twin fingers' blades 62.5 mm apart or more all the way from the tool point's
-                                 # level up to the item's top (26.9 mm back from the blades' tips along the leaned
-                                 # approach axis, the narrowest there; 58.8 at 21 deg); the item's footprint spans up to
+                           # PICK_OPEN each jaw's finger box reaches 6.9 mm past the tool point along the approach
+                           # axis, its blades 5.8: cad.twin_jaw's TWIN_COLLISION at jaw_frames, and gripper_tris) then
+                           # pass 33.1 mm over the item's top along that axis (60 - 20, the item's half height, - 6.9),
+                           # and 28.9 mm or more straight up (the zone's grasp_ik poses, unsagged: the lean drops the
+                           # boxes' outer corners)
+PICK_OPEN = math.radians(25.0)   # measured (cad.twin_jaw.pick_open_deg; spec F8, G5, ruling R24): the gripper opened,
+                                 # the twin fingers' blades 61.9 mm apart or more all the way from the tool point's
+                                 # level up to the item's top (32.0 mm back from the blades' tips along the leaned
+                                 # approach axis, the narrowest there; 59.7 at 24 deg); the item's footprint spans up to
                                  # 57.8 mm along the closing axis (turned 19.5 deg off its 40 mm side at the zone's near
-                                 # corners), plus PICK_JAW_MARGIN each side. tests/test_arm_model.py
+                                 # corners), plus PICK_JAW_MARGIN each side: 60.8. tests/test_arm_model.py
                                  # test_pick_open_clears_the_item re-measures
 PICK_JAW_MARGIN = 0.0015   # m: the open jaws come down this far clear of the item's extent along the closing axis
 PICK_SPEED = math.radians(90.0)  # rad/s: a move takes its biggest joint change at this average speed (min-jerk)

@@ -172,6 +172,53 @@ def test_jaw_b_follows_the_gripper_in_the_sim():
     assert abs(jaw_b + gripper) <= 1e-3, (gripper, jaw_b)
 
 
+MIRROR_BOX_MM = np.array([15.0, 5.0, 34.0])   # R15: a cuboid this far either way in a blade's frame encloses it
+MIRROR_TOL_MM = 0.1                            # jaw B's blades stand within this of jaw A's mirror image
+
+
+def _body_mm(sim, name):
+    """The sim body's frame in the world, 4x4, its translation in mm."""
+    b = sim.data.body(name)
+    return _pose(b.xpos * 1000, b.xmat)
+
+
+def jaws_mirror_miss_mm(sim):
+    """mm: how far jaw B's blades stand from jaw A's mirror image in the sim (R15), in the arm_gripper body's frame:
+    the worst, over each blade k and the 8 corners p of the +-MIRROR_BOX_MM cuboid, of |T_B pose_B[k] F p -
+    M T_A pose_A[k] p|. T_A and T_B are the jaw links' bodies (arm_moving_jaw_so101_v1, arm_jaw_b), pose_A[k] and
+    pose_B[k] their k-th blades' poses (so101.twin_meshes()), M the mirror through x = cad.twin_jaw.mirror_x() and
+    F = diag(1, -1, 1), the blade's own mirror through its thickness (cad.twin_jaw.mirror_plate_pose)."""
+    from cad import twin_jaw
+    signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    corners = np.vstack([(signs * MIRROR_BOX_MM).T, np.ones(8)])                 # 4 x 8, homogeneous, mm
+    flip, mirror = np.diag([1.0, -1.0, 1.0, 1.0]), np.diag([-1.0, 1.0, 1.0, 1.0])
+    mirror[0, 3] = 2 * twin_jaw.mirror_x()
+    gripper = np.linalg.inv(_body_mm(sim, "arm_gripper"))
+    t_a, t_b = (gripper @ _body_mm(sim, f"arm_{link}") for link in (twin_jaw.MOVING, so101.JAW_B))
+    blades = [[harm._pose(np.array(m.pos) * 1000, m.quat) for m in so101.twin_meshes()[link]
+               if m.name == twin_jaw.BLADE and m.collision] for link in (twin_jaw.MOVING, so101.JAW_B)]
+    assert len(blades[0]) == len(blades[1]) == 2
+    return max(float(np.linalg.norm(t_b @ b @ flip @ corners - mirror @ t_a @ a @ corners, axis=0).max())
+               for a, b in zip(*blades))
+
+
+def test_jaws_mirror_in_the_sim():
+    """R15: driven to the closed end, 0, PICK_OPEN and the open end, each held 1 s, the gripper gets there and jaw B,
+    which only the joint equality turns, stands jaw A's mirror image to MIRROR_TOL_MM (jaws_mirror_miss_mm)."""
+    sim = Simulation()
+    grip = harm.ARM_JOINTS.index("gripper")
+    closed, open_ = harm.joint_limits()[grip]
+    for angle in (closed, 0.0, harm.PICK_OPEN, open_):
+        target = sim.arm_targets.copy()
+        target[grip] = angle
+        sim.set_arm_targets(target)
+        _run(sim, 1.0)
+        at = sim.data.joint("arm_gripper").qpos[0]
+        assert at == pytest.approx(angle, abs=math.radians(1.0)), (math.degrees(angle), math.degrees(at))
+        miss = jaws_mirror_miss_mm(sim)
+        assert miss <= MIRROR_TOL_MM, (math.degrees(angle), miss)
+
+
 def test_arm_contacts_excluded():
     """The torso, the arm base-shoulder pair and each arm link with its parent are left out of the arm's contacts, and
     so is the wrist with each jaw link (ruling S30, S31: their boxes overlap, but their meshes clear by 1 mm and more

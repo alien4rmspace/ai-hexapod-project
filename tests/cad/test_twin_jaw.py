@@ -966,17 +966,30 @@ def test_finger_box_faces_lie_on_the_crests():
 def test_tool_point_is_measured():
     """Spec G8: on the mirror plane (x -0.5: the hinge's 20.2 less TWIN_PITCH_R 20.7), midway across the four blades
     (each 10 mm thick about its mid-thickness at mesh z -+8.5, TWIN_PLATE_POSES, and the gripper's y is -0.1 less the
-    jaws' mesh z, test_band: they span y -13.6 to -3.6 and 3.4 to 13.4, so -0.1) and FINRAY_GRIP_DEPTH 5.6 up from the
-    fingertips (tip_z_mm, -113.375): -107.775."""
+    jaws' mesh z, test_band: they span y -13.6 to -3.6 and 3.4 to 13.4, so -0.1) and FINRAY_GRIP_DEPTH 10.7 up from the
+    fingertips (tip_z_mm, -113.375): -102.675."""
     got = twin_jaw.tool_pos_mm(P.FINRAY_GRIP_DEPTH)
     assert got == approx(P.TWIN_TOOL_POS, abs=0.01), (
         f"P.TWIN_TOOL_POS is {P.TWIN_TOOL_POS}; twin_jaw.tool_pos_mm({P.FINRAY_GRIP_DEPTH}) measures {got}")
-    assert got == approx((-0.5, -0.1, -107.775), abs=1e-3)
+    assert got == approx((-0.5, -0.1, -102.675), abs=1e-3)
 
 
 def test_tool_point_on_the_mirror_plane():
     """Spec G8: the tool point sits on the plane the jaws mirror about (mirror_x reads the committed XML)."""
     assert P.TWIN_TOOL_POS[0] == approx(twin_jaw.mirror_x(), abs=0.01)
+
+
+@needs_all
+def test_tips_clear_the_ground():
+    """Spec F4's rule on the twin fingers (spec G8): at every pick pose the lower fingertip clears the ground by
+    P.ARM_TIP_CLEAR, to 0.1 mm: the lowest of both jaws' blades and of each jaw link's finger box in P.ARM_COLLISION
+    (its last: the sim's contact shape), the gripper at the poses' 0 (R13)."""
+    c = twin_jaw.tip_clearance_mm()
+    assert c == approx(P.ARM_TIP_CLEAR, abs=0.1), (
+        f"P.FINRAY_GRIP_DEPTH ({P.FINRAY_GRIP_DEPTH}) and P.TWIN_TOOL_POS ({P.TWIN_TOOL_POS}) are stale: clearance "
+        f"{c:.3f} mm, want P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) to 0.1. Take the Newton step in FINRAY_GRIP_DEPTH's "
+        f"comment, depth += (clearance - ARM_TIP_CLEAR) / cos(hexapod.arm.IK_LEAN_DEG), until within 0.1, then set "
+        f"P.TWIN_TOOL_POS = twin_jaw.tool_pos_mm(depth)")
 
 
 @needs_all

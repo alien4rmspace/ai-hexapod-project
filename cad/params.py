@@ -453,15 +453,18 @@ ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_
 ARM_PICK_TOOL_Z = 20.0     # mm: the height above the ground of the held item's centre (the grasp point) at the pick,
                            # where the reach check (grasp_ik) and the pick hold it
 ARM_TIP_CLEAR = 5.0        # mm: the lower fingertip above the ground at a pick, at the walk stance (spec F4 of the
-                           # Fin-Ray design: the fingertips clear the ground), over both fingers' plates and their
-                           # ARM_COLLISION boxes: the tool point sits FINRAY_GRIP_DEPTH back from the fixed finger's
-                           # tip so that it does. It covers the sim's settle and sag under the held item at the zone's
-                           # near edge, x 260 (measured at test_holding_150g_every_zone_point's hold: the torso about
-                           # 1.4 mm below WALK_HEIGHT, the arm about 1.6 mm), with about 2 mm of clear air. The arm's
-                           # sag grows with reach, to about 4.9 mm at x 340, so at the far rows (x 320, 340) the loaded
-                           # arm still grazes the floor (its moving finger box, up to about 0.14 mm); the holding test
-                           # leaves the gripper links' contacts out. Spec F4 set 3 mm; the 5 mm is the controller's
-                           # own call (ruling R19), and raising it tightens that rule and relaxes nothing protected
+                           # Fin-Ray design, kept for the twin jaws by spec G8: the fingertips clear the ground), over
+                           # both jaws' blades and their finger boxes in ARM_COLLISION: the tool point sits
+                           # FINRAY_GRIP_DEPTH back from the fingertips so that it does (cad.twin_jaw.tip_clearance_mm;
+                           # the two finger boxes bind, 0.3 mm under the blades). It covers the sim's settle and sag
+                           # under the held item at the zone's near edge, x 260 (measured on the twin jaws at
+                           # test_holding_150g_every_zone_point's hold: the torso about 1.5 mm below WALK_HEIGHT, the
+                           # arm 1.8 to 2.1 mm), with about 1.4 mm of clear air. The arm's sag grows with reach, to
+                           # about 5.7 mm at x 340 (the jaw links' contacts off), so from x 300 on the loaded arm rests
+                           # its finger boxes on the floor (up to about 0.1 mm in, the contacts on; the blades stay
+                           # 0.2 mm clear); the holding test leaves the jaw links' contacts out. Spec F4 set 3 mm; the
+                           # 5 mm is the controller's own call (ruling R19), and raising it tightens that rule and
+                           # relaxes nothing protected
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
 ARM_LIFT_SERVO = "sts3250"  # the arm's shoulder-lift servo (a VENDOR key; spec S1 of the 2026-12-02 grip and STS3250
@@ -565,13 +568,15 @@ FINRAY_PART_MASSES_G = {   # measured (cad.finray_fit.part_masses_g, from the Fi
     "finray_fixed_jaw": 55.5,
     "finray_moving_jaw": 14.7,
     "finray_blade": 7.9}
-FINRAY_GRIP_DEPTH = 5.6    # measured (on the Fin-Ray gripper, spec F4 of the Fin-Ray design): mm, the tool point back
-                           # from the fingertips along the approach axis, to 0.1, so that the lower fingertip clears the
-                           # ground by ARM_TIP_CLEAR at every pick pose: both fingers' plates and finger boxes, the
-                           # gripper at the poses' 0, where the moving finger's box was the lowest (5.00 mm at this
-                           # rounding). Newton steps from 18.0: depth += (clearance - ARM_TIP_CLEAR) /
-                           # cos(hexapod.arm.IK_LEAN_DEG) until within 0.1 (18.0: -6.66 mm; 5.59: 5.00). The twin
-                           # gripper's tool point (TWIN_TOOL_POS) takes it as it is; G11 re-measures it on the twin jaws
+FINRAY_GRIP_DEPTH = 10.7   # measured (cad.twin_jaw.tip_clearance_mm: spec F4 of the Fin-Ray design on the twin jaws,
+                           # spec G8 of the twin-jaw design): mm, the tool point (TWIN_TOOL_POS) back from the
+                           # fingertips along the approach axis, to 0.1, so that the lower fingertip clears the ground
+                           # by ARM_TIP_CLEAR at every pick pose: both jaws' blades and their finger boxes, the gripper
+                           # at the poses' 0, where the two finger boxes are the lowest (5.04 mm at this rounding; the
+                           # blades 5.33). Newton steps from the Fin-Ray gripper's 5.6: depth += (clearance -
+                           # ARM_TIP_CLEAR) / cos(hexapod.arm.IK_LEAN_DEG) until within 0.1 (5.6: 9.83 mm; 10.74:
+                           # 4.99). The name is the Fin-Ray gripper's; its meaning is unchanged.
+                           # tests/cad/test_twin_jaw.py test_tips_clear_the_ground re-measures
 
 # --- The twin-jaw gripper (the 2026-12-03 twin-jaw design; cad.twin_jaw) ---
 # Both jaws turn: jaw A on the gripper STS3215's shaft (the gripper joint, as the Fin-Ray moving jaw today), jaw B on an
@@ -728,13 +733,12 @@ TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the
         ("box", (34.3, 13.5, 14.4), (0.5, -54.4, 18.9), (0.4662279, -0.4662279, 0.531631, -0.531631)),  # its finger
     ),
 }
-TWIN_TOOL_POS = (-0.5, -0.1, -107.78)  # measured (cad.twin_jaw.tool_pos_mm(FINRAY_GRIP_DEPTH); spec G8): the twin
+TWIN_TOOL_POS = (-0.5, -0.1, -102.68)  # measured (cad.twin_jaw.tool_pos_mm(FINRAY_GRIP_DEPTH); spec G8): the twin
                            # gripper's tool point, mm in the gripper frame, to 0.01, at gripper 0: on the mirror plane
                            # (x = cad.twin_jaw.mirror_x(), 20.2 - TWIN_PITCH_R), midway across the four blades (their
-                           # y extent, -13.6 to 13.4) and FINRAY_GRIP_DEPTH back from the fingertips
-                           # (cad.twin_jaw.tip_z_mm, -113.375) along the approach axis, the gripper's -z.
-                           # FINRAY_GRIP_DEPTH stays the Fin-Ray's until the pick re-measures it by spec F4's rule
-                           # (G11). cad.so101.site's `gripperframe` (the official site's orientation).
+                           # y extent, -13.6 to 13.4) and FINRAY_GRIP_DEPTH (10.7) back from the fingertips
+                           # (cad.twin_jaw.tip_z_mm, -113.375) along the approach axis, the gripper's -z: -102.675.
+                           # cad.so101.site's `gripperframe` (the official site's orientation).
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
 TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7): g, to 0.1, each printed part at the "link" print class
                            # in PETG (cad.part.printed_density). The blades are FINRAY_PART_MASSES_G's (TPU). Palm 42.6, jaw A

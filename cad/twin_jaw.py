@@ -54,7 +54,8 @@ the 150 g item, the lever the farthest blade point from the hinge, R7).
 The collision boxes and the tool point (spec G8, G9), for the sim (G10): `fit_collision` fits P.TWIN_COLLISION to the
 parts as built, the Fin-Ray gripper's way (spec F6: the palm and each jaw square to its link, each finger along its
 blades' crests: `_finger`), and `tool_pos_mm` puts the tool point, P.TWIN_TOOL_POS, on the mirror plane between the
-fingers.
+fingers, P.FINRAY_GRIP_DEPTH back from their tips: the depth at which the lower fingertip clears the ground by
+P.ARM_TIP_CLEAR at every pick pose (`tip_clearance_mm`, spec F4's rule).
 
 The wrist roll's window (rulings S30, S31): the jaws' gear sectors reach the wrist bracket's underside past about
 +-95 deg of wrist roll, so `wrist_roll_range_deg` measures the widest whole-degree window about 0 over which each jaw
@@ -1547,6 +1548,42 @@ def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
     share it) and grip_depth back from the fingertips (tip_z_mm()) along the approach axis, the gripper's -z."""
     ys = np.concatenate([t[:, :, 1].ravel() for blades in _fingers(0.0) for t in blades])
     return mirror_x() + 0.0, float(ys.min() + ys.max()) / 2 + 0.0, tip_z_mm() + grip_depth + 0.0
+
+
+def _box_corners(prim: tuple) -> np.ndarray:
+    """A P.ARM_COLLISION box's 8 corners (8, 3), mm in its link's frame."""
+    _, half, centre, quat = prim
+    signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    return np.asarray(centre, dtype=float) + (signs * np.asarray(half, dtype=float)) @ shared._quat_matrix(quat).T
+
+
+def tip_clearance_mm() -> float:
+    """How far the lower fingertip clears the ground at the pick, mm (spec F4's rule on the twin fingers, spec G8:
+    P.ARM_TIP_CLEAR): the lowest point of both jaws' fingers, their blades' vertices (_blade_points, at
+    _jaw_mesh_pose() and P.TWIN_PLATE_POSES in each jaw's link) and each jaw link's finger box (P.ARM_COLLISION's last
+    entry: the sim's contact shape), over every cad.arm.pick_poses() pose, at the pose's own gripper angle (0,
+    grasp_ik's; R13), above the ground at the walk stance (z = -WALK_HEIGHT, torso frame). With the current params:
+    cad.arm's pick-pose cache and hexapod.arm's (its tool site's among them) are cleared first, so a changed
+    P.TWIN_TOOL_POS moves the poses. ValueError if a pose's IK isn't ok."""
+    from cad import arm
+    for cached in (arm._pick_poses, shared._site, shared._chain, shared._subtrees):
+        cached.cache_clear()
+    pose = _jaw_mesh_pose()
+    fingers = {}
+    for jaw in JAWS:
+        link = JAW_LINK[jaw]
+        blades = [(pose @ shared._pose(np.asarray(pos, dtype=float), quat) @ _blade_points())[:3].T
+                  for pos, quat in P.TWIN_PLATE_POSES[jaw]]
+        fingers[link] = np.vstack(blades + [_box_corners(P.ARM_COLLISION[link][-1])]) / 1000   # m, the link's frame
+    low = math.inf
+    for target, ik in arm.pick_poses():
+        if not ik.ok:
+            raise ValueError(f"no IK for the pick at {np.round(target * 1000, 1)} mm: error {ik.error * 1000:.2f} mm, "
+                             f"tilt {ik.tilt_deg:.1f} deg")
+        frames = shared.link_transforms(ik.q)
+        for link, pts in fingers.items():
+            low = min(low, float((pts @ frames[link][2, :3]).min() + frames[link][2, 3]))
+    return low * 1000 + P.WALK_HEIGHT
 
 
 # --- masses and inertials (spec G7, G9) ---

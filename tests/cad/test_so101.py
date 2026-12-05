@@ -74,7 +74,7 @@ def test_tool_site():
     XML's, and every other site is the XML's."""
     body, pos, quat = so101.site("gripperframe")
     assert body == "gripper" and pos == pytest.approx(tuple(v / 1000 for v in P.TWIN_TOOL_POS))
-    assert pos == pytest.approx((-0.0005, -0.0001, -0.10778), abs=1e-12)
+    assert pos == pytest.approx((-0.0005, -0.0001, -0.10268), abs=1e-12)
     off_body, off_pos, off_quat = so101.official_site("gripperframe")
     assert off_body == "gripper" and quat == off_quat
     assert off_pos == pytest.approx((-0.0079, -0.000218121, -0.0981274))

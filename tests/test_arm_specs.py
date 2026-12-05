@@ -1,7 +1,8 @@
 """The SO-101's specs in the sim (spec D6, D7, D10): the scripted pick at the zone's centre and two far corners lifts
-the item and keeps the body still, the 150 g hold at every zone point stays inside every servo's sustained limit, the
-pick touches nothing but the item, the stowed arm rides a tripod walk at top speed, and a pick outside the zone is
-refused."""
+the item and keeps the body still, the gripper within its range and the item welded on while it is up (spec G8), the
+150 g hold at every zone point stays inside every servo's sustained limit, the pick touches nothing but the item, the
+twin jaws mirror each other all through it (R15), the stowed arm rides a tripod walk at top speed, and a pick outside
+the zone is refused."""
 import math
 
 import mujoco
@@ -14,12 +15,14 @@ from hexapod.arm import PickScript
 from hexapod.config import RobotConfig
 from hexapod.sim import Simulation
 from hexapod.telemetry import servo_torques
+from tests.test_arm_model import MIRROR_TOL_MM, jaws_mirror_miss_mm
 
 PICKS = [(300, 0), (340, 60), (260, -60)]      # mm, body frame: the zone's centre and two far corners
 JAWS = ("arm_moving_jaw_so101_v1", "arm_jaw_b")     # the twin jaws' links, jaw A's and jaw B's (not the palm's)
 ITEM_SPAWN_Z = P.ARM_ITEM_SIZE[2] / 2 / 1000   # m: the item's centre resting on the ground, as it spawns
 SETTLE = 1.0                                   # s: the robot spawns SPAWN_CLEARANCE up and settles before a pick
 HOLD_SETTLE, HOLD_AVERAGE = 1.0, 0.2           # s: the holding test settles this long, then averages over the last
+GRIP_RANGE_TOL = math.radians(0.5)             # the gripper stays within its range to this through a pick (spec G8)
 
 
 def _run(sim, seconds):
@@ -61,13 +64,26 @@ def _hold_item_at_grasp(sim, q):
 
 @pytest.mark.parametrize("xy", PICKS)
 def test_scripted_pick(xy):
+    """The pick lifts the item and puts it back, the body still and every servo within its sustained limit; and (spec
+    G8) the gripper stays within its range, to GRIP_RANGE_TOL, and the grasp weld holds the item through "lift",
+    "hold" and "lower", at every step."""
     sim = _standing(xy)
     p0, r0 = sim.base_position(), sim.base_rpy()
     script = PickScript(sim, xy); lifted = 0.0; over = set()
+    lo, hi = harm.joint_limits()[-1]
+    weld = sim.model.equality("grasp").id
+    out, loose = [], set()
     while not script.step():
         if script.phase == "hold":
             lifted = max(lifted, item_height(sim))
         over.update(sim.monitor.over_limit())
+        grip = sim.data.joint("arm_gripper").qpos[0]
+        if not lo - GRIP_RANGE_TOL <= grip <= hi + GRIP_RANGE_TOL:
+            out.append((script.phase, round(math.degrees(grip), 2)))
+        if script.phase in ("lift", "hold", "lower") and not sim.data.eq_active[weld]:
+            loose.add(script.phase)
+    assert not out, out[:5]
+    assert not loose, loose
     assert lifted >= P.ARM_LIFT / 1000 * 0.9
     assert np.linalg.norm(sim.base_position() - p0) <= P.ARM_PICK_DRIFT / 1000
     assert np.degrees(np.abs(sim.base_rpy()[:2] - r0[:2])).max() <= P.ARM_PICK_TILT_DEG
@@ -102,8 +118,8 @@ def test_holding_150g_every_zone_point():
     welded at arm_grasp (where the jaws hold it), settled 1 s; each servo's torque averaged over the last 0.2 s is at
     or under its sustained limit. The item's contacts are off: at the pick height its underside is on the ground,
     which would carry it. So are the contacts of the two jaw links' geoms (JAWS): at the pick height the loaded arm
-    sags 1.6 mm (x 260) to 4.9 mm (x 340), so at the far rows its finger boxes reach the ground, which would carry the
-    arm and understate the servo torques."""
+    sags 1.8 mm (x 260) to 5.7 mm (x 340), so from x 300 on its finger boxes reach the ground, which would carry the
+    arm and understate the servo torques (P.ARM_TIP_CLEAR's comment)."""
     sim = Simulation(RobotConfig(arm_item=(PICKS[0][0] / 1000, PICKS[0][1] / 1000)))
     model = sim.model
     jaws = {model.body(name).id for name in JAWS}
@@ -142,6 +158,20 @@ def test_pick_poses_touch_nothing_but_the_item(xy):
             if other != "item" and not (other == "world" and arm in JAWS):
                 bad.add((script.phase, arm, other))
     assert not bad
+
+
+def test_jaws_mirror_through_the_pick():
+    """R15 at every control step of the scripted pick at the zone's centre, the squeeze on the item included: jaw B,
+    which only the joint equality turns, stays jaw A's mirror image to MIRROR_TOL_MM (the coupling doesn't go soft
+    under load)."""
+    sim = _standing(PICKS[0])
+    script = PickScript(sim, PICKS[0])
+    worst, phases = (0.0, None), set()
+    while not script.step():
+        phases.add(script.phase)
+        worst = max(worst, (jaws_mirror_miss_mm(sim), script.phase), key=lambda w: w[0])
+    assert {"close", "lift", "hold"} <= phases
+    assert worst[0] <= MIRROR_TOL_MM, worst
 
 
 def test_walks_tripod_with_arm_stowed():
