@@ -377,9 +377,27 @@ def test_grasp_view_counts_the_palm(monkeypatch):
     assert view.palm_block == 1.0 and view.grip_block == 1.0 and not view.ok
 
 
+@needs_meshes
+def test_fingers_apart_from_0_deg():
+    """Ruling P12: the fingers are apart where their faces (past the gear band, whose teeth stay in mesh) are RAY_GRID
+    or more apart: not at the closed end (0.02 mm) nor at -1 deg (3.8), but at 0 (4.8) and 20 deg. Where they aren't,
+    there are no gap targets."""
+    assert wrist_camera.APART_MM == wrist_camera.RAY_GRID
+    for deg, apart in ((wrist_camera.gripper_degrees()[0], False), (-1.0, False), (0.0, True), (20.0, True)):
+        fingers = wrist_camera.finger_tris(float(deg))
+        assert wrist_camera._apart(fingers) == apart, deg
+        faces = [wrist_camera._faces(t) for t in fingers.values()]
+        assert (mesh_distance(*faces) >= wrist_camera.RAY_GRID) == apart, deg       # the rule itself, by mesh_distance
+        assert (len(wrist_camera.gap_points(float(deg))) > 0) == apart, deg
+    gear = [t for t in wrist_camera.finger_tris(20.0).values()]
+    assert mesh_distance(*gear) < 1.0           # whole, the meshes stay within the gear teeth's mesh at every degree
+
+
 def test_no_gap_rays_where_the_fingers_touch(monkeypatch):
-    """Ruling P8: where the two fingers touch, no gap ray is cast, so none is blocked or out of view; the item rule
-    still holds. The fingers: two touching blocks well off to the side, jaw A's with the wall that blocks every ray."""
+    """Rulings P8, P12: where the two fingers' faces touch, no gap ray is cast, so none is blocked or out of view; the
+    item rule still holds. The fingers: two touching blocks well off to the side (y within the faces, past
+    P.TWIN_GEAR_Y), jaw A's with the wall that blocks every ray (its triangles reach y under the gear band's, so they
+    aren't faces)."""
     pose = _down_pose()
     tool = wrist_camera._tool_mm()
     a = wrist_camera._box_tris(tool + (100.0, -5.0, -10.0), tool + (105.0, 5.0, 10.0))

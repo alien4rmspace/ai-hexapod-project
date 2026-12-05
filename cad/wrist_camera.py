@@ -199,6 +199,11 @@ ROLL_COARSE = 2.0        # mm: wrist_roll_clearance_mm first samples the triangl
                          # of a sample, and samples finely only the triangles those can't rule out
 ROLL_SEED = 256          # wrist_roll_clearance_mm measures first this many sample points nearest the wrist's (r, z) box
 FINGERS = {"jaw_a": "moving_jaw_so101_v1", "jaw_b": so101.JAW_B}   # finger -> its link: the jaw and its two blades
+FACE_Y_MARGIN = 0.5      # mm: a finger's faces (_faces) are its triangles every corner of which lies more than this
+                         # past the gear band's servo-side face, y > P.TWIN_GEAR_Y + this (ruling P12): the jaws' gear
+                         # teeth stay in mesh, 0.14 to 0.16 mm apart, at every degree
+APART_MM = RAY_GRID      # mm: the fingers are apart (_apart) where their faces are at least this far apart, one ray
+                         # grid step (ruling P12)
 _GRIPPER_JOINT = "gripper"       # the gripper servo's joint on so101.links()
 _ROLL_JOINT = "wrist_roll"       # the wrist roll's joint: it turns the gripper link about its frame's z
 _Z = np.array([0.0, 0.0, 1.0])   # the wrist roll's axis in the gripper frame, through its origin
@@ -867,7 +872,7 @@ def wrist_roll_clearance_mm(tris: np.ndarray) -> float:
 @dataclass(frozen=True)
 class GraspView:
     """grasp_view's result (spec C3). The counts are of rays, a lens to a target, at each degree or pick they are cast
-    at. "The open degrees" are those of gripper_degrees() where the fingers are apart (ruling P8)."""
+    at. "The open degrees" are those of gripper_degrees() where the fingers are apart (_apart; rulings P8, P12)."""
     ok: bool
     out_of_view: int         # gap rays whose target is outside its lens's field of view, at the open degrees (R4, P10)
     gap_blocked: int         # gap rays a finger blocks, over the open degrees (P8)
@@ -993,18 +998,32 @@ def _gap_points(fingers: dict[str, np.ndarray], tool: np.ndarray) -> np.ndarray:
     return np.array(pts, dtype=float).reshape(-1, 3)
 
 
+def _faces(tris: np.ndarray) -> np.ndarray:
+    """A finger's faces (ruling P12): its triangles (n, 3, 3, gripper frame) lying wholly outside the gear band, every
+    corner at y > P.TWIN_GEAR_Y + FACE_Y_MARGIN."""
+    tris = _tris(tris)
+    return tris[(tris[..., 1] > P.TWIN_GEAR_Y + FACE_Y_MARGIN).all(axis=1)]
+
+
 def _apart(fingers: dict[str, np.ndarray]) -> bool:
-    """Whether the two fingers (finger_tris') are apart (ruling P8): finray_fit.mesh_distance between them is above 0,
-    as cad.twin_jaw._touch decides it (exact, and quicker; the gripper range's closed end is measured with it). A
-    finger with no triangles is apart from the other."""
+    """Whether the two fingers (finger_tris') are apart (rulings P8, P12): their faces (_faces) at least APART_MM
+    apart by finray_fit.mesh_distance. Exact: two face centroids nearer than APART_MM settle it as no (each lies on its
+    face); else cad.twin_jaw._touch decides it with that gap (only the facet pairs whose boxes come within it are
+    measured). A finger with no faces is apart from the other."""
+    from scipy.spatial import cKDTree
+
     from cad import twin_jaw
-    a, b = (_tris(t) for t in fingers.values())
-    return not len(a) or not len(b) or not twin_jaw._touch(a, b)
+    a, b = (_faces(t) for t in fingers.values())
+    if not len(a) or not len(b):
+        return True
+    if (cKDTree(a.mean(axis=1)).query(b.mean(axis=1), distance_upper_bound=APART_MM)[0] < APART_MM).any():
+        return False
+    return not twin_jaw._touch(a, b, APART_MM)
 
 
 def gap_points(deg: float) -> np.ndarray:
-    """The gap's ray targets (_gap_points) at gripper angle deg, gripper frame, mm; none where the fingers touch
-    (_apart; ruling P8)."""
+    """The gap's ray targets (_gap_points) at gripper angle deg, gripper frame, mm; none where the fingers aren't apart
+    (_apart; rulings P8, P12)."""
     fingers = {f: _tris(t) for f, t in finger_tris(float(deg)).items()}
     return _gap_points(fingers, _tool_mm()) if _apart(fingers) else np.zeros((0, 3))
 
@@ -1026,7 +1045,7 @@ def _meets(tris: np.ndarray, box) -> bool:
 def grasp_view(pose: CameraPose) -> GraspView:
     """The grasp view (spec C3) from the camera at pose. Rays go from each lens (lens_points), starting RAY_START out
     along the optical axis, to the targets; a lens's field of view is P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG.
-    - The gap: at each degree of gripper_degrees() where the fingers are apart (_apart; ruling P8), the targets of
+    - The gap: at each degree of gripper_degrees() where the fingers are apart (_apart; rulings P8, P12), the targets of
       _gap_points; no finger (finger_tris) may block a ray to them, and each must be inside each lens's field of view
       (R4, P10). The palm's (gripper_tris') share of each such degree's gap rays is reported (R5).
     - The item, at each pick pose (_item_boxes): the targets on its faces that face the RGB lens (_item_points). It
