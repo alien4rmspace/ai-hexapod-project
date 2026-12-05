@@ -55,6 +55,10 @@ The collision boxes and the tool point (spec G8, G9), for the sim (G10): `fit_co
 parts as built, cad.finray_fit's way (the palm and each jaw square to its link, each finger along its blades' crests:
 `_finger`), and `tool_pos_mm` puts the tool point, P.TWIN_TOOL_POS, on the mirror plane between the fingers.
 
+The masses and inertials (spec G7, G9): `part_masses_g` (P.TWIN_PART_MASSES_G), `pin_stack_g`, `gripper_mass_g` (the
+parts and hardware, from the params, against P.TWIN_MASS_TARGET_G) and `link_inertials` (P.TWIN_INERTIALS), with
+`bolt_points`, the blades' screws.
+
 Frames and units: mm, deg, N and N m, but where a name says otherwise; the sim's model and cad.so101 are in m and
 rad. "The gripper frame" is the `gripper` link's frame (the official model's, in mm): the servo's shaft, jaw A's
 hinge, runs along y through `hinge_a()` (20.2, ., -23.4), and the stock gripper body (Wrist_Roll_Follower_SO101, the
@@ -1426,6 +1430,91 @@ def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
     share it) and grip_depth back from the fingertips (tip_z_mm()) along the approach axis, the gripper's -z."""
     ys = np.concatenate([t[:, :, 1].ravel() for blades in _fingers(0.0) for t in blades])
     return mirror_x() + 0.0, float(ys.min() + ys.max()) / 2 + 0.0, tip_z_mm() + grip_depth + 0.0
+
+
+# --- masses and inertials (spec G7, G9) ---
+
+def part_masses_g() -> dict[str, float]:
+    """Each printed part's mass, g (so101.TWIN_MESHES: the palm and the two jaws): its solid at cad.part.printed_density
+    in PETG at the "link" print class. P.TWIN_PART_MASSES_G holds them to 0.1 g."""
+    from cad.part import printed_density
+    return {name: printed_density(part.solid, "PETG", "link") * part.solid.volume * 1e-6
+            for name, part in _built().items()}
+
+
+def pin_stack_g() -> float:
+    """The pin stack's hardware, g: the M3 pin bolt (pin_bolt_length() mm at P.M3_SCREW_G_PER_MM), the nyloc nut and the
+    two washers."""
+    return pin_bolt_length() * P.M3_SCREW_G_PER_MM + P.M3_NYLOC_MASS_G + 2 * P.M3_WASHER_MASS_G
+
+
+def gripper_mass_g() -> float:
+    """The twin gripper's printed and bought parts, g, from the params: the three printed parts
+    (P.TWIN_PART_MASSES_G), four blades (P.FINRAY_PART_MASSES_G), P.FINRAY_BOLTS M3x20 screws and the pin stack
+    (pin_stack_g). The STS3215 is left out, as P.TWIN_MASS_TARGET_G's Fin-Ray parts leave it."""
+    return (sum(P.TWIN_PART_MASSES_G.values()) + 4 * P.FINRAY_PART_MASSES_G[BLADE] + P.FINRAY_BOLTS * P.M3X20_MASS_G
+            + pin_stack_g())
+
+
+def bolt_points(jaw: str) -> list[np.ndarray]:
+    """The jaw's four blade bolts' points (mm, in its link's frame), as cad.finray_fit._plate_hole_points takes them:
+    each blade's two holes (finray_fit.plate_holes) at the plate's mid-thickness along its own local y, in the plate's
+    own frame (P.TWIN_PLATE_POSES' quaternion already holds the plate's turn, so no plate_rotation), placed by the
+    blade's pose and then _jaw_mesh_pose(). Each jaw's are found by its own poses, so jaw B's mirror jaw A's
+    (test_bolt_points_mirror) without any tie between the two."""
+    from cad.finray_fit import plate_holes
+    holes = plate_holes()
+    mid = sum(holes[0].span) / 2
+    local = [h.centre + (mid - h.centre @ h.axis) * h.axis for h in holes]
+    pose = _jaw_mesh_pose()
+    out = []
+    for pos, quat in P.TWIN_PLATE_POSES[_jaw(jaw)]:
+        t = pose @ shared._pose(np.asarray(pos, dtype=float), quat)
+        out.extend(t[:3, :3] @ p + t[:3, 3] for p in local)
+    return out
+
+
+def link_inertials() -> dict:
+    """The twin gripper's three links' inertials from their parts (cad.mass_report.combine; link frame, SI,
+    P.TWIN_INERTIALS), each part's solid placed in its link here, since so101.links() carries the Fin-Ray gripper until
+    G10:
+    - GRIPPER: the STS3215 (P.STS3215_MASS_G spread through its STEP's solid, stock_solid), the palm (at palm_location)
+      and the pin stack (pin_stack_g) as a point mass on pin_axis(), at the middle of pin_stack()'s whole span, from
+      the outer boss's low y to the inner boss's high y (about 2.3 g, so the choice hardly matters);
+    - MOVING and so101.JAW_B: the jaw (at _jaw_mesh_pose()), its two blades (arm.mesh_solid(BLADE) at the pose and its
+      plate pose, TPU at the "finray" class: cad.finray_fit._density_kg_m3) and four P.M3X20_MASS_G point masses at
+      bolt_points.
+    ValueError unless P.FINRAY_BOLTS bolts are placed."""
+    from build123d import Location
+    from cad import arm
+    from cad.finray_fit import _density_kg_m3
+    from cad.mass_report import combine, solid_inertial
+    from cad.part import printed_density
+    from hexapod.cad_props import Inertial
+    built, blade, pose = _built(), arm.mesh_solid(BLADE), _jaw_mesh_pose()
+    servo = stock_solid(SERVO)
+    palm = built["gripper_palm"].solid.moved(palm_location())
+    (x, _, z), _d = pin_axis()
+    stack = pin_stack()
+    y = (stack["outer_boss"][0] + stack["inner_boss"][1]) / 2
+    out = {GRIPPER: combine([
+        solid_inertial(servo, P.STS3215_MASS_G * 1e-3 / (servo.volume * 1e-9)),
+        solid_inertial(palm, printed_density(palm, "PETG", "link")),
+        Inertial(pin_stack_g() * 1e-3, (x * 1e-3, y * 1e-3, z * 1e-3), (0.0,) * 6)])}
+    bolts = 0
+    for jaw in JAWS:
+        solid = built[jaw].solid.moved(location(pose))
+        items = [solid_inertial(solid, printed_density(solid, "PETG", "link"))]
+        for pos, quat in P.TWIN_PLATE_POSES[jaw]:
+            placed = blade.moved(location(pose @ shared._pose(np.asarray(pos, dtype=float), quat)))
+            items.append(solid_inertial(placed, _density_kg_m3(BLADE, blade)))
+        for p in bolt_points(jaw):
+            items.append(Inertial(P.M3X20_MASS_G * 1e-3, tuple(float(v) * 1e-3 for v in p), (0.0,) * 6))
+            bolts += 1
+        out[JAW_LINK[jaw]] = combine(items)
+    if bolts != P.FINRAY_BOLTS:
+        raise ValueError(f"the gripper links place {bolts} bolts; P.FINRAY_BOLTS is {P.FINRAY_BOLTS}")
+    return out
 
 
 if __name__ == "__main__":

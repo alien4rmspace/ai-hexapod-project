@@ -947,3 +947,82 @@ def test_tool_point_is_measured():
 def test_tool_point_on_the_mirror_plane():
     """Spec G8: the tool point sits on the plane the jaws mirror about (mirror_x reads the committed XML)."""
     assert P.TWIN_TOOL_POS[0] == approx(twin_jaw.mirror_x(), abs=0.01)
+
+
+# --- masses and inertials (spec G7, G9) ---
+
+@needs_all
+def test_part_masses_are_params():
+    got = twin_jaw.part_masses_g()
+    assert set(got) == set(P.TWIN_PART_MASSES_G) == set(so101.TWIN_MESHES)
+    for name, g in got.items():
+        assert g == approx(P.TWIN_PART_MASSES_G[name], abs=0.05), (
+            f"{name}: part_masses_g() is {g:.3f} g; P.TWIN_PART_MASSES_G has {P.TWIN_PART_MASSES_G[name]}: re-measure it")
+
+
+@needs_all
+def test_link_inertials_are_params():
+    got = twin_jaw.link_inertials()
+    assert set(got) == set(P.TWIN_INERTIALS) == {twin_jaw.GRIPPER, twin_jaw.MOVING, so101.JAW_B}
+    for link, (mass, com, inertia) in P.TWIN_INERTIALS.items():
+        i = got[link]
+        msg = f"{link}: link_inertials() is {i}; P.TWIN_INERTIALS has {(mass, com, inertia)}: re-measure it"
+        assert i.mass == approx(mass, abs=1e-6), msg
+        assert i.com == approx(com, abs=1e-6), msg
+        assert i.inertia == approx(inertia, abs=1e-9), msg
+
+
+def test_mass_target_is_what_it_replaces():
+    """Spec G7: the Fin-Ray gripper's printed jaws (55.5 + 14.7), four blades (4 x 7.9) and eight M3x20 (8 x 1.6)."""
+    assert P.TWIN_MASS_TARGET_G == approx(114.6, abs=0.05)
+
+
+@needs_all
+def test_link_masses_add_up():
+    """The three links hold the three parts, four blades, the bolts and the pin stack, and the STS3215. The params
+    round each part to 0.1 g, so the sums can differ by about 0.35 g; a missing bolt set (6.4 g) or the pin stack
+    (about 3.5 g) still fails."""
+    total = sum(P.TWIN_INERTIALS[link][0] for link in P.TWIN_INERTIALS)
+    assert total == approx((twin_jaw.gripper_mass_g() + P.STS3215_MASS_G) / 1000, abs=5e-4)
+
+
+@needs_all
+def test_pin_stack_mass_is_the_hardware():
+    """The pin bolt (M3x20, the stocked length that grips the stack: 1.6 g), a nyloc (0.5 g) and two washers (0.12 g
+    each): 2.34 g."""
+    assert twin_jaw.pin_bolt_length() == 20
+    assert twin_jaw.pin_stack_g() == approx(2.34, abs=1e-9)
+
+
+@needs_all
+def test_bolt_points_mirror():
+    """The G6 lesson: jaw B's blades sit at mirrored poses, so a 'first of two' hole pick can land on the other side.
+    At gripper 0, in the gripper frame, jaw B's four bolt points are jaw A's mirrored through x = mirror_x(), to
+    1e-5 mm (as sets: each jaw's holes are found by their own pose, not by order). The ruling said 1e-6; the data
+    allow 2.7e-6: the XML's quaternion is 0.707107 and the plate poses' 0.70710678, a rotation error of about 5e-8 rad
+    over the 50 mm lever. A wrong-side pick is 12 mm out."""
+    frames = twin_jaw.jaw_frames(0.0)
+    mx = twin_jaw.mirror_x()
+
+    def placed(jaw):
+        t = frames[twin_jaw.JAW_LINK[jaw]]
+        return [t[:3, :3] @ p + t[:3, 3] for p in twin_jaw.bolt_points(jaw)]
+
+    a = [np.array([2 * mx - p[0], p[1], p[2]]) for p in placed("gripper_jaw_a")]
+    b = placed("gripper_jaw_b")
+    assert len(a) == len(b) == 4
+    for p in a:
+        assert min(np.linalg.norm(p - q) for q in b) < 1e-5, (p, b)
+    for q in b:
+        assert min(np.linalg.norm(q - p) for p in a) < 1e-5, (q, a)
+
+
+@needs_all
+def test_link_inertials_literals():
+    """Pinned literals (ruling S15), not the formulas: each jaw link holds its jaw (about 20 g), two TPU blades
+    (7.9 g each: 15.8) and four 1.6 g bolts (6.4 g); the gripper link the STS3215's 55 g, the palm (about 42.6 g) and
+    the pin stack (about 2.2 g)."""
+    got = twin_jaw.link_inertials()
+    assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 42.6 + 2.2, abs=1.0)
+    assert got[twin_jaw.MOVING].mass * 1000 == approx(20.4 + 15.8 + 6.4, abs=1.0)
+    assert got[so101.JAW_B].mass * 1000 == approx(19.7 + 15.8 + 6.4, abs=1.0)

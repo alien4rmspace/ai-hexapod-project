@@ -789,6 +789,34 @@ TWIN_TOOL_POS = (-0.5, -0.1, -107.78)  # measured (cad.twin_jaw.tool_pos_mm(FINR
                            # FINRAY_GRIP_DEPTH stays the Fin-Ray's until the pick re-measures it by spec F4's rule. Not
                            # on the arm until G10.
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
+TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7): g, to 0.1, each printed part at the "link" print class
+                           # in PETG (cad.part.printed_density). The blades are FINRAY_PART_MASSES_G's (TPU). Palm 42.6, jaw A
+                           # 20.4, jaw B 19.7. test_part_masses_are_params re-measures them to 0.05 g
+    "gripper_palm": 42.6,
+    "gripper_jaw_a": 20.4,
+    "gripper_jaw_b": 19.7}
+TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MASSES_G["finray_moving_jaw"]
+                      + 4 * FINRAY_PART_MASSES_G["finray_blade"] + FINRAY_BOLTS * M3X20_MASS_G)  # g, 114.6 (spec G7): the
+                           # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
+                           # screws), what cad.twin_jaw.gripper_mass_g (129.6: palm 42.6, jaws 20.4 and 19.7, four blades
+                           # 31.6, eight bolts 12.8, pin stack 2.34) is read against. Over it is not a stop (G7): G13 notes it
+TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): the twin gripper's three links' inertials from
+                           # their parts, in FINRAY_INERTIALS' form (SI, the link's body frame). `gripper`: the STS3215
+                           # (STS3215_MASS_G spread through its STEP), the palm and the pin stack (cad.twin_jaw.pin_stack_g, a
+                           # point mass on the pin at the middle of the stack's span); `moving_jaw_so101_v1`: jaw A, its two
+                           # TPU blades and four screws (M3X20_MASS_G each, point masses at the blades' holes); `jaw_b`: jaw B,
+                           # its blades and screws. Not on the arm until cad.so101.links() takes the twin gripper up (G10).
+                           # test_link_inertials_are_params re-measures them
+    "gripper": (0.099982994,
+            (-0.00121270799, 0.000392277826, -0.0202541215),
+            (2.19011524e-05, 3.81888448e-05, 4.3289209e-05, -1.31166498e-06, -9.61548357e-09, 2.69608879e-07)),
+    "moving_jaw_so101_v1": (0.0426510995,
+            (-0.00232689276, -0.0261732197, 0.0208271848),
+            (2.46940177e-05, 9.65392578e-06, 1.94968989e-05, -1.1085817e-06, 2.54529367e-07, -2.40523858e-06)),
+    "jaw_b": (0.0419600836,
+            (0.00236742387, -0.0262758023, 0.0227710552),
+            (2.41142251e-05, 8.86480028e-06, 1.97594603e-05, 1.08570929e-06, -1.0929717e-07, -4.37959098e-06)),
+}
 
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),
