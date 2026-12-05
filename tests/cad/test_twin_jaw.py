@@ -1,6 +1,6 @@
 """The twin-jaw gripper (the 2026-12-03 twin-jaw design): its gears' size, jaw B's pin and the stack along it, the
-jaws' mirror, jaw B's swing room, the parts' STLs and check rows, and the hold and teeth checks (spec G1 to G4, G6,
-G10)."""
+jaws' mirror, jaw B's swing room, the parts' STLs and check rows, the hold and teeth checks, the range and the finger
+gaps, and the collision boxes and the tool point (spec G1 to G6, G8 to G10)."""
 import math
 import struct
 
@@ -16,6 +16,7 @@ from cad.twin_jaw import (BORE, gear_choice, gear_inner_y, gripper_torque_cap, h
                           pin_clearance_mm, pitch_radius, profile_shift, teeth_torque_nm, tooth_stress_mpa)
 from hexapod.arm import GRAVITY
 from hexapod.config import arm_servo
+from tests.arm_meshes import hull_volumes, primitive_distance, primitive_volume, quat_matrix, stl_vertices
 
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 needs_blade = pytest.mark.skipif(not so101.finray_present(), reason=f"no Fin-Ray STLs: {finray.FETCH}")
@@ -801,3 +802,148 @@ def test_tip_points_mirror_through_the_plane():
     for deg in (-4.8, 0.0, 10.0, 37.5, 96.0):
         a, b = (twin_jaw._tip_point(deg, jaw) for jaw in twin_jaw.JAWS)
         assert b == approx(a * (-1, 1, 1) + (2 * x0, 0, 0), abs=0.01), deg
+
+
+# --- the collision boxes and the tool point (spec G8, G9) ---
+
+needs_3mf = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF (finray_fit.crest_line reads it): "
+                                                             f"{finray.FETCH}")
+CREST_FACE_MM = 1.0        # spec F6: each finger box's inner face lies within this of its blades' ridge crests
+
+
+def _box_corners(prim: tuple) -> np.ndarray:
+    """A box's 8 corners (8, 3), mm in its link's frame."""
+    _, half, centre, quat = prim
+    signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    return np.array(centre) + (signs * np.array(half)) @ _rot(quat).T
+
+
+def test_twin_collision_has_arm_collisions_form():
+    """P.TWIN_COLLISION is in P.ARM_COLLISION's form for the twin gripper's three links (G10 puts it on the arm): one to
+    three boxes each, the gripper's first the STS3215's own (P.ARM_COLLISION's, the stock fit)."""
+    assert list(P.TWIN_COLLISION) == ["gripper", twin_jaw.MOVING, so101.JAW_B]
+    for prims in P.TWIN_COLLISION.values():
+        assert 1 <= len(prims) <= 3
+        assert all(p[0] == "box" and len(p) == 4 and len(p[1]) == len(p[2]) == 3 and len(p[3]) == 4 for p in prims)
+    assert P.TWIN_COLLISION["gripper"][0] == P.ARM_COLLISION["gripper"][0]
+
+
+def test_finger_boxes_mirror():
+    """Jaw B's finger box is jaw A's mirror image, corner for corner: jaw B's link frame is jaw A's mirrored about
+    x = mirror_x() with its x axis turned back (test_jaw_frames_mirror), so a point of jaw A's link frame, mirrored, is
+    its image's with the x negated in jaw B's. (Their root boxes differ: jaw A keeps the stock hub, jaw B has its
+    own.) To 1e-5 mm: a quaternion's 1e-7 rounding moves a corner 40 mm out by 1e-5 at most."""
+    a = _box_corners(P.TWIN_COLLISION[twin_jaw.MOVING][1]) * (-1.0, 1.0, 1.0)
+    b = _box_corners(P.TWIN_COLLISION[so101.JAW_B][1])
+    assert np.linalg.norm(a[:, None] - b[None], axis=2).min(axis=1).max() <= 1e-5
+    assert np.linalg.norm(b[:, None] - a[None], axis=2).min(axis=1).max() <= 1e-5
+
+
+def test_finger_needs_blades_of_one_orientation(monkeypatch):
+    """A finger box lies along both blades' crests at once only if they share an orientation: ValueError, naming the
+    jaw, if they don't."""
+    (pos, quat), second = P.TWIN_PLATE_POSES["gripper_jaw_a"]
+    turned = {**P.TWIN_PLATE_POSES, "gripper_jaw_a": ((pos, (1.0, 0.0, 0.0, 0.0)), second)}
+    monkeypatch.setattr(P, "TWIN_PLATE_POSES", turned)
+    with pytest.raises(ValueError, match="gripper_jaw_a: want two blades of one orientation"):
+        twin_jaw._finger("gripper_jaw_a")
+
+
+@needs_all
+@needs_3mf
+def test_collision_fit_is_params():
+    """P.TWIN_COLLISION is fit_collision()'s, every number to 1e-9 (the fit rounds its centres and half sizes to 0.1 mm
+    and its quaternions to 1e-7)."""
+    got = twin_jaw.fit_collision()
+    msg = f"P.TWIN_COLLISION is {P.TWIN_COLLISION}; twin_jaw.fit_collision() measures {got}"
+    assert list(got) == list(P.TWIN_COLLISION), msg
+    for link, fit in got.items():
+        have = P.TWIN_COLLISION[link]
+        assert len(have) == len(fit), msg
+        for h, f in zip(have, fit):
+            assert h[0] == f[0] == "box", msg
+            assert np.allclose([*h[1], *h[2], *h[3]], [*f[1], *f[2], *f[3]], rtol=0.0, atol=1e-9), msg
+
+
+@needs_all
+@needs_3mf
+def test_finger_box_faces_lie_on_the_crests():
+    """test_finray's test of the name, for both twin jaws (spec F6): each jaw's finger box in P.TWIN_COLLISION (its
+    link's second) has its inner face, the one toward the mirror plane at gripper 0, on its blades' ridge crests. Each
+    blade's crest line (finray_fit.crest_line, at the blade's mid-thickness, placed where so101.twin_meshes() puts the
+    blade) has both its ends within CREST_FACE_MM of the face's plane, and every point of the face over the line
+    (sampled every 0.25 mm) lies within CREST_FACE_MM of the blade's surface (the 3MF's facets, finray.triangles)."""
+    from cad import finray_fit
+    base, tip = finray_fit.crest_line()
+    tris = np.array(finray.triangles(twin_jaw.BLADE))
+    frames, x0 = twin_jaw.jaw_frames(0.0), twin_jaw.mirror_x()
+    for link in (twin_jaw.MOVING, so101.JAW_B):
+        _, half, centre, quat = P.TWIN_COLLISION[link][1]
+        axes, centre, at = _rot(quat), np.array(centre), frames[link]
+        toward = np.sign(x0 - (at[:3, :3] @ centre + at[:3, 3])[0])     # from the box toward the plane, gripper x
+        gx = at[0, :3] @ axes                                            # each box axis's gripper x
+        f = int(np.argmax(np.abs(gx)))
+        normal = axes[:, f] * np.sign(gx[f]) * toward                    # the inner face's, in the link
+        blades = [m for m in so101.twin_meshes()[link] if m.name == twin_jaw.BLADE and m.collision]
+        assert len(blades) == 2, link
+        for m in blades:
+            r, pos = _rot(m.quat), np.array(m.pos) * 1000
+            ends = [r @ e + pos for e in (base, tip)]
+            below = [float(half[f] - (e - centre) @ normal) for e in ends]   # each end's depth under the face
+            assert max(map(abs, below)) <= CREST_FACE_MM, (
+                f"P.TWIN_COLLISION[{link!r}][1]'s inner face stands {below} mm off the crest line's ends of the "
+                f"blade at {pos.round(2)}: rerun twin_jaw.fit_collision()")
+            face = [e + d * normal for e, d in zip(ends, below)]
+            n = int(np.ceil(np.linalg.norm(face[1] - face[0]) / 0.25)) + 1
+            placed = tris @ r.T + pos
+            worst = max(float(np.linalg.norm(finray_fit._point_tri(np.broadcast_to(p, (len(placed), 3)), placed) - p,
+                                             axis=1).min())
+                        for p in np.linspace(face[0], face[1], n))
+            assert worst <= CREST_FACE_MM, (
+                f"P.TWIN_COLLISION[{link!r}][1]'s inner face stands {worst:.2f} mm off the ridge crests of the "
+                f"blade at {pos.round(2)}: rerun twin_jaw.fit_collision()")
+
+
+@needs_all
+def test_twin_boxes_cover_the_meshes():
+    """Re-measures P.TWIN_COLLISION against the STLs the sim will read, as test_arm_kinematics'
+    test_collision_primitives_cover_the_meshes does P.ARM_COLLISION (G10 puts the twin gripper on the arm and retires
+    this): every vertex of each link's collision meshes in so101.twin_meshes() (the gripper STS3215 and the palm; each
+    jaw and its two blades), at their entries' poses, lies within 1 mm of the link's boxes, and the boxes' total volume
+    is at most 2.5 x the meshes' convex hulls."""
+    for name in so101.TWIN_MESHES:
+        path = so101.ASSETS_DIR / f"{name}.stl"
+        assert path.is_file(), f"{path} is missing: {so101.TWIN_FETCH}"
+    meshes = {link: [m for m in ms if m.collision] for link, ms in so101.twin_meshes().items()}
+    assert {link: [m.name for m in ms] for link, ms in meshes.items()} == {
+        "gripper": ["sts3215_03a_v1", "gripper_palm"],
+        twin_jaw.MOVING: ["gripper_jaw_a", twin_jaw.BLADE, twin_jaw.BLADE],
+        so101.JAW_B: ["gripper_jaw_b", twin_jaw.BLADE, twin_jaw.BLADE]}
+    hulls = hull_volumes({m.name for ms in meshes.values() for m in ms})
+    box_total = hull_total = 0.0
+    for link, ms in meshes.items():
+        prims = P.TWIN_COLLISION[link]
+        for mesh in ms:
+            v = (stl_vertices(mesh.name) @ quat_matrix(mesh.quat).T + np.array(mesh.pos)) * 1000
+            dist = np.min([primitive_distance(p, v) for p in prims], axis=0)
+            assert dist.max() <= 1.0, (link, mesh.name, float(dist.max()), v[dist.argmax()].round(1))
+            hull_total += hulls[mesh.name]
+        box_total += sum(primitive_volume(p) for p in prims)
+    assert box_total <= 2.5 * hull_total, (box_total, hull_total)
+
+
+@needs_all
+def test_tool_point_is_measured():
+    """Spec G8: on the mirror plane (x -0.5: the hinge's 20.2 less TWIN_PITCH_R 20.7), midway across the four blades
+    (each 10 mm thick about its mid-thickness at mesh z -+8.5, TWIN_PLATE_POSES, and the gripper's y is -0.1 less the
+    jaws' mesh z, test_band: they span y -13.6 to -3.6 and 3.4 to 13.4, so -0.1) and FINRAY_GRIP_DEPTH 5.6 up from the
+    fingertips (tip_z_mm, -113.375): -107.775."""
+    got = twin_jaw.tool_pos_mm(P.FINRAY_GRIP_DEPTH)
+    assert got == approx(P.TWIN_TOOL_POS, abs=0.01), (
+        f"P.TWIN_TOOL_POS is {P.TWIN_TOOL_POS}; twin_jaw.tool_pos_mm({P.FINRAY_GRIP_DEPTH}) measures {got}")
+    assert got == approx((-0.5, -0.1, -107.775), abs=1e-3)
+
+
+def test_tool_point_on_the_mirror_plane():
+    """Spec G8: the tool point sits on the plane the jaws mirror about (mirror_x reads the committed XML)."""
+    assert P.TWIN_TOOL_POS[0] == approx(twin_jaw.mirror_x(), abs=0.01)

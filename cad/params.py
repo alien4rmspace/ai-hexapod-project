@@ -754,6 +754,41 @@ TWIN_PLATE_POSES = {       # the blade plates' poses on each twin jaw, ((x, y, z
                            # stays right-handed (the blade is its own image so, to 4.8e-7 mm: tests/cad/test_twin_jaw.py
                            # checks it). test_twin_plate_poses_are_measured re-measures
 }
+TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the twin gripper's three links' collision
+                           # shapes for the sim, in ARM_COLLISION's form, mm in each link's frame, fitted to the parts
+                           # as built (not their STLs). Each box as ARM_COLLISION's: its centre to the nearest 0.1, its
+                           # half-sizes up to the 0.1 that still covers. `gripper`: the STS3215's box as it is
+                           # (ARM_COLLISION's, the stock fit), then the palm's bounding box, square to the link. Each
+                           # jaw's link: the jaw's bounding box, square to the link, then its finger, one box over both
+                           # blades turned to lie along their ridged faces as the Fin-Ray's (cad.finray_fit's axes: the
+                           # ridge-crest line, 7.5 deg off the blade's length; the thickness; their cross product), so
+                           # its inner face, toward the mirror plane, sits on the ridge crests
+                           # (test_finger_box_faces_lie_on_the_crests). Jaw B's finger box is jaw A's mirrored
+                           # (test_finger_boxes_mirror); their roots differ, as the jaws do (jaw A keeps the stock hub).
+                           # Not on the arm until cad.so101.links() takes the twin gripper up (G10).
+                           # test_collision_fit_is_params re-measures; test_twin_boxes_cover_the_meshes: every vertex of
+                           # the STLs within 1 mm (0.009 at most), the volume at most 2.5 x the meshes' hulls (1.71)
+    "gripper": (
+        ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0)),      # the gripper STS3215
+        ("box", (32.6, 26.1, 19.3), (-2.6, -2.0, -18.3), (1.0, 0.0, 0.0, 0.0)),    # the palm
+    ),
+    "moving_jaw_so101_v1": (
+        ("box", (17.8, 26.5, 24.0), (-5.0, -3.8, 18.9), (1.0, 0.0, 0.0, 0.0)),     # jaw A: root
+        ("box", (34.3, 13.5, 14.4), (-0.5, -54.4, 18.9), (0.531631, 0.531631, -0.4662279, -0.4662279)),  # its finger
+    ),
+    "jaw_b": (
+        ("box", (18.7, 26.5, 22.5), (3.9, -3.8, 20.4), (1.0, 0.0, 0.0, 0.0)),      # jaw B: root
+        ("box", (34.3, 13.5, 14.4), (0.5, -54.4, 18.9), (0.4662279, -0.4662279, 0.531631, -0.531631)),  # its finger
+    ),
+}
+TWIN_TOOL_POS = (-0.5, -0.1, -107.78)  # measured (cad.twin_jaw.tool_pos_mm(FINRAY_GRIP_DEPTH); spec G8): the twin
+                           # gripper's tool point, mm in the gripper frame, to 0.01, at gripper 0: on the mirror plane
+                           # (x = cad.twin_jaw.mirror_x(), 20.2 - TWIN_PITCH_R), midway across the four blades (their
+                           # y extent, -13.6 to 13.4) and FINRAY_GRIP_DEPTH back from the fingertips
+                           # (cad.twin_jaw.tip_z_mm, -113.375) along the approach axis, the gripper's -z.
+                           # FINRAY_GRIP_DEPTH stays the Fin-Ray's until the pick re-measures it by spec F4's rule. Not
+                           # on the arm until G10.
+                           # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
 
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),

@@ -3,8 +3,6 @@
 (params.ARM_COLLISION) against the collision meshes."""
 import math
 import re
-import struct
-import xml.etree.ElementTree as ET
 
 import mujoco
 import numpy as np
@@ -15,6 +13,7 @@ from cad import so101
 from hexapod import arm
 from hexapod.config import STS3215, GaitParams, RobotConfig, leg_mounts
 from hexapod.gaits import GaitGenerator
+from tests.arm_meshes import hull_volumes, primitive_distance, primitive_volume, quat_matrix, stl_vertices
 
 needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 
@@ -190,56 +189,6 @@ def test_stow_pose_is_the_params_stow():
 
 # --- collision primitives ---
 
-def _primitive_distance(prim: tuple, p: np.ndarray) -> np.ndarray:
-    """Distance (mm, 0 inside) from points p (n, 3; the link frame, mm) to one ARM_COLLISION primitive."""
-    if prim[0] == "box":
-        _, half, centre, quat = prim
-        local = (p - np.array(centre)) @ _quat_matrix(quat)
-        return np.linalg.norm(np.maximum(np.abs(local) - np.array(half), 0.0), axis=1)
-    _, r, a, b = prim
-    a, ab = np.array(a), np.array(b) - np.array(a)
-    s = np.clip((p - a) @ ab / (ab @ ab), 0.0, 1.0)
-    return np.maximum(np.linalg.norm(p - a - s[:, None] * ab, axis=1) - r, 0.0)
-
-
-def _primitive_volume(prim: tuple) -> float:
-    if prim[0] == "box":
-        return 8 * float(np.prod(prim[1]))
-    _, r, a, b = prim
-    return math.pi * r * r * float(np.linalg.norm(np.subtract(b, a))) + 4 / 3 * math.pi * r ** 3
-
-
-def _quat_matrix(quat) -> np.ndarray:
-    mat = np.zeros(9)
-    mujoco.mju_quat2Mat(mat, np.asarray(quat, dtype=float) / np.linalg.norm(quat))
-    return mat.reshape(3, 3)
-
-
-def _mesh_files() -> dict[str, str]:
-    """The XML's meshes and the Fin-Ray gripper's: name (MuJoCo's default, the file's stem) -> file, in ASSETS_DIR."""
-    files = {m.get("name") or m.get("file").rsplit(".", 1)[0]: m.get("file")
-             for m in ET.parse(so101.XML_PATH).getroot().iter("mesh")}
-    return {**files, **{n: f"{n}.stl" for n in so101.FINRAY_MESHES}}
-
-
-def _stl_vertices(name: str) -> np.ndarray:
-    """A mesh's distinct vertices in its own frame (m): its file, a binary STL."""
-    data = (so101.ASSETS_DIR / _mesh_files()[name]).read_bytes()
-    n = struct.unpack_from("<I", data, 80)[0]
-    rec = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
-    return np.unique(np.frombuffer(data, dtype=rec, count=n, offset=84)["v"].reshape(-1, 3).astype(float), axis=0)
-
-
-def _hull_volumes(names: set[str]) -> dict[str, float]:
-    """Each mesh's convex hull volume (mm^3): MuJoCo's, a unit-density geom's mass with the hull's inertia."""
-    files = _mesh_files()
-    assets = "".join(f'<mesh name="{n}" file="{files[n]}" inertia="convex"/>' for n in names)
-    bodies = "".join(f'<body name="{n}"><geom type="mesh" mesh="{n}" density="1"/></body>' for n in names)
-    m = mujoco.MjModel.from_xml_string(f'<mujoco><compiler meshdir="{so101.ASSETS_DIR.as_posix()}"/>'
-                                       f'<asset>{assets}</asset><worldbody>{bodies}</worldbody></mujoco>')
-    return {n: float(m.body_mass[m.body(n).id]) * 1e9 for n in names}
-
-
 def test_collision_primitives_per_link():
     """A tuple of boxes and capsules for each link with collision meshes (the official XML's collision class):
     shoulder to the moving jaw, not the stock base (the hexapod's own base replaces it)."""
@@ -257,16 +206,16 @@ def test_collision_primitives_cover_the_meshes():
     1 mm of the link's primitives, and the primitives' total volume is at most 2.5 x the meshes' convex hulls (MuJoCo's
     collision volume for them)."""
     links = [l for l in so101.links() if l.name in P.ARM_COLLISION]
-    hulls = _hull_volumes({m.name for l in links for m in l.meshes if m.collision})
+    hulls = hull_volumes({m.name for l in links for m in l.meshes if m.collision})
     prim_total = hull_total = 0.0
     for link in links:
         prims = P.ARM_COLLISION[link.name]
         for mesh in (m for m in link.meshes if m.collision):
-            v = (_stl_vertices(mesh.name) @ _quat_matrix(mesh.quat).T + np.array(mesh.pos)) * 1000
-            dist = np.min([_primitive_distance(p, v) for p in prims], axis=0)
+            v = (stl_vertices(mesh.name) @ quat_matrix(mesh.quat).T + np.array(mesh.pos)) * 1000
+            dist = np.min([primitive_distance(p, v) for p in prims], axis=0)
             assert dist.max() <= 1.0, (link.name, mesh.name, float(dist.max()), v[dist.argmax()].round(1))
             hull_total += hulls[mesh.name]
-        prim_total += sum(_primitive_volume(p) for p in prims)
+        prim_total += sum(primitive_volume(p) for p in prims)
     assert prim_total <= 2.5 * hull_total, (prim_total, hull_total)
 
 
@@ -274,7 +223,7 @@ def _corners(prim: tuple, frame: np.ndarray) -> np.ndarray:
     """A box primitive's 8 corners in the torso frame (m), its link at `frame`."""
     _, half, centre, quat = prim
     signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
-    local = (np.array(centre) + (signs * np.array(half)) @ _quat_matrix(quat).T) / 1000
+    local = (np.array(centre) + (signs * np.array(half)) @ quat_matrix(quat).T) / 1000
     return local @ frame[:3, :3].T + frame[:3, 3]
 
 
@@ -294,7 +243,7 @@ def test_approach_axis_runs_out_of_the_jaws():
     gap = origin + ((point - origin) @ roll_axis) * roll_axis    # on the roll axis, level with the tool point
     for n in hand:
         local = (gap - frames[n][:3, 3]) @ frames[n][:3, :3] * 1000
-        clear = min(float(_primitive_distance(p, local[None])[0]) for p in P.ARM_COLLISION[n])
+        clear = min(float(primitive_distance(p, local[None])[0]) for p in P.ARM_COLLISION[n])
         assert clear >= 6.0, (n, clear)
 
 

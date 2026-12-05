@@ -51,6 +51,10 @@ The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; 
 `jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
 the 150 g item, the lever the farthest blade point from the hinge, R7).
 
+The collision boxes and the tool point (spec G8, G9), for the sim (G10): `fit_collision` fits P.TWIN_COLLISION to the
+parts as built, cad.finray_fit's way (the palm and each jaw square to its link, each finger along its blades' crests:
+`_finger`), and `tool_pos_mm` puts the tool point, P.TWIN_TOOL_POS, on the mirror plane between the fingers.
+
 Frames and units: mm, deg, N and N m, but where a name says otherwise; the sim's model and cad.so101 are in m and
 rad. "The gripper frame" is the `gripper` link's frame (the official model's, in mm): the servo's shaft, jaw A's
 hinge, runs along y through `hinge_a()` (20.2, ., -23.4), and the stock gripper body (Wrist_Roll_Follower_SO101, the
@@ -1370,6 +1374,58 @@ def hold_margin() -> float:
     split the servo's torque, so each finger squeezes with tau / 2 / L, and friction acts on both sides."""
     weight = P.ARM_ITEM_MASS_G / 1000 * shared.GRAVITY
     return item_friction() * gripper_torque_cap() / (P.TWIN_HOLD_LEVER / 1000 * weight)
+
+
+# --- the collision boxes and the tool point (spec G8, G9) ---
+
+def _vertices(tris: np.ndarray, t: np.ndarray | None = None) -> np.ndarray:
+    """A tessellation's (n, 3, 3) distinct vertices (k, 3), moved by the 4x4 transform t (None: not moved)."""
+    v = np.unique(tris.reshape(-1, 3), axis=0)
+    return v if t is None else v @ t[:3, :3].T + t[:3, 3]
+
+
+def _finger(jaw: str) -> tuple[np.ndarray, np.ndarray]:
+    """The jaw's finger in its link's frame (mm): its two blades' vertices (n, 3; _meshes' blade, each at
+    _jaw_mesh_pose() @ its plate pose, P.TWIN_PLATE_POSES) and its box's axes (3x3, as columns),
+    cad.finray_fit._finger's: the ridge-crest line's direction, base to tip (cad.finray_fit.crest_line), turned by the
+    blades' rotation in the link; the blade's local y (its thickness); their cross product. ValueError if the jaw's two
+    blades don't share one orientation."""
+    from cad.finray_fit import crest_line
+    pose = _jaw_mesh_pose()
+    frames = [pose @ shared._pose(np.asarray(pos, dtype=float), quat) for pos, quat in P.TWIN_PLATE_POSES[_jaw(jaw)]]
+    if len(frames) != 2 or not np.allclose(frames[0][:3, :3], frames[1][:3, :3]):
+        raise ValueError(f"{jaw}: want two blades of one orientation, found {len(frames)}")
+    r = frames[0][:3, :3]
+    base, tip = crest_line()
+    along = r @ ((tip - base) / np.linalg.norm(tip - base))
+    blade = _meshes()["blade"]
+    return np.vstack([_vertices(blade, t) for t in frames]), np.column_stack([along, r[:, 1], np.cross(along, r[:, 1])])
+
+
+def fit_collision() -> dict[str, tuple[tuple, ...]]:
+    """The twin gripper's three links' collision boxes (P.TWIN_COLLISION, in P.ARM_COLLISION's form; spec G9), mm in
+    each link's frame, fitted to the parts as built (parts(), tessellated: _meshes), not to their STLs:
+    - GRIPPER: the STS3215's box as it is (P.ARM_COLLISION's, the stock fit), then the palm's bounding box, square to
+      the link (the palm at palm_location);
+    - MOVING and so101.JAW_B: the jaw's bounding box, square to the link (the jaw at its mesh pose there,
+      _jaw_mesh_pose), then its finger (_finger): one box over both blades, turned to lie along their ridged faces, as
+      cad.finray_fit.fit_collision's (spec F6), so its inner face, toward the mirror plane, is the crests' supporting
+      plane.
+    cad.finray_fit._box rounds each box: its centre to 0.1 mm, its half sizes up to the 0.1 that still covers."""
+    from cad.finray_fit import _box
+    mesh, pose = _meshes(), _jaw_mesh_pose()
+    out = {GRIPPER: (P.ARM_COLLISION[GRIPPER][0], _box(_vertices(mesh["palm"]), np.eye(3)))}
+    for jaw in JAWS:
+        out[JAW_LINK[jaw]] = (_box(_vertices(mesh[jaw], pose), np.eye(3)), _box(*_finger(jaw)))
+    return out
+
+
+def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
+    """The tool point (spec G8; P.TWIN_TOOL_POS), mm in the gripper frame, at gripper 0: on the mirror plane
+    (mirror_x()), midway across the blades (the middle of all four blades' y extent: they mirror about x only, so they
+    share it) and grip_depth back from the fingertips (tip_z_mm()) along the approach axis, the gripper's -z."""
+    ys = np.concatenate([t[:, :, 1].ravel() for blades in _fingers(0.0) for t in blades])
+    return mirror_x() + 0.0, float(ys.min() + ys.max()) / 2 + 0.0, tip_z_mm() + grip_depth + 0.0
 
 
 if __name__ == "__main__":
