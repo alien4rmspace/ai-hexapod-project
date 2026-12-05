@@ -455,7 +455,8 @@ BODY_TIE_TAB_WALL = MIN_WALL + 1.0  # = 4: the tie tab is the coxa lead's two ti
                                     # the slots keep MIN_WALL to the plates' edge with a mm to spare
 BODY_FRONT_X, BODY_REAR_X = 118.0, -131.0  # the plates' x extent (bed fit: 249 mm), front at the arm pad, rear at
                                            # the battery bay's floor; the legs' sweeps trim the corners
-BODY_HALF_W = 124.5        # the plates' y extent (bed fit: 249 mm): it trims the middle hips' noses
+BODY_HALF_W = 124.5        # the plates' y bound (bed fit: 249 mm); since 2026-12-04 nothing reaches it: the LR and
+                           # RF hips' tie tabs set the plates' width, 246.5
 BODY_BOTTOM_RIM = 6.0      # bottom plate rim round its lightening windows and thinned floor, and its webs: the
                            # isogrid's ribs between its windows (2 MIN_WALL; over the shell model's MESH sqrt 2, 5.7,
                            # so it reads every rib as an unbroken chain of cells at any angle)
