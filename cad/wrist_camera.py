@@ -544,20 +544,25 @@ def _finger_about(link: str) -> tuple[np.ndarray, tuple[np.ndarray, ...], tuple[
     return axis, _about(tris, axis), (tris.min(axis=1), tris.max(axis=1))
 
 
-def jaw_clearance_mm(tris: np.ndarray) -> tuple[float, float, str]:
+def jaw_clearance_mm(tris: np.ndarray, cap: float | None = None) -> tuple[float, float, str]:
     """(mm, deg, finger): the least distance from tris (n, 3, 3, gripper frame, mm) to either finger (finger_tris'
     meshes) over gripper_degrees(), exact (finray_fit._tri_distance), with the gripper angle and the finger where it
     falls (on a tie, the first in that order); (inf, nan, "") for no triangles. Each finger is taken in its link's
     frame, where it stands still and tris turn about the joint's axis: a triangle's extent along that axis and its
     distance from it don't change, so the pairs that can't come nearer than the best found at the first degree are
     dropped once, and the degrees are taken in the order of their boxes' gap (each skipped once that gap reaches the
-    best). The first degree is measured whole, with finray_fit.mesh_distance."""
+    best). The first degree is measured whole, with finray_fit.mesh_distance.
+
+    With a cap (ruling P16), the cap is the first best: only pairs nearer than it are measured, at every degree (none
+    whole), so a least under the cap is exact, with its degree and finger, and otherwise the result is (cap, nan, "").
+    A check against a threshold (camera_pose_search's step 5) passes and fails as it would uncapped; a clearance
+    that is reported is measured uncapped."""
     from cad import twin_jaw
     from cad.finray_fit import mesh_distance
     tris = _tris(tris)
-    best = (math.inf, math.nan, "")
+    best = (math.inf if cap is None else float(cap), math.nan, "")
     if not len(tris):
-        return best
+        return (math.inf, math.nan, "")
     degs = gripper_degrees()
     frames = [twin_jaw.jaw_frames(float(d)) for d in degs]
     for finger, link in FINGERS.items():
@@ -568,18 +573,21 @@ def jaw_clearance_mm(tris: np.ndarray) -> tuple[float, float, str]:
                 for t in theirs]
         order = np.argsort(gaps, kind="stable")
         first = int(order[0])
-        if gaps[first] >= best[0]:              # no degree's boxes come nearer than the other finger did
+        if gaps[first] >= best[0]:              # no degree's boxes come nearer than the other finger did (or the cap)
             continue
-        d = mesh_distance(theirs[first], mine)
-        if d < best[0]:
-            best = (d, float(degs[first]), finger)
+        rest = order
+        if cap is None:                         # the nearest degree measured whole gives the first best
+            d = mesh_distance(theirs[first], mine)
+            if d < best[0]:
+                best = (d, float(degs[first]), finger)
+            rest = order[1:]
         ta0, ta1, tr0, tr1 = _about(theirs[first], axis)
         near_mine = np.hypot(_gap(fa0, fa1, ta0.min(), ta1.max()), _gap(fr0, fr1, tr0.min(), tr1.max())) < best[0]
         near_theirs = np.hypot(_gap(ta0, ta1, fa0.min(), fa1.max()), _gap(tr0, tr1, fr0.min(), fr1.max())) < best[0]
         a = mine[near_mine]
         if not len(a) or not near_theirs.any():
             continue
-        for i in order[1:]:
+        for i in rest:
             b = theirs[i][near_theirs]
             if _box_gap(a.min((0, 1)), a.max((0, 1)), b.min((0, 1)), b.max((0, 1))) >= best[0]:
                 continue
@@ -1141,15 +1149,14 @@ def grasp_view(pose: CameraPose) -> GraspView:
     gap_blocked = sum(int(h.sum()) for _, h, _ in gap_counts)
     item_blocked = sum(int(h.sum()) for *_, h, _ in item_counts) + sum(len(items[k][0]) for k in never)
     gap_hidden, gap_hidden_all = _hidden_shares([(h, n) for _, h, n in gap_counts])
-    item_hidden, item_hidden_all = _hidden_shares([(h, n) for *_, h, n in item_counts]
-                                                  + [(np.full(len(starts), len(targets[k])), len(targets[k]))
-                                                     for k in never])      # a pick that never fits: all hidden, once
-    if never:
+    item_hidden, item_hidden_all = _hidden_shares([(h, n) for *_, h, n in item_counts],
+                                                  lost=sum(len(targets[k]) for k in never))
+    if never:       # set here, not counted in _hidden_shares: a pick that never fits counts 1.0 even with no targets
         item_hidden = (1.0, 1.0, 1.0)
     grip_block = max((share for share, *_ in grip), default=0.0)
 
     def depth_text(at_worst: Shares, pooled: Shares) -> str:      # the depth imagers' shares, for worst
-        return (f"; depth {at_worst[1]:.3f} and {at_worst[2]:.3f} at the worst degree, {pooled[1]:.3f} and "
+        return (f"; depth {at_worst[1]:.3f} and {at_worst[2]:.3f}, each at its own worst degree, {pooled[1]:.3f} and "
                 f"{pooled[2]:.3f} over all")
     worst = []
     if any(n for *_, n in gap_counts):
@@ -1176,10 +1183,11 @@ def grasp_view(pose: CameraPose) -> GraspView:
                      gap_hidden_all=gap_hidden_all, item_hidden_all=item_hidden_all)
 
 
-def _hidden_shares(counts: list[tuple[np.ndarray, int]]) -> tuple[Shares, Shares]:
+def _hidden_shares(counts: list[tuple[np.ndarray, int]], lost: int = 0) -> tuple[Shares, Shares]:
     """Per lens, from counts [(the rays hidden per lens, the targets each lens casts to)]: the largest share hidden over
-    the counts, and the share hidden of all their rays pooled; 0 where there are no targets."""
-    worst, hidden, total = np.zeros(3), np.zeros(3), 0
+    the counts, and the share hidden of all their rays pooled, `lost` more rays per lens counted in the pool, all
+    hidden (the items that never fit); 0 where there are no rays."""
+    worst, hidden, total = np.zeros(3), np.full(3, float(lost)), lost
     for h, n in counts:
         if n:
             worst, hidden, total = np.maximum(worst, h / n), hidden + h, total + n
@@ -1266,7 +1274,7 @@ def _try_pose(port: int, tilt: float) -> _Tried:
             break
     else:
         return _Tried(pose, 4, f"the roll clearance, {roll:.2f} mm (at least {P.ARM_STOW_CLEAR:g}) {Z_SCAN:g} mm down")
-    jaw, deg, finger = jaw_clearance_mm(package)
+    jaw, deg, finger = jaw_clearance_mm(package, cap=P.ARM_STOW_CLEAR)     # exact under the cap (ruling P16)
     if jaw < P.ARM_STOW_CLEAR:
         return _Tried(pose, 5, f"the jaw clearance, {jaw:.2f} mm (at least {P.ARM_STOW_CLEAR:g}) from {finger} at "
                                f"gripper {deg:g} deg")
@@ -1294,8 +1302,8 @@ def camera_pose_search() -> CameraPose:
     Every combination is tried. Of those that pass, the first by (M5): the fewest item points out of view,
     sum(item_out_of_view); then the smallest max(item_hidden[1], item_hidden[2]), the worst share either depth imager
     loses; then the smaller tilt; then port -1. If none passes, ValueError with a line per port: the tilt that got
-    furthest (the lowest of them, on a tie), the step that failed there and its numbers. Cached: up to 62 jaw
-    clearances and grasp views, about 13 minutes (mostly jaw_clearance_mm, about 11 s a pose this far from the jaws)."""
+    furthest (the lowest of them, on a tie), the step that failed there and its numbers. Cached: up to 62 grasp
+    views, minutes."""
     tries = {(port, float(tilt)): _try_pose(port, float(tilt))
              for port in (-1, 1) for tilt in range(int(math.floor(P.CAMERA_TILT_MAX_DEG)) + 1)}
     passing = [(sum(t.view.item_out_of_view), max(t.view.item_hidden[1:]), tilt, port, t.pose)

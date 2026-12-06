@@ -2,6 +2,7 @@
 views and clearances (spec C3, C5)."""
 import dataclasses
 import math
+import re
 import struct
 
 import numpy as np
@@ -482,6 +483,37 @@ def test_grasp_view_depth_shares_never_fail(monkeypatch):
     assert view.ok, view
 
 
+def test_grasp_view_item_shares_per_pick(monkeypatch):
+    """[M4]: the item rule takes each pick on its own. Two 20 mm items, 25 RGB targets each: one 200 mm under the RGB
+    lens, behind the square that hides its rays at every degree but the closed end, and one level with the lens, 100
+    mm off along -x, whose rays pass wide of the square (only its +x face faces the lens). The worst pick's share is
+    1.0, though the pooled share is under a half: (D - 1) / 2D over the D degrees."""
+    pose = _down_pose()
+    _hide_lens(monkeypatch, pose, 0)
+    rgb = wrist_camera.lens_points(pose)[0]
+    boxes = (("(hidden)", wrist_camera._tool_mm(), np.eye(3), np.full(3, 10.0)),
+             ("(clear)", rgb + (-100.0, 0.0, 0.0), np.eye(3), np.full(3, 10.0)))
+    monkeypatch.setattr(wrist_camera, "_item_boxes", lambda: boxes)
+    assert [len(wrist_camera._item_points(box, rgb)) for box in boxes] == [25, 25]
+    view = wrist_camera.grasp_view(pose)
+    n = len(wrist_camera.gripper_degrees())
+    assert view.item_hidden[0] == 1.0, view
+    assert view.item_hidden_all[0] == approx((n - 1) / (2 * n), abs=1e-12), view
+    assert not view.ok, view
+
+
+def test_grasp_view_pick_that_never_fits(monkeypatch):
+    """[M4]: an item a finger meets at every degree (a 1 mm cube at its centre) never fits: it counts as wholly hidden
+    for every lens, worst and pooled, and fails."""
+    tool = wrist_camera._tool_mm()
+    box = ("(never)", tool, np.eye(3), np.full(3, 10.0))
+    monkeypatch.setattr(wrist_camera, "_item_boxes", lambda: (box,))
+    _parts(monkeypatch, jaw_a=wrist_camera._box_tris(tool - 0.5, tool + 0.5))
+    view = wrist_camera.grasp_view(_down_pose())
+    assert view.item_hidden == view.item_hidden_all == (1.0, 1.0, 1.0), view
+    assert not view.ok and "never fits" in view.worst, view
+
+
 def test_plug_turns_along_the_back(monkeypatch):
     """Ruling P14: camera_package's right-angle head (its second 12 triangles, after a 12-triangle stand-in hull) runs
     from P.CAMERA_USB_PORT P.CAMERA_PLUG_RA[0] out along the gripper's port x, 12 mm wide along the camera's y, and
@@ -633,6 +665,27 @@ def test_stored_pose_passes():
     assert 0 <= P.CAMERA_TILT_DEG <= 30
 
 
+@needs_camera_stl
+@needs_meshes
+def test_jaw_clearance_cap():
+    """Ruling P16: with a cap, jaw_clearance_mm stops once it knows the least is at least the cap and returns a value
+    no less than it; uncapped it is as before. At the stored pose: capped at ARM_STOW_CLEAR, at least that; uncapped,
+    42.31500639328852 mm (jaw A at 96 deg), its value before the cap (2026-12-05). Under a cap the least is exact: the
+    2 mm box 5 mm under jaw A's tip at 30 deg (test_jaw_clearance_matches_brute_force's) gives the uncapped result
+    with a cap over it, and the cap or more with one under it."""
+    package = wrist_camera.camera_package(wrist_camera.stored_pose())
+    assert wrist_camera.jaw_clearance_mm(package, cap=P.ARM_STOW_CLEAR)[0] >= P.ARM_STOW_CLEAR
+    d, deg, finger = wrist_camera.jaw_clearance_mm(package)
+    assert d == approx(42.31500639328852, abs=1e-9) and (deg, finger) == (96.0, "jaw_a"), (d, deg, finger)
+    tips = wrist_camera.finger_tris(30.0)["jaw_a"].reshape(-1, 3)
+    centre = tips[tips[:, 2].argmin()] + (0.0, 0.0, -5.0)
+    box = wrist_camera._box_tris(centre - 1.0, centre + 1.0)
+    whole = wrist_camera.jaw_clearance_mm(box)
+    over = wrist_camera.jaw_clearance_mm(box, cap=whole[0] + 1.0)
+    assert over[0] == approx(whole[0], abs=1e-9) and over[1:] == whole[1:], (over, whole)
+    assert wrist_camera.jaw_clearance_mm(box, cap=whole[0] - 1.0)[0] >= whole[0] - 1.0
+
+
 def _view(ok: bool, out_of_view=(0, 0, 0), depth: float = 0.0) -> "wrist_camera.GraspView":
     """A stand-in grasp view: ok or not, its item points out of view per lens and both depth imagers' worst item
     share."""
@@ -648,7 +701,7 @@ def test_search_ranks(monkeypatch, fresh_search):
     the smaller tilt, then port -1. The stand-in passes tilts 18 to 22 with either port: 18 has 3 item points out of
     view (and the least depth share), 19 and 22 a depth share of 0.16, and 20 and 21 0.15."""
     monkeypatch.setattr(wrist_camera, "wrist_roll_clearance_mm", lambda tris: 100.0)
-    monkeypatch.setattr(wrist_camera, "jaw_clearance_mm", lambda tris: (100.0, 0.0, "jaw_a"))
+    monkeypatch.setattr(wrist_camera, "jaw_clearance_mm", lambda tris, cap=None: (100.0, 0.0, "jaw_a"))
     depth = {18: 0.10, 19: 0.16, 20: 0.15, 21: 0.15, 22: 0.16}
 
     def stand_in(pose):
@@ -663,12 +716,10 @@ def test_search_ranks(monkeypatch, fresh_search):
 @needs_meshes
 def test_search_raises_with_the_numbers(monkeypatch, fresh_search):
     """With no pose passing, the search raises, one line per port: the tilt that got furthest, the step that failed
-    there and its numbers. The real z loop and roll clearance run; the jaw clearance is stood in for (the real one
-    takes about 11 s a pose this far from the jaws)."""
-    monkeypatch.setattr(wrist_camera, "jaw_clearance_mm", lambda tris: (100.0, 0.0, "jaw_a"))
+    there and its numbers. The z loop and both clearances are the real ones; only the grasp view fails."""
     monkeypatch.setattr(wrist_camera, "grasp_view", lambda pose: _view(False))
     with pytest.raises(ValueError) as raised:
         wrist_camera.camera_pose_search()
     text = str(raised.value)
-    assert "port" in text and "tilt" in text, text
-    assert "port -1: tilt 0 got furthest, failing step 6" in text and "port +1: tilt 0" in text, text
+    ports = re.findall(r"^port ([+-]1): tilt \d+ got furthest, failing step [456], \S.*$", text, re.MULTILINE)
+    assert ports == ["-1", "+1"], text
