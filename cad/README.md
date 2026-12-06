@@ -475,7 +475,8 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 - **Knee 26° to 160°** (included angle; R26, R67). The one-piece tibia met the femur below about 27°; the two-piece
   one clears it down to about 17.5°. At the gait poses checked, the 210 mm tibia's low stance folds the knee to
   26.8°, so the range opened from 28° to 26° (R67). Between those poses the swing asks for more at full speed
-  (about 22° at walk, 16° low, in tripod), and the sim holds the knee at 26° (decisions, section 8.1).
+  (about 22° at walk, 16° low, in tripod), and the knee is held at 26°, on purpose (your call; decisions,
+  section 8.1). Set the limit in the servo too.
 - **The coupled limit (R27):** with the femur at −60° the knee folds only to 36.5°, or the foot cap meets the body's
   bottom plate (R67: the body sets it now). The leg alone would fold to 33.5°, where the shank's foot end meets the
   bracket's bearing arm under the yaw axis; that limit eases as the femur rises (32.5° at −55°, 30.5° at −50°) and is

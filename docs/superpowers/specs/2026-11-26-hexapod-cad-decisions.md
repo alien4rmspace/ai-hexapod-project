@@ -398,7 +398,7 @@ redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66). R67 
 | R64 | Your call: bar A, a 3.5 mm bar closing the knee's plug window below; the neck's LC3 margin ×1.00 → ×2.34 for 0.3 g ([7.14](#714-your-call-bar-a-under-the-plug-window-r64)). |
 | R65 | Your call: the coxa bracket's corner filleted under the horn arm (option A) and its case screws made the stiff path; its weakest spot ×0.46 / ×0.63 → ×0.57 / ×0.79 for 0.7 g ([7.15](#715-your-call-the-coxa-brackets-corner-and-its-case-screws-r65)). |
 | R66 | Main merged in (your call); the coxa servo's cradle ported unchanged onto the closed-box top plate, its cheeks hanging free (no wall within 24.2 mm of a hip axis), 3.0 g of ASA; this branch's crush-rib module builds main's arm ribs identically ([7.16](#716-main-merged-in-the-coxa-servos-cradle-on-the-closed-box-body-r66)). |
-| R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit, 87.8 with the knee free past its 26° stop, which it meets mid-swing ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
+| R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit, 87.8 with the knee free past its 26° stop, which it meets mid-swing; the stop kept, your call ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
 
 ---
 
@@ -1032,6 +1032,20 @@ the 17.5° where the tibia meets the femur, so a wider range can't clear it ther
 at that height would. The check missed the swing's path before R67 too: at 180 mm the low stance asked for 23.7°
 against 28° (8 % of steps). R67 brings it into the walk stance, where the sim's figures are taken.
 
+**Decided** (your call, 2026-12-05): **keep the 26° stop.** Measured with the stop at 22° instead (the sim only, the
+same runs):
+- **The knee's load:** tripod 87.8 / 89.2 %, giving back 3.7 of the 8.5 points; ripple 97.6 / 102.8 %, giving
+  back 4.9 of 5.9 (its peak as at 180 mm); wave 96.1 / 99.8 %, unchanged (it never meets the stop). The femur,
+  the coxa and the distance walked don't change.
+- **What the stop costs:** the swing's path, not its lift. Held at 26°, the swinging foot runs up to 14 mm wide
+  of its path going forward and 23 mm sideways at the walk height, and at most 2 mm low (0.2 and 9 mm at 22°).
+  At the low stance both stops bite (12 % of steps at 26°, 9 % at 22°).
+- **What 22° would cost the CAD:** the yoke 0.66 mm off the femur's belly plate (1.15 at 26°; they touch at
+  about 19°), under the yoke's 1 mm `PITCH_CLEVIS_CLEAR`. The bus keep-outs stay clear from 22°.
+- A servo with its limit at 26° holds the knee there as the sim does, so 84.1 % is the robot's figure. **Set the
+  knee servo's limit to 26°.** The start-up check still tries only the swing's ends and top: a gait change that
+  folds the knee deeper won't be flagged.
+
 **What came with it** (each in `params.py`, its comment naming R67):
 - **The low stance,** `LOW_REACH, LOW_HEIGHT` 100, 94 → 85, 110. At 94 mm the longer tibia put the femur's neck 46 %
   over its LC2 fatigue allowable and folded the gait's knee to 18°. The cost is crouch: in the low stance the body
@@ -1106,10 +1120,6 @@ against 28° (8 % of steps). R67 brings it into the walk stance, where the sim's
 - **The neck study's sensitivity** (the twisting shear raised 20 %: LC3 ×2.00, LC2 ×1.16) is the study's, at 180 mm;
   it wasn't re-run.
 - **The sim's arm figures** (the stow at speed, the pick's torque and drift) weren't re-run.
-- **The knee's stop mid-swing** (above): your call whether to open the knee's range toward 22° (the CAD's rows
-  would need to pass from there, and `TIBIA_FOLD_DEG`'s clearance doesn't reach below 30°), ease the swing, or
-  keep the stop. Checking the swing's path, not just its ends, in `check_gait_params` and the CAD's gait poses
-  would catch it; at these defaults it would turn the gait away.
 - **The sim's gait options narrowed:** with the other settings at their defaults the start-up check now takes a
   step up to about 0.037 m (0.05 fitted at 180 mm), a stride up to about 0.098 m (0.12 fitted) and a reach from
   0.16 m. The low stance sets these. The README's wave example lifts 0.035 m now (0.04 before), and a test keeps

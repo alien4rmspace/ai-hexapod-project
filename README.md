@@ -217,7 +217,8 @@ to inspect it or open it in MuJoCo's own viewer.
   asked to fold to about 22° at the walk height and 16° at the low one, under its 26°
   limit, and the controller holds it at 26° (about 7% of each leg's steps at the walk
   height). The knee's 86% above counts that; were the knee free to fold that far, it
-  would read 89%.
+  would read 89%. The stop is kept on purpose (R67): it eases the knee, and the foot
+  swings at most 14 mm wide of its path (23 mm sideways) and 2 mm low.
 - **Not included yet:** carrying an item while walking (the pick puts it back), driving
   the arm from the keyboard, RL training and real-robot code.
 
