@@ -2,9 +2,9 @@
 the item and keeps the body still, the gripper within its range and the item welded on while it is up (spec G8), the
 150 g hold at every zone point stays inside every servo's sustained limit, the pick touches nothing but the item (and
 the rest it starts and ends on), the twin jaws mirror each other all through it (R15), the pick lifts the stow caps and
-sets them again (SR6), the stowed arm rides a tripod walk at top speed seated on its rest, on the full limits and on its
-stow caps (rule 6 of the fold design), a seat pressed past the rest stays within the elbow's cap, and a pick outside
-the zone is refused."""
+sets them again (SR6) and leaves and comes back elbow-first (SR7), the stowed arm rides a tripod walk at top speed
+seated on its rest, on the full limits and on its stow caps (rule 6 of the fold design), a seat pressed past the rest
+stays within the elbow's cap, and a pick outside the zone is refused."""
 import math
 
 import mujoco
@@ -28,6 +28,8 @@ GRIP_RANGE_TOL = math.radians(0.5)             # the gripper stays within its ra
 WALK_TIME, SEATED_AFTER = 4.0, 1.0             # s: rule 6's walks, and the start their seated share leaves out
 SEATED_SHARE = 0.95                            # rule 6: the forearm on its rest in this share of the control steps
 PRESS_DEG, PRESS_TIME = 1.0, 2.0               # Review Focus 1: the elbow commanded this far past the seat, this long
+UNFOLD_TOL = 0.5                               # deg: a joint's target this far off the stow has left it (SR7, F7)
+OPENED_TOL = 1e-6                              # deg: the elbow's target this near the unfold waypoint's is at it
 
 
 def _run(sim, seconds):
@@ -259,6 +261,32 @@ def test_pick_lifts_the_stow_caps():
             assert sim.model.actuator_forcerange[sim._arm] == pytest.approx(np.column_stack([-stall, stall]))
     assert above > 0
     assert sim.model.actuator_forcerange[sim._arm] == pytest.approx(np.column_stack([-caps, caps]))
+
+
+def test_pick_unfolds_elbow_first():
+    """SR7, F7: the pick at the zone's centre leaves the stow elbow-first. The elbow's target opens to unfold_pose()'s
+    (PICK_UNFOLD_DEG off the rest, every other joint the stow's) before any other joint's target leaves the stow by
+    more than UNFOLD_TOL. It comes back the same way reversed: every other joint's target is back within UNFOLD_TOL
+    before the elbow's closes past the unfold angle, the gripper's too, at the stow's opening at the waypoint."""
+    sim = _standing(PICKS[0])
+    script = PickScript(sim, PICKS[0])
+    targets = []
+    while not script.step():
+        targets.append(sim.arm_targets.copy())
+    t = np.degrees(targets)
+    elbow = harm.ARM_JOINTS.index("elbow_flex")
+    others = [j for j in range(len(harm.ARM_JOINTS)) if j != elbow]
+    stow, unfold = np.degrees(harm.stow_pose()), np.degrees(harm.unfold_pose())
+    assert harm.PICK_UNFOLD_DEG == 30.0
+    assert unfold[elbow] == pytest.approx(stow[elbow] - harm.PICK_UNFOLD_DEG)     # opened, off the rest
+    assert unfold[others] == pytest.approx(stow[others])
+    off = np.flatnonzero(np.abs(t[:, others] - stow[others]).max(1) > UNFOLD_TOL)   # another joint off the stow
+    opened = np.flatnonzero(t[:, elbow] <= unfold[elbow] + OPENED_TOL)              # the elbow at the unfold or past
+    assert len(off) and len(opened)
+    assert opened[0] < off[0], (opened[0], off[0])                  # leaving: the elbow opens before anything moves
+    assert t[opened[0]] == pytest.approx(unfold, abs=OPENED_TOL)
+    assert off[-1] < opened[-1], (off[-1], opened[-1])              # returning: all back before the elbow closes
+    assert t[opened[-1]] == pytest.approx(unfold, abs=OPENED_TOL)   # the waypoint, the jaws at the stow's opening
 
 
 def test_pick_outside_zone_rejected():

@@ -1,6 +1,6 @@
 """cad.arm_screen, the stow screen's vectorised kernel (spec D5): its forward kinematics and statics pinned to
 hexapod.arm on random poses within the joint ranges (a fixed seed), its boxes to ARM_COLLISION, and its
-separating-axis test and self pairs on cases worked by hand. No STEP needed."""
+separating-axis gap and test and self pairs on cases worked by hand. No STEP needed."""
 import itertools
 import math
 
@@ -104,6 +104,35 @@ def test_obb_apart_by_hand():
     assert arm_screen.obb_apart(a, eye, half, b, turned, half, gap - 1e-6)
     assert not arm_screen.obb_apart(a, eye, half, b, turned, half, gap + 1e-6)
     assert not arm_screen.obb_apart(a, eye, half, a + 0.2, turned, half, 0.0)        # overlapping
+
+
+def test_obb_gap_is_the_separating_gap():
+    """obb_gap (cad.arm.unfold_path_clears' box distance): two unit cubes (half size 1) 5 apart along x are 5 apart,
+    two 0.5 into each other -0.5, and the 45 deg turned cube of test_obb_apart_by_hand 2.5 - 0.5 sqrt(2) from its
+    neighbour. Over random boxes it is a lower bound on their distance: no two points sampled in the boxes (their
+    corners and 200 inside each) lie nearer than it. obb_apart holds them apart exactly where it is over the margin."""
+    eye = np.eye(3)
+    for x, want in ((7.0, 5.0), (1.5, -0.5)):
+        assert arm_screen.obb_gap(np.zeros(3), eye, np.ones(3), np.array([x, 0.0, 0.0]), eye, np.ones(3)) == \
+            pytest.approx(want)
+    c, s = math.cos(math.pi / 4), math.sin(math.pi / 4)
+    turned = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    half = np.full(3, 0.5)
+    assert arm_screen.obb_gap(np.zeros(3), eye, half, np.array([3.0, 0.0, 0.0]), turned, half) == \
+        pytest.approx(2.5 - 0.5 * math.sqrt(2))
+    rng = np.random.default_rng(SEED)
+    n = 500
+    ra, rb = (np.linalg.qr(rng.normal(size=(n, 3, 3)))[0] for _ in range(2))
+    ca, cb = rng.uniform(-20, 20, (n, 3)), rng.uniform(-20, 20, (n, 3))
+    ha, hb = rng.uniform(1, 10, (n, 3)), rng.uniform(1, 10, (n, 3))
+    gap = arm_screen.obb_gap(ca, ra, ha, cb, rb, hb)
+    assert (gap > 0).any() and (gap < 0).any()
+    signs = np.vstack([arm_screen.CORNER_SIGNS, rng.uniform(-1, 1, (200, 3))])
+    for k in np.flatnonzero(gap > 0):
+        pa, pb = ca[k] + (signs * ha[k]) @ ra[k].T, cb[k] + (signs * hb[k]) @ rb[k].T
+        assert np.linalg.norm(pa[:, None] - pb[None], axis=-1).min() >= gap[k] - 1e-9, k
+    for margin in (0.0, 2.0, 5.0):
+        assert np.array_equal(arm_screen.obb_apart(ca, ra, ha, cb, rb, hb, margin), gap > margin), margin
 
 
 def test_self_pairs_skip_links_that_share_a_joint():

@@ -752,6 +752,31 @@ def test_pick_report_sees_the_ground():
                for c in r.collisions), r
 
 
+def test_unfold_path_steps():
+    """SR7, SR10: the pick's path out of the stow starts at ARM_STOW_DEG (the jaws at the stow's opening), passes the
+    unfold waypoint (hexapod.arm.unfold_pose) and ends "above" the zone's centre with the jaws at PICK_OPEN, the grasp
+    point PICK_ABOVE over the pick height; no joint steps more than 1 deg between samples."""
+    path = arm.unfold_path()
+    assert path.shape[1] == len(harm.ARM_JOINTS)
+    assert path[0] == pytest.approx(P.ARM_STOW_DEG, abs=1e-9)
+    assert np.abs(np.diff(path, axis=0)).max() <= 1.0 + 1e-9
+    unfold = np.degrees(harm.unfold_pose())
+    assert np.abs(path - unfold).max(1).min() < 1e-9
+    assert path[-1][-1] == pytest.approx(math.degrees(harm.PICK_OPEN))
+    above = (0.300, 0.0, harm.pick_targets()[0][2] + harm.PICK_ABOVE)
+    assert harm.tool_transform(np.radians(path[-1]))[:3, 3] == pytest.approx(above, abs=P.ARM_IK_TOL / 1000)
+
+
+@needs_steps
+def test_unfold_path_clears_the_robot():
+    """Review Focus 2 (SR7, S7-1): the pick's path out of the stow and back, stow -> unfold waypoint -> "above" the
+    zone's centre, keeps the arm's ARM_COLLISION boxes off the body, the Jetson, the arm base and the legs at the walk
+    stance (apart from either of each item's bounding boxes, axis-aligned or oriented), and off each other, at every
+    sample. The sim leaves the torso out of contacts, so only this shows it."""
+    ok, text = arm.unfold_path_clears()
+    assert ok, text
+
+
 def test_150g_within_sustained_at_every_pick():
     for _, r in arm.pick_poses():
         assert (np.abs(harm.holding_torques(r.q, P.ARM_ITEM_MASS_G / 1000)) <= SUSTAINED).all()

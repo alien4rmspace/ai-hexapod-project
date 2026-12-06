@@ -6,8 +6,8 @@ The kinematics and statics are hexapod.arm's (link_transforms, holding_torques) 
 poses: the same chain (hexapod.arm._chain, a mimic link turning at its multiplier times its followed joint's angle),
 the same Rodrigues turn about each joint's axis, the same sums; test_arm_screen pins them to it. The boxes are
 ARM_COLLISION's (mm in each link's frame, any rotation: the Fin-Ray fingers' are turned). Oriented boxes are (centre,
-axes as columns, half sizes); `obb_apart` is the separating-axis test on 15 axes with a margin. Units: frames in m (as
-hexapod.arm), boxes and their placements in mm.
+axes as columns, half sizes); `obb_gap` is their gap along the widest of the 15 separating axes and `obb_apart` the
+test of it against a margin. Units: frames in m (as hexapod.arm), boxes and their placements in mm.
 
 It imports neither cad.arm nor cad.checks: cad.arm imports it.
 """
@@ -119,19 +119,28 @@ def placed_boxes(frames: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray,
     return np.stack(cs, 1), np.stack(axes, 1), np.stack(corners, 1)
 
 
-def obb_apart(ca, ra, ha, cb, rb, hb, margin: float) -> np.ndarray:
-    """Whether oriented boxes a and b (centres (..., 3), axes as columns (..., 3, 3), half sizes (..., 3); broadcast)
-    lie more than margin apart along one of the 15 separating axes (then their contents do too)."""
+def obb_gap(ca, ra, ha, cb, rb, hb) -> np.ndarray:
+    """How far apart oriented boxes a and b (centres (..., 3), axes as columns (..., 3, 3), half sizes (..., 3);
+    broadcast) lie along the widest of the 15 separating axes, in the inputs' units (mm or m). It is a lower bound on
+    the two boxes' distance (on their contents' too), and negative when they overlap along every axis: then minus the
+    least overlap."""
     t = cb - ca
     axes = [ra[..., :, k] for k in range(3)] + [rb[..., :, k] for k in range(3)]
     axes += [np.cross(ra[..., :, k], rb[..., :, m]) for k in range(3) for m in range(3)]
-    apart = np.zeros(t.shape[:-1], dtype=bool)
+    gap = np.full(t.shape[:-1], -np.inf)
     for a in axes:
         n = np.linalg.norm(a, axis=-1)
         r_a = (ha * np.abs(np.einsum("...ik,...i->...k", ra, a))).sum(-1)
         r_b = (hb * np.abs(np.einsum("...ik,...i->...k", rb, a))).sum(-1)
-        apart |= (n > AXIS_MIN) & (np.abs((t * a).sum(-1)) > r_a + r_b + margin * n)
-    return apart
+        sep = (np.abs((t * a).sum(-1)) - r_a - r_b) / np.maximum(n, AXIS_MIN)
+        gap = np.maximum(gap, np.where(n > AXIS_MIN, sep, -np.inf))
+    return gap
+
+
+def obb_apart(ca, ra, ha, cb, rb, hb, margin: float) -> np.ndarray:
+    """Whether oriented boxes a and b (as obb_gap takes them; broadcast) lie more than margin apart along one of the 15
+    separating axes (then their contents do too)."""
+    return obb_gap(ca, ra, ha, cb, rb, hb) > margin
 
 
 def place_obb(centre: np.ndarray, axes_rows: np.ndarray, half: np.ndarray,

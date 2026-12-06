@@ -47,6 +47,7 @@ ACTUATORS: tuple[str, ...] = tuple("arm_" + j for j in ARM_JOINTS)
 GRAVITY = 9.81             # m/s^2 along -z: MuJoCo's default, the sim's
 TOOL_SITE = "gripperframe"
 _DOWN = np.array([0.0, 0.0, -1.0])
+_ELBOW = ARM_JOINTS.index("elbow_flex")
 _ROLL = ARM_JOINTS.index("wrist_roll")
 _GRIPPER = ARM_JOINTS.index("gripper")
 _MM = 1000.0               # mm per m: params.py is in mm
@@ -454,8 +455,19 @@ PICK_CORRECTIONS = 2       # the measured miss is fed back into the aim this man
 PICK_CLOSE_SPEED = math.radians(30.0)   # rad/s: the gripper closes this fast
 PICK_GRIP_LAG = math.radians(3.0)       # the jaws are on the item once the gripper lags its target by this
 PICK_HOLD = 1.0            # s: the item is held up this long (spec D6)
+PICK_UNFOLD_DEG = 30.0     # deg: the unfold waypoint opens the elbow this far off its seat on the rest, the other
+                           # joints still at the stow (ruling SR7); cad.arm.unfold_path_clears holds the path through it
 PICK_PHASES = ("stow", "above", "down", "close", "lift", "hold", "lower", "release", "stow")
 _UP = np.array([0.0, 0.0, 1.0])
+
+
+def unfold_pose() -> np.ndarray:
+    """The pick's unfold waypoint (rad, ARM_JOINTS order; ruling SR7): stow_pose() with the elbow PICK_UNFOLD_DEG open,
+    away from the rest (the forearm closes onto it as the elbow angle grows), every other joint the stow's, the gripper
+    at the stow's opening. The pick leaves the stow through it and comes back through it (F7)."""
+    q = stow_pose()
+    q[_ELBOW] -= math.radians(PICK_UNFOLD_DEG)
+    return q
 
 
 def item_extent_along_closing(q: Sequence[float], item: np.ndarray | None = None) -> float:
@@ -475,9 +487,10 @@ def check_pick_zone(item_xy: Sequence[float]) -> None:
 
 
 class PickScript:
-    """The scripted pick in the sim (spec D6): from the stow, reach above the item, lower the open jaws round it, close
-    them and weld it on (Simulation.set_grasp), lift it ARM_LIFT and hold it PICK_HOLD, lower it back, release it and
-    stow again (`phase`, PICK_PHASES; "done" after). step() plays one control period; the robot stands still all the
+    """The scripted pick in the sim (spec D6): from the stow, open the elbow alone off the rest (unfold_pose, ruling
+    SR7), reach above the item, lower the open jaws round it, close them and weld it on (Simulation.set_grasp), lift it
+    ARM_LIFT and hold it PICK_HOLD, lower it back, release it and stow again the same way back, through the unfold
+    waypoint (`phase`, PICK_PHASES; "done" after). step() plays one control period; the robot stands still all the
     while (the gait command held at zero: all six feet stay down). The arm's servos run on their full limits from the
     first step and on their stow caps again once it is stowed and settled (ruling SR6).
 
@@ -526,10 +539,12 @@ class PickScript:
 
     def _script(self) -> Iterator[None]:
         self.sim.set_arm_torque_limits(None)          # the full limits before leaving the stow (F6, ruling SR6)
-        stow, lift = stow_pose(), P.ARM_LIFT / _MM * _UP
+        stow, unfold, lift = stow_pose(), unfold_pose(), P.ARM_LIFT / _MM * _UP
         yield from self._move(stow)
+        yield from self._move(unfold)        # elbow-first: the forearm off its rest before anything else moves (SR7)
         self.phase = "above"
-        yield from self._move(_gripper_at(self._above_q, PICK_OPEN))      # the jaws open on the way
+        yield from self._move(_gripper_at(self._above_q, PICK_OPEN))   # the jaws close from the stow's opening on the
+                                                                       # way, to PICK_OPEN (SR10)
         aim = yield from self._correct(self._centre + PICK_ABOVE * _UP, lambda: self._item_point() + PICK_ABOVE * _UP,
                                        self._grasp_point)
         self.phase = "down"
@@ -557,7 +572,8 @@ class PickScript:
         yield from self._move(_gripper_at(self.sim.arm_targets, PICK_OPEN))
         self.phase = "stow"
         yield from self._move_to(aim - lift + PICK_ABOVE * _UP)
-        yield from self._move(stow)
+        yield from self._move(unfold)        # back the same way (F7): the jaws reopen to the stow's opening here
+        yield from self._move(stow)          # then the elbow alone, onto the rest
         yield from self._wait(PICK_SETTLE)
         self.sim.set_arm_torque_limits(stow_torque_limits())    # stowed and settled: the stow caps again (SR6)
 
