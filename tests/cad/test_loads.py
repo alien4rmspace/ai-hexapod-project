@@ -14,8 +14,10 @@ def _cross2(a, b):                                  # numpy 2 deprecates np.cros
     return a[0] * b[1] - a[1] * b[0]
 
 
-@pytest.mark.parametrize("stance, pair", [("walk", [(19.7, 29.9), (-8.8, 70.1)]),
-                                          ("low", [(13.2, 36.6), (-22.5, 70.2)])])
+# The 210 mm tibia's (R67). The spec's were the 180 mm one's: walk (19.7, 29.9), (-8.8, 70.1); low, at 100 / 94,
+# (13.2, 36.6), (-22.5, 70.2).
+@pytest.mark.parametrize("stance, pair", [("walk", [(13.0, 39.3), (-16.1, 80.4)]),
+                                          ("low", [(10.3, 44.3), (-21.2, 85.0)])])
 def test_stall_forces_match_the_spec(stance, pair):
     assert _same_set(loads.stall_forces(stance), pair + [(-u, -w) for u, w in pair])
 
@@ -35,7 +37,7 @@ def test_leg_plane_matches_the_cad_leg(stance):
     assert lp.contact[0] == pytest.approx(stiffness.lever(stance, "femur", 0.0))
 
 
-@pytest.mark.parametrize("stance, cap", [("walk", 17.8), ("low", 16.3)])
+@pytest.mark.parametrize("stance, cap", [("walk", 17.8), ("low", 17.8)])   # low 16.3 at 100 mm out (R67: 85 now)
 def test_lateral_cap(stance, cap):
     assert loads.lateral_cap(stance) == pytest.approx(cap, abs=0.05)
 
