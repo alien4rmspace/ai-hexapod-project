@@ -1076,10 +1076,10 @@ def test_bolt_points_mirror():
 @needs_all
 def test_link_inertials_literals():
     """Pinned literals (ruling S15), not the formulas: each jaw link holds its jaw (about 20 g), two TPU blades
-    (7.9 g each: 15.8) and four 1.6 g bolts (6.4 g); the gripper link the STS3215's 55 g, the palm (about 42.6 g) and
+    (7.9 g each: 15.8) and four 1.6 g bolts (6.4 g); the gripper link the STS3215's 55 g, the palm (about 45.7 g) and
     the pin stack (about 2.2 g)."""
     got = twin_jaw.link_inertials()
-    assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 42.6 + 2.2, abs=1.0)
+    assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 45.7 + 2.2, abs=1.0)
     assert got[twin_jaw.MOVING].mass * 1000 == approx(20.4 + 15.8 + 6.4, abs=1.0)
     assert got[so101.JAW_B].mass * 1000 == approx(19.7 + 15.8 + 6.4, abs=1.0)
 
@@ -1103,8 +1103,8 @@ def test_gripper_rows():
     assert [rows[n].hard for n in names] == [True, True, False, False]
     assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok
     assert "-4.8" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 25 deg" in rows[names[2]].value
-    assert not rows[names[3]].ok            # reported, not a stop (G7): 129.44 g is over the 114.6 g it replaces
-    assert "129.4 g" in rows[names[3]].value and "114.6" in rows[names[3]].value
+    assert not rows[names[3]].ok            # reported, not a stop (G7): 132.54 g is over the 114.6 g it replaces
+    assert "132.5 g" in rows[names[3]].value and "114.6" in rows[names[3]].value
 
 
 def test_teeth_row_reports_the_share():

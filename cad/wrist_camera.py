@@ -168,18 +168,21 @@ def usb_port() -> Vec3:
 
 
 def write_assets(dest: Path | None = None) -> list[Path]:
-    """Write gemini_336.stl (binary, metres, camera frame) into dest (default so101.ASSETS_DIR): every kept solid, meshed
-    at _STL_TOL. ValueError (naming the sha256) unless the STEP is Orbbec's file. Task C4 adds the
-    bracket's STL."""
+    """Write into dest (default so101.ASSETS_DIR), binary, metres: gemini_336.stl, every kept solid in the camera frame
+    meshed at _STL_TOL; then wrist_cam_bracket.stl, the bracket (cad.parts.wrist_cam_bracket) in the gripper frame (its
+    mesh pose is the identity) meshed at cad.urdf.VISUAL_TOL, as the gripper's printed parts. ValueError (naming the
+    sha256) unless the STEP is Orbbec's file."""
     if not verified():
         raise ValueError(f"{STEP_PATH} is not the expected file (size {SIZE}, sha256 {SHA256})")
     from cad import twin_jaw, urdf
+    from cad.parts import wrist_cam_bracket
     dest = Path(dest) if dest is not None else so101.ASSETS_DIR
     dest.mkdir(parents=True, exist_ok=True)
-    path = dest / "gemini_336.stl"
-    tol = (_STL_TOL[0] / 1000, _STL_TOL[1])
-    urdf.write_stl([twin_jaw.metres(s) for s in camera_solids()], path, tol)
-    return [path]
+    path, bracket = dest / "gemini_336.stl", dest / f"{wrist_cam_bracket.NAME}.stl"
+    urdf.write_stl([twin_jaw.metres(s) for s in camera_solids()], path, (_STL_TOL[0] / 1000, _STL_TOL[1]))
+    urdf.write_stl([twin_jaw.metres(wrist_cam_bracket.build().solid)], bracket,
+                   (urdf.VISUAL_TOL[0] / 1000, urdf.VISUAL_TOL[1]))
+    return [path, bracket]
 
 
 # --- rays, views and clearances (spec C3, C5) ---
@@ -415,29 +418,64 @@ def hull_tris() -> np.ndarray:
     return _frozen(t)
 
 
+def _plug_boxes() -> tuple[np.ndarray, np.ndarray]:
+    """The right-angle plug's head and the cable's straight run (ruling P14), each a box (12 triangles) in the camera
+    frame, mm:
+    - the head: P.CAMERA_PLUG_RA's reach from the port (P.CAMERA_USB_PORT, the receptacle's mouth) out along +x (the
+      gripper's port x), its width along y centred on the port, and along z from half its thickness in front of the
+      port's axis to its length behind it (-z, the camera's back, toward the wrist). It stays within the hull's x
+      extent (the mouth at x 32.5, the hull's end at 44.7);
+    - the run: P.CAMERA_CABLE_D square, on the head's middle in x and y, P.CAMERA_CABLE_RUN on from the head's back end
+      along -z (its bend up the arm comes after: spec C8)."""
+    port = np.array(P.CAMERA_USB_PORT)
+    reach, width, length, thick = P.CAMERA_PLUG_RA
+    end, half = port + (reach / 2, 0.0, -length), P.CAMERA_CABLE_D / 2      # the head's back end, mid x and y
+    return (_box_tris(port + (0.0, -width / 2, -length), port + (reach, width / 2, thick / 2)),
+            _box_tris(end + (-half, -half, -P.CAMERA_CABLE_RUN), end + (half, half, 0.0)))
+
+
+def plug_tris(pose: CameraPose) -> tuple[np.ndarray, np.ndarray]:
+    """The plug's head and the cable's run (_plug_boxes) in the gripper frame at pose, mm."""
+    m = pose_matrix(pose)
+    head, run = _plug_boxes()
+    return _moved(head, m), _moved(run, m)
+
+
+@functools.cache
+def _bracket_tris() -> np.ndarray:
+    """The built bracket (cad.parts.wrist_cam_bracket) tessellated, triangles (n, 3, 3) in the gripper frame, mm.
+    Cached."""
+    from cad.finray_fit import _mesh_of
+    from cad.parts import wrist_cam_bracket
+    return _frozen(_mesh_of(wrist_cam_bracket.build().solid))
+
+
 def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) -> np.ndarray:
     """The camera as the pose search sees it, triangles (n, 3, 3) in the gripper frame, mm, in this order:
     - the hull (hull_tris);
-    - the right-angle plug's head (ruling P14), a box in the camera frame: P.CAMERA_PLUG_RA's reach from the port
-      (P.CAMERA_USB_PORT, the receptacle's mouth) out along +x (the gripper's port x), its width along y centred on the
-      port, and along z from half its thickness in front of the port's axis to its length behind it (-z, the camera's
-      back, toward the wrist). It stays within the hull's x extent (the mouth at x 32.5, the hull's end at 44.7);
-    - with cable, the cable's straight run: P.CAMERA_CABLE_D square, on the head's middle in x and y, P.CAMERA_CABLE_RUN
-      on from the head's back end along -z (its bend up the arm comes after: spec C8);
+    - the right-angle plug's head (ruling P14; _plug_boxes);
+    - with cable, the cable's straight run (_plug_boxes);
     - with bracket "slab", the bracket as one slab over the camera's back face (the hull's footprint),
-      P.CAMERA_BRACKET_T + P.M3_HEAD_H thick (the plate and the screws' heads; ruling R9). Task C4 adds "part"."""
-    if bracket != "slab":
-        raise ValueError(f"no bracket {bracket!r}: camera_package takes 'slab'")
+      P.CAMERA_BRACKET_T + P.M3_HEAD_H thick (the plate and the screws' heads; ruling R9);
+    - with bracket "part", the built bracket (cad.parts.wrist_cam_bracket, Task C4), then the two camera screws' heads,
+      each M3_HEAD_D square and M3_HEAD_H tall on the plate over its back hole (P.CAMERA_BACK_HOLES). The bracket is
+      built for the stored pose (stored_pose): "part" at any other pose is a ValueError.
+    ValueError for any other bracket."""
+    if bracket not in ("slab", "part"):
+        raise ValueError(f"no bracket {bracket!r}: camera_package takes 'slab' or 'part'")
+    if bracket == "part" and pose != stored_pose():
+        raise ValueError(f"the built bracket fits the stored pose only (P.CAMERA_POSE), not {pose}")
     hull = hull_tris()
     lo, hi = hull.reshape(-1, 3).min(axis=0), hull.reshape(-1, 3).max(axis=0)
-    port = np.array(P.CAMERA_USB_PORT)
-    reach, width, length, thick = P.CAMERA_PLUG_RA
-    parts = [hull, _box_tris(port + (0.0, -width / 2, -length), port + (reach, width / 2, thick / 2))]
-    if cable:
-        end, half = port + (reach / 2, 0.0, -length), P.CAMERA_CABLE_D / 2      # the head's back end, mid x and y
-        parts.append(_box_tris(end + (-half, -half, -P.CAMERA_CABLE_RUN), end + (half, half, 0.0)))
-    parts.append(_box_tris((lo[0], lo[1], lo[2] - P.CAMERA_BRACKET_T - P.M3_HEAD_H), (hi[0], hi[1], lo[2])))
-    return _moved(np.concatenate(parts), pose_matrix(pose))
+    head, run = _plug_boxes()
+    parts = [hull, head] + ([run] if cable else [])
+    if bracket == "slab":
+        parts.append(_box_tris((lo[0], lo[1], lo[2] - P.CAMERA_BRACKET_T - P.M3_HEAD_H), (hi[0], hi[1], lo[2])))
+        return _moved(np.concatenate(parts), pose_matrix(pose))
+    top, r = P.CAMERA_BACK_HOLES[0][2] - P.CAMERA_BRACKET_T, P.M3_HEAD_D / 2      # the plate's outer face
+    heads = [_box_tris((x - r, y - r, top - P.M3_HEAD_H), (x + r, y + r, top)) for x, y, _ in P.CAMERA_BACK_HOLES]
+    m = pose_matrix(pose)
+    return np.concatenate([_moved(np.concatenate(parts), m), _bracket_tris(), _moved(np.concatenate(heads), m)])
 
 
 @functools.cache
@@ -1053,6 +1091,28 @@ def gap_points(deg: float) -> np.ndarray:
     return _gap_points(fingers, _tool_mm()) if _apart(fingers) else np.zeros((0, 3))
 
 
+def _ray_starts(pose: CameraPose) -> np.ndarray:
+    """Where each lens's rays start (3, 3), gripper frame, mm: its centre (lens_points) RAY_START out along the optical
+    axis. The RGB lens, then the depth imagers at camera -x and +x."""
+    return lens_points(pose) + RAY_START * pose_matrix(pose)[:3, 2]
+
+
+def _rays(starts: np.ndarray, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(starts, ends): each start's ray to every point, the starts outermost (a lens's rays together, in its order)."""
+    return np.repeat(starts, len(points), axis=0), np.tile(points, (len(starts), 1))
+
+
+def grasp_rays(pose: CameraPose) -> tuple[np.ndarray, np.ndarray]:
+    """(starts, ends), gripper frame, mm: every ray grasp_view casts from the camera at pose, each lens's (_ray_starts)
+    to the gap's targets (gap_points) at every degree of gripper_degrees() where the fingers are apart, then to every
+    pick's item targets (_item_points, _item_boxes' order); within each set the lenses in turn (_rays)."""
+    starts = _ray_starts(pose)
+    rgb = lens_points(pose)[0]
+    sets = [gap_points(float(deg)) for deg in gripper_degrees()] + [_item_points(box, rgb) for box in _item_boxes()]
+    pairs = [_rays(starts, points) for points in sets]
+    return np.concatenate([s for s, _ in pairs]), np.concatenate([e for _, e in pairs])
+
+
 def _meets(tris: np.ndarray, box) -> bool:
     """Whether a finger's triangles meet the item box: a vertex inside it, or finray_fit.mesh_distance 0 between them
     and its faces (taken on the triangles whose boxes, in the item's axes, touch it: no other can touch it)."""
@@ -1085,10 +1145,9 @@ def grasp_view(pose: CameraPose) -> GraspView:
       reported; so are the blocked counts.
     ok needs no gap ray out of view, the RGB lens's gap_hidden and item_hidden within P.CAMERA_RGB_HIDE_MAX, and
     grip_block within P.CAMERA_GRIP_BLOCK_MAX."""
-    m = pose_matrix(pose)
-    axes = m[:3, :3]
+    axes = pose_matrix(pose)[:3, :3]
     lenses = lens_points(pose)
-    starts = lenses + RAY_START * axes[:, 2]
+    starts = _ray_starts(pose)
     fovs = (P.CAMERA_RGB_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG)
     tool, degs, palm = _tool_mm(), gripper_degrees(), _tris(gripper_tris())
 
@@ -1096,7 +1155,7 @@ def grasp_view(pose: CameraPose) -> GraspView:
         return [int((~in_view((points - lens) @ axes, fov)).sum()) for lens, fov in zip(lenses, fovs)]
 
     def rays(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        return np.repeat(starts, len(points), axis=0), np.tile(points, (len(starts), 1))
+        return _rays(starts, points)
 
     boxes = _item_boxes()
     targets = [_item_points(box, lenses[0]) for box in boxes]
@@ -1274,20 +1333,30 @@ def _open_view_rolls() -> list[float]:
     return [lo, *(r for r in inside if lo < r < hi), hi]
 
 
-def open_view_hidden(pose: CameraPose, step_deg: float = OPEN_VIEW_STEP_DEG) -> Shares:
-    """Per lens (the RGB lens, then the depth imagers at camera -x and +x), the share of its frame grid (_frame_grid of
-    P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG at step_deg: the whole field, edges included) that the open gripper
-    or the wrist covers (M8; rulings P17, P18). Each ray starts RAY_START out along the optical axis and ends
-    OPEN_VIEW_RAY from the lens along its direction. The meshes: gripper_tris(), both fingers (finger_tris) at the open
-    end (gripper_degrees()[-1]) and wrist_tris() at each roll of _open_view_rolls(), moved by inv(T_gripper at that
-    roll) @ T_gripper at roll 0 (hexapod.arm.link_transforms). A ray counts once, whatever it meets."""
+def open_view_rays(pose: CameraPose, step_deg: float = OPEN_VIEW_STEP_DEG
+                   ) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+    """Per lens (the RGB lens, then the depth imagers at camera -x and +x), (starts, ends) of its frame grid's rays,
+    gripper frame, mm (M8; rulings P17, P18): the grid _frame_grid of P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG at
+    step_deg (the whole field, edges included), each ray from RAY_START out along the optical axis (_ray_starts) to
+    OPEN_VIEW_RAY from the lens along its direction."""
     axes = pose_matrix(pose)[:3, :3]
     fovs = (P.CAMERA_RGB_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG)
-    grids = [_frame_grid(fov, step_deg) @ axes.T for fov in fovs]
-    lenses = lens_points(pose)
-    starts = np.concatenate([np.repeat([lens + RAY_START * axes[:, 2]], len(g), axis=0)
-                             for lens, g in zip(lenses, grids)])
-    ends = np.concatenate([lens + OPEN_VIEW_RAY * g for lens, g in zip(lenses, grids)])
+    out = []
+    for lens, start, fov in zip(lens_points(pose), _ray_starts(pose), fovs):
+        grid = _frame_grid(fov, step_deg) @ axes.T
+        out.append((np.repeat([start], len(grid), axis=0), lens + OPEN_VIEW_RAY * grid))
+    return tuple(out)
+
+
+def open_view_hidden(pose: CameraPose, step_deg: float = OPEN_VIEW_STEP_DEG) -> Shares:
+    """Per lens (the RGB lens, then the depth imagers at camera -x and +x), the share of its frame grid's rays
+    (open_view_rays at step_deg) that the open gripper or the wrist covers (M8; rulings P17, P18). The meshes:
+    gripper_tris(), both fingers (finger_tris) at the open end (gripper_degrees()[-1]) and wrist_tris() at each roll of
+    _open_view_rolls(), moved by inv(T_gripper at that roll) @ T_gripper at roll 0 (hexapod.arm.link_transforms). A ray
+    counts once, whatever it meets."""
+    rays = open_view_rays(pose, step_deg)
+    starts = np.concatenate([s for s, _ in rays])
+    ends = np.concatenate([e for _, e in rays])
     q = np.zeros(len(shared.ARM_JOINTS))
     home = shared.link_transforms(q)["gripper"]
     wrist = _tris(wrist_tris())
@@ -1298,7 +1367,7 @@ def open_view_hidden(pose: CameraPose, step_deg: float = OPEN_VIEW_STEP_DEG) -> 
         rel[:3, 3] *= 1000.0
         parts.append(_moved(wrist, rel))
     hits = segments_hit(starts, ends, np.concatenate(parts))
-    return tuple(float(h.mean()) for h in np.split(hits, np.cumsum([len(g) for g in grids])[:-1]))
+    return tuple(float(h.mean()) for h in np.split(hits, np.cumsum([len(s) for s, _ in rays])[:-1]))
 
 
 @dataclass(frozen=True)

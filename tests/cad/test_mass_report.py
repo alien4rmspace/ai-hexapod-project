@@ -166,4 +166,4 @@ def test_gripper_mass_line():
     md = mass_report.markdown(mass_report.properties(), com_report(), mass_report.vendor_sources())
     assert (f"The gripper: {twin_jaw.gripper_mass_g():.1f} g (palm, jaws, blades, screws, pin stack) against the "
             f"{P.TWIN_MASS_TARGET_G:g} g of the Fin-Ray parts it replaces (spec G7).") in md
-    assert "The gripper: 129.4 g (palm, jaws, blades, screws, pin stack) against the 114.6 g" in md
+    assert "The gripper: 132.5 g (palm, jaws, blades, screws, pin stack) against the 114.6 g" in md

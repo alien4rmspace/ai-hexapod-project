@@ -22,6 +22,8 @@ PARTS = {A: gripper_jaw_a, B: gripper_jaw_b}
 FAR = 100.0             # mm: past anything of a jaw
 VOLUME_NOISE = 0.01     # mm^3: two volumes of the same piece of the follower's B-spline faces, cut by different
                         # booleans, differ by this much at most (2.5e-3 and 4e-3 seen)
+CAMERA_PAD = 0.5        # mm: test_palm_keeps_the_wrist_seat leaves out the camera bosses' box grown this much (a cut on
+                        # the +y face itself, where the follower's B-spline face lies, comes back empty)
 
 
 def _vol(shape) -> float:
@@ -326,18 +328,25 @@ def _outside_the_band():
 @needs_steps
 def test_palm_is_printed_petg():
     """The palm (plan D1: PETG, the link print class), one solid in the follower's mesh frame. Its datum "pin" is jaw
-    B's pin (twin_jaw.pin_axis) in that frame; the pin bolt is its one screw, the nyloc its one nut, in a side-loaded
-    slot M3_NYLOC_H + FIT_SLIP thick (ruling S3). It prints standing on its cut (TWIN_PALM_CUT_Z)."""
+    B's pin (twin_jaw.pin_axis) in that frame; the pin bolt is its one screw. Its nuts: the nyloc, in a side-loaded
+    slot M3_NYLOC_H + FIT_SLIP thick (ruling S3), then the camera bosses' two M3 nuts, each in an M3_NUT_DEPTH slot at
+    gripper_palm.camera_slots() (their screws are the camera bracket's). It prints standing on its cut
+    (TWIN_PALM_CUT_Z)."""
     part = gripper_palm.build()
     assert (part.name, part.material, part.print_class) == ("gripper_palm", "PETG", "link")
     assert part.solid.is_valid and len(part.solid.solids()) == 1
-    assert part.screws == [twin_jaw.pin_bolt_length()] and part.nuts == 1
-    slot, = part.nut_pockets
+    assert part.screws == [twin_jaw.pin_bolt_length()] and part.nuts == 3
+    slot, *camera = part.nut_pockets
     assert isinstance(slot, NutSlot) and slot.depth == approx(P.M3_NYLOC_H + P.FIT_SLIP)
+    at = twin_jaw.palm_location()
+    assert len(camera) == len(gripper_palm.camera_slots()) == 2
+    for got, want in zip(camera, gripper_palm.camera_slots()):
+        assert isinstance(got, NutSlot) and got.depth == approx(P.M3_NUT_DEPTH)
+        assert tuple((at * got).position) == approx(tuple(want.position), abs=1e-6)
+        assert tuple((at * got).orientation) == approx(tuple(want.orientation), abs=1e-6)
     pin = part.datums["pin"]
     assert isinstance(pin, Axis)
     point, direction = twin_jaw.pin_axis()
-    at = twin_jaw.palm_location()
     assert tuple((at * Location(pin.position)).position) == approx(tuple(point), abs=1e-6)
     ahead = (at * Location(pin.position + pin.direction)).position - (at * Location(pin.position)).position
     assert tuple(ahead) == approx(tuple(direction), abs=1e-9)
@@ -375,11 +384,15 @@ def test_palm_keeps_the_servo_pocket_but_the_band():
 def test_palm_keeps_the_wrist_seat():
     """Spec G3, the wrist-horn seat as it is: of the stock above the servo's top (gripper z -11.0, where it sits under
     the follower's top plate) and outside the band slab, the palm loses at most 1 mm^3. The palm adds nothing there
-    (its bosses are in the band slab or under z -17.7), so the loss is the follower's volume less the palm's (_lost)."""
+    (its pin bosses are in the band slab or under z -17.7) but the camera bosses, which stand out of its +y face: the
+    region leaves out their bounding box (gripper_palm.camera_bosses, grown CAMERA_PAD, out to FAR along +y). So the
+    loss is the follower's volume less the palm's (_lost)."""
     top = twin_jaw.stock_solid(twin_jaw.SERVO).bounding_box().max.Z
     assert top == approx(-11.0, abs=1e-6)
-    stock, kept = _lost(_outside_the_band() & twin_jaw.box(-FAR, FAR, -FAR, FAR, top, FAR))
-    assert stock > 1.0e4                                            # the seat is there: 15178 mm^3 of the follower
+    bb, pad = gripper_palm.camera_bosses().bounding_box(), CAMERA_PAD
+    camera = twin_jaw.box(bb.min.X - pad, bb.max.X + pad, bb.min.Y - pad, FAR, bb.min.Z - pad, bb.max.Z + pad)
+    stock, kept = _lost((_outside_the_band() & twin_jaw.box(-FAR, FAR, -FAR, FAR, top, FAR)) - camera)
+    assert stock > 1.0e4                                            # the seat is there: 14988 mm^3 of the follower
     assert stock - kept <= 1.0 and kept <= stock + VOLUME_NOISE, (stock, kept)
 
 
@@ -411,7 +424,7 @@ def test_palm_holds_the_pin():
     for x in np.linspace(point[0], x_end - 0.5, 15):
         assert not solid.is_inside(at(slot_mid, x - point[0])), x
     part = gripper_palm.build()
-    assert part.nuts == len(part.nut_pockets) == 1
+    assert part.nuts == len(part.nut_pockets) == 1 + len(P.CAMERA_BOSSES)     # the nyloc, then the camera bosses' nuts
 
 
 @needs_steps

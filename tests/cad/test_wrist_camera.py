@@ -85,8 +85,9 @@ def test_features_are_params():
 
 @needs_camera_step
 def test_write_assets_writes_the_camera(tmp_path):
-    (path,) = wrist_camera.write_assets(tmp_path)
-    assert path.name == "gemini_336.stl"
+    """gemini_336.stl, the housing's size in metres; then the bracket's STL (tests/cad/test_wrist_cam_bracket.py)."""
+    path, bracket = wrist_camera.write_assets(tmp_path)
+    assert (path.name, bracket.name) == ("gemini_336.stl", "wrist_cam_bracket.stl") and bracket.is_file()
     data = path.read_bytes()
     n = struct.unpack("<I", data[80:84])[0]
     assert len(data) == 84 + 50 * n

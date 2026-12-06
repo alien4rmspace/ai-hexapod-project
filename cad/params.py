@@ -519,6 +519,18 @@ CAMERA_RGB_HIDE_MAX = 0.25  # the most of the RGB lens's rays the fingers may hi
 CAMERA_TILT_MAX_DEG = 30.0  # deg: the camera's optical axis leans toward the gap by 0 to this (spec C2)
 CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's plate on the camera's back face (spec C2; the pose search's slab adds
                            # M3_HEAD_H for the screws' heads: ruling R9)
+CAMERA_BOSSES = ((-6.0, 24.0, -10.25), (8.0, 24.0, -10.25))  # mm: chosen, not measured: the camera bracket's two M3
+                           # bosses on the palm's +y face (cad.parts.gripper_palm.camera_bosses; spec C2, C5, [M6]),
+                           # each an axis point on that face (gripper y 24.0) with its axis along +y. 14 mm apart, so
+                           # the bracket's web stands between the two screws' heads; z -10.25 keeps the bosses, the
+                           # bracket's foot and the screws' heads ARM_STOW_CLEAR under the wrist's roll and out of
+                           # every lens's frame; x -6 keeps the bosses' stem off the face's counterbore at x -6.8
+CAMERA_BOSS_H = 12.0       # mm: the bosses' height out of the palm's +y face. Each holds its M3 nut in a slot
+                           # (M3_NUT_DEPTH) M3_NUT_WALL under its top, with M3_NUT_WALL round it, the slot's channel
+                           # opening outward along x (-x on the -x boss, +x on the +x one); its screw's hole is blind,
+                           # M3_PROTRUDE past the tip, so the lower half of the boss is solid
+CAMERA_BRACKET_G_LOAD = 5.0  # g (multiples of gravity): the bracket holds the camera and itself at this, in its worst
+                           # direction, within PETG_YIELD_MPA / 2 at its root (spec C2's 5 g, [M6])
 CAMERA_STANDOFF_Y = 65.0   # mm: chosen, not measured: the camera's inner face (its hull's least y) stands this far from
                            # the wrist-roll axis along the gripper's y (spec C2, M3). 55.0 first, the spot the user was
                            # first shown and approved (2026-12-05); then 65.0, the user's choice (ruling P17): there,
@@ -804,7 +816,7 @@ TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the
                            # the STLs within 1 mm, the volume at most 2.5 x the meshes' hulls
     "gripper": (
         ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0)),      # the gripper STS3215
-        ("box", (32.6, 26.1, 19.3), (-2.6, -2.0, -18.3), (1.0, 0.0, 0.0, 0.0)),    # the palm
+        ("box", (32.6, 32.0, 19.3), (-2.6, 4.0, -18.3), (1.0, 0.0, 0.0, 0.0)),     # the palm, its camera bosses
     ),
     "moving_jaw_so101_v1": (
         ("box", (17.8, 26.5, 24.0), (-5.0, -3.8, 18.9), (1.0, 0.0, 0.0, 0.0)),     # jaw A: root
@@ -823,15 +835,15 @@ TWIN_TOOL_POS = (-0.5, -0.1, -102.68)  # measured (cad.twin_jaw.tool_pos_mm(FINR
                            # cad.so101.site's `gripperframe` (the official site's orientation).
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
 TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7): g, to 0.1, each printed part at the "link" print class
-                           # in PETG (cad.part.printed_density). The blades are FINRAY_PART_MASSES_G's (TPU). Palm 42.6, jaw A
+                           # in PETG (cad.part.printed_density). The blades are FINRAY_PART_MASSES_G's (TPU). Palm 45.7, jaw A
                            # 20.4, jaw B 19.7. test_part_masses_are_params re-measures them to 0.05 g
-    "gripper_palm": 42.6,
+    "gripper_palm": 45.7,
     "gripper_jaw_a": 20.4,
     "gripper_jaw_b": 19.7}
 TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MASSES_G["finray_moving_jaw"]
                       + 4 * FINRAY_PART_MASSES_G["finray_blade"] + FINRAY_BOLTS * M3X20_MASS_G)  # g, 114.6 (spec G7): the
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
-                           # screws), what cad.twin_jaw.gripper_mass_g (129.44: palm 42.6, jaws 20.4 and 19.7, four blades
+                           # screws), what cad.twin_jaw.gripper_mass_g (132.54: palm 45.7, jaws 20.4 and 19.7, four blades
                            # 31.6, eight bolts 12.8, pin stack 2.34) is read against. Over it is not a stop (G7): G13 notes it
 TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): the twin gripper's three links' inertials from
                            # their parts, {link: (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz
@@ -841,9 +853,9 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
                            # span); `moving_jaw_so101_v1`: jaw A, its two TPU blades and four screws (M3X20_MASS_G each,
                            # point masses at the blades' holes); `jaw_b`: jaw B, its blades and screws.
                            # cad.so101.links() carries them. test_link_inertials_are_params re-measures them
-    "gripper": (0.099982994,
-            (-0.00121270799, 0.000392277826, -0.0202541215),
-            (2.19011524e-05, 3.81888448e-05, 4.3289209e-05, -1.31166498e-06, -9.61548357e-09, 2.69608879e-07)),
+    "gripper": (0.10304674,
+            (-0.00124322634, 0.0010688559, -0.0200120559),
+            (2.44421081e-05, 3.89067991e-05, 4.59140413e-05, -1.47493977e-06, -8.43269595e-08, -3.66429923e-07)),
     "moving_jaw_so101_v1": (0.0426510995,
             (-0.00232689276, -0.0261732197, 0.0208271848),
             (2.46940177e-05, 9.65392578e-06, 1.94968989e-05, -1.1085817e-06, 2.54529367e-07, -2.40523858e-06)),

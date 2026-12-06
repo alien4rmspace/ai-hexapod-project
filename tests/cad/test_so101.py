@@ -32,8 +32,8 @@ def test_arm_mass_above_the_base():
     assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(
         0.485006 + 0.0195 + sum(P.TWIN_INERTIALS[n][0] for n in P.TWIN_INERTIALS) - 0.087 - 0.012, abs=1e-6)
     # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g:
-    # 0.485006 + 0.0195 + (0.099983 + 0.042651 + 0.041960) - 0.099 = 0.590100
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.590100, abs=1e-6)
+    # 0.485006 + 0.0195 + (0.103047 + 0.042651 + 0.041960) - 0.099 = 0.593164 (the palm with the camera's bosses)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.593164, abs=1e-6)
 
 
 def test_shoulder_carries_the_sts3250():
@@ -254,10 +254,10 @@ def test_plate_mesh_poses_compose():
 
 
 def test_gripper_links_carry_the_twin_mass():
-    """The three gripper links' inertials are TWIN_INERTIALS: the gripper the STS3215 (55 g), the palm (42.6) and the
+    """The three gripper links' inertials are TWIN_INERTIALS: the gripper the STS3215 (55 g), the palm (45.7) and the
     pin stack (2.34); each jaw its jaw (20.4 for A, 19.7 for B), two blades (7.9 each) and four screws (1.6 each)."""
     by = {l.name: l for l in so101.links()}
-    assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0426 + 0.00234, abs=0.002)
+    assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0457 + 0.00234, abs=0.002)
     assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0204 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
     assert by["jaw_b"].inertial.mass == pytest.approx(0.0197 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
     for name in GRIPPER_LINKS:

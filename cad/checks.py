@@ -868,21 +868,23 @@ STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 def part_checks() -> list[CheckResult]:
     """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
-    cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap; the arm base's round its screws, bolts and the servo pocket)
+    cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap; the arm base's round its screws, bolts and the servo pocket;
+    the wrist camera bracket's round its four holes)
     and the bottom plate's tie slots MIN_WALL off its edge; the support-free scan for the parts printed without
     supports or long bridges (the tibia and its cap, the arm base and its collar; the other parts carry short bridges
     the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
     (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/; and
     the twin-jaw gripper's parts' bed-fit and nut-wall rows (gripper_part_rows)."""
     from cad.part import overhangs, probe_misses
-    from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap
+    from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap, wrist_cam_bracket
     from cad.parts import femur as femur_mod
     from cad.parts import tibia as tibia_mod
     out = []
     parts = build_all()
     for name, part in parts.items():
         out += _print_rows(name, part)
-    for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap, arm_base, arm_base_collar):   # walls round holes, lips
+    for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap, arm_base, arm_base_collar,
+                wrist_cam_bracket):                                                  # walls round holes, lips
         probes, part = mod.wall_probes(), mod.build()
         miss = probe_misses(part, probes)
         out.append(CheckResult(f"walls: {part.name}", not miss, f"{len(probes)} wall probes, " + _listed(miss), True))
