@@ -611,8 +611,9 @@ def test_search_ranks_by_the_camera_pitch(monkeypatch, stubbed_search):
 
 def test_search_falls_back_and_reports_the_gap(monkeypatch, stubbed_search):
     """Review Focus 4 (a heavier gripper later), F9: the pose with the camera at 15.0 fails rule 5 alone, passing with
-    38 g off the tool point; the search falls back to the passing pose nearest 15 (18.5), and stow_weight_gap gives the
-    grams for the 15.0 pose (bisected to WEIGHT_GAP_TOL_G) and the least pitch."""
+    38 to 200 g off the tool point (too much off fails rule 5 again: ruling S5-4); the search falls back to the passing
+    pose nearest 15 (18.5), and stow_weight_gap gives the grams for the 15.0 pose (the least that passes, to
+    WEIGHT_GAP_TOL_G) and the least pitch."""
     from cad import arm_rest
     o = arm.open_gripper_deg()
     at15 = _screen_pose(15.0, 300.0, o, 1, rest_ok=False)
@@ -620,7 +621,7 @@ def test_search_falls_back_and_reports_the_gap(monkeypatch, stubbed_search):
     _stub_rules(monkeypatch, [])
     pitch = _screened(monkeypatch, *poses)
     monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: SimpleNamespace(
-        ok=abs(pitch[tuple(q)] - 15.0) > 3.0 or -item_kg * 1000 >= 38.0))
+        ok=abs(pitch[tuple(q)] - 15.0) > 3.0 or 38.0 <= -item_kg * 1000 <= 200.0))
     got = arm.stow_search()
     assert got == poses[1].q
     monkeypatch.setattr(P, "ARM_STOW_DEG", got)
@@ -629,6 +630,23 @@ def test_search_falls_back_and_reports_the_gap(monkeypatch, stubbed_search):
     assert gap.pose == at15.q and gap.least_pitch == 15.0
     row = checks.arm_stow_weight_row()
     assert f"{gap.grams:.1f} g" in row.value and arm._q_text(at15.q) in row.value and not row.ok, row.value
+
+
+def test_grams_off_finds_the_least_that_passes():
+    """Ruling S5-4: rule 5's pass set over the grams taken off the tool point is bounded above (too much off lifts the
+    forearm off the rest and turns the wrist past its cap the other way), so _grams_off scans up from 0 before it
+    bisects. At a seated closed-jaw pose (roll -90, the approach 23.3 deg down) rule 5 fails as built and passes with
+    a few grams off, though not with WEIGHT_GAP_MAX_G off: the grams found pass, and WEIGHT_GAP_TOL_G twice under
+    them doesn't. Statics alone: no STEPs."""
+    from cad import arm_rest
+    q = (0.0, -80.0, P.ARM_REST_SEAT_DEG, 23.0, -90.0, arm.closed_gripper_deg())
+
+    def held(grams):
+        return arm_rest.rest_hold(q, item_kg=-grams / 1000).ok
+    assert not held(0.0) and not held(arm.WEIGHT_GAP_MAX_G)
+    grams = arm._grams_off(q)
+    assert grams is not None and 0.0 < grams < arm.WEIGHT_GAP_MAX_G
+    assert held(grams) and not held(grams - 2 * arm.WEIGHT_GAP_TOL_G)
 
 
 def test_weight_gap_without_a_15_pose(monkeypatch):

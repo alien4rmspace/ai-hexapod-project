@@ -863,7 +863,9 @@ STOW_ROLLS_DEG = (-90.0, 0.0, 90.0)  # the wrist roll angles it tries: it must h
                                      # (its right-angle plug) keeps D5's |y| band (rulings P14, SR3)
 STOW_PAN_DEG = 0.0                   # the stowed pan: straight ahead
 WEIGHT_GAP_MAX_G = 500.0             # g: stow_weight_gap takes up to this off the gripper's tool point (ruling SR5)
-WEIGHT_GAP_TOL_G = 0.1               # g: it bisects the grams to this
+WEIGHT_GAP_STEP_G = 1.0              # g: it scans the grams up from 0 by this (ruling S5-4: too much off fails rule 5
+                                     # again, so the pass set is bounded above and can't be bisected from the top)
+WEIGHT_GAP_TOL_G = 0.1               # g: then it bisects the first passing step to this
 RANK_DIGITS = 9                      # _rank_key rounds |pitch - ARM_STOW_LOOK_DEG| to this many decimals: poses with
                                      # one lift + seat + flex share a pitch to float noise (1e-14); the CoM ranks them
 LOOK_TESS = (0.1, 0.1)               # the look-ahead's blockers' tessellation (spec C4): mm off the surface, rad
@@ -1581,17 +1583,21 @@ class WeightGap(NamedTuple):
 
 def _grams_off(q: tuple[float, ...]) -> float | None:
     """g: the least taken off the gripper's tool point (a negative item at it, SR5) with which rule 5 passes at q
-    (cad.arm_rest.rest_hold(q, item_kg=-g / 1000).ok), bisected to WEIGHT_GAP_TOL_G (the passing end); None if
-    WEIGHT_GAP_MAX_G isn't enough."""
+    (cad.arm_rest.rest_hold(q, item_kg=-g / 1000).ok). Rule 5's pass set over the grams is bounded above (too much off
+    lifts the forearm off the rest and turns the wrist past its cap the other way; ruling S5-4), so the grams are
+    scanned up from 0 by WEIGHT_GAP_STEP_G to WEIGHT_GAP_MAX_G, and the first step that passes is bisected against the
+    one before to WEIGHT_GAP_TOL_G (the passing end). 0.0 if rule 5 passes as built; None if no step passes."""
     from cad import arm_rest
 
     def held(g: float) -> bool:
         return arm_rest.rest_hold(q, item_kg=-g / G_PER_KG).ok
-    if held(0.0):
-        return 0.0
-    if not held(WEIGHT_GAP_MAX_G):
+    steps = _grid(0.0, WEIGHT_GAP_MAX_G, WEIGHT_GAP_STEP_G)
+    k = next((k for k, g in enumerate(steps) if held(float(g))), None)
+    if k is None:
         return None
-    lo, hi = 0.0, WEIGHT_GAP_MAX_G
+    if k == 0:
+        return 0.0
+    lo, hi = float(steps[k - 1]), float(steps[k])
     while hi - lo > WEIGHT_GAP_TOL_G:
         mid = (lo + hi) / 2
         lo, hi = (lo, mid) if held(mid) else (mid, hi)
