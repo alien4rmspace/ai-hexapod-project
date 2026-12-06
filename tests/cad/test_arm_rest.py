@@ -278,3 +278,69 @@ def test_write_assets(tmp_path):
     assert arm._signed_volume(tris) * 1e9 == approx(_pad().solid.volume, rel=0.02)
     bb = _pad().solid.bounding_box()
     assert tris.reshape(-1, 3).min(axis=0) * 1000 == approx((bb.min.X, bb.min.Y, bb.min.Z), abs=0.2)
+
+
+# --- rule 5: the holding torque with the rest (S3; ruling SR4) ---
+
+GRAVITY_STUB = np.array([0.0, 0.30, -0.20, 0.10, 0.0, 0.0])
+LEVER_STUB = np.array([0.0, 0.0, -0.1, 0.0, 0.0, 0.0])
+
+
+def _seated(elbow_deg: float = P.ARM_REST_SEAT_DEG) -> np.ndarray:
+    return np.array([0.0, -80.0, elbow_deg, -10.0, -90.0, 30.0])
+
+
+def _stub(monkeypatch, gravity=GRAVITY_STUB, lever=LEVER_STUB):
+    from cad import arm_rest
+    monkeypatch.setattr(shared, "holding_torques", lambda q, item_kg=0.0: np.array(gravity, dtype=float))
+    monkeypatch.setattr(arm_rest, "rest_lever", lambda q: np.array(lever, dtype=float))
+
+
+def test_lever_by_hand(monkeypatch):
+    """The pad's contact 100 mm from the elbow axis on the upper arm, its normal against the forearm's closing
+    motion there: the elbow's lever is -0.1 m (closing is +q), every other joint's 0."""
+    from cad import arm_rest
+    t = shared.link_transforms(np.radians(_seated()))
+    # in the upper arm's frame the elbow's axis is z and the forearm turns about the joint's origin; a point 0.1 m
+    # from it along x moves along +y (z-axis turn) when closing, so the normal faces -y
+    elbow_at = np.linalg.inv(t["upper_arm"]) @ t["lower_arm"]
+    origin = elbow_at[:3, 3]      # at the seat: the elbow's origin in the upper arm's frame (the turn leaves it fixed)
+    point = origin + np.array([0.1, 0.0, 0.0])
+    monkeypatch.setattr(P, "ARM_REST_CONTACT", (tuple(point * 1000.0), (0.0, -1.0, 0.0)))
+    lever = arm_rest.rest_lever(_seated())
+    assert lever[shared.ARM_JOINTS.index("elbow_flex")] == approx(-0.1, abs=1e-6)
+    others = np.delete(lever, shared.ARM_JOINTS.index("elbow_flex"))
+    assert np.abs(others).max() <= 1e-9
+
+
+def test_rest_hold_intervals(monkeypatch):
+    from cad import arm_rest
+    _stub(monkeypatch)
+    hold = arm_rest.rest_hold(_seated())
+    assert hold.seated and hold.f_seat == approx(2.0) and hold.push_nm == approx(0.20)
+    assert hold.f_range == approx((0.0, 4.4255), abs=1e-4) and hold.ok
+    assert hold.at_seat == approx([0.0, 0.30, 0.0, 0.10, 0.0, 0.0])
+    _stub(monkeypatch, gravity=[0.0, 0.30, -0.20, 0.30, 0.0, 0.0])
+    hold = arm_rest.rest_hold(_seated())
+    assert not hold.ok and hold.worst == "wrist_flex"
+    _stub(monkeypatch, gravity=[0.0, 0.30, -0.04, 0.10, 0.0, 0.0])
+    hold = arm_rest.rest_hold(_seated())
+    assert hold.push_nm == approx(0.04) and not hold.ok
+
+
+def test_rest_hold_needs_the_seat(monkeypatch):
+    """F4: the elbow's gravity over its cap is held by the rest at the seat, and not 5 deg off it."""
+    from cad import arm_rest
+    _stub(monkeypatch, gravity=[0.0, 0.30, -0.30, 0.10, 0.0, 0.0])
+    hold = arm_rest.rest_hold(_seated())
+    assert hold.ok and hold.f_seat == approx(3.0)
+    off = arm_rest.rest_hold(_seated(P.ARM_REST_SEAT_DEG - 5.0))
+    assert not off.seated and off.f_seat == 0.0 and off.f_range is None and not off.ok
+    assert off.worst == "elbow_flex" and off.at_seat == approx(off.gravity)
+
+
+def test_rest_hold_needs_no_steps(monkeypatch):
+    """Review Focus 3: the statics and ARM_REST_CONTACT need no STEPs."""
+    from cad import arm_rest
+    monkeypatch.setattr(so101, "steps_present", lambda: False)
+    arm_rest.rest_hold(P.ARM_STOW_DEG)

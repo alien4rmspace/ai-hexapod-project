@@ -14,6 +14,9 @@ cad.parts.arm_rest_pad.official_solids) and the pad built from them.
 - `pad_normal`: the pads' outer faces' normal, from the bare contact's.
 - `fold_clearance`: rule 1's fold clearance (SR9): the forearm against the upper arm but the pad and the joint pairs.
 - `pad_lift_max`, `pad_lift_clearance`: the pad against the shoulder (the upper arm's parent) over the lift (S2-3).
+- `rest_lever`, `rest_hold`: rule 5's statics with the rest (SR4): the rest's lever on each joint, and whether some
+  force F >= 0 of the pad keeps every servo within its stow cap with the elbow's gravity pushing into the rest. They
+  need only the statics and P.ARM_REST_CONTACT, no STEPs.
 - `rest_inertial`, `fit_collision_box`, `write_assets`: the pad's mass, its two sim boxes, its STL.
 Distances are cad.checks' sweep kernel's (exact, on the B-rep solids), as cad.arm's stow_report's.
 `python -m cad.arm_rest` writes the pad's STL and prints the measures.
@@ -48,6 +51,8 @@ SEAT_STEP_DEG = 1.0           # fold_contact's scan step from 0 toward the elbow
 SEAT_TOL_DEG = 0.05           # fold_contact bisects the seat to this
 CONTACT_BACK_DEG = 0.5        # the contact's points and normal come from the closest points this far open of the seat
 FACE_ON = 1e-4                # mm: a face of the met solid this near a contact point carries it (fold_contact's normal)
+SEATED_TOL_DEG = SEAT_TOL_DEG  # rest_hold: the elbow this near the seat is on the pad [F4]
+LEVER_MIN = 1e-9              # rest_hold: a joint whose lever is this small or less has none
 LIFT_FLOOR_DEG = 5.0          # pad_lift_max floors the highest lift the pad clears to a multiple of this (ruling S2-3)
 
 
@@ -282,6 +287,76 @@ def pad_lift_clearance() -> float:
     lower limit to P.ARM_REST_LIFT_MAX_DEG, every whole degree (_lift_degrees). The shoulder is the upper arm's parent,
     so nothing else checks this pair. Needs the official STEPs."""
     return min(g.mm for _, g in lift_gaps(P.ARM_REST_LIFT_MAX_DEG))
+
+
+# --- rule 5: the holding torque with the rest (SR4) ---
+
+@dataclass(frozen=True, eq=False)
+class RestHold:
+    """rest_hold's reading: each joint against its stow cap with the rest's force F that leaves the elbow servo
+    holding nothing."""
+    gravity: np.ndarray       # (6,) N*m: hexapod.arm.holding_torques
+    lever: np.ndarray         # (6,) N*m per N: rest_lever
+    seated: bool              # the elbow is at the seat (SEATED_TOL_DEG): the forearm is on the pad
+    push_nm: float            # N*m: the elbow's gravity torque into the rest, gravity[elbow] * sign(lever[elbow])
+    f_seat: float             # N: gravity[elbow] / lever[elbow], the force with the elbow holding nothing; 0 off the seat
+    at_seat: np.ndarray       # (6,) N*m: gravity - f_seat * lever, what each servo holds there
+    f_range: tuple[float, float] | None   # N: the F >= 0 that keep every joint within its cap; None if none
+    ok: bool
+    worst: str                # the joint with the largest |at_seat| / cap
+
+
+def rest_lever(q_deg: Sequence[float]) -> np.ndarray:
+    """(6,) N*m per N: how much each joint's torque the rest's force takes per newton. a_j = n . d(p_forearm -
+    p_pad)/dq_j, central differences (hexapod.arm.REST_STEP rad), the points hexapod.arm.rest_points() placed by
+    hexapod.arm.link_transforms, n the normal in the torso frame at q. The pad is on the forearm's parent, so only the
+    elbow's entry is non-zero. The force is an internal pair, +F on the forearm and -F on the pad's link."""
+    q = np.radians(np.asarray(q_deg, dtype=float))
+    pts = shared.rest_points()
+
+    def gap(r: np.ndarray) -> np.ndarray:
+        t = shared.link_transforms(r)
+        return ((t[shared.REST_FOREARM] @ np.append(pts.forearm, 1.0))[:3]
+                - (t[P.ARM_REST_LINK] @ np.append(pts.pad, 1.0))[:3])
+
+    normal = shared.link_transforms(q)[P.ARM_REST_LINK][:3, :3] @ pts.normal
+    lever = np.zeros(len(shared.ARM_JOINTS))
+    for j in range(len(lever)):
+        d = np.zeros(len(lever))
+        d[j] = shared.REST_STEP
+        lever[j] = normal @ (gap(q + d) - gap(q - d)) / (2 * shared.REST_STEP)
+    return lever
+
+
+def rest_hold(q_deg: Sequence[float], item_kg: float = 0.0) -> RestHold:
+    """Rule 5 with the rest (ruling SR4) at q_deg (ARM_JOINTS order, deg), an item of item_kg at the tool point.
+    Seated (the elbow within SEATED_TOL_DEG of P.ARM_REST_SEAT_DEG): the pad pushes the forearm with some F >= 0, and
+    each joint's torque is its gravity's less F times its lever. A joint with a lever keeps within its stow cap
+    (hexapod.arm.stow_torque_limits) for F in [(g - cap) / a, (g + cap) / a], one without needs |g| <= cap; f_range is
+    their intersection with [0, inf). ok: f_range is not None and the elbow's gravity pushes into the rest by
+    P.ARM_STOW_SEAT_MIN_NM or more. Off the seat the forearm isn't on the pad: F = 0, and ok is every joint's |g| <=
+    cap [F4]. The rows report each servo at f_seat. Needs no STEPs."""
+    q = np.asarray(q_deg, dtype=float)
+    gravity = shared.holding_torques(np.radians(q), item_kg)
+    lever, caps = rest_lever(q), shared.stow_torque_limits()
+    seated = abs(float(q[ELBOW]) - P.ARM_REST_SEAT_DEG) <= SEATED_TOL_DEG
+    push = float(gravity[ELBOW] * np.sign(lever[ELBOW]))
+    f_seat = float(gravity[ELBOW] / lever[ELBOW]) if seated and abs(lever[ELBOW]) > LEVER_MIN else 0.0
+    at_seat = gravity - f_seat * lever
+    f_range = None
+    if seated:
+        lo, hi, held = 0.0, math.inf, True
+        for g, a, cap in zip(gravity, lever, caps):
+            if abs(a) > LEVER_MIN:
+                lo, hi = max(lo, min((g - cap) / a, (g + cap) / a)), min(hi, max((g - cap) / a, (g + cap) / a))
+            else:
+                held &= abs(g) <= cap
+        f_range = (float(lo), float(hi)) if held and lo <= hi else None
+        ok = f_range is not None and push >= P.ARM_STOW_SEAT_MIN_NM
+    else:
+        ok = bool((np.abs(gravity) <= caps).all())
+    worst = shared.ARM_JOINTS[int((np.abs(at_seat) / caps).argmax())]
+    return RestHold(gravity, lever, seated, push, f_seat, at_seat, f_range, bool(ok), worst)
 
 
 def rest_inertial() -> Inertial:

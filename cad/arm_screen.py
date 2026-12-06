@@ -144,3 +144,22 @@ def self_clear(centres: np.ndarray, axes: np.ndarray, margin: float) -> np.ndarr
     pi, pj = self_pairs()
     halves = np.array([b[2] for b in collision_boxes()])
     return obb_apart(centres[:, pi], axes[:, pi], halves[pi], centres[:, pj], axes[:, pj], halves[pj], margin).all(1)
+
+
+def rest_levers_many(q_rad: np.ndarray) -> np.ndarray:
+    """cad.arm_rest.rest_lever for each row of q_rad (n, 6): (n, 6), N*m per N. The same central differences
+    (hexapod.arm.REST_STEP rad) of the rest points' separation along the normal, over link_transforms_many."""
+    q_rad = np.asarray(q_rad, dtype=float)
+    n, joints = len(q_rad), len(shared.ARM_JOINTS)
+    pts = shared.rest_points()
+    steps = np.zeros((2 * joints, joints))
+    steps[np.arange(joints), np.arange(joints)] = shared.REST_STEP
+    steps[joints + np.arange(joints), np.arange(joints)] = -shared.REST_STEP
+    frames = link_transforms_many((q_rad[None] + steps[:, None]).reshape(-1, joints))
+    up, low = frames[P.ARM_REST_LINK], frames[shared.REST_FOREARM]
+    gap = (np.einsum("nij,j->ni", low[:, :3, :3], pts.forearm) + low[:, :3, 3]
+           - np.einsum("nij,j->ni", up[:, :3, :3], pts.pad) - up[:, :3, 3])
+    base = link_transforms_many(q_rad)[P.ARM_REST_LINK]
+    normal = np.einsum("nij,j->ni", base[:, :3, :3], pts.normal)
+    sep = np.einsum("mnk,nk->mn", gap.reshape(2 * joints, n, 3), normal).reshape(2, joints, n)
+    return ((sep[0] - sep[1]) / (2 * shared.REST_STEP)).T

@@ -6,6 +6,8 @@ import math
 import numpy as np
 import pytest
 
+from types import SimpleNamespace
+
 from cad import arm, arm_screen, assembly, checks, finray, mass_report, so101, wrist_camera
 from cad import params as P
 from cad.parts import crush_rib
@@ -82,12 +84,10 @@ def test_sustained_torques_follow_each_joints_servo():
 
 
 def test_stow_holding_torque():
-    tau = np.abs(harm.holding_torques(np.radians(P.ARM_STOW_DEG)))
-    assert (tau <= P.ARM_STOW_TORQUE_FRAC * SUSTAINED).all()
-    t, lim, joint = arm.stow_torque(P.ARM_STOW_DEG)
-    k = harm.ARM_JOINTS.index(joint)
-    assert lim == pytest.approx(P.ARM_STOW_TORQUE_FRAC * SUSTAINED[k]) and t == pytest.approx(tau[k])
-    assert t / lim == pytest.approx((tau / (P.ARM_STOW_TORQUE_FRAC * SUSTAINED)).max())
+    """Rule 5 (S3): the stow's holding torque with the rest. It fails until S5 (the search's stow has the elbow at the
+    seat); today's has it at 45."""
+    from cad import arm_rest
+    assert arm_rest.rest_hold(P.ARM_STOW_DEG).ok
 
 
 def test_stowed_gripper_is_closed():
@@ -283,7 +283,8 @@ def test_look_blockers_cull_nothing_that_hides(monkeypatch):
 def test_stow_passes_needs_the_look_ahead(monkeypatch):
     """stow_passes holds the look-ahead (spec C4) with D5's rules: the torque, the box and the clearance passing, it
     passes exactly when look_ahead_ok does."""
-    monkeypatch.setattr(arm, "stow_torque", lambda q: (0.0, 1.0, ""))
+    from cad import arm_rest
+    monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: SimpleNamespace(ok=True))
     monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
     monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: "a stub report")
     monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: True)
@@ -316,7 +317,8 @@ def test_stow_search_reports_the_stance_reading(monkeypatch, fresh_stow_search):
     are stubbed to pass, so nothing is measured on the solids."""
     monkeypatch.setattr(arm, "stow_passes", lambda q: False)
     monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": legs == "stance")
-    monkeypatch.setattr(arm, "stow_torque", lambda q: (0.0, 1.0, ""))
+    from cad import arm_rest
+    monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: SimpleNamespace(ok=True))
     monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
     monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: "a stub report")
     monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: True)

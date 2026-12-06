@@ -471,6 +471,8 @@ ARM_KEEPOUT = (80.0, 80.0, 150.0)  # box kept free above the arm pad (x, y, z), 
 # SO-101 arm checks and pick task (docs/superpowers/specs/2026-12-02-so101-arm-design.md)
 ARM_SWEEP_CLEAR = 2.0      # mm: the swept arm clears everything under and beside it by this (spec D2 sweep check)
 ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, mast and legs by this (spec D5)
+ARM_STOW_SEAT_MIN_NM = 0.05  # N*m: the least the stowed elbow's gravity must push the forearm into its rest (rule 5,
+                           # SR4): the rest holds the forearm down against the walking bounces, not just balances it
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
 ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -4.8)   # measured (cad.arm.stow_search): the stowed arm's

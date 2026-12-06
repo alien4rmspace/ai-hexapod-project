@@ -349,3 +349,36 @@ def test_cad_link_locations_use_the_shared_fk():
             tr = locs[name].wrapped.Transformation()
             got = np.array([[tr.Value(i, j) for j in (1, 2, 3, 4)] for i in (1, 2, 3)])
             assert np.abs(got[:, :3] - t[:3, :3]).max() <= 1e-9 and np.abs(got[:, 3] - t[:3, 3] * 1000).max() <= 1e-6
+
+
+def test_rest_points_meet_at_the_seat():
+    """With the elbow at the seat and the other joints anywhere, the forearm's point and the pad's, placed in the
+    torso frame, agree (by construction: it checks the transform; test_rest_contacts_are_params checks the contact)."""
+    pts, rng = arm.rest_points(), np.random.default_rng(0)
+    lim = arm.joint_limits()
+    elbow = arm.ARM_JOINTS.index("elbow_flex")
+    for _ in range(10):
+        q = lim[:, 0] + rng.random(6) * (lim[:, 1] - lim[:, 0])
+        q[elbow] = math.radians(P.ARM_REST_SEAT_DEG)
+        t = arm.link_transforms(q)
+        pad = t[P.ARM_REST_LINK] @ np.append(pts.pad, 1.0)
+        fore = t["lower_arm"] @ np.append(pts.forearm, 1.0)
+        assert np.abs(pad - fore).max() <= 1e-9
+        n_pad, n_fore = t[P.ARM_REST_LINK][:3, :3] @ pts.normal, t["lower_arm"][:3, :3] @ pts.forearm_normal
+        assert np.abs(n_pad - n_fore).max() <= 1e-9
+    assert pts.pad == pytest.approx(np.array(P.ARM_REST_CONTACT[0]) / 1000.0)
+
+
+def test_stow_torque_limits():
+    """0.25 of each servo's sustained torque, the one source cad.arm reads; the fractions are cap over stall."""
+    from cad import arm as cad_arm
+    from hexapod.config import arm_servos
+    caps = arm.stow_torque_limits()
+    for cap, servo in zip(caps, arm_servos()):
+        assert cap == pytest.approx(P.ARM_STOW_TORQUE_FRAC * servo.sustained_fraction * servo.stall_torque)
+    assert arm.sustained_torques() == pytest.approx(caps / P.ARM_STOW_TORQUE_FRAC)
+    assert cad_arm.sustained_torques() == pytest.approx(arm.sustained_torques())
+    assert cad_arm.stow_torque_limits() == pytest.approx(caps)
+    fractions = arm.stow_torque_fractions()
+    assert fractions == pytest.approx(caps / np.array([s.stall_torque for s in arm_servos()]))
+    assert fractions[arm.ARM_JOINTS.index("elbow_flex")] == pytest.approx(0.243 / 2.94, abs=1e-3)

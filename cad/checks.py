@@ -1329,16 +1329,22 @@ def arm_stow_checks() -> list[CheckResult]:
     stow_report: the body's solids and keep-outs, the arm base but for the shoulder, the legs over the walk gait at
     every coxa angle, itself) by ARM_STOW_CLEAR; its solids stay above the top plate, behind the front feet and
     within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own servo's
-    sustained torque; and its wrist camera looks ahead (spec C4 of the 2026-12-03 wrist-camera design:
-    cad.arm.look_ahead, the legs over the walk gait at every coxa angle). The rows that
-    need the STEPs fail without them, naming them."""
+    sustained torque with the rest's force (cad.arm_rest.rest_hold, rule 5); and its wrist camera looks
+    ahead (spec C4 of the 2026-12-03 wrist-camera design: cad.arm.look_ahead, the legs over the walk gait at every coxa
+    angle). The rows that need the STEPs fail without them, naming them."""
     q = P.ARM_STOW_DEG
-    tau, limit, joint = arm.stow_torque(q)
+    from cad import arm_rest
+    hold, caps = arm_rest.rest_hold(q), arm.stow_torque_limits()
     pose = f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
-    torque = CheckResult(ARM_STOW_TORQUE_ROW, tau <= limit,
-                         f"{tau:.3f} N*m at {joint} (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of its "
-                         f"{arm_servo(joint).name}'s sustained {limit / P.ARM_STOW_TORQUE_FRAC:.3f}: {limit:.3f}) at "
-                         f"{pose}", True)
+    held = ", ".join(f"{j} {abs(t):.3f}/{c:.3f}" for j, t, c in zip(arm.shared.ARM_JOINTS, hold.at_seat, caps))
+    force = ("off the seat: the forearm isn't on the pad" if hold.f_range is None and not hold.seated else
+             "no force of the pad holds every joint" if hold.f_range is None else
+             f"the pad's force {hold.f_range[0]:.2f} to {hold.f_range[1]:.2f} N, {hold.f_seat:.2f} N at the seat")
+    torque = CheckResult(ARM_STOW_TORQUE_ROW, hold.ok,
+                         f"each joint's |torque| over its cap (ARM_STOW_TORQUE_FRAC {P.ARM_STOW_TORQUE_FRAC:g} of its "
+                         f"servo's sustained, N*m) with the rest's force {hold.f_seat:.2f} N: {held}; the elbow pushes "
+                         f"into the rest {hold.push_nm:.3f} N*m (at least {P.ARM_STOW_SEAT_MIN_NM:g}); {force}; "
+                         f"worst {hold.worst}; at {pose}", True)
     missing = arm.steps_missing()
     if missing:
         return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),

@@ -42,10 +42,10 @@ The whole arm (cad.checks' arm_stow_checks and arm_pick_checks). Its links' STEP
 held to the base (the shoulder sweep is). Joint angles are in degrees but where a function says rad (the IK's).
 - The stow (D5, ARM_STOW_DEG): `stow_report` (the robot's solids and keep-outs, the base, the legs over the walk gait
   at every coxa angle, itself; ARM_STOW_CLEAR), `stow_box_problems` (above the top plate, behind the front feet,
-  within ARM_STOW_HALF_Y), `stow_torque` (ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque), and the
-  wrist camera's look-ahead (spec C4 of the 2026-12-03 wrist-camera design: `look_ahead`, `look_ahead_ok`; its RGB
-  axis `look_axis` down and ahead, the ground ahead, `look_ground_points`, in its view and hidden by nothing of the
-  robot, `_look_blockers`). `stow_search` measures
+  within ARM_STOW_HALF_Y), the holding torque with the rest (cad.arm_rest.rest_hold: ARM_STOW_TORQUE_FRAC
+  of each joint's own servo's sustained torque), and the wrist camera's look-ahead (spec C4 of the
+  2026-12-03 wrist-camera design: `look_ahead`, `look_ahead_ok`; its RGB axis `look_axis` down and ahead, the ground
+  ahead, `look_ground_points`, in its view and hidden by nothing of the robot, `_look_blockers`). `stow_search` measures
   ARM_STOW_DEG: a grid (STOW_STEP_DEG on the lift, elbow and wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper
   closed) screened on the ARM_COLLISION boxes and the camera's axis (`stow_screen`, its vectorised kernel in
   cad.arm_screen), then the exact rules on the solids (`stow_passes`) in order of the lowest CoM.
@@ -962,25 +962,14 @@ def _q_text(q_deg: Sequence[float]) -> str:
 # --- the stowed pose (spec D5) ---
 
 def sustained_torques() -> np.ndarray:
-    """N*m per arm joint, in ARM_JOINTS order: its own servo's sustained torque (hexapod.config.arm_servos: its stall
-    torque times sustained_fraction; the shoulder lift an STS3250, the rest STS3215s)."""
-    from hexapod.config import arm_servos
-    return np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
+    """N*m per arm joint, in ARM_JOINTS order: its own servo's sustained torque (hexapod.arm.sustained_torques)."""
+    return shared.sustained_torques()
 
 
 def stow_torque_limits() -> np.ndarray:
-    """N*m per arm joint: what the stowed arm may need of each servo to hold itself, ARM_STOW_TORQUE_FRAC of its
-    sustained torque."""
-    return P.ARM_STOW_TORQUE_FRAC * sustained_torques()
-
-
-def stow_torque(q_deg: Sequence[float]) -> tuple[float, float, str]:
-    """The holding torque (N*m, hexapod.arm.holding_torques) of the arm at q_deg that is the largest against its own
-    joint's stow limit: (its |torque|, that limit, its joint)."""
-    tau = np.abs(shared.holding_torques(np.radians(np.asarray(q_deg, dtype=float))))
-    limits = stow_torque_limits()
-    k = int((tau / limits).argmax())
-    return float(tau[k]), float(limits[k]), shared.ARM_JOINTS[k]
+    """N*m per arm joint: what the stowed arm may need of each servo, ARM_STOW_TORQUE_FRAC of its sustained torque
+    (hexapod.arm.stow_torque_limits)."""
+    return shared.stow_torque_limits()
 
 
 def closed_gripper_deg() -> float:
@@ -1243,19 +1232,19 @@ def look_ahead_ok(q_deg: Sequence[float], legs: str = "gait") -> bool:
 # --- the stow's rules and its search (spec D5, with C4's look-ahead) ---
 
 def _stow_rules(q_deg: Sequence[float], look: Callable[[Sequence[float]], bool]) -> bool:
-    """The stow's rules at q_deg exactly, in stow_passes' order: D5's holding torque, then its box
-    (stow_box_problems), then `look` (the look-ahead, spec C4, or a reading of it), then D5's clearance (stow_report,
-    measured up to ARM_STOW_CLEAR), each tried only where the ones before it pass."""
-    tau, limit, _ = stow_torque(q_deg)
-    return (tau <= limit and not stow_box_problems(q_deg) and look(q_deg)
+    """The stow's rules at q_deg exactly, in stow_passes' order: rule 5's holding torque with the rest
+    (arm_rest.rest_hold), then its box (stow_box_problems), then `look` (the look-ahead, spec C4, or a reading of it),
+    then D5's clearance (stow_report, measured up to ARM_STOW_CLEAR), each tried only where the ones before it pass."""
+    from cad import arm_rest
+    return (arm_rest.rest_hold(q_deg).ok and not stow_box_problems(q_deg) and look(q_deg)
             and sweep_clears(stow_report(q_deg, P.ARM_STOW_CLEAR), P.ARM_STOW_CLEAR))
 
 
 def stow_passes(q_deg: Sequence[float]) -> bool:
-    """Whether the arm at q_deg meets every stow rule exactly (_stow_rules): D5's holding torque, then its box
-    (stow_box_problems), then the camera's look-ahead (spec C4: look_ahead_ok, the legs over D5's walk gait at every
-    coxa angle), then D5's clearance (stow_report, measured up to ARM_STOW_CLEAR), the dearest, last [decision]. Needs
-    the STEPs (FETCH)."""
+    """Whether the arm at q_deg meets every stow rule exactly (_stow_rules): rule 5's holding torque with the rest
+    (arm_rest.rest_hold), then its box (stow_box_problems), then the camera's look-ahead (spec C4: look_ahead_ok, the
+    legs over D5's walk gait at every coxa angle), then D5's clearance (stow_report, measured up to ARM_STOW_CLEAR),
+    the dearest, last [decision]. Needs the STEPs (FETCH)."""
     return _stow_rules(q_deg, look_ahead_ok)
 
 

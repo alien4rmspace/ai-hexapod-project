@@ -37,7 +37,7 @@ import numpy as np
 from cad import params as P
 from cad import so101
 
-from .config import GaitParams, RobotConfig, leg_mounts
+from .config import GaitParams, RobotConfig, arm_servos, leg_mounts
 
 if TYPE_CHECKING:
     from .sim import Simulation
@@ -225,6 +225,49 @@ def holding_torques(q: Sequence[float], item_kg: float = 0.0) -> np.ndarray:
         tau[j] += mult * sum(mass * GRAVITY * np.cross(axis, point - anchor)[2] for mass, point, owner in loads
                              if owner in carried)
     return tau
+
+
+def sustained_torques() -> np.ndarray:
+    """N*m per arm joint, in ARM_JOINTS order: its own servo's sustained torque (hexapod.config.arm_servo: its stall
+    torque times sustained_fraction; the shoulder lift an STS3250, the rest STS3215s). The one source of the stow's
+    caps (cad.arm.sustained_torques returns it)."""
+    return np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
+
+
+def stow_torque_limits() -> np.ndarray:
+    """N*m per arm joint: what the stowed arm may need of each servo, P.ARM_STOW_TORQUE_FRAC of its sustained torque."""
+    return P.ARM_STOW_TORQUE_FRAC * sustained_torques()
+
+
+def stow_torque_fractions() -> np.ndarray:
+    """Per arm joint, its stow cap over its servo's stall torque: what the robot's torque-limit register takes."""
+    return stow_torque_limits() / np.array([s.stall_torque for s in arm_servos()])
+
+
+@dataclass(frozen=True, eq=False)
+class RestPoints:
+    """The stow's rest contact (P.ARM_REST_CONTACT) as two points that meet at the seat, m."""
+    pad: np.ndarray               # (3,) the contact point in P.ARM_REST_LINK's frame
+    normal: np.ndarray            # (3,) its unit normal, out of the pad toward the forearm, the same frame
+    forearm: np.ndarray           # (3,) the same point at the seat, fixed in the forearm (lower_arm)'s frame
+    forearm_normal: np.ndarray    # (3,) the normal in the forearm's frame at the seat
+
+
+REST_FOREARM = "lower_arm"        # the link the elbow turns, the rest's other side
+REST_STEP = 1e-6                  # rad: the rest lever's central differences' step (cad.arm_rest, cad.arm_screen)
+
+
+def rest_points() -> RestPoints:
+    """P.ARM_REST_CONTACT's point and normal (mm in params, m here) in the rest link's frame, and the point fixed in
+    the forearm's frame: the elbow's transform at P.ARM_REST_SEAT_DEG applied inverse (the other joints don't move the
+    forearm against its parent). It is where the forearm lands on the pad; nothing else places it."""
+    point, normal = (np.asarray(v, dtype=float) for v in P.ARM_REST_CONTACT)
+    point = point / _MM
+    q = np.zeros(len(ARM_JOINTS))
+    q[ARM_JOINTS.index("elbow_flex")] = math.radians(P.ARM_REST_SEAT_DEG)
+    t = link_transforms(q)
+    rel = np.linalg.inv(t[REST_FOREARM]) @ t[P.ARM_REST_LINK]       # the rest link's frame in the forearm's
+    return RestPoints(point, normal, rel[:3, :3] @ point + rel[:3, 3], rel[:3, :3] @ normal)
 
 
 # --- inverse kinematics ---

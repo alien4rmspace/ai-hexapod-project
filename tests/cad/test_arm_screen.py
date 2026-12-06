@@ -171,3 +171,14 @@ def test_many_match_the_shared_with_a_mimic_link():
     assert "jaw_b" in links and frozenset(("lower_arm", "jaw_b")) in pairs
     assert frozenset(("wrist", "jaw_b")) not in pairs
     assert frozenset(("moving_jaw_so101_v1", "jaw_b")) not in pairs and frozenset(("gripper", "jaw_b")) not in pairs
+
+
+def test_rest_levers_are_rest_lever():
+    """S3: the vectorised lever is cad.arm_rest.rest_lever on 20 random poses (seed 0)."""
+    from cad import arm_rest
+    lim = np.degrees(harm.joint_limits())
+    q = lim[:, 0] + np.random.default_rng(0).random((20, len(harm.ARM_JOINTS))) * (lim[:, 1] - lim[:, 0])
+    got = arm_screen.rest_levers_many(np.radians(q))
+    assert got.shape == (20, 6)
+    for k, row in enumerate(q):
+        assert np.abs(got[k] - arm_rest.rest_lever(row)).max() <= 1e-6, row
