@@ -257,8 +257,9 @@ Design: `2026-12-02-arm-finray-gripper-design.md`. Build log: `.superpowers/sdd/
   where the moving finger landed on the item's top edge and shoved it 13.3 mm. *Cost:* the jaws opened 13° wider
   (39° against 26°).
   The twin jaws open 25° (§7).
-- **The heaviest item:** Task 8 ran after the twin jaws, so the Fin-Ray jaws have no figure of their own. With the
-  twin jaws it is 487 g at the far corners (§7).
+- **The heaviest item (Task 6):** 640 g at the tool point at the zone's far corners, limited by `elbow_flex` at its
+  sustained torque, at (340, 60) mm. It was measured with the Fin-Ray jaws, while the old stow was still in place.
+  With the twin jaws it is 487 g (§7).
 - **The wedge (spec F8, R25),** measured in the sim at 39°, at 5 pick points:
   - *"down":* the moving finger touches the item at none of them (at 26° it hit the top edge at the 4 corners and
     pushed the item 7.5–13.3 mm). At (300, 0) the fixed finger's box grazes the top edge, 0.23 mm deep, and moves
@@ -456,11 +457,27 @@ Pre-flight: `.superpowers/sdd/2026-12-04-arm-stow-fold/preflight.md` (F1–F20).
 robot walks. The arm now folds with its forearm on a TPU pad bonded to the upper arm, the pose of the SO-101's own
 rest photo, and the elbow's weight goes into the pad.
 
+**Your decisions (2026-12-04),** as the fold spec records them:
+- **The lidar is gone.** You dropped it, so the wrist camera is the robot's only sensor. While the robot walks, the
+  stowed arm must point the gripper and its camera forward, so the camera sees the ground ahead.
+- **The fold.** The arm sits on itself while walking, like the original SO-101. You asked what the load would be "if
+  the arm just sat on itself", then chose it.
+- **About 15° down, so the camera sees farther.** You picked this over the 35°-down variant, which passed at the
+  time. The reason was the camera's view, so the 15° is aimed on the camera's optical axis. On 2026-12-06 it proved
+  out of reach with the camera as mounted (F2, below).
+- **The gripper gets lighter later.** You chose this stow from the table that priced it at about 40 g, with the
+  weight cuts left for later.
+- **The stock servos stay** ("as is for now"). You were shown STS3250 swaps at the elbow and at the wrist, and didn't
+  take them.
+- **The folded gripper reaches past the front feet line.** You were shown 47–75 mm before choosing; it was measured
+  at 75 mm with the Fin-Ray gripper.
+
 **Your two decisions (2026-12-06):**
 - **F1, the open jaws.** No stow passed D5 at wrist roll −90°, the only roll the camera allows: fully open, the jaws
   stand out to |y| 111.9 mm, past the 60 mm band; closed, they come 2.2–2.6 mm from the wrist (3 mm needed) and hide
-  12–44 of the 112 look-ahead points. You chose option (a): the jaw links may pass ±60 mm only above the legs' top plus 3 mm, and
-  within ±120 mm. *Otherwise:* (b) a 1 mm wrist exemption with the jaws at 29° or less, likely failing the look-ahead;
+  12–44 of the 112 look-ahead points. You chose option (a), letting the open jaws stick out past the 60 mm band when
+  stowed ("Yes, go with (a)"). The limits on that, ±120 mm and only above the legs' top plus 3 mm, are my calls
+  (below). *Otherwise:* (b) a 1 mm wrist exemption with the jaws at 29° or less, likely failing the look-ahead;
   (c) closed jaws with two rules relaxed; (d) reopening the camera's mount. *Cost:* the stowed arm is about 225 mm
   wide at the jaws, still inside the front feet (|y| 172.5 mm).
 - **F2, the camera's look.** At roll −90° the camera looks 20° below the gripper's approach, which points down, so
@@ -472,10 +489,11 @@ rest photo, and the elbow's weight goes into the pad.
 - No official SO-101 part is cut, drilled or reprinted for the rest.
 - The lidar mast stays an obstacle until the lidar-removal branch merges; the search runs again after that merge.
 - The stowed gripper is fully open (P13).
-- The 15° aim is measured on the camera's optical axis, from your reason, "so the camera sees farther". It is the
-  ranking's aim, not a rule.
-- `ARM_STOW_JAW_HALF_Y` 120 mm (the measured 111.9 plus 8), and `ARM_STOW_FRONT_REACH` 80 mm past the front feet for
-  the gripper and what rides on it (the measured 75 plus 5).
+- Your 15° (above) is measured on the camera's optical axis, because your reason was the camera's view, "so the
+  camera sees farther". It is the ranking's aim, not a rule.
+- The open jaws' band under your (a): past ±60 mm only above the legs' top plus 3 mm, the clearance the legs already
+  need (stow ruling F1), and within ±120 mm (`ARM_STOW_JAW_HALF_Y`: the measured 111.9 plus 8).
+- `ARM_STOW_FRONT_REACH` 80 mm past the front feet for the gripper and what rides on it (the measured 75 plus 5).
 - `ARM_STOW_SEAT_MIN_NM` 0.05 N·m: the elbow's gravity must push into the rest by that much, so walking bounces don't
   lift it off.
 - The sim walks twice at the tripod's top speed: once at the servos' full limits, once at the stow caps.
@@ -513,8 +531,9 @@ before it ran:
 - **F10–F17, F20** small fixes: a grep list, dead code removed, plan text, the pad's size and its adhesive recorded,
   one gripper-link list, a lazy import between `cad.arm` and `cad.arm_rest`, a produced function named, two weak
   tests noted or tightened;
-- **F18, F19** information: `main` had already taken the lidar off (expect a conflict by `LIDAR_SCAN_Z` at the
-  merge), and the stow waited for the camera's hand-over.
+- **F18, F19** information: after you dropped the lidar (2026-12-04, above), `main` took it off (14ad1f5, the
+  mast's foot kept as the kill-switch cradle), but this branch still has the mast, so expect a conflict by
+  `LIDAR_SCAN_Z` at the merge; and the stow waited for the camera's hand-over.
 
 **The build log's rulings that changed a built thing:**
 - **S2-1:** the bare seat is the exact 90.72°, measured with the same kernel as D5's rows, not the plan's
