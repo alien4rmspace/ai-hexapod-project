@@ -73,7 +73,7 @@ def test_extreme_command_is_safe():
 def test_body_height_clamped():
     sim = Simulation()
     assert sim.controller.set_body_height(1.0) == 0.129
-    assert sim.controller.set_body_height(0.0) == 0.094
+    assert sim.controller.set_body_height(0.0) == 0.110                 # LOW_HEIGHT (R67; 0.094 at 180 mm)
     run(sim, 2.0)
     assert sim.base_position()[2] > 0.06
 

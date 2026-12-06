@@ -366,8 +366,11 @@ def test_component_positions_follow_their_comments(monkeypatch):
 
 
 def test_knee_row_says_what_to_set():
-    """The row guarding KNEE_MIN_AT_FEMUR_MIN prints the measured value when it no longer holds."""
+    """The row guarding KNEE_MIN_AT_FEMUR_MIN prints the measured value when the leg alone needs more; under it the
+    body sets the param (R67), and the row says so."""
     from cad import checks
     assert checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN).ok
     off = checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN + 1.0)
     assert not off.ok and f"set KNEE_MIN_AT_FEMUR_MIN = {P.KNEE_MIN_AT_FEMUR_MIN + 1.0:g}" in off.value
+    under = checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN - 3.0)
+    assert under.ok and "set KNEE_MIN_AT_FEMUR_MIN" not in under.value and "body" in under.value

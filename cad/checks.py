@@ -1161,13 +1161,19 @@ def leg_checks() -> list[CheckResult]:
 
 
 def knee_floor_row(k: float) -> CheckResult:
-    """The reported R27 row: the knee's floor at the femur's floor as cad.leg.rom_report measures it (k) against
-    KNEE_MIN_AT_FEMUR_MIN; when they differ, the value to set."""
-    return CheckResult("knee floor at the femur's floor (R27)", k == P.KNEE_MIN_AT_FEMUR_MIN,
-                       f"knee from {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g} (KNEE_MIN_AT_FEMUR_MIN "
-                       f"{P.KNEE_MIN_AT_FEMUR_MIN:g})" + (
-                           "" if k == P.KNEE_MIN_AT_FEMUR_MIN else f"; measured: set KNEE_MIN_AT_FEMUR_MIN = {k:g}"),
-                       False)
+    """The reported R27 row: the knee's floor at the femur's floor as cad.leg.rom_report measures it, the leg alone
+    (k), against KNEE_MIN_AT_FEMUR_MIN. ok when k is at most the param: the body may set it higher (R67; the "R27
+    boundary pose vs body" row, r27_knee_floor), and the value says which governs. Above it, the value to set."""
+    param = P.KNEE_MIN_AT_FEMUR_MIN
+    if k > param:
+        why = f"; measured: set KNEE_MIN_AT_FEMUR_MIN = {k:g}"
+    elif k == param:
+        why = ", the leg governs"
+    else:
+        why = ", set by the body (the R27 boundary pose vs body row)"
+    return CheckResult("knee floor at the femur's floor (R27)", k <= param,
+                       f"the leg alone from knee {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g}; KNEE_MIN_AT_FEMUR_MIN "
+                       f"{param:g}{why}", False)
 
 
 def body_checks() -> list[CheckResult]:

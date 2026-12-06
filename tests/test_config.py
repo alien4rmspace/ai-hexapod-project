@@ -99,11 +99,17 @@ def test_geometry_comes_from_cad_params():
 def test_gait_defaults_are_walking_stance():
     gp = GaitParams()
     assert (gp.body_height, gp.stance_reach) == pytest.approx((0.120, 0.165))
-    assert (gp.min_body_height, gp.max_body_height) == pytest.approx((0.094, 0.129))
+    assert (gp.min_body_height, gp.max_body_height) == pytest.approx((0.110, 0.129))
 
 
 def test_default_gait_fits_joint_limits():
     check_gait_params(RobotConfig(), GaitParams())
+
+
+def test_default_gait_fits_the_210_tibia():
+    cfg, gp = RobotConfig(), GaitParams()
+    assert gp.min_body_height == pytest.approx(0.110)
+    check_gait_params(cfg, gp)            # raises ValueError if the height keys' range is out of reach
 
 
 def test_narrow_knee_range_rejected():

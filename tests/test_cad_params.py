@@ -4,13 +4,13 @@ from cad import params as P
 from cad.stances import STANCES, solve
 
 @pytest.mark.parametrize("name,femur,knee", [
-    ("walk", 29.37, 53.94), ("low", 45.29, 50.03), ("tall", 23.85, 56.30)])
+    ("walk", 48.53, 43.07), ("low", 55.78, 39.30), ("tall", 42.36, 45.42)])
 def test_stance_angles(name, femur, knee):
     s = STANCES[name]
     assert (s.femur_deg, s.knee_deg) == pytest.approx((femur, knee), abs=0.05)
     assert s.sim_tibia_deg == pytest.approx(knee - 90, abs=0.05)
 
-@pytest.mark.parametrize("name,femur,knee", [("walk", 29, 54), ("low", 45, 50), ("tall", 24, 57)])
+@pytest.mark.parametrize("name,femur,knee", [("walk", 48.5, 43), ("low", 56, 39.5), ("tall", 42.5, 45.5)])
 def test_stances_agree_with_brief_angles(name, femur, knee):
     s = STANCES[name]
     assert abs(s.femur_deg - femur) < 0.75 and abs(s.knee_deg - knee) < 0.75
@@ -22,7 +22,15 @@ def test_unreachable_stance_raises():
 def test_body_floor_and_layout():
     assert P.BODY_FLOOR == -20.0
     assert (P.BODY_WIDTH, P.BODY_LENGTH, P.CORNER_SPLAY) == (180.0, 180.0, 60.0)
-    assert (P.COXA_LEN, P.FEMUR_LEN, P.TIBIA_LEN) == (80.0, 120.0, 180.0)
+    assert (P.COXA_LEN, P.FEMUR_LEN, P.TIBIA_LEN) == (80.0, 120.0, 210.0)
+
+def test_tibia_210_retunes():
+    assert (P.WALK_REACH, P.WALK_HEIGHT) == (85.0, 120.0)
+    assert (P.LOW_REACH, P.LOW_HEIGHT) == (85.0, 110.0)
+    assert (P.TALL_REACH, P.TALL_HEIGHT) == (81.0, 129.0)
+    assert P.KNEE_RANGE_DEG == (26.0, 160.0)
+    assert P.KNEE_MIN_AT_FEMUR_MIN == 36.5
+    assert P.LATERAL_DEFLECTION_TARGET == 2.6
 
 def test_params_import_is_light():
     import subprocess, sys

@@ -30,15 +30,15 @@ def _slope(f, s, h=1e-4):
 
 
 def test_bow_matches_the_spec():
-    assert [round(tibia.bow(s), 6) for s in (0, 85, 152, 168)] == [0, 10, 0, 0]
-    for knot in (85.0, 152.0):
+    assert [round(tibia.bow(s), 6) for s in (0, 85, 182, 198)] == [0, 10, 0, 0]       # R67: the 210 mm tibia
+    for knot in (85.0, 182.0):
         left = (tibia.bow(knot) - tibia.bow(knot - 1e-3)) / 1e-3
         right = (tibia.bow(knot + 1e-3) - tibia.bow(knot)) / 1e-3
         assert left == pytest.approx(right, abs=1e-2)
-    peak = max(range(85, 153), key=tibia.bow)                          # one sweep: a single maximum, no bump
-    assert peak == 91 and tibia.bow(peak) == pytest.approx(10.36, abs=0.05)
-    steep = max(abs(_slope(tibia.bow, s)) for s in range(86, 152))
-    assert math.degrees(math.atan(steep)) == pytest.approx(14.4, abs=1.0)
+    peak = max(range(85, 183), key=tibia.bow)                          # one sweep: a single maximum, no bump
+    assert peak == 97 and tibia.bow(peak) == pytest.approx(10.66, abs=0.05)     # 91 and 10.36 at 180 mm
+    steep = max(abs(_slope(tibia.bow, s)) for s in range(86, 182))
+    assert math.degrees(math.atan(steep)) == pytest.approx(10.6, abs=1.0)      # 14.4 at 180 mm
 
 
 @pytest.mark.parametrize("lean", [8.0, 12.0])
@@ -47,7 +47,7 @@ def test_bow_stays_c1_or_refuses(monkeypatch, lean):                    # Review
     assert tibia.bow(P.TIBIA_JOINT_S) == pytest.approx(lean)
     assert _slope(tibia.bow, P.TIBIA_JOINT_S + 1e-3) == pytest.approx(lean / P.TIBIA_JOINT_S, abs=1e-3)
     assert _slope(tibia.bow, P.TIBIA_BOW_END - 1e-3) == pytest.approx(0.0, abs=1e-3)
-    monkeypatch.setattr(P, "TIBIA_BOW_END", 160.0)                       # past the shoulder: the spigot would tilt
+    monkeypatch.setattr(P, "TIBIA_BOW_END", -tibia.shoulder_z() + 8.0)   # past the shoulder: the spigot would tilt
     with pytest.raises(ValueError):
         tibia.bow(90.0)
 
@@ -62,7 +62,7 @@ def test_taper_is_symmetric():
 def test_lattice_section_formulas():
     x = sh.lattice_section(85.0)
     ch = P.SHANK_CHORD
-    assert ch == 4.0 and P.SHANK_DIAG == (3.0, 3.0)                    # Task 6: lightened from 5 and 5 x 3
+    assert ch == 4.2 and P.SHANK_DIAG == (3.0, 3.0)                    # Task 6: lightened from 5 and 5 x 3; R67: 4.2
     assert x.i_in == pytest.approx(4 * (ch * ch * (12 - ch / 2) ** 2 + ch**4 / 12))
     assert x.i_lat == pytest.approx(4 * (ch * ch * (13 - ch / 2) ** 2 + ch**4 / 12))
     k = math.sin(math.radians(62)) ** 2 * math.cos(math.radians(62))
@@ -85,7 +85,7 @@ def test_foot_block_hollow_and_top_block_pocket():
     # Task 6, the shank lightened: the foot block hollow down to the shoulder and the top block's free (-x, -y) corner
     # pocketed, each MIN_WALL inside the faces round it; the spigot past the shoulder stays whole
     part, t = sh.build(), P.MIN_WALL
-    for s in (145.0, 151.5):
+    for s in (-tibia.shoulder_z() - 7.0, -tibia.shoulder_z() - 0.5):     # the foot block, above the shoulder
         p, tan, d = tibia.axis_point(s), tibia.axis_tangent(s), sh.half_depth(s)
         n = Vector(-tan.Z, 0.0, tan.X)
         assert not part.solid.is_inside(p)                            # hollow
@@ -143,7 +143,7 @@ def test_idler_chords_bridge_within_the_precedent():
         nodes = [z for z, _, on_top in sh._fb_layout(side)[0] if on_top]
         at_node = lambda z: any(abs(z - q) < 1e-6 for q in nodes)      # noqa: E731
         spans = [(z0 - z1) * root - half * (at_node(z0) + at_node(z1)) for z0, z1 in sh._chord_bays(side)]
-        assert max(spans) == pytest.approx(13.4, abs=0.2) and max(spans) <= P.PRINT_BRIDGE_MAX
+        assert max(spans) == pytest.approx(14.54, abs=0.05) and max(spans) <= P.PRINT_BRIDGE_MAX   # 13.4 at 180
 
 
 def test_prints_on_its_horn_face():
@@ -182,7 +182,7 @@ def test_lattice_buckling_capacities():
     assert cap.chord == pytest.approx(math.pi**2 * e * ch**4 / 12 / (2 * (P.SHANK_D[0] - ch) / math.tan(side)) ** 2)
     assert cap.side == pytest.approx(math.pi**2 * e * i_diag / ((P.SHANK_D[0] - ch) / math.sin(side)) ** 2)
     assert cap.fb == pytest.approx(math.pi**2 * e * i_diag / ((P.SHANK_W[0] - ch) / math.sin(fb)) ** 2)
-    assert tuple(cap) == pytest.approx((837.8, 233.7, 193.2), abs=0.1)
+    assert tuple(cap) == pytest.approx((1039.1, 238.5, 196.7), abs=0.1)   # R67's 4.2 chords; 4: 837.8, 233.7, 193.2
 
 
 def test_member_forces_statics():

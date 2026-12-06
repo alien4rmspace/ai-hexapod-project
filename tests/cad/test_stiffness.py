@@ -210,7 +210,7 @@ def test_tripod_forces_from_statics():
 
 
 def test_brief_force():
-    assert stiffness.brief_force() == pytest.approx(33.0)
+    assert stiffness.brief_force() == pytest.approx(38.82, abs=0.01)   # R67: LOW_REACH 85 (33.0 at 100)
 
 
 def test_static_foot_loads_carry_the_robot():
@@ -231,7 +231,8 @@ def test_static_foot_loads_carry_the_robot():
 
 
 def test_governing_force():
-    """The larger of the brief's 33 N and the worst static foot force x SHOCK_FACTOR."""
+    """The larger of the brief's force (38.8 N since R67, 33 N before) and the worst static foot force x
+    SHOCK_FACTOR."""
     worst = max(max(r.forces) for r in stiffness.static_foot_loads())
     g = stiffness.governing_force()
     assert g.newtons == pytest.approx(max(stiffness.brief_force(), worst * P.SHOCK_FACTOR))
@@ -242,7 +243,7 @@ def test_governing_force():
 
 def test_stiffness_rows_in_run_all():
     """run_all's hard row is the worse of the walk and low deflections under the governing force, naming the stance
-    and the force; the brief's 33 N case, the static foot forces and the weakest sections are reported."""
+    and the force; the brief's force (38.8 N, R67), the static foot forces and the weakest sections are reported."""
     assert checks.stiffness_checks in checks.CHECKS
     by = {r.name: r for r in checks.stiffness_checks()}
     hard = by["stiffness: foot deflection"]
@@ -260,9 +261,9 @@ def test_stiffness_rows_in_run_all():
     assert (checks.LC2_SIDEWAYS_ROW, checks.LC2_STRENGTH_ROW, checks.LC3_STRENGTH_ROW, checks.BUCKLING_ROW,
             checks.JOINT_ROW) == (reported[-1], *strength)
     brief = by["stiffness: under the brief's force"]
-    assert "33.0 N" in brief.value and brief.ok
+    assert "38.8 N" in brief.value and brief.ok
     for stance in ("walk", "low"):
-        assert f"{stance} {stiffness.deflection_mm(stance, 33.0):.2f} mm" in brief.value
+        assert f"{stance} {stiffness.deflection_mm(stance, stiffness.brief_force()):.2f} mm" in brief.value
     f, n, _ = stiffness.worst_static_load()
     assert f"worst {n} {f:.1f} N" in by["stiffness: static foot forces"].value
     sigma = by["stiffness: peak bending stress"].value
@@ -558,12 +559,13 @@ def test_link_points_follow_the_links(stance):
 
 def test_tibia_sections_are_square_to_its_bowed_axis():
     """The carried defect (Task 6): the tibia's section planes, which the cuts, the Prandtl solves and link_point
-    take, sit on the bowed axis and square to it; at s 91, the bow's peak, 10.36 off the knee-foot chord."""
-    for s in (40.0, 91.0, 120.0):
+    take, sit on the bowed axis and square to it; at s 97, the bow's peak, 10.66 off the knee-foot chord (s 91 and 10.36
+    at the 180 mm tibia, R67)."""
+    for s in (40.0, 97.0, 120.0):
         plane = stiffness._section_plane("tibia", s)
         assert tuple(plane.origin) == pytest.approx(tuple(tibia_mod.axis_point(s)))
         assert tuple(plane.z_dir) == pytest.approx(tuple(tibia_mod.axis_tangent(s)))
-    assert stiffness._section_plane("tibia", 91.0).origin.X == pytest.approx(10.36, abs=0.01)
+    assert stiffness._section_plane("tibia", 97.0).origin.X == pytest.approx(10.66, abs=0.01)
 
 
 def test_femur_couples_come_from_its_layout():

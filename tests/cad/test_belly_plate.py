@@ -61,12 +61,15 @@ def test_plate_prints_flat_and_is_light():
 
 def test_lc2_target_with_the_housing():
     lat = {r.case.stance: r.lateral_mm for r in stiffness.case_results(True) if r.case.kind == "LC2"}
-    assert max(lat.values()) <= P.LATERAL_DEFLECTION_TARGET           # spec 8: 1.41 / 1.48
+    assert max(lat.values()) <= P.LATERAL_DEFLECTION_TARGET           # spec 8: 1.41 / 1.48; R67: 2.47 / 2.48
 
 
-def test_lc2_without_the_housing_beats_today():                        # Review Focus 2
+def test_lc2_without_the_housing():                                     # Review Focus 2
+    """Spec 8's fallback, the ribs loose: at 180 mm it beat the one-piece leg's 6.07 / 5.38 mm. The 210 mm tibia (R67)
+    reads 6.30 / 5.74, over that bar, which was the old leg at 180 mm; approach A accepts the longer leg's sideways sag.
+    Pinned here, so a change that adds to it shows."""
     lat = {r.case.stance: r.lateral_mm for r in stiffness.case_results(False) if r.case.kind == "LC2"}
-    assert lat["walk"] < 6.07 and lat["low"] < 5.38                    # spec 8: 3.85 / 3.63
+    assert lat["walk"] < 6.35 and lat["low"] < 5.8                     # spec 8: 3.85 / 3.63
 
 
 # --- the part ---
@@ -413,7 +416,7 @@ def test_plate_row():
     assert r.bar.mm2 == pytest.approx(24.5) and r.bar.mpa == pytest.approx(bar) and bar < r.allowable
     # round 1's patch (the stub alone past the screw, 87 N of the couple on it) overloads it: the re-review's finding
     lever_1 = 100.3 - patch(lip_short)[1]
-    assert r.couple_nmm / lever_1 == pytest.approx(87.0, abs=0.1)
+    assert r.couple_nmm / lever_1 == pytest.approx(85.2, abs=0.1)              # 87.0 at the 180 mm tibia (R67)
     assert belly_plate.stub_stress(r.edge_n, r.couple_nmm / lever_1)[2] > r.across_allowable
     assert r.friction_n == pytest.approx(P.BELLY_SCREW_PRELOAD_N * P.BELLY_FRICTION)
     row = checks.plate_row()

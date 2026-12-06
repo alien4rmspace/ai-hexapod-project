@@ -80,15 +80,20 @@ def test_no_self_collision_over_gait_range(femur, knee):
     assert leg.collisions((0, femur, knee - 90)) == []
 
 
+LEG_KNEE_FLOOR_AT_FEMUR_MIN = 33.5  # R67, measured: the leg alone, the 210 mm tibia
+
+
 def test_knee_fold_limit_at_the_femur_floor():
-    """R27: with the femur at the bottom of its range the knee folds only to KNEE_MIN_AT_FEMUR_MIN:
-    one ROM_RESOLUTION_DEG below it the foot cap runs into the bracket's yaw idler arm under the yaw
-    axis (and only that); from it up the leg is clear. rom_report() reports it."""
-    f, k0 = P.FEMUR_RANGE_DEG[0], P.KNEE_MIN_AT_FEMUR_MIN
+    """R27: with the femur at the bottom of its range the leg alone lets the knee fold to 33.5: one
+    ROM_RESOLUTION_DEG below it the tibia shank's foot end runs into the bracket's yaw idler arm under the
+    yaw axis (and only that; at 180 mm it was the foot cap); from it up the leg is clear. rom_report()
+    reports it. Since the 210 mm tibia (R67) the body stops the fold sooner, so KNEE_MIN_AT_FEMUR_MIN sits
+    above this (test_assembly.test_r27_boundary_against_the_body)."""
+    f, k0 = P.FEMUR_RANGE_DEG[0], LEG_KNEE_FLOOR_AT_FEMUR_MIN
+    assert k0 <= P.KNEE_MIN_AT_FEMUR_MIN
     below = leg.collisions((0, f, k0 - P.ROM_RESOLUTION_DEG - 90))
-    assert [(a, b) for a, b, _ in below] == [("coxa_bracket", "foot_cap")]
-    assert [(a, b) for a, b, _ in leg.collisions((0, f, 33 - 90))] == [("coxa_bracket", "foot_cap")]
-    for k in (k0, k0 + P.ROM_RESOLUTION_DEG, 40.0, 60.0, 100.0, P.KNEE_RANGE_DEG[1]):
+    assert [(a, b) for a, b, _ in below] == [("coxa_bracket", "tibia_shank")]
+    for k in (k0, k0 + P.ROM_RESOLUTION_DEG, P.KNEE_MIN_AT_FEMUR_MIN, 40.0, 60.0, 100.0, P.KNEE_RANGE_DEG[1]):
         assert leg.collisions((0, f, k - 90)) == [], k
     assert leg.rom_report()["knee_min_at_femur_min"] == pytest.approx(k0)
 

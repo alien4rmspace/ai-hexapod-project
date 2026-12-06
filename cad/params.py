@@ -10,12 +10,15 @@ from typing import NamedTuple
 # --- Leg (brief section 2) ---
 COXA_LEN = 80.0            # coxa axis -> femur axis, horizontal
 FEMUR_LEN = 120.0          # femur axis -> knee axis
-TIBIA_LEN = 180.0          # knee axis -> foot contact point
+TIBIA_LEN = 210.0          # knee axis -> foot contact point. R67 (the user's pick, approach A, 2026-12-04): 180 before;
+                           # the knee servo's load at speed is mostly its rotor's inertia, and a longer tibia puts
+                           # the knee nearly over the foot, so it turns less per step
 FOOT_R = 12.0              # foot cap tip radius = sim foot sphere
 
 # --- Stances (brief section 2): reach = femur axis -> foot, horizontal; height = femur axis -> ground ---
 WALK_REACH, WALK_HEIGHT = 85.0, 120.0
-LOW_REACH, LOW_HEIGHT = 100.0, 94.0
+LOW_REACH, LOW_HEIGHT = 85.0, 110.0  # R67: 100, 94 at the 180 mm tibia. At 94 the 210 mm tibia put the femur's
+                                    # neck 46 % over its LC2 fatigue allowable and the gait's knee down to 18 deg
 TALL_REACH, TALL_HEIGHT = 81.0, 129.0
 GROUND_CLEARANCE_MIN = 100.0                       # minimum body-underside clearance in the walk stance
 BODY_FLOOR = -(WALK_HEIGHT - GROUND_CLEARANCE_MIN)  # body underside z relative to the femur axis
@@ -29,9 +32,11 @@ CORNER_SPLAY = 60.0        # corner leg yaw, deg from sideways
 COXA_RANGE_DEG = (-42.0, 42.0)    # coxa swing about vertical. R36 (the user's call): the brief's +-45 put a middle
                                   # leg at the top of its range into a neighbour at a stride extreme from 43 deg
 FEMUR_RANGE_DEG = (-60.0, 90.0)   # femur angle from level
-KNEE_RANGE_DEG = (28.0, 160.0)    # knee included angle. R26: the CAD brief section 5 default was (20, 160);
-                                  # the tibia clears the femur and knee servo from 27.1 (Task 9), 28 leaves
-                                  # margin. The sim's tibia_range_deg derives from this
+KNEE_RANGE_DEG = (26.0, 160.0)    # knee included angle. R26: the CAD brief section 5 default was (20, 160);
+                                  # the one-piece tibia cleared the femur and knee servo from 27.1 (Task 9), so
+                                  # 28. R67: the gait at the 210 mm tibia's low stance folds the knee to 26.8;
+                                  # the two-piece tibia clears the femur to 17.5. The sim's tibia_range_deg
+                                  # derives from this
 
 # --- Loads and stiffness (brief section 4): worst of walking and low stance ---
 FEMUR_LOAD_NM = 1.65       # femur joint torque
@@ -560,8 +565,10 @@ COXA_CASE_SCREW_HOLE = 2.2   # the bracket's case-screw through-holes, snug (was
 # chord, parallel to the yoke's lean).
 TIBIA_FOLD_DEG = 30.0      # smallest knee angle (brief convention) the tibia is shaped for: between its cheeks
                            # it keeps PITCH_CLEVIS_CLEAR off the femur's flanks (FEMUR_HALF_H) from here to
-                           # KNEE_RANGE_DEG[1]. The gait needs 33; measured, the tibia clears the femur and
-                           # knee servo from about 27; the CAD brief section 5 default of 20 is not reached
+                           # KNEE_RANGE_DEG[1]. The gait needs 26.8 since R67 (33 at the 180 mm tibia): below 30
+                           # the margin is the measured one, not this clearance (the two-piece tibia meets the
+                           # femur at about 17.5; the knee range row sweeps from KNEE_RANGE_DEG[0]); the CAD brief
+                           # section 5 default of 20 is not reached
 TIBIA_HALF_D = PITCH_HUB_D / 2  # = 12: the front face's distance from the knee axis (tangent to the hub, which
                            # rests on the bed in print); the back face is at x = -TIBIA_HALF_D
 TIBIA_KNEE_R = 17.0        # cheek round ends about the knee axis: >= TIBIA_HALF_D * sqrt(2) = 16.97, so they meet
@@ -615,11 +622,13 @@ BUS_LEAD_BEND_R = 2.0         # centreline radius where a lead turns off its plu
 CABLE_LOOP_GAP = 1.0          # the slack loop keep-out (CABLE_LOOP_D) off the rider's idler cheek outer face
 COLLISION_VOL = 1.0           # mm^3: intersection volume above this is a collision (plan, Global Constraints)
 ROM_RESOLUTION_DEG = 0.5      # cad.leg.rom_report refines a coupled limit to this
-KNEE_MIN_AT_FEMUR_MIN = 34.5  # R27, measured (Task 10, cad.leg): with the femur at FEMUR_RANGE_DEG[0] the knee
-                              # folds only to this; below it the foot cap runs into the coxa bracket's yaw idler arm
-                              # under the yaw axis (the body is there too). Not a gait pose; the sim's per-joint
-                              # ranges can't express it. The rows "knee floor at the femur's floor (R27)" and "R27
-                              # boundary pose vs body" print the value to set when it no longer holds
+KNEE_MIN_AT_FEMUR_MIN = 36.5  # R27, measured (cad.checks.r27_knee_floor): with the femur at FEMUR_RANGE_DEG[0] the
+                              # knee folds only to this; below it the 210 mm tibia's foot meets the body's bottom
+                              # plate (R67; 34.5 at 180 mm, set by the leg). The leg alone folds to 33.5; below it the
+                              # shank's foot end runs into the coxa bracket's yaw idler arm under the yaw axis. Not a
+                              # gait pose; the sim's per-joint ranges can't express it. The rows "knee floor at the
+                              # femur's floor (R27)" (the leg) and "R27 boundary pose vs body" print the value to set
+                              # when it no longer holds
 
 # --- Body (Task 11) ---
 # Body frame: x forward, y left, z up, z = 0 at the femur axes. The hips and the legs' outward
@@ -1189,16 +1198,19 @@ ULTIMATE_FACTOR = 1.5       # the stall load case (LC3), seen rarely, must stay 
 BUCKLING_FACTOR = 1.5       # the buckling load factor a link must reach under the stall load case
 FOOT_LATERAL_SIM_N = 8.13   # N: the sim survey's peak sideways foot force
 LATERAL_FACTOR = 2.0        # the sideways load case takes the sim's peak times this, for bumpy ground (spec 4.1)
-LATERAL_DEFLECTION_TARGET = 2.0  # mm: the foot's sideways deflection under the lateral load; reported
+LATERAL_DEFLECTION_TARGET = 2.6  # mm: the foot's sideways deflection under the lateral load; reported. R67: 2.0
+                                 # before; the 210 mm tibia's 2.5-odd mm accepted (approach A), not a wider shank
 DEFLECTION_TARGET = 0.5     # mm: the foot's vertical deflection target of the redesign; reported
 
 # --- Leg redesign: the tibia's bow and its lattice shank (spec s7.2; s along the knee-foot chord from the knee) ---
 TIBIA_JOINT_S = 85.0       # the yoke-shank seam: the yoke's straight lean ends here
 TIBIA_LEAN = 10.0          # mm out (+x) at the seam; the knob when the adjacent-leg check is tight (spec s13)
-TIBIA_BOW_END = TIBIA_LEN - FOOT_R - TIBIA_SPIGOT_L  # = 152: the sweep meets the chord at the shoulder, so the
+TIBIA_BOW_END = TIBIA_LEN - FOOT_R - TIBIA_SPIGOT_L  # = 182: the sweep meets the chord at the shoulder, so the
                            # spigot stays on it (the user's pick, 2026-12-03: one sweep from the knee, no bump)
-SHANK_CHORD = 4.0          # chord section, square: 4, not the spec's 5 (Task 6, the shank lightened to the mass and
-                           # swing targets); the idler face's bridges need SHANK_SIDE_DEG 62 at it
+SHANK_CHORD = 4.2          # chord section, square: 4.2, not the spec's 5 (Task 6, the shank lightened to the mass
+                           # and swing targets); the idler face's bridges need SHANK_SIDE_DEG 62 at it. R67: 4.0 at
+                           # the 180 mm tibia; the 210 mm shank's slower taper leaves it deeper at s 95, where 4.0
+                           # would bridge 17.34 mm, over PRINT_BRIDGE_MAX (4.2: 16.89)
 SHANK_W = (26.0, 18.0)     # shank width across y, at the seam and at the foot block's top: tapers symmetrically
 SHANK_D = (24.0, 18.0)     # shank depth in the leg plane, the same two places
 SHANK_DIAG = (3.0, 3.0)    # diagonal width (in its face) x thickness, 9 mm^2: both MIN_WALL (Task 6, the shank

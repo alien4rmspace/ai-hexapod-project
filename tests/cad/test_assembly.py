@@ -14,8 +14,9 @@ from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, leg_mounts
 from hexapod.kinematics import leg_fk, leg_to_body
 
 STANCE_NAMES = ("walk", "low", "tall")
-ADJACENT_SWEEP_CLOSEST = {"walk": 2.63, "low": 7.91, "tall": 2.32}   # mm, part (iii) at coxa +-42 (R36)
-ADJACENT_MARGIN = {"walk": 43.5, "low": None, "tall": 43.0}           # deg, where contact would start past the range
+ADJACENT_SWEEP_CLOSEST = {"walk": 7.54, "low": 7.54, "tall": 5.55}   # mm, part (iii) at coxa +-42 (R36); the 210 mm
+                                                                     # tibia (R67): 2.63, 7.91, 2.32 at 180 mm
+ADJACENT_MARGIN = {"walk": 45.0, "low": None, "tall": 44.5}           # deg, where contact would start past the range
 
 
 # --- the brief's tests ---
@@ -220,8 +221,8 @@ def test_adjacent_legs_clear_with_their_margins():
     """R36 (coxa +-42): every part of the adjacent check clears at every stance, by these closest distances (mm):
     (i) the coxa sweep against the neighbours at the stance, (iii) the coxa sweep against the neighbours at their
     stride extremes ((ii), extremes against extremes, stays over CLEARANCE_CAP); the reported margin, where a leg
-    swung past the range would first touch a neighbour at a stride extreme: 43.5 deg at walk, 43 at tall, none out to
-    45 at low."""
+    swung past the range would first touch a neighbour at a stride extreme: 45 deg at walk, 44.5 at tall, none out to
+    45 at low (43.5 and 43 at the 180 mm tibia, R67)."""
     for name in STANCE_NAMES:
         i, ii, iii = (checks.adjacent_stance_report(name), checks.adjacent_extremes_report(name),
                       checks.adjacent_sweep_report(name))
@@ -246,11 +247,12 @@ def test_adjacent_check_catches_legs_yawed_into_each_other():
 # --- legs against the body ---
 
 def test_gait_poses_at_each_height():
-    """The gait's poses at a stance's height: three reaches by the stride's four ends and the step's top, the stride
-    extremes at the stance reach among them."""
+    """The gait's poses at a stance's height: two reaches (the low and walk stances' and the sim's are one since R67,
+    the tall's the other) by the stride's four ends and the step's top, the stride extremes at the stance reach among
+    them."""
     for name in STANCE_NAMES:
         poses = [checks._key(a) for a in checks.gait_poses(name)]
-        assert len(poses) == 15, name
+        assert len(poses) == 10, name
         assert {checks._key(a) for a in checks.stride_extremes(name).values()} <= set(poses)
 
 
@@ -299,10 +301,13 @@ def test_legs_are_checked_against_the_arm_base():
 def test_r27_boundary_against_the_body():
     """R27: the coupled boundary pose (femur at FEMUR_RANGE_DEG[0], knee KNEE_MIN_AT_FEMUR_MIN) folds the foot
     under the yaw axis; at every coxa angle of every leg it clears the body (bottom plate, its yaw bosses and
-    everything under the body), so the boundary stays KNEE_MIN_AT_FEMUR_MIN."""
+    everything under the body), so the boundary stays KNEE_MIN_AT_FEMUR_MIN. Since the 210 mm tibia (R67) the body
+    sets it: one ROM_RESOLUTION_DEG under it the folded foot meets the body (the leg alone clears lower,
+    test_leg.test_knee_fold_limit_at_the_femur_floor)."""
     r = checks.r27_body_report()
     assert r.collisions == [] and r.closest.mm > 0 and r.closest.a.endswith(("_tibia", "_foot_cap"))
     assert checks.r27_knee_floor() == pytest.approx(P.KNEE_MIN_AT_FEMUR_MIN)
+    assert checks.r27_body_report(P.KNEE_MIN_AT_FEMUR_MIN - P.ROM_RESOLUTION_DEG).collisions
 
 
 def test_femur_and_knee_ranges_clear_the_body():
