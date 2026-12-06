@@ -468,15 +468,18 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 
 ## Joint ranges
 
-- **Coxa ±42°** (`COXA_RANGE_DEG`, your call, R36). With a neighbour at its stride's end, legs would touch at 43.5°
-  in the walk stance and at 43° in the tall one (in the low one, not before 45°). Never drive a coxa past its limit:
-  set the limit in the servo too.
+- **Coxa ±42°** (`COXA_RANGE_DEG`, your call, R36). With a neighbour at its stride's end, legs would touch at 45°
+  in the walk stance and at 44.5° in the tall one (in the low one, not before 45°; 43.5° and 43° with the 180 mm
+  tibia). Never drive a coxa past its limit: set the limit in the servo too.
 - **Femur −60° to +90°** from level.
-- **Knee 28° to 160°** (included angle; R26). The one-piece tibia met the femur below about 27°; the two-piece one
-  clears it down to about 17.5°, and the range is unchanged.
-- **The coupled limit (R27):** with the femur at −60° the knee folds only to 34.5°, or the foot cap runs into the
-  bracket's bearing arm under the yaw axis. It eases as the femur rises (32° at −55°, 29° at −50°) and is gone from
-  about −48°. The sim's per-joint limits and the URDF can't express it; the gait keeps the femur above +16°.
+- **Knee 26° to 160°** (included angle; R26, R67). The one-piece tibia met the femur below about 27°; the two-piece
+  one clears it down to about 17.5°. The 210 mm tibia's low stance folds the knee to 26.8° in the gait, so the range
+  opened from 28° to 26° (R67).
+- **The coupled limit (R27):** with the femur at −60° the knee folds only to 36.5°, or the foot cap meets the body's
+  bottom plate (R67: the body sets it now). The leg alone would fold to 33.5°, where the shank's foot end meets the
+  bracket's bearing arm under the yaw axis; that limit eases as the femur rises (32.5° at −55°, 30.5° at −50°) and is
+  gone from about −40°. The sim's per-joint limits and the URDF can't express it; the gait keeps the femur above
+  +37°.
 - Angles: the knee here is the included angle, 90° plus the sim's tibia angle.
 - **Arm pan ±104°** (`ARM_PAN_RANGE_DEG`, measured; the official ±110° narrowed): one degree more and the shoulder's
   bracket touches the pan servo's connector pins. Set it in the servo too, and see
@@ -579,44 +582,47 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   knee servo's housing counts in the figures, and only where said below.
 - **Three load cases** (`cad/loads.py`, R51), each at the walk and the low stance:
   - **LC1, standing and walking:** the heaviest foot's share of the robot's weight with the SO-101 stowed on it,
-    × 2 for shock (`SHOCK_FACTOR`), or the brief's 33 N if that were larger: 38.4 N, straight down. The foot must
-    deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.31 mm at walk, 0.28 low.
+    × 2 for shock (`SHOCK_FACTOR`), or the brief's force if that is larger. Since the low stance moved in to 85 mm
+    (R67) the brief's is: `FEMUR_LOAD_NM` at that reach, × 2, 38.8 N straight down (the heaviest foot's 19.3 N × 2
+    is 38.6). The foot must deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.20 mm at walk, 0.21 low.
   - **LC2, bumpy ground:** LC1 plus 16.3 N sideways, twice the sim's peak. The stress must stay under the fatigue
-    allowable (hard): the femur's peak is 11.3 MPa at walk and 10.7 low, of 15.7; the tibia's 2.1 at both, of 4.7
-    (across the layers, in its cheeks). The foot's sideways deflection has a 2 mm target (reported): 1.56 mm at
-    walk, 1.67 low.
+    allowable (hard): the femur's peak is 11.1 MPa at walk and 10.4 low, of 15.7; the tibia's 2.1 and 2.4, of 4.7
+    (across the layers, in its cheeks). The foot's sideways deflection has a 2.6 mm target (reported; 2 mm before
+    the 210 mm tibia, R67): 2.47 mm at walk, 2.48 low.
   - **LC3, the stall envelope:** both pitch servos at stall in all four sign pairs, plus the coxa's side-load cap
-    (17.8 N walk, 16.3 N low). The stress must stay under the ultimate allowable (hard): the femur's peak is
-    13.4 MPa at walk and 11.8 low, of 31.3; the tibia's 4.5, of 9.3. The lattice's chords and diagonals take at
-    least 5.2 times their LC3 force × 1.5 before they buckle, and the shank joint's nuts bear 24.6 MPa, of 31.3.
+    (17.8 N at both: the low stance's foot is as far out as the walk's). The stress must stay under the ultimate
+    allowable (hard): the femur's peak is 13.3 MPa at walk and 12.5 low, of 31.3; the tibia's 4.9, of 9.3. The
+    lattice's chords and diagonals take at least 5.0 times their LC3 force × 1.5 before they buckle, and the shank
+    joint's nuts bear 30.8 MPa, of 31.3: the closest of the passing hard rows (24.6 at the 180 mm tibia).
   - **Allowables:** printed PETG's strength along the layers (47 MPa) or across them (14), ÷ 3 for LC2 and ÷ 1.5 for
     LC3.
 - **The knee servo's housing in torsion** (R55). Gripped top and bottom by its crush ribs, the knee servo's housing
   helps close the femur's knee box against twisting. The model counts it as a tube of 2 mm walls at a shear modulus
   of 1000 MPa (`STS3215_HOUSING_WALL`, `STS3215_HOUSING_G`: both estimates).
-  - The sideways figures above count it. Without it, if the ribs were loose, they are 5.56 mm at walk and 5.18 low.
-    The old leg, with no housing counted, gave 6.40 / 5.67 on this model (spec: 6.07 / 5.38).
-  - With the plate taken as fused only over its screw-held ear, they are 6.47 / 5.98 without the housing and
-    1.60 / 1.70 with it (the "belly plate: LC2 sideways, fused over the ear only" row).
+  - The sideways figures above count it. Without it, if the ribs were loose, they are 6.30 mm at walk and 5.74 low
+    (5.56 / 5.18 at the 180 mm tibia). The old 180 mm leg, with no housing counted, gave 6.40 / 5.67 on this model
+    (spec: 6.07 / 5.38): the 210 mm tibia with loose ribs sags about as much as it did (R67).
+  - With the plate taken as fused only over its screw-held ear, they are 7.17 / 6.48 without the housing and
+    2.50 / 2.51 with it (the "belly plate: LC2 sideways, fused over the ear only" row).
   - The strength rows never count the housing.
 - **The femur's neck** (R59, which supersedes R43; R64). About 110 mm from the hip, where the knee hub's hole meets
   the bus-plug window, the femur is thinnest, and it carries the femur's peak stress in every case.
   - Bar A (your call, R64): the window is cut at its nominal 9 × 24 mm and a 3.5 mm bar (`FEMUR_PLUG_BAR_T`) closes
-    it below, so the neck has a bottom chord. Under LC3 it reads 13.4 MPa at walk and 11.8 low, of 31.3 (×2.34 and
-    ×2.65); before the bar it read 31.2 (×1.00). Under LC2, 11.3 and 10.7 of 15.7 (×1.39 and ×1.46), the femur's
-    lowest margin.
+    it below, so the neck has a bottom chord. Under LC3 it reads 13.3 MPa at walk and 12.5 low, of 31.3 (×2.35 and
+    ×2.50) with the 210 mm tibia (R67; 13.4 and 11.8 at 180 mm); before the bar it read 31.2 at 180 mm (×1.00) and
+    would read 31.5 at 210. Under LC2, 11.1 and 10.4 of 15.7 (×1.41 and ×1.51), the femur's lowest margin.
   - The solver reads the twisting shear up to 20 % low on the femur's 2.1 mm skin (the neck study). With it raised
-    20 %, the neck still passes: LC3 ×2.00, LC2 ×1.16 at walk.
+    20 %, the neck still passes: LC3 ×2.00, LC2 ×1.16 at walk (the study's figures, at the 180 mm tibia).
   - The belly plate doesn't reach it. No fixing fits past x 110.5, where the plate's hub slot and the plug window
     leave no wall to fix it to.
   - The femur prints flat, so the bending runs along the layers, the strong way.
   - The hard LC3 row guards it: a change that weakens the neck fails the build, and a test pins the bar.
-- **The belly plate's hold** (R58, reported). At the stall envelope, the knee box's twist pushes 22 N along each of
-  the plate's edges. The lip's and the ear's ends carry it by bearing on the femur (18.1 MPa at worst, of 31.3). The
+- **The belly plate's hold** (R58, reported). At the stall envelope, the knee box's twist pushes 21.5 N along each of
+  the plate's edges. The lip's and the ear's ends carry it by bearing on the femur (17.7 MPa at worst, of 31.3). The
   two +x stops they bear on are thin walls, 1.5 and 2.3 mm: σ_eq 7.1 and 5.8 MPa, of 9.3 across the layers. The
   rebate's carries the ear's crush ribs' standing preload too, 43 N at full flow pressure (they crush 0.1 mm,
   `BELLY_EAR_CRUSH`, half the servos' ribs); since bar A it is the end of the bar under the plug window, which takes
-  part of it. Were its root to take all of it, σ_eq 8.4. The screw's clamp alone would hold 20 N.
+  part of it. Were its root to take all of it, σ_eq 8.3. The screw's clamp alone would hold 20 N.
 
 - **The body's shell model** (`cad/body_stiffness.py`, on the FE solver `cad/shell_fe.py`), in the body's material
   (`BODY_MATERIAL`, ASA: `ASA_E`, `ASA_NU`, `ASA_STRENGTH_MPA`; the legs' beam check above stays on PETG). The two plates and the
@@ -632,7 +638,7 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
 - **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 29.07 N*m/deg,
   3.63 x the baseline 8.00 (goal 3 x); the worst hip 0.43 of its baseline (RM walk), the arm pad 0.15 (pick) and the
   battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
-  rows: the build fails if any is softer than its goal. The peak stress is 8.0 MPa (body_top, hip RM low) against
+  rows: the build fails if any is softer than its goal. The peak stress is 7.5 MPa (body_top, hip LR walk) against
   `ASA_STRENGTH_MPA` 30. The structure is 385.9 g in ASA against the goal of at most 346.5 g (15 % under the PETG
   baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 385.9 g and the 29.07 N*m/deg need the
   STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads are trimmed to it
@@ -702,7 +708,8 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **Fit clearances** are on the diameter, added to the nominal size.
 - **The six legs are identical**, so every leg's links weigh the same.
 - **The sim walks at one stance reach** at every body height (85 mm out); the CAD also checks the brief's low and
-  tall poses at their own reaches (100 mm and 81 mm out, at 94 mm and 129 mm high).
+  tall poses at their own reaches (85 mm and 81 mm out, at 110 mm and 129 mm high; the low pose was 100 mm out and
+  94 mm high before the 210 mm tibia, R67).
 - **Estimated masses** are marked "estimate" in `VENDOR` (see below).
 
 ## Estimates and open items
@@ -747,7 +754,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
   they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (4837.8 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (4872.6 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 
@@ -762,7 +769,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   | Value | Row |
   |---|---|
   | `BATT_REAR_LIMIT_X` (and with it `BATT_RAIL_TRAVEL`) | "battery rail travel and limits (R29)" (hard) |
-  | `KNEE_MIN_AT_FEMUR_MIN` | "knee floor at the femur's floor (R27)", "R27 boundary pose vs body" |
+  | `KNEE_MIN_AT_FEMUR_MIN` | "R27 boundary pose vs body" (the body sets it since R67), and "knee floor at the femur's floor (R27)" when the leg alone needs more |
   | `COMPONENT_POS` | "components don't overlap", "body parts only touch", "airflow over the Jetson and bucks" and "arm keep-out empty" list the placements whose comments' rules now give other values; "ESP32 near the Jetson" and "IMU near the centre" say where to move them |
 
   Other hand-set numbers (positions, sizes) are design calls: when one stops fitting, a hard row fails and names

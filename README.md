@@ -53,8 +53,8 @@ python view.py --gait wave --cycle 1.5 --step-height 0.04 --height 0.12 --terrai
 | `--cycle` | 1.0 | seconds per full gait cycle |
 | `--step-height` | 0.03 | foot lift, m |
 | `--stride` | 0.08 | longest foot travel per step, m (caps speed) |
-| `--height` | 0.13 | hip height above ground, m (0.08–0.17) |
-| `--reach` | 0.19 | horizontal hip-to-foot distance, m |
+| `--height` | 0.12 | hip height above ground, m (0.11–0.129: the CAD's low and tall stances) |
+| `--reach` | 0.165 | horizontal hip-to-foot distance, m |
 | `--terrain` | flat | flat, or bumpy: a 6 m × 6 m patch of bumps up to 3 cm with flat ground beyond (`--seed` picks the layout) |
 | `--payload` | 0 | extra mass carried on the body, kg (see below) |
 | `--payload-pos` | centred on top | payload centre from the body centre: forward, sideways (+ right), up, in m |
@@ -100,8 +100,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (4.84 kg
-from the CAD with the arm, 4.24 kg without, so `--payload 1.0` makes a 5.84 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.87 kg
+from the CAD with the arm, 4.28 kg without, so `--payload 1.0` makes a 5.87 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the Jetson's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
@@ -141,7 +141,7 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.24 kg without the arm). The arm adds its printed base, from the
+and bought parts (4.28 kg without the arm). The arm adds its printed base, from the
 same file, and the SO-101's links, from its official model with the STS3250's extra
 19.5 g on the shoulder (596 g in all). After changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
@@ -206,8 +206,9 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Fast swings.** At a 1 s cycle, wave and ripple swing each leg in 0.17 s and
   0.33 s. At full speed, servo peaks briefly reach about 100% of stall in ripple and
   140% in wave. A servo being pushed backwards can momentarily exceed its stall
-  torque. The knee servos' 1 s RMS also runs at or just over their sustained limit
-  at full speed (98% in tripod, 105% in ripple and wave). A longer `--cycle` eases this.
+  torque. The knee servos' 1 s RMS also runs close to their sustained limit at full
+  speed: the worst knee's peaks at 86% of it in tripod, 97% in ripple and 100% in wave
+  (96%, 103% and 103% before the 210 mm tibia). A longer `--cycle` eases this.
 - **Not included yet:** carrying an item while walking (the pick puts it back), driving
   the arm from the keyboard, RL training and real-robot code.
 

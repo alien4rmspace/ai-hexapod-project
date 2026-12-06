@@ -18,8 +18,9 @@ Each entry gives:
 
 The ruling numbers (R36…) match the build log, so any of them can be traced.
 
-**Status on 2026-11-26** (sections 1–6; the leg redesign's current figures are in
-[section 7](#7-the-leg-redesign-r51r66)'s status): Tasks 0–17 are done on branch `cad`.
+**Status on 2026-11-26** (sections 1–6; the leg redesign's figures are in
+[section 7](#7-the-leg-redesign-r51r66)'s status, and the 210 mm tibia's, today's, in
+[section 8](#8-the-210-mm-tibia-r67)): Tasks 0–17 are done on branch `cad`.
 - Each task was reviewed, then a final whole-branch review and one fix round followed.
 - `python -m cad.build` passes 112 of 112 must-pass checks.
 - The full test suite gives 570 passed, 3 skipped.
@@ -337,7 +338,8 @@ its findings. Now the build passes **112 of 112** must-pass checks; the full sui
 
 R36–R50 were made while you were away. Section 1 and section 2 above give each one's cost and how to
 undo it. R1–R35 came earlier, and their main ones were shown at checkpoints 1 and 2. R51–R66 are the leg
-redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66).
+redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66). R67 is the 210 mm tibia, in
+[section 8](#8-the-210-mm-tibia-r67).
 
 | # | Decision |
 |---|---|
@@ -396,6 +398,7 @@ redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66).
 | R64 | Your call: bar A, a 3.5 mm bar closing the knee's plug window below; the neck's LC3 margin ×1.00 → ×2.34 for 0.3 g ([7.14](#714-your-call-bar-a-under-the-plug-window-r64)). |
 | R65 | Your call: the coxa bracket's corner filleted under the horn arm (option A) and its case screws made the stiff path; its weakest spot ×0.46 / ×0.63 → ×0.57 / ×0.79 for 0.7 g ([7.15](#715-your-call-the-coxa-brackets-corner-and-its-case-screws-r65)). |
 | R66 | Main merged in (your call); the coxa servo's cradle ported unchanged onto the closed-box top plate, its cheeks hanging free (no wall within 24.2 mm of a hip axis), 3.0 g of ASA; this branch's crush-rib module builds main's arm ribs identically ([7.16](#716-main-merged-in-the-coxa-servos-cradle-on-the-closed-box-body-r66)). |
+| R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
 
 ---
 
@@ -416,6 +419,8 @@ gives what was decided and why, and what it costs if it is wrong.
   user chose twist over mass).
 - The full test suite gives 1057 passed, 2 skipped, no warnings (2026-12-05).
 - Main is merged into this branch; nothing is merged into main or pushed; that's your call.
+- Since R67 ([section 8](#8-the-210-mm-tibia-r67)) the tibia is 210 mm: this section's figures are the 180 mm
+  tibia's, and section 8 sets them against the 210 mm one's.
 
 **The old leg and the new, on the same model.** The old leg's figures are Task 3's baseline, measured before any
 part changed (spec §5's hand figures in brackets). Each leg is loaded with its own robot's governing force. Since
@@ -977,3 +982,121 @@ points here.
 **Cost if wrong:** if the cheeks were wanted on main's walls, there are none near enough: a wall that close would
 cross the coxa lead's loop (`COXA_LOOP_R`). If a cheek's ASA rib holds the servo less well than PETG would, a reprint
 of the top plate with a different `FIT_CRUSH`, as for any rib. The merge itself: one merge commit in the history.
+
+---
+
+## 8. The 210 mm tibia (R67)
+
+Date: 2026-12-05. Branch: `claude/focused-raman-d692f7`, from main at dea76c9 (the leg redesign and bar A on it).
+Companion to the design (`2026-12-04-tibia-210-design.md`) and plan (`../plans/2026-12-04-tibia-210.md`).
+
+**Status:**
+- `python -m cad.build` passes 148 of 148 must-pass checks and 37 of 41 reported rows. The four misses are
+  section 7's, with the low stance's ground clearance now 90 mm (74 before).
+- The full test suite gives 1061 passed, 2 skipped, no warnings (2026-12-05).
+- Nothing is merged into main or pushed; that's your call.
+
+### 8.1 Your call: the tibia 30 mm longer (R67)
+
+**Decided** (approach A, your pick on 2026-12-04): `TIBIA_LEN` 180 → 210 mm, knee axis to foot contact. The walk
+stance stays 85 mm out and 120 mm high, the tall one 81 / 129. The femur isn't touched.
+
+**Why:** the knee servo runs closest to its sustained limit, and at speed its load is mostly its own rotor's inertia
+(the reflected 0.028 kg·m², against the tibia's 0.0007). A longer tibia puts the knee nearly over the foot (the femur
+48.5° up at walk instead of 29.4°; the knee 210 mm off the ground, 179 before), so the knee turns less per step. In
+the sim (a 20 s tripod walk at full forward speed, the arm on; the worst knee's 1 s RMS as a share of its sustained
+limit, its mean from 5 s and its peak):
+
+| | 180 mm | 210 mm |
+|---|---|---|
+| Knee, tripod | 92.6 / 95.6 % | 84.1 / 85.9 % |
+| Femur, tripod | 44.0 / 45.4 % | 49.1 / 51.3 % |
+| Coxa, tripod | 76.6 / 80.8 % | 73.3 / 77.4 % |
+| Knee, ripple | 98.6 / 102.7 % | 92.7 / 97.3 % |
+| Knee, wave | 95.8 / 103.2 % | 96.0 / 99.8 % |
+| Walked in 20 s, tripod | 3.33 m | 3.30 m |
+
+The design expected 91.7 → 80.0 % (the knee's mean): this build takes 8.5 points off it, not 11.7. The design
+measured on a scratch copy of the leg redesign, before bar A, main's merge and the thicker chords below. The femur
+takes more (about half its limit), the coxa less.
+
+**What came with it** (each in `params.py`, its comment naming R67):
+- **The low stance,** `LOW_REACH, LOW_HEIGHT` 100, 94 → 85, 110. At 94 mm the longer tibia put the femur's neck 46 %
+  over its LC2 fatigue allowable and folded the gait's knee to 18°. The cost is crouch: in the low stance the body
+  stands 90 mm off the ground, not 74 (the reported "ground clearance: low" row; 100 is the walk's minimum). The low
+  stance now shares the walk's reach, so:
+  - the gait poses checked at each height come from two reaches, not three;
+  - the LC3 side-load cap is 17.8 N at both stances (16.3 low before);
+  - the brief's force (`FEMUR_LOAD_NM` at the low stance's reach, × 2) grows from 33.0 to 38.8 N and now governs
+    LC1, just over the heaviest foot's 19.3 N × 2.
+- **The knee from 26°,** `KNEE_RANGE_DEG` (28, 160) → (26, 160): the gait at the low stance folds the knee to 26.8°.
+  - The two-piece tibia meets the femur only below about 17.5°. The self-collision, bus keep-out and range rows pass
+    from 26°.
+  - `TIBIA_FOLD_DEG` stays 30. The yoke keeps `PITCH_CLEVIS_CLEAR` off the femur's flank from 30° up; below that the
+    margin is the measured one, and the hard "knee range" row sweeps from 26°.
+  - The gait keeps the femur above +37°.
+- **R27 at 36.5°, now set by the body,** `KNEE_MIN_AT_FEMUR_MIN` 34.5 → 36.5. With the femur at −60° the longer
+  tibia's foot cap meets the body's bottom plate below 36.5°. The leg alone folds to 33.5°, where the shank's foot
+  end, no longer the foot cap, meets the bracket's bearing arm. The two rows that disagreed (the design left them to
+  the build):
+  - "R27 boundary pose vs body" reads clear at 36.5°: 1.12 mm, RF's foot cap to the bottom plate (7.75 mm at 180,
+    when the leg set the param). The gap is small by construction: 36.5 is the first clear 0.5° step, and a test
+    pins that the body is hit one step under it.
+  - "knee floor at the femur's floor (R27)" reads the leg alone. It now passes when the leg's floor is at or under
+    the param and says the body sets it; it still fails, with the value to set, if the leg's floor rises above it.
+  - The leg's own limit eases as the femur rises: 32.5° at −55°, 30.5° at −50°, gone from about −40°. Only −60° is
+    checked against the body, as before.
+- **The sideways target 2.6 mm,** `LATERAL_DEFLECTION_TARGET` 2.0 → 2.6. LC2 sideways reads 2.47 mm at walk and
+  2.48 low (1.56 / 1.67 at 180). Without the housing, if the ribs were loose: 6.30 / 5.74 (5.56 / 5.18 at 180), about
+  what the old one-piece 180 mm leg gave on this model (6.40 / 5.67). Spec 8 asked the new leg without the housing to
+  beat the old leg's 6.07 / 5.38; at 210 mm it no longer does, and its test now pins today's figures instead.
+- **Chords 4.2 mm,** `SHANK_CHORD` 4.0 → 4.2 (not in the design: found by the shank's bridge test).
+  - The shank's depth tapers from 24 mm at the seam to 18 at the foot block, over 87 mm now, not 57. Where the
+    lattice starts (s 95) it is 23.3 mm deep, so with 4 mm chords the idler face's diagonals would bridge 17.34 mm,
+    over the 17 mm rule (`PRINT_BRIDGE_MAX`; R61 turned down a 17.29 mm roof by the same rule).
+  - With 4.2 mm chords they bridge 16.89 mm (16.93 at 180). The side angle, the top block and the taper stay.
+  - It costs 0.55 g a shank, and the chords buckle later: ×5.0, against ×4.1 with 4 mm.
+- **The tibia swings harder than the old one-piece did.** Spec 7.2 and 8 asked for a lighter tibia that swings about
+  30 % easier than the one-piece 180 mm one. At 210 mm it is still lighter (67.6 g against 77.9) but swings 11 %
+  harder about the knee. That's the trade R67 makes: the tibia's own inertia is a fortieth of the rotor's.
+
+**Figures from the build,** the 180 mm tibia (main at dea76c9) against the 210 mm one:
+
+| | 180 mm | 210 mm | Criterion |
+|---|---|---|---|
+| The governing foot force (R41) | 38.4 N, the heaviest foot | 38.8 N, the brief's | |
+| LC1 foot deflection, walk / low | 0.31 / 0.28 mm | 0.20 / 0.21 mm | ≤ 1 mm, hard |
+| LC2 sideways, the knee servo's housing counted | 1.56 / 1.67 mm | 2.47 / 2.48 mm | ≤ 2.6 mm target, reported |
+| LC2 sideways, not counted | 5.56 / 5.18 mm | 6.30 / 5.74 mm | |
+| LC2 peak, femur (the neck), walk / low | 11.3 / 10.7 MPa | 11.1 / 10.4 MPa | 15.67, hard |
+| LC2 peak, tibia | 2.1 / 2.1 MPa | 2.1 / 2.4 MPa | 4.67, across the layers |
+| LC3 peak, femur (the neck) | 13.4 / 11.8 MPa | 13.3 / 12.5 MPa (×2.35) | 31.33, hard |
+| LC3 peak, tibia | 4.5 MPa | 4.9 MPa | 9.33, across the layers |
+| Lattice buckling at LC3 × 1.5 | ×5.2, ×6.2, ×7.6 | ×5.0 (chords), ×7.7, ×8.2 (diagonals) | ≥ 1, hard |
+| Shank joint at LC3 | the nuts bear 24.6 MPa | 30.8 MPa | 31.33, hard |
+| Tibia link | 67.5 g | 73.3 g | |
+| Tibia shank (prints) | 34.1 × 95.2 × 26.1 mm, 23.3 g | 34.3 × 125.4 × 26.1 mm, 29.1 g | bed fit, hard |
+| The robot without the arm / with it | 4242.1 / 4837.8 g | 4277.0 / 4872.6 g | |
+| Ground clearance, low stance | 74 mm | 90 mm | 100, reported |
+| Adjacent legs, coxa margin, walk / tall | 43.5° / 43° | 45° / 44.5° | reported |
+
+- **The femur's neck (the design's gate):** with bar A it passes LC3 at 210 mm by ×2.35 (13.3 MPa at walk); without
+  the bar it would read 31.5, against 31.3. Nothing in the femur changed.
+- **The shank joint is now the closest hard row:** its nuts bear 30.8 MPa of 31.3 (×1.02), as the design measured.
+- **Against main's body and arm:** every leg-body row passes as on main (the coxa 0.15 mm, the femur 4.95, the
+  keep-outs 2.90); the arm's stow (8.00 mm clear), its box, the pick poses (8.00 mm) and the shoulder sweep (2.000 mm)
+  all pass. The shank's support-free scan finds no overhang.
+
+**Left open:**
+- **The arm camera's view of the knees** isn't checked: the CAD has no model of the wrist camera. The knees now
+  stand 210 mm off the ground at walk.
+- **The neck study's sensitivity** (the twisting shear raised 20 %: LC3 ×2.00, LC2 ×1.16) is the study's, at 180 mm;
+  it wasn't re-run.
+- **The sim's arm figures** (the stow at speed, the pick's torque and drift) weren't re-run.
+
+**Cost if wrong:** back to 180 mm is the params above (`TIBIA_LEN` 180; `LOW_REACH, LOW_HEIGHT` 100, 94;
+`KNEE_RANGE_DEG` (28, 160); `KNEE_MIN_AT_FEMUR_MIN` 34.5; `LATERAL_DEFLECTION_TARGET` 2.0; `SHANK_CHORD` 4.0), the
+tests' pins and a rebuild. If a 17.3 mm bridge prints clean for you, `SHANK_CHORD` can go back to 4.0 and save
+0.55 g a shank. Approach B (a wider shank, to bring the sideways sag under 2 mm) makes heavier tibias, retunes the
+lattice's bridges, and may not get there, since part of the bending is in the yoke. Approach C (keeping the 94 mm
+low stance by reworking the femur and the belly plate) is a big redesign for 16 mm of crouch.
