@@ -1,11 +1,10 @@
-"""Task 4 (spec D4, D5, D6, D8): the real SO-101 in the CAD: the stowed pose and its search, the pick poses against the
-robot, the lidar's shadow and the arm's mass. The tests that need the SO-101 STEPs skip without them; the statics, the
-reach, the CoM margins and the mass numbers don't need them."""
+"""Task 4 (spec D5, D6, D8; D4, the lidar's shadow, is retired): the real SO-101 in the CAD: the stowed pose and its
+search, the pick poses against the robot and the arm's mass. The tests that need the SO-101 STEPs skip without them;
+the statics, the reach, the CoM margins and the mass numbers don't need them."""
 import math
 
 import numpy as np
 import pytest
-from build123d import Align, Box, Compound, Location
 
 from cad import arm, arm_screen, assembly, checks, finray, mass_report, so101, wrist_camera
 from cad import params as P
@@ -36,7 +35,7 @@ def _solids(q_deg):
 # --- a mimic link (twin-jaw G9) ---
 
 def test_link_joints_follow_a_mimic():
-    """The lidar shadow poses each link by the joints its frame depends on: jaw B's are the moving jaw's, all six,
+    """item_torques poses each link by the joints its frame depends on: jaw B's are the moving jaw's, all six,
     since its own joint follows the gripper's."""
     assert arm._link_joints()["jaw_b"] == arm._link_joints()["moving_jaw_so101_v1"] == (0, 1, 2, 3, 4, 5)
     assert arm._link_joints()["gripper"] == (0, 1, 2, 3, 4)
@@ -302,10 +301,9 @@ def fresh_stow_search():
 def test_stow_search_reports_the_stance_reading(monkeypatch, fresh_stow_search):
     """No pose passing, and the look-ahead passing only on the looser reading (the legs at the walk stance alone, spec
     C4): stow_search's ValueError says how many screen poses pass D5 but fail the look-ahead, how many pass on the
-    stance reading and the best of them (the search's ranking: every shadow 0 here, so the lowest CoM). D5's own rules
+    stance reading and the best of them (the search's ranking: the lowest CoM). D5's own rules
     are stubbed to pass, so nothing is measured on the solids."""
     monkeypatch.setattr(arm, "stow_passes", lambda q: False)
-    monkeypatch.setattr(arm, "lidar_shadow_deg", lambda q: 0.0)
     monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": legs == "stance")
     monkeypatch.setattr(arm, "stow_torque", lambda q: (0.0, 1.0, ""))
     monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
@@ -320,51 +318,17 @@ def test_stow_search_reports_the_stance_reading(monkeypatch, fresh_stow_search):
     assert f"the best {arm._q_text(cands[0][1])}" in text
 
 
-# --- the lidar's shadow (D4) ---
+# --- the lidar's shadow, retired (D4) ---
 
-def _boolean_span(q_deg) -> float:
-    """The azimuth span the solids cut within +-1 mm of LIDAR_SCAN_Z, from their slab sections (OCCT booleans, their
-    edges sampled): the union of each solid's span."""
-    z0, z1 = P.LIDAR_SCAN_Z - 1, P.LIDAR_SCAN_Z + 1
-    slab = Box(2000, 2000, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, z0)))
-    lx, ly = P.LIDAR_XY
-    spans = []
-    for s in _solids(q_deg).values():
-        bb = s.bounding_box()
-        if bb.max.Z < z0 or bb.min.Z > z1:
-            continue
-        cut = s & slab
-        pts = [e.position_at(t / 64) for e in Compound(cut if isinstance(cut, list) else [cut]).edges()
-               for t in range(65)]
-        if pts:
-            a = [math.degrees(math.atan2(p.Y - ly, p.X - lx)) for p in pts]
-            spans.append((min(a), max(a)))
-    total, cur = 0.0, None
-    for lo, hi in sorted(spans):
-        if cur is None or lo > cur[1]:
-            total += 0.0 if cur is None else cur[1] - cur[0]
-            cur = [lo, hi]
-        else:
-            cur[1] = max(cur[1], hi)
-    return total + (0.0 if cur is None else cur[1] - cur[0])
-
-
-@needs_steps
-def test_lidar_shadow_is_the_solids_section():
-    """lidar_shadow_deg (the STEP solids' tessellation, cut by the slab) matches the solids' own slab sections."""
-    assert arm.lidar_shadow_deg(P.ARM_STOW_DEG) == pytest.approx(_boolean_span(P.ARM_STOW_DEG), abs=0.05)
-
-
-@needs_steps
-def test_lidar_shadow_covers_the_shoulder():
-    """The shoulder-lift servo stands above the scan plane in every pose (spec D4): the shadow is never under its own
-    span, and the arm's links above the plane add nothing."""
-    iv = arm.shadow_intervals(P.ARM_STOW_DEG)
-    servo = [(lo, hi) for lo, hi, name in iv if name == "shoulder sts3215_03a_v1"]
-    assert len(servo) == 1 and servo[0][0] < 0 < servo[0][1]
-    assert arm.lidar_shadow_deg(P.ARM_STOW_DEG) >= servo[0][1] - servo[0][0]
-    up = (0.0, 0.0, -90.0, 0.0, 0.0, -10.0)                   # the forearm straight up: all of it above the plane
-    assert {n for _, _, n in arm.shadow_intervals(up)} <= {"shoulder sts3215_03a_v1", "upper_arm upper_arm_so101_v1"}
+def test_lidar_shadow_is_retired():
+    """D4 went with the lidar: no shadow function, row or constant is left, but the mast's own (LIDAR_SCAN_Z,
+    LIDAR_XY) stay."""
+    for name in ("shadow_intervals", "lidar_shadow_deg", "pick_shadow", "STOW_SHADOW_TOL_DEG"):
+        assert not hasattr(arm, name), name
+    for name in ("ARM_STOW_SHADOW_ROW", "PICK_SHADOW_ROW"):
+        assert not hasattr(checks, name), name
+    assert not hasattr(P, "LIDAR_SHADOW_SLAB")
+    assert hasattr(P, "LIDAR_SCAN_Z") and hasattr(P, "LIDAR_XY")
 
 
 # --- the pick (D6) ---
@@ -566,15 +530,14 @@ def test_json_has_arm_base():
 # --- the rows ---
 
 def test_arm_rows():
-    """D5 and D6 rows: the stow and pick rules hard, the shadows and the heaviest item reported; without the STEPs or
+    """D5 and D6 rows: the stow and pick rules hard, the heaviest item reported; without the STEPs or
     the Fin-Ray STLs the rows that need them fail, naming the fetch for each that's missing (finray.FETCH for the
     STLs, R10)."""
     rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
     hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stow holding torque (D5)",
             "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)", "pick poses clear the robot (D6)",
             "150 g held within sustained torque (D6)", "pick CoM margin (D6)"]
-    reported = ["lidar shadow: arm stowed (D4)", "lidar shadow: arm picking (D4)",
-                "heaviest item at the far corners (D6)"]
+    reported = ["heaviest item at the far corners (D6)"]
     assert sorted(rows) == sorted(hard + reported)
     assert all(rows[n].hard for n in hard) and not any(rows[n].hard for n in reported)
     if missing := arm.steps_missing():

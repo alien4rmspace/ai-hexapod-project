@@ -1,5 +1,5 @@
 """The SO-101 arm in the CAD (spec D2, D4, D5, D6, D8): where it stands on the arm pad, its links' STEP solids, the
-shoulder sweep, the stowed pose and its search, the pick poses against the robot, the lidar's shadow and the arm's mass.
+shoulder sweep, the stowed pose and its search, the pick poses against the robot and the arm's mass.
 
 Frames. The official model's `base` frame is level with +x the arm's direction at pan 0, so `mount_location` places
 it in the torso frame by a translation only: the `shoulder` frame (the pan output, on the pan STS3215's horn face, its
@@ -48,10 +48,7 @@ held to the base (the shoulder sweep is). Joint angles are in degrees but where 
   robot, `_look_blockers`). `stow_search` measures
   ARM_STOW_DEG: a grid (STOW_STEP_DEG on the lift, elbow and wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper
   closed) screened on the ARM_COLLISION boxes and the camera's axis (`stow_screen`, its vectorised kernel in
-  cad.arm_screen), then the exact rules on the solids (`stow_passes`) in order of the smallest lidar shadow (within
-  STOW_SHADOW_TOL_DEG) and the lowest CoM.
-- The lidar's shadow (D4): `lidar_shadow_deg`, the azimuth span the solids cut within LIDAR_SHADOW_SLAB of
-  LIDAR_SCAN_Z seen from LIDAR_XY, from their tessellations (`shadow_intervals`, each solid's span).
+  cad.arm_screen), then the exact rules on the solids (`stow_passes`) in order of the lowest CoM.
 - The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
   `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
   the item's torques (`item_torques`, `held_torque`, `heaviest_item` at the zone's far corners, each joint against its own servo's sustained torque, at the tool point or
@@ -852,10 +849,6 @@ def plug_sweep(pan_z: float | None = None, range_deg: float | None = None) -> Pl
 STOW_STEP_DEG = 5.0                  # the stow search's grid step on the lift, the elbow and the wrist flex (spec D5)
 STOW_ROLLS_DEG = (-90.0, 0.0, 90.0)  # the wrist roll angles it tries
 STOW_PAN_DEG = 0.0                   # the stowed pan: straight ahead
-STOW_SHADOW_TOL_DEG = 0.5            # lidar shadows within this of the smallest count as equal, then the lowest
-                                     # CoM wins (spec D5): every passing pose blocks 18.3 to 19.9 deg, because
-                                     # the shoulder servo is in the scan plane in all of them
-SHADOW_TESS = (0.1, 0.1)             # the shadow's tessellation: mm off the surface, rad between facets
 LOOK_TESS = (0.1, 0.1)               # the look-ahead's blockers' tessellation (spec C4): mm off the surface, rad
                                      # between facets
 LOOK_LEGS = ("gait", "stance")       # the look-ahead's readings of the legs (spec C4): over the walk gait at every coxa
@@ -1345,24 +1338,20 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     return tuple(sorted(out))
 
 
-def _stow_first(cands, shadow: dict, passes: Callable[[tuple[float, ...]], bool]) -> tuple[float, ...] | None:
-    """The search's ranking: of cands (stow_screen's, by the CoM) that pass, the one with the smallest shadow, then the
-    lowest CoM, shadows within STOW_SHADOW_TOL_DEG of the smallest counting as equal; tried in that order until one
-    passes. None where none does."""
-    least = next((shadow[q] for _, q in sorted(cands, key=lambda c: (shadow[c[1]], c[0], c[1])) if passes(q)), None)
-    if least is None:
-        return None
-    return next(q for _, q in cands if shadow[q] <= least + STOW_SHADOW_TOL_DEG and passes(q))
+def _stow_first(cands, passes: Callable[[tuple[float, ...]], bool]) -> tuple[float, ...] | None:
+    """The search's ranking: the first of cands (stow_screen's, by the CoM) that passes, the lowest CoM. None where none
+    does."""
+    return next((q for _, q in cands if passes(q)), None)
 
 
-def _no_stow(cands, shadow: dict) -> str:
+def _no_stow(cands) -> str:
     """stow_search's failure: of the screen's poses, how many pass D5 but fail the look-ahead (spec C4: look_ahead_ok,
     the legs over the walk gait), and how many of those pass on the looser reading spec C4 offers the user,
     look_ahead_ok(q, legs="stance") (the legs at the walk stance alone), with the best of them by the search's ranking
     (_stow_first). The rules run in stow_passes' order, the clearance last."""
     d5 = [q for _, q in cands if _stow_rules(q, lambda p: not look_ahead_ok(p))]
     stance = {q for q in d5 if look_ahead_ok(q, legs="stance")}
-    best = _stow_first(cands, shadow, stance.__contains__)
+    best = _stow_first(cands, stance.__contains__)
     return (f"no stowed pose of the {len(cands)} the screen passes meets D5 and the look-ahead (C4): {len(d5)} pass D5 "
             f"but fail the look-ahead; {len(stance)} pass on the stance reading, look_ahead_ok(q, legs=\"stance\") (the "
             f"legs at the walk stance alone, the looser reading spec C4 offers the user)"
@@ -1372,22 +1361,16 @@ def _no_stow(cands, shadow: dict) -> str:
 @functools.cache
 def stow_search() -> tuple[float, ...]:
     """Measures ARM_STOW_DEG (spec D5, with C4's look-ahead): of the screen's poses (stow_screen) that pass every stow
-    rule exactly (stow_passes: D5's and the camera's look-ahead), the one with the smallest lidar shadow
-    (lidar_shadow_deg), then the lowest CoM (_stow_first). Shadows within STOW_SHADOW_TOL_DEG of the smallest count as
-    equal: the shoulder-lift servo stands in the scan plane in every pose, so the shadows span under 2 deg over the
-    whole screen, the CoM some 60 mm. The poses are tried in that order until one passes. If none does, ValueError
-    saying how many pass D5 but the look-ahead and how many pass on its stance reading, with the best (_no_stow). Needs
-    the STEPs (FETCH)."""
+    rule exactly (stow_passes: D5's and the camera's look-ahead), the one with the lowest CoM (_stow_first). The poses
+    are tried in that order until one passes. If none does, ValueError saying how many pass D5 but the look-ahead and
+    how many pass on its stance reading, with the best (_no_stow). Needs the STEPs (FETCH)."""
     _need_steps()
     cands = stow_screen()
-    shadow = {q: lidar_shadow_deg(q) for _, q in cands}
-    best = _stow_first(cands, shadow, stow_passes)
+    best = _stow_first(cands, stow_passes)
     if best is None:
-        raise ValueError(_no_stow(cands, shadow))
+        raise ValueError(_no_stow(cands))
     return best
 
-
-# --- the lidar's shadow (spec D4) ---
 
 @functools.cache
 def _link_joints() -> dict[str, tuple[int, ...]]:
@@ -1397,78 +1380,6 @@ def _link_joints() -> dict[str, tuple[int, ...]]:
     for link, _, j, _ in shared._chain():
         out[link.name] = (out[link.parent] if link.parent else ()) + (() if j is None else (j,))
     return out
-
-
-@functools.cache
-def _shadow_meshes() -> dict[str, tuple[tuple[str, np.ndarray, np.ndarray, np.ndarray], ...]]:
-    """Per turning link, each STEP solid's tessellation (SHADOW_TESS) in the link's frame: (mesh, vertices (n, 3),
-    edges (m, 2) as vertex indices, its vertices' bounding box's corners (8, 3)). A copy is tessellated: the cached
-    solid keeps its own mesh."""
-    out = {}
-    for link, items in link_solids().items():
-        rows = []
-        for mesh, s in items:
-            verts, tris = copy.deepcopy(s).tessellate(*SHADOW_TESS)
-            v, t = np.array([(p.X, p.Y, p.Z) for p in verts]), np.array(tris)
-            e = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [0, 2]]]), axis=1), axis=0)
-            rows.append((mesh, v, e, arm_screen.CORNER_SIGNS * (v.max(0) - v.min(0)) / 2 + (v.max(0) + v.min(0)) / 2))
-        out[link] = tuple(rows)
-    return out
-
-
-@functools.lru_cache(maxsize=None)
-def _link_shadow(link: str, angles: tuple[tuple[int, float], ...]) -> tuple[tuple[float, float, str], ...]:
-    """The azimuth intervals (deg) the link's solids cut in the scan slab, its joints at angles ((index, deg))."""
-    q = np.zeros(len(shared.ARM_JOINTS))
-    for j, deg in angles:
-        q[j] = math.radians(deg)
-    t = shared.link_transforms(q)[link]
-    r, p = t[:3, :3], t[:3, 3] * MM
-    z0, z1 = P.LIDAR_SCAN_Z - P.LIDAR_SHADOW_SLAB, P.LIDAR_SCAN_Z + P.LIDAR_SHADOW_SLAB
-    lx, ly = P.LIDAR_XY
-    out = []
-    for mesh, v, e, corners in _shadow_meshes()[link]:
-        cz = corners @ r[2] + p[2]
-        if cz.max() < z0 or cz.min() > z1:
-            continue
-        w = v @ r.T + p
-        pts = [w[(w[:, 2] >= z0) & (w[:, 2] <= z1)]]
-        za, zb = w[e[:, 0], 2], w[e[:, 1], 2]
-        for z in (z0, z1):                                     # the edges' crossings of the slab's faces
-            k = (za - z) * (zb - z) < 0
-            a, b = w[e[k, 0]], w[e[k, 1]]
-            pts.append(a + ((z - a[:, 2]) / (b[:, 2] - a[:, 2]))[:, None] * (b - a))
-        pts = np.concatenate(pts)
-        if not len(pts):
-            continue
-        az = np.arctan2(pts[:, 1] - ly, pts[:, 0] - lx)
-        mid = math.atan2(np.sin(az).mean(), np.cos(az).mean())
-        d = (az - mid + math.pi) % (2 * math.pi) - math.pi       # about the solid's mean direction: no wrap at 180
-        out.append((math.degrees(mid + d.min()), math.degrees(mid + d.max()), f"{link} {mesh}"))
-    return tuple(out)
-
-
-def shadow_intervals(q_deg: Sequence[float]) -> list[tuple[float, float, str]]:
-    """(from, to, "<link> <mesh>"): the azimuths (deg, 0 = +x, counter-clockwise, seen from LIDAR_XY) each of the
-    arm's STEP solids at q_deg cuts within LIDAR_SHADOW_SLAB of LIDAR_SCAN_Z: their tessellations' points in that
-    slab and their edges' crossings of its faces. Needs the STEPs (FETCH)."""
-    _need_steps()
-    q, meshes = _q_key(q_deg), _shadow_meshes()
-    return [iv for link, joints in _link_joints().items() if link in meshes
-            for iv in _link_shadow(link, tuple((j, q[j]) for j in joints))]
-
-
-def lidar_shadow_deg(q_deg: Sequence[float]) -> float:
-    """The arm's lidar shadow at q_deg (spec D4): the azimuth span (deg) its solids cut in the scan slab, the union
-    of shadow_intervals. Needs the STEPs (FETCH)."""
-    total, cur = 0.0, None
-    for lo, hi, _ in sorted(shadow_intervals(q_deg)):
-        if cur is None or lo > cur[1]:
-            total += 0.0 if cur is None else cur[1] - cur[0]
-            cur = [lo, hi]
-        else:
-            cur[1] = max(cur[1], hi)
-    return total + (0.0 if cur is None else cur[1] - cur[0])
 
 
 # --- the pick (spec D6) ---
@@ -1511,13 +1422,6 @@ def pick_clearance_report() -> SweepReport:
     """pick_sweep over every pick pose (spec D6): it clears at ARM_SWEEP_CLEAR (sweep_clears). Needs the STEPs."""
     poses = pick_poses()
     return pick_sweep([r.q for _, r in poses], [f"pick at {_target_text(t)}" for t, _ in poses])
-
-
-@functools.cache
-def pick_shadow() -> tuple[float, np.ndarray]:
-    """The largest lidar shadow (deg) over the pick poses, and its target (spec D4: the robot stands still while it
-    picks). Needs the STEPs (FETCH)."""
-    return max(((lidar_shadow_deg(np.degrees(r.q)), t) for t, r in pick_poses()), key=lambda s: s[0])
 
 
 def held_item_point(q_rad: Sequence[float]) -> np.ndarray:

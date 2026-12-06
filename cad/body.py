@@ -1273,8 +1273,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     for p in render(args.out / "renders"):
         print(p)
-    print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm "
-          "(the arm's shadow: python -m cad.checks)")
+    print(f"leg max z {leg_max_z():.2f}, lidar scan plane {lidar_scan_z():.2f}, mast {lidar_mast_h():.2f} mm")
     for part in (body_bottom.build(), body_top.build(), body_spacer.build(), body_servo_pad.build(),
                  battery_rail.build(), battery_latch.build(), deck.build(), lidar_mast.build()):
         s = summarize(part)

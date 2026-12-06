@@ -58,9 +58,9 @@ def test_only_the_mass_file_freshness_lets_the_build_go_on():
     failing hard row does, and a failing reported row never."""
     stale = CheckResult(checks.JSON_FRESH_ROW, False, "params.py changed since it was written", True)
     bed = CheckResult("bed fit: femur", False, "262 mm", True)
-    shadow = CheckResult("lidar shadow: arm stowed (D4)", False, "18.7 deg", False)
-    assert build.blocking([stale, shadow]) == []
-    assert build.blocking([stale, bed, shadow]) == [bed]
+    soft = CheckResult("heaviest item at the far corners (D6)", False, "90 g", False)
+    assert build.blocking([stale, soft]) == []
+    assert build.blocking([stale, bed, soft]) == [bed]
 
 
 def test_json_fresh_row_name_is_the_checks():

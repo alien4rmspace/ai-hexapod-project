@@ -423,7 +423,6 @@ def test_run_all(monkeypatch, capsys):
     by = {r.name: r for r in results}
     assert by["ground clearance: walk"].hard and by["ground clearance: walk"].ok
     assert not by["ground clearance: low"].hard
-    assert not by["lidar shadow: arm stowed (D4)"].hard and not by["lidar shadow: arm picking (D4)"].hard
     assert not by["battery travel vs target"].hard
     for x in (P.BATT_X_MIN, P.BATT_X_MAX):                       # Important 6: hard, the pack out past the rear legs
         assert by[f"{checks.BATT_PAST_LEGS_ROW}: x {x:g}"].hard

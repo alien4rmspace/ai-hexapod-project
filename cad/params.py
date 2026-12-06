@@ -1098,7 +1098,6 @@ LIDAR_SCAN_Z = 138.8       # measured: the scan plane, cad.body.leg_max_z() (128
                            # to 0.1; test_lidar_unobstructed and test_lidar_mast_height pin it to the legs, and the row
                            # "lidar scan plane clear" prints the value to set when it no longer clears them
 LIDAR_XY = (-80.0, 0.0)    # the lidar's centre: on the deck right behind the Jetson (its airflow box), over the pack
-LIDAR_SHADOW_SLAB = 1.0    # mm: the arm's lidar shadow is what it cuts within +- this of LIDAR_SCAN_Z (spec D4)
 MAST_COLUMN = 20.0         # the mast's square tube, outside; MIN_WALL walls (the lidar's lead runs inside)
 MAST_SEAT = 40.0           # square seat under the lidar; the tube flares to it at PRINT_OVERHANG_DEG
 MAST_SEAT_T = 4.0          # seat thickness
