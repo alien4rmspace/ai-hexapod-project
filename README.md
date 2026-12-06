@@ -44,17 +44,17 @@ crosses its limit. Every run is logged to `logs/run_<date>_<time>.csv`.
 Options for `view.py` and `record.py`:
 
 ```powershell
-python view.py --gait wave --cycle 1.5 --step-height 0.04 --height 0.12 --terrain bumpy
+python view.py --gait wave --cycle 1.5 --step-height 0.035 --height 0.12 --terrain bumpy
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--gait` | tripod | tripod, ripple or wave |
 | `--cycle` | 1.0 | seconds per full gait cycle |
-| `--step-height` | 0.03 | foot lift, m |
-| `--stride` | 0.08 | longest foot travel per step, m (caps speed) |
+| `--step-height` | 0.03 | foot lift, m (up to about 0.037) |
+| `--stride` | 0.08 | longest foot travel per step, m (caps speed; up to about 0.098) |
 | `--height` | 0.12 | hip height above ground, m (0.11–0.129: the CAD's low and tall stances) |
-| `--reach` | 0.165 | horizontal hip-to-foot distance, m |
+| `--reach` | 0.165 | horizontal hip-to-foot distance, m (0.16 or more) |
 | `--terrain` | flat | flat, or bumpy: a 6 m × 6 m patch of bumps up to 3 cm with flat ground beyond (`--seed` picks the layout) |
 | `--payload` | 0 | extra mass carried on the body, kg (see below) |
 | `--payload-pos` | centred on top | payload centre from the body centre: forward, sideways (+ right), up, in m |
@@ -209,6 +209,15 @@ to inspect it or open it in MuJoCo's own viewer.
   torque. The knee servos' 1 s RMS also runs close to their sustained limit at full
   speed: the worst knee's peaks at 86% of it in tripod, 97% in ripple and 100% in wave
   (96%, 103% and 103% before the 210 mm tibia). A longer `--cycle` eases this.
+- **Knee at its stop.** The ranges in the table hold each option's other settings at
+  their defaults: the start-up check tries the stride's ends and the swing's top at every
+  height the keys reach (with the 210 mm tibia the low stance limits them; with the
+  180 mm one, 0.05 m steps and 0.12 m strides fitted). It doesn't try the swing's path in
+  between, where the foot moves in and up at once. At full speed in tripod the knee is
+  asked to fold to about 22° at the walk height and 16° at the low one, under its 26°
+  limit, and the controller holds it at 26° (about 7% of each leg's steps at the walk
+  height). The knee's 86% above counts that; were the knee free to fold that far, it
+  would read 89%.
 - **Not included yet:** carrying an item while walking (the pick puts it back), driving
   the arm from the keyboard, RL training and real-robot code.
 

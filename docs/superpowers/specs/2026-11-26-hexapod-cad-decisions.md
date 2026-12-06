@@ -398,7 +398,7 @@ redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66). R67 
 | R64 | Your call: bar A, a 3.5 mm bar closing the knee's plug window below; the neck's LC3 margin ×1.00 → ×2.34 for 0.3 g ([7.14](#714-your-call-bar-a-under-the-plug-window-r64)). |
 | R65 | Your call: the coxa bracket's corner filleted under the horn arm (option A) and its case screws made the stiff path; its weakest spot ×0.46 / ×0.63 → ×0.57 / ×0.79 for 0.7 g ([7.15](#715-your-call-the-coxa-brackets-corner-and-its-case-screws-r65)). |
 | R66 | Main merged in (your call); the coxa servo's cradle ported unchanged onto the closed-box top plate, its cheeks hanging free (no wall within 24.2 mm of a hip axis), 3.0 g of ASA; this branch's crush-rib module builds main's arm ribs identically ([7.16](#716-main-merged-in-the-coxa-servos-cradle-on-the-closed-box-body-r66)). |
-| R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
+| R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit, 87.8 with the knee free past its 26° stop, which it meets mid-swing ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
 
 ---
 
@@ -993,7 +993,7 @@ Companion to the design (`2026-12-04-tibia-210-design.md`) and plan (`../plans/2
 **Status:**
 - `python -m cad.build` passes 148 of 148 must-pass checks and 37 of 41 reported rows. The four misses are
   section 7's, with the low stance's ground clearance now 90 mm (74 before).
-- The full test suite gives 1061 passed, 2 skipped, no warnings (2026-12-05).
+- The full test suite gives 1068 passed, 2 skipped, no warnings (2026-12-05).
 - Nothing is merged into main or pushed; that's your call.
 
 ### 8.1 Your call: the tibia 30 mm longer (R67)
@@ -1010,6 +1010,7 @@ limit, its mean from 5 s and its peak):
 | | 180 mm | 210 mm |
 |---|---|---|
 | Knee, tripod | 92.6 / 95.6 % | 84.1 / 85.9 % |
+| Knee, tripod, free past its stop (below) | 92.6 / 95.6 % (never at it) | 87.8 / 89.3 % |
 | Femur, tripod | 44.0 / 45.4 % | 49.1 / 51.3 % |
 | Coxa, tripod | 76.6 / 80.8 % | 73.3 / 77.4 % |
 | Knee, ripple | 98.6 / 102.7 % | 92.7 / 97.3 % |
@@ -1020,6 +1021,17 @@ The design expected 91.7 → 80.0 % (the knee's mean): this build takes 8.5 poin
 measured on a scratch copy of the leg redesign, before bar A, main's merge and the thicker chords below. The femur
 takes more (about half its limit), the coxa less.
 
+**The knee meets its stop mid-swing** (found by the final review). The sim's start-up check (`check_gait_params`)
+and the CAD's gait poses try the stride's ends and the swing's top, not the path between, where the foot moves in
+and up at once. At full speed in tripod that path asks the knee to fold to 21.9° at the walk height, under its 26°
+limit, and the controller holds it at 26° for 6.7 % of the legs' control steps. At 180 mm it never met its 28°
+stop at the walk height (34.8° at the least). The 84.1 counts the stop: with the knee free to fold (the sim's
+range opened to 15°) it reads 87.8 / 89.3 %, so about 3.7 of the 8.5 points come from the stop and the
+like-for-like gain is about 4.8. At the low stance the path asks for 15.9° going forward and 12.3° sideways, under
+the 17.5° where the tibia meets the femur, so a wider range can't clear it there; a lower step or a shorter stride
+at that height would. The check missed the swing's path before R67 too: at 180 mm the low stance asked for 23.7°
+against 28° (8 % of steps). R67 brings it into the walk stance, where the sim's figures are taken.
+
 **What came with it** (each in `params.py`, its comment naming R67):
 - **The low stance,** `LOW_REACH, LOW_HEIGHT` 100, 94 → 85, 110. At 94 mm the longer tibia put the femur's neck 46 %
   over its LC2 fatigue allowable and folded the gait's knee to 18°. The cost is crouch: in the low stance the body
@@ -1029,7 +1041,8 @@ takes more (about half its limit), the coxa less.
   - the LC3 side-load cap is 17.8 N at both stances (16.3 low before);
   - the brief's force (`FEMUR_LOAD_NM` at the low stance's reach, × 2) grows from 33.0 to 38.8 N and now governs
     LC1, just over the heaviest foot's 19.3 N × 2.
-- **The knee from 26°,** `KNEE_RANGE_DEG` (28, 160) → (26, 160): the gait at the low stance folds the knee to 26.8°.
+- **The knee from 26°,** `KNEE_RANGE_DEG` (28, 160) → (26, 160): at the gait poses checked, the low stance folds the
+  knee to 26.8° (the swing between them asks for more: above).
   - The two-piece tibia meets the femur only below about 17.5°. The self-collision, bus keep-out and range rows pass
     from 26°.
   - `TIBIA_FOLD_DEG` stays 30. The yoke keeps `PITCH_CLEVIS_CLEAR` off the femur's flank from 30° up; below that the
@@ -1093,6 +1106,14 @@ takes more (about half its limit), the coxa less.
 - **The neck study's sensitivity** (the twisting shear raised 20 %: LC3 ×2.00, LC2 ×1.16) is the study's, at 180 mm;
   it wasn't re-run.
 - **The sim's arm figures** (the stow at speed, the pick's torque and drift) weren't re-run.
+- **The knee's stop mid-swing** (above): your call whether to open the knee's range toward 22° (the CAD's rows
+  would need to pass from there, and `TIBIA_FOLD_DEG`'s clearance doesn't reach below 30°), ease the swing, or
+  keep the stop. Checking the swing's path, not just its ends, in `check_gait_params` and the CAD's gait poses
+  would catch it; at these defaults it would turn the gait away.
+- **The sim's gait options narrowed:** with the other settings at their defaults the start-up check now takes a
+  step up to about 0.037 m (0.05 fitted at 180 mm), a stride up to about 0.098 m (0.12 fitted) and a reach from
+  0.16 m. The low stance sets these. The README's wave example lifts 0.035 m now (0.04 before), and a test keeps
+  the README's commands inside the check.
 
 **Cost if wrong:** back to 180 mm is the params above (`TIBIA_LEN` 180; `LOW_REACH, LOW_HEIGHT` 100, 94;
 `KNEE_RANGE_DEG` (28, 160); `KNEE_MIN_AT_FEMUR_MIN` 34.5; `LATERAL_DEFLECTION_TARGET` 2.0; `SHANK_CHORD` 4.0), the

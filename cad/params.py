@@ -34,7 +34,9 @@ COXA_RANGE_DEG = (-42.0, 42.0)    # coxa swing about vertical. R36 (the user's c
 FEMUR_RANGE_DEG = (-60.0, 90.0)   # femur angle from level
 KNEE_RANGE_DEG = (26.0, 160.0)    # knee included angle. R26: the CAD brief section 5 default was (20, 160);
                                   # the one-piece tibia cleared the femur and knee servo from 27.1 (Task 9), so
-                                  # 28. R67: the gait at the 210 mm tibia's low stance folds the knee to 26.8;
+                                  # 28. R67: at the gait poses checked, the 210 mm tibia's low stance folds the
+                                  # knee to 26.8 (the swing between them asks for about 22 at walk, 16 low, and
+                                  # the sim holds the knee at this stop: decisions 8.1);
                                   # the two-piece tibia clears the femur to 17.5. The sim's tibia_range_deg
                                   # derives from this
 
@@ -565,7 +567,8 @@ COXA_CASE_SCREW_HOLE = 2.2   # the bracket's case-screw through-holes, snug (was
 # chord, parallel to the yoke's lean).
 TIBIA_FOLD_DEG = 30.0      # smallest knee angle (brief convention) the tibia is shaped for: between its cheeks
                            # it keeps PITCH_CLEVIS_CLEAR off the femur's flanks (FEMUR_HALF_H) from here to
-                           # KNEE_RANGE_DEG[1]. The gait needs 26.8 since R67 (33 at the 180 mm tibia): below 30
+                           # KNEE_RANGE_DEG[1]. The gait's checked poses need 26.8 since R67 (33 at the 180 mm
+                           # tibia; the swing between them asks for more, decisions 8.1): below 30
                            # the margin is the measured one, not this clearance (the two-piece tibia meets the
                            # femur at about 17.5; the knee range row sweeps from KNEE_RANGE_DEG[0]); the CAD brief
                            # section 5 default of 20 is not reached
