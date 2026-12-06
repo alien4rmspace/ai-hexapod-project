@@ -847,6 +847,7 @@ ARM_STOW_BOX_ROW = "arm stowed inside its box (D5)"
 ARM_STOW_FORWARD_ROW = "arm stowed points forward (D5)"
 ARM_STOW_TORQUE_ROW = "arm stow holding torque (D5)"
 ARM_STOW_LOOK_ROW = "arm stowed camera looks ahead (C4)"
+ARM_STOW_WEIGHT_ROW = "arm stow: grams off the gripper for a 15 deg camera"
 CAMERA_VIEW_ROW = "wrist camera grasp view (C3)"
 CAMERA_JAW_ROW = "wrist camera clears both jaws (C5)"
 CAMERA_WRIST_ROW = "wrist camera clears the wrist at every roll (C5)"
@@ -1346,6 +1347,27 @@ def arm_stow_forward_row() -> CheckResult:
     return CheckResult(ARM_STOW_FORWARD_ROW, arm.forward_ok(axis), text, True)
 
 
+def arm_stow_weight_row() -> CheckResult:
+    """ARM_STOW_WEIGHT_ROW (reported; the fold design's "The gripper's weight", rulings SR5, F2) from
+    cad.arm.stow_weight_gap at ARM_STOW_DEG: the grams off the gripper's tool point for the best pose with the camera at
+    ARM_STOW_LOOK_DEG, and that pose; with no grams, that no screen pose has the camera that near (its least pitch, the
+    stow's wrist roll and CAMERA_TILT_DEG) or that none passes by weight alone; then the stow's own camera pitch. It
+    passes when the stow's camera is there itself (0 g)."""
+    q, gap = P.ARM_STOW_DEG, arm.stow_weight_gap()
+    look = f"{P.ARM_STOW_LOOK_DEG:g} deg"
+    if gap.grams is not None:
+        head = (f"{gap.grams:.1f} g off the gripper's tool point for the {look} camera pose {arm._q_text(gap.pose)} to "
+                f"pass rule 5")
+    elif gap.least_pitch > P.ARM_STOW_LOOK_DEG + arm.STOW_FLEX_STEP_DEG / 2:
+        roll = q[arm.shared.ARM_JOINTS.index("wrist_roll")]
+        head = (f"no {look} pose: the camera is >= {gap.least_pitch:.1f} deg down at roll {roll:g} (CAMERA_TILT_DEG "
+                f"{P.CAMERA_TILT_DEG:g})")
+    else:
+        head = f"no {look} pose passes by weight alone (up to {arm.WEIGHT_GAP_MAX_G:g} g)"
+    return CheckResult(ARM_STOW_WEIGHT_ROW, gap.grams == 0.0,
+                       f"{head}; the stow's camera {arm.look_pitch_deg(q):.1f} deg down at {_stow_pose(q)}", False)
+
+
 def _stow_box_text(q: Sequence[float]) -> str:
     """ARM_STOW_BOX_ROW's extents at q (cad.arm.stow_extents), each against its bound (rule 4, F1)."""
     e, front = arm.stow_extents(q), arm.stow_front_x()
@@ -1371,7 +1393,8 @@ def arm_stow_checks() -> list[CheckResult]:
     jaws' band); it points forward (arm_stow_forward_row); it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own
     servo's sustained torque with the rest's force (cad.arm_rest.rest_hold, rule 5); and its wrist camera looks
     ahead (spec C4 of the 2026-12-03 wrist-camera design: cad.arm.look_ahead, the legs over the walk gait at every coxa
-    angle). The rows that need the STEPs fail without them, naming them."""
+    angle). Reported: the grams off the gripper for a 15 deg camera (arm_stow_weight_row). The rows that need the STEPs
+    fail without them, naming them (the weight row too)."""
     q = P.ARM_STOW_DEG
     from cad import arm_rest
     hold, caps = arm_rest.rest_hold(q), arm.stow_torque_limits()
@@ -1389,7 +1412,8 @@ def arm_stow_checks() -> list[CheckResult]:
     if missing:
         return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),
                 CheckResult(ARM_STOW_BOX_ROW, False, missing, True), arm_stow_forward_row(), torque,
-                CheckResult(ARM_STOW_LOOK_ROW, False, missing, True)]
+                CheckResult(ARM_STOW_LOOK_ROW, False, missing, True),
+                CheckResult(ARM_STOW_WEIGHT_ROW, False, missing, False)]
     r, fold, problems = arm.stow_report(q), arm_rest.fold_clearance(q), arm.stow_box_problems(q)
     folded = f"{fold.mm:.2f} mm, {fold.a} to {fold.b}" if fold.a else f"over {fold.mm:g} mm"
     return [CheckResult(ARM_STOW_CLEAR_ROW, arm.sweep_clears(r, P.ARM_STOW_CLEAR) and fold.mm >= P.ARM_STOW_CLEAR,
@@ -1398,7 +1422,8 @@ def arm_stow_checks() -> list[CheckResult]:
             CheckResult(ARM_STOW_BOX_ROW, not problems, "; ".join([*problems, _stow_box_text(q)]), True),
             arm_stow_forward_row(),
             torque,
-            _look_row(arm.look_ahead(q), pose)]
+            _look_row(arm.look_ahead(q), pose),
+            arm_stow_weight_row()]
 
 
 def arm_pick_checks() -> list[CheckResult]:

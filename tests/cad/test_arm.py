@@ -211,12 +211,17 @@ def test_stow_holding_torque():
     assert arm_rest.rest_hold(P.ARM_STOW_DEG).ok
 
 
-def test_stowed_gripper_is_closed():
-    """D5: the gripper is closed while stowed, at the twin range's closed end (the blades 0.02 mm apart there:
-    test_closed_end_of_the_gripper_range)."""
+def test_stowed_gripper_is_a_stow_opening():
+    """Ruling SR10: the stowed gripper is one of the search's openings (stow_gripper_degs: fully open, or closed when
+    no open pose passes)."""
     assert len(P.ARM_STOW_DEG) == len(harm.ARM_JOINTS)
-    assert P.ARM_STOW_DEG[-1] == pytest.approx(math.degrees(harm.joint_limits()[-1, 0]))
+    assert P.ARM_STOW_DEG[-1] in arm.stow_gripper_degs()
     assert harm.stow_pose() == pytest.approx(np.radians(P.ARM_STOW_DEG))
+
+
+def test_stow_gripper_degs():
+    """Ruling SR10: the search's openings, fully open first, then closed."""
+    assert arm.stow_gripper_degs() == (arm.open_gripper_deg(), arm.closed_gripper_deg())
 
 
 @needs_steps
@@ -311,22 +316,100 @@ def test_self_contact_is_caught():
 
 
 def test_screen_drops_self_contact():
-    """FOLDED is on the stow screen's grid. The screen's self test (cad.arm_screen.self_clear, the ARM_COLLISION boxes
-    of links that share no joint) fails it, its boxes overlapping, not only nearer than ARM_STOW_CLEAR; and
-    stow_screen's result leaves it out."""
-    c, ax, _ = arm_screen.placed_boxes(arm_screen.link_transforms_many(np.radians([FOLDED])))
-    assert not arm_screen.self_clear(c, ax, P.ARM_STOW_CLEAR)[0]
-    assert not arm_screen.self_clear(c, ax, 0.0)[0]
-    lift, elbow, flex = arm.stow_grid()
-    assert FOLDED[1] in lift and FOLDED[2] in elbow and FOLDED[3] in flex and FOLDED[4] in arm.STOW_ROLLS_DEG
-    assert (FOLDED[0], FOLDED[5]) == (arm.STOW_PAN_DEG, arm.closed_gripper_deg())
-    assert FOLDED not in {q for _, q in arm.stow_screen()}
+    """FOLDED's lift and wrist flex are on the stow screen's grid (its elbow isn't: the screen's is the seat). The
+    screen's self test (cad.arm_screen.self_clear, the ARM_COLLISION boxes of links that share no joint) fails it, its
+    boxes overlapping, not only nearer than ARM_STOW_CLEAR, and FOLDED with its elbow at the seat too; stow_screen's
+    result leaves that out."""
+    seated = (*FOLDED[:2], P.ARM_REST_SEAT_DEG, *FOLDED[3:])
+    for q in (FOLDED, seated):
+        c, ax, _ = arm_screen.placed_boxes(arm_screen.link_transforms_many(np.radians([q])))
+        assert not arm_screen.self_clear(c, ax, P.ARM_STOW_CLEAR)[0], q
+        assert not arm_screen.self_clear(c, ax, 0.0)[0], q
+    lift, flex = arm.stow_grid()
+    assert FOLDED[1] in lift and FOLDED[3] in flex and FOLDED[4] in arm.STOW_ROLLS_DEG
+    assert FOLDED[0] == arm.STOW_PAN_DEG and FOLDED[5] == arm.closed_gripper_deg()
+    assert FOLDED[5] in arm.stow_gripper_degs()
+    assert seated not in {p.q for p in arm.stow_screen()}
 
 
 def test_stow_screen_keeps_the_stow():
     """The search's cheap screen (the ARM_COLLISION boxes, every box inside its link's meshes' box) passes the stowed
     pose: the screen only drops poses the exact rules would drop too, or near them."""
-    assert tuple(P.ARM_STOW_DEG) in {q for _, q in arm.stow_screen()}
+    assert tuple(P.ARM_STOW_DEG) in {p.q for p in arm.stow_screen()}
+
+
+def test_stow_grid():
+    """Ruling SR3: the search's grid is the lift every STOW_STEP_DEG (5) and the wrist flex every STOW_FLEX_STEP_DEG (1)
+    over their ranges (hexapod.arm.joint_limits); the elbow isn't gridded (it is the seat)."""
+    grid = arm.stow_grid()
+    assert len(grid) == 2
+    lim = np.degrees(harm.joint_limits())
+    for g, step, (lo, hi) in zip(grid, (5.0, 1.0), (lim[1], lim[3])):
+        assert (np.diff(g) == step).all()
+        assert np.array_equal(g / step, np.round(g / step))                      # on the step's multiples
+        assert lo - 1e-9 <= g[0] < lo + step and hi - step < g[-1] <= hi + 1e-9      # the range, ends included
+    assert (arm.STOW_STEP_DEG, arm.STOW_FLEX_STEP_DEG) == (5.0, 1.0)
+    assert {-90.0, 90.0} <= set(arm.STOW_ROLLS_DEG), \
+        "the camera (its right-angle plug) keeps D5's |y| band only with the wrist rolled near +-90 deg (ruling P14)"
+
+
+def test_screen_poses_sit_on_the_rest():
+    """Every screen pose is a ScreenPose with the pan ahead, the elbow at the seat itself (rest_hold counts the forearm
+    seated only within 0.05 deg of it) and the gripper at one of the search's openings; the poses run in _rank_key's
+    order, every open pose before every closed one (SR10)."""
+    poses = arm.stow_screen()
+    assert poses and all(isinstance(p, arm.ScreenPose) for p in poses)
+    for p in poses:
+        assert p.q[0] == arm.STOW_PAN_DEG and p.q[2] == P.ARM_REST_SEAT_DEG and p.q[-1] in arm.stow_gripper_degs(), p
+    assert list(poses) == sorted(poses, key=arm._rank_key)
+    openings = [arm.stow_gripper_degs().index(p.q[-1]) for p in poses]
+    assert openings == sorted(openings)
+
+
+def _screen_pose(pitch: float, com: float, gripper: float, k: int, rest_ok: bool = True) -> "arm.ScreenPose":
+    """A synthetic ScreenPose at the seat, roll -90, its wrist flex k (each pose its own q)."""
+    return arm.ScreenPose(com, (arm.STOW_PAN_DEG, -80.0, P.ARM_REST_SEAT_DEG, float(k), -90.0, gripper), pitch,
+                          rest_ok)
+
+
+def test_rank_key_orders_the_poses():
+    """F20, F9: _rank_key ranks by the opening (open first, SR10), then the camera's pitch nearest ARM_STOW_LOOK_DEG,
+    then the CoM: an open pose at 20.0 before a closed one at 15.1; within one opening 15.4 before 14.2 before 20.0, and
+    of two at 15.4 the lower CoM first, a pitch off by float noise (1e-12) counted as the same pitch."""
+    o, c = arm.open_gripper_deg(), arm.closed_gripper_deg()
+    closed, far = _screen_pose(15.1, 100.0, c, 1), _screen_pose(20.0, 100.0, o, 2)
+    high, low = _screen_pose(15.4, 200.0, o, 3), _screen_pose(15.4, 100.0, o, 4)
+    under, noisy = _screen_pose(14.2, 100.0, o, 5), _screen_pose(15.4 + 1e-12, 50.0, o, 6)
+    ranked = sorted([closed, far, high, low, under, noisy], key=arm._rank_key)
+    assert ranked == [noisy, low, high, under, far, closed]
+
+
+def test_screen_poses_point_forward():
+    """Every screen pose passes rule 2 (forward_ok of its approach axis) and its camera looks ahead (look_axis_ok)."""
+    poses = arm.stow_screen()
+    assert poses
+    for p in poses:
+        assert arm.forward_ok(arm.approach_axis(p.q)), p
+        assert wrist_camera.look_axis_ok(arm.look_axis(p.q)), p
+
+
+def test_screen_rest_ok_is_rest_hold():
+    """A screen pose's rest_ok is rule 5 exactly (cad.arm_rest.rest_hold(q).ok) and its pitch look_pitch_deg's: 20
+    sampled poses (seed 0), and the first that fails rule 5, if any. The screen's poses may all pass, so the vectorised
+    rule (_rest_ok_many) is also held to rest_hold on seated poses with the jaws closed at roll -90, the approach 0.3
+    to 40.3 deg down, where the wrist goes over its cap (pre-flight section 4)."""
+    from cad import arm_rest
+    poses = arm.stow_screen()
+    picked = [poses[k] for k in np.random.default_rng(0).choice(len(poses), size=min(20, len(poses)), replace=False)]
+    picked += [p for p in poses if not p.rest_ok][:1]
+    for p in picked:
+        assert p.rest_ok == arm_rest.rest_hold(p.q).ok, p
+        assert p.pitch == pytest.approx(arm.look_pitch_deg(p.q), abs=1e-9), p
+    q = np.array([(0.0, -80.0, P.ARM_REST_SEAT_DEG, flex, -90.0, arm.closed_gripper_deg())
+                  for flex in np.arange(-8.0, 33.0, 5.0)])
+    got = arm._rest_ok_many(q, arm_screen.link_transforms_many(np.radians(q)))
+    want = [arm_rest.rest_hold(row).ok for row in q]
+    assert list(got) == want and not all(want), want
 
 
 # --- the look-ahead view (spec C4 of the wrist-camera design) ---
@@ -359,7 +442,7 @@ def test_look_ahead_counts_blockers(monkeypatch):
     """With nothing in the way, a pose that looks ahead with every ground point in the RGB view (stow_screen()'s first
     such) passes, no point blocked; a 5 m wall 100 mm ahead of the lens, square to its axis, blocks all 112."""
     monkeypatch.setattr(arm, "_look_blockers", _no_blockers)
-    q = next((q for _, q in arm.stow_screen() if arm.look_ahead(q).out_of_view == 0), None)
+    q = next((p.q for p in arm.stow_screen() if arm.look_ahead(p.q).out_of_view == 0), None)
     assert q is not None, "no stow_screen() pose has every ground point in the RGB view"
     assert wrist_camera.look_axis_ok(arm.look_axis(q))
     clear = arm.look_ahead(q)
@@ -384,7 +467,7 @@ def test_look_blockers_cull_nothing_that_hides(monkeypatch):
     blocker) and the robot's non-keep-out ones with the arm base's. The pose: stow_screen()'s first with every ground
     point in view, its gripper closed, where the closed blades hide some points (the stance reading, the legs posed
     once)."""
-    first = next(q for _, q in arm.stow_screen() if arm._look_rays(q)[3].all())
+    first = next(p.q for p in arm.stow_screen() if arm._look_rays(p.q)[3].all())
     q = (*first[:5], arm.closed_gripper_deg())
     _, starts, ends, view = arm._look_rays(q)
     culled = arm._look_parts(q, "stance")
@@ -452,7 +535,7 @@ def test_stow_passes_needs_each_rule(monkeypatch):
 
 def test_screen_poses_look_ahead():
     """stow_screen keeps only poses whose camera axis looks ahead (look_axis_ok), and some."""
-    poses = [q for _, q in arm.stow_screen()]
+    poses = [p.q for p in arm.stow_screen()]
     assert poses
     assert all(wrist_camera.look_axis_ok(arm.look_axis(q)) for q in poses)
 
@@ -465,28 +548,143 @@ def fresh_stow_search():
     arm.stow_search.cache_clear()
 
 
+def _stub_readings(monkeypatch, ok: bool) -> None:
+    """Every stow rule's function stubbed with a reading that passes (ok) or fails its rule, as _no_stow's message reads
+    them besides the verdicts: nothing is measured on the solids."""
+    from cad import arm_rest
+    six = np.zeros(len(harm.ARM_JOINTS))
+    hold = arm_rest.RestHold(six, six, True, 0.8, 8.9, six, (6.2, 11.5) if ok else None, ok, "wrist_flex")
+    gap = checks.Gap(P.ARM_STOW_CLEAR + (0.5 if ok else -0.5), "a stub solid", "another stub solid", "a stub pose")
+    monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: hold)
+    monkeypatch.setattr(arm, "stow_box_problems", lambda q: [] if ok else ["a stub problem"])
+    monkeypatch.setattr(arm, "forward_ok", lambda axis: ok)
+    monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": ok)
+    monkeypatch.setattr(arm, "look_ahead", lambda q, legs="gait": arm.LookAhead(ok, 0.0, True, 112, 0, 0 if ok else 3,
+                                                                                "" if ok else "a stub item"))
+    monkeypatch.setattr(arm_rest, "fold_clearance", lambda q: gap)
+    monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: checks.SweepReport(gap, []))
+    monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: ok)
+
+
 @needs_steps
 def test_stow_search_reports_the_stance_reading(monkeypatch, fresh_stow_search):
     """No pose passing, and the look-ahead passing only on the looser reading (the legs at the walk stance alone, spec
-    C4): stow_search's ValueError says how many screen poses pass D5 but fail the look-ahead, how many pass on the
-    stance reading and the best of them (the search's ranking: the lowest CoM). The other rules (stow_rules) are
-    stubbed to pass, so nothing is measured on the solids."""
+    C4): stow_search's ValueError names the first pose by the ranking (_rank_key) and says how many screen poses pass
+    every rule but the look-ahead, how many of them pass on the stance reading and the best of them (the search's
+    ranking). The other rules (stow_rules) are stubbed to pass, so nothing is measured on the solids."""
+    _stub_readings(monkeypatch, ok=True)
     monkeypatch.setattr(arm, "stow_passes", lambda q: False)
     monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": legs == "stance")
-    from cad import arm_rest
-    monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: SimpleNamespace(ok=True))
-    monkeypatch.setattr(arm_rest, "fold_clearance", lambda q: SimpleNamespace(mm=P.ARM_STOW_CLEAR))
-    monkeypatch.setattr(arm, "forward_ok", lambda axis: True)
-    monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
-    monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: "a stub report")
-    monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: True)
     with pytest.raises(ValueError) as e:
         arm.stow_search()
-    text, cands = str(e.value), arm.stow_screen()
+    text, cands = str(e.value), sorted(arm.stow_screen(), key=arm._rank_key)
     assert "stance" in text
-    assert f"{len(cands)} pass D5 but fail the look-ahead" in text
-    assert f"{len(cands)} pass on the stance reading" in text
-    assert f"the best {arm._q_text(cands[0][1])}" in text
+    assert f"the first by the ranking, {arm._q_text(cands[0].q)}" in text
+    assert f"{len(cands)} pass every rule but the look-ahead" in text
+    assert f"{len(cands)} of them pass on the stance reading" in text
+    assert f"the best {arm._q_text(next(p.q for p in cands if p.rest_ok))}" in text
+
+
+@pytest.fixture
+def stubbed_search(monkeypatch, fresh_stow_search):
+    """stow_search on a stubbed screen: it needs no STEPs (_need_steps passes)."""
+    monkeypatch.setattr(arm, "_need_steps", lambda: None)
+
+
+def _screened(monkeypatch, *poses) -> dict:
+    """stow_screen stubbed to give poses (in that order); the camera's pitch of each pose's q, also look_pitch_deg's."""
+    pitch = {p.q: p.pitch for p in poses}
+    monkeypatch.setattr(arm, "stow_screen", lambda: tuple(poses))
+    monkeypatch.setattr(arm, "look_pitch_deg", lambda q: pitch[tuple(q)])
+    return pitch
+
+
+def test_search_ranks_by_the_camera_pitch(monkeypatch, stubbed_search):
+    """F9: of the poses that pass, the search takes the camera's pitch nearest ARM_STOW_LOOK_DEG, whatever the CoM, and
+    re-sorts the screen by _rank_key (a stub listed out of rank order): 14.2 passes, 15.4 fails, 20.0 passes."""
+    o = arm.open_gripper_deg()
+    far, near, under = _screen_pose(20.0, 100.0, o, 1), _screen_pose(15.4, 300.0, o, 2), _screen_pose(14.2, 200.0, o, 3)
+    _screened(monkeypatch, far, near, under)
+    monkeypatch.setattr(arm, "stow_passes", lambda q: tuple(q) in {far.q, under.q})
+    assert arm.stow_search() == under.q
+
+
+def test_search_falls_back_and_reports_the_gap(monkeypatch, stubbed_search):
+    """Review Focus 4 (a heavier gripper later), F9: the pose with the camera at 15.0 fails rule 5 alone, passing with
+    38 g off the tool point; the search falls back to the passing pose nearest 15 (18.5), and stow_weight_gap gives the
+    grams for the 15.0 pose (bisected to WEIGHT_GAP_TOL_G) and the least pitch."""
+    from cad import arm_rest
+    o = arm.open_gripper_deg()
+    at15 = _screen_pose(15.0, 300.0, o, 1, rest_ok=False)
+    poses = (at15, _screen_pose(18.5, 200.0, o, 2), _screen_pose(19.5, 100.0, o, 3), _screen_pose(22.0, 50.0, o, 4))
+    _stub_rules(monkeypatch, [])
+    pitch = _screened(monkeypatch, *poses)
+    monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: SimpleNamespace(
+        ok=abs(pitch[tuple(q)] - 15.0) > 3.0 or -item_kg * 1000 >= 38.0))
+    got = arm.stow_search()
+    assert got == poses[1].q
+    monkeypatch.setattr(P, "ARM_STOW_DEG", got)
+    gap = arm.stow_weight_gap()
+    assert gap.grams == pytest.approx(38.0, abs=0.1) and gap.grams >= 38.0
+    assert gap.pose == at15.q and gap.least_pitch == 15.0
+    row = checks.arm_stow_weight_row()
+    assert f"{gap.grams:.1f} g" in row.value and arm._q_text(at15.q) in row.value and not row.ok, row.value
+
+
+def test_weight_gap_without_a_15_pose(monkeypatch):
+    """F2 (accepted by the user): at roll -90 no screen pose has the camera within STOW_FLEX_STEP_DEG / 2 of 15, so
+    there are no grams to give, not an infinite gap: the row says so with the least pitch, the roll and
+    CAMERA_TILT_DEG."""
+    o = arm.open_gripper_deg()
+    poses = (_screen_pose(19.98, 100.0, o, 1), _screen_pose(21.0, 200.0, o, 2))
+    _screened(monkeypatch, *poses)
+    monkeypatch.setattr(P, "ARM_STOW_DEG", poses[0].q)
+    assert arm.stow_weight_gap() == (None, None, 19.98)
+    row = checks.arm_stow_weight_row()
+    assert row.name == checks.ARM_STOW_WEIGHT_ROW and not row.hard and not row.ok
+    for text in ("no 15 deg pose", ">= 20.0 deg down at roll -90", "CAMERA_TILT_DEG 20"):
+        assert text in row.value, row.value
+
+
+def test_weight_gap_is_zero_at_15(monkeypatch):
+    """The stow's own camera within STOW_FLEX_STEP_DEG / 2 of 15: no grams to take off."""
+    stow = _screen_pose(15.3, 100.0, arm.open_gripper_deg(), 1)
+    _screened(monkeypatch, stow, _screen_pose(14.2, 200.0, arm.open_gripper_deg(), 2))
+    monkeypatch.setattr(P, "ARM_STOW_DEG", stow.q)
+    gap = arm.stow_weight_gap()
+    assert (gap.grams, gap.pose, gap.least_pitch) == (0.0, stow.q, 14.2)
+    assert checks.arm_stow_weight_row().ok
+
+
+def test_search_falls_back_to_the_closed_gripper(monkeypatch, stubbed_search):
+    """Review Focus 6, SR10: an open pose that passes beats a closed one nearer 15; the closed one is taken only when no
+    open pose passes."""
+    o, c = arm.open_gripper_deg(), arm.closed_gripper_deg()
+    opened, closed = _screen_pose(20.0, 100.0, o, 1), _screen_pose(15.1, 100.0, c, 2)
+    _screened(monkeypatch, opened, closed)
+    monkeypatch.setattr(arm, "stow_passes", lambda q: True)
+    got = arm.stow_search()
+    assert got == opened.q and got[-1] == arm.open_gripper_deg()
+    arm.stow_search.cache_clear()
+    monkeypatch.setattr(arm, "stow_passes", lambda q: tuple(q) == closed.q)
+    got = arm.stow_search()
+    assert got == closed.q and got[-1] == arm.closed_gripper_deg()
+
+
+def test_search_names_the_closest_when_nothing_passes(monkeypatch, stubbed_search):
+    """The hard stop: no pose passes, and the ValueError names the first pose by the ranking with each rule's verdict
+    (stow_rules) and its numbers."""
+    o, c = arm.open_gripper_deg(), arm.closed_gripper_deg()
+    first = _screen_pose(20.0, 100.0, o, 1)
+    _screened(monkeypatch, _screen_pose(15.1, 100.0, c, 2), first)
+    _stub_readings(monkeypatch, ok=False)
+    with pytest.raises(ValueError) as e:
+        arm.stow_search()
+    text = str(e.value)
+    assert arm._q_text(first.q) in text and "rule 5" in text
+    for name, _ in arm.stow_rules():
+        assert f"{name} fails" in text, (name, text)
+    assert "a stub problem" in text and "0 pass every rule but the look-ahead" in text
 
 
 # --- the lidar's shadow, retired (D4) ---
@@ -708,9 +906,10 @@ def test_arm_rows():
     hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stowed points forward (D5)",
             "arm stow holding torque (D5)", "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)",
             "pick poses clear the robot (D6)", "150 g held within sustained torque (D6)", "pick CoM margin (D6)"]
-    reported = ["heaviest item at the far corners (D6)"]
+    reported = ["arm stow: grams off the gripper for a 15 deg camera", "heaviest item at the far corners (D6)"]
     assert sorted(rows) == sorted(hard + reported)
     assert checks.ARM_STOW_FORWARD_ROW == "arm stowed points forward (D5)"
+    assert checks.ARM_STOW_WEIGHT_ROW == "arm stow: grams off the gripper for a 15 deg camera"
     assert checks.ARM_STOW_FORWARD_ROW not in checks.ARM_STEP_ROWS     # kinematics alone: it needs no STEPs (F12)
     assert all(rows[n].hard for n in hard) and not any(rows[n].hard for n in reported)
     if missing := arm.steps_missing():

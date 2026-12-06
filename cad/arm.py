@@ -50,9 +50,12 @@ held to the base (the shoulder sweep is). Joint angles are in degrees but where 
   wrist camera's look-ahead (spec C4 of the 2026-12-03 wrist-camera design: `look_ahead`, `look_ahead_ok`; its RGB
   axis `look_axis` down and ahead, its pitch `look_pitch_deg`, the ground ahead, `look_ground_points`, in its view and
   hidden by nothing of the robot, `_look_blockers`). `stow_search` measures
-  ARM_STOW_DEG: a grid (STOW_STEP_DEG on the lift, elbow and wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper
-  closed) screened on the ARM_COLLISION boxes and the camera's axis (`stow_screen`, its vectorised kernel in
-  cad.arm_screen), then the exact rules on the solids (`stow_passes`) in order of the lowest CoM.
+  ARM_STOW_DEG: a grid (the elbow at the seat, ARM_REST_SEAT_DEG; STOW_STEP_DEG on the lift, STOW_FLEX_STEP_DEG on
+  the wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper fully open and closed, `stow_gripper_degs`) screened on the
+  ARM_COLLISION boxes and the approach and camera axes, each pose flagged by rule 5's statics (`stow_screen`, its
+  vectorised kernel in cad.arm_screen), then the exact rules on the solids (`stow_passes`) in the ranking's order
+  (`_rank_key`: open first, the camera's pitch nearest ARM_STOW_LOOK_DEG, the lowest CoM). `stow_weight_gap` gives the
+  grams off the gripper for a 15 deg camera, or that no pose reaches it.
 - The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
   `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
   the item's torques (`item_torques`, `held_torque`, `heaviest_item` at the zone's far corners, each joint against its own servo's sustained torque, at the tool point or
@@ -853,9 +856,16 @@ def plug_sweep(pan_z: float | None = None, range_deg: float | None = None) -> Pl
 
 # --- the whole arm: its links' solids as sweep items, and the robot round it (spec D5, D6) ---
 
-STOW_STEP_DEG = 5.0                  # the stow search's grid step on the lift, the elbow and the wrist flex (spec D5)
-STOW_ROLLS_DEG = (-90.0, 0.0, 90.0)  # the wrist roll angles it tries
+STOW_STEP_DEG = 5.0                  # the stow search's grid step on the lift (spec D5; ruling SR3)
+STOW_FLEX_STEP_DEG = 1.0             # its grid step on the wrist flex (ruling SR3), so the camera's pitch can land
+                                     # within half of it of the ranking's aim (ARM_STOW_LOOK_DEG); the elbow is the seat
+STOW_ROLLS_DEG = (-90.0, 0.0, 90.0)  # the wrist roll angles it tries: it must hold +-90, the rolls at which the camera
+                                     # (its right-angle plug) keeps D5's |y| band (rulings P14, SR3)
 STOW_PAN_DEG = 0.0                   # the stowed pan: straight ahead
+WEIGHT_GAP_MAX_G = 500.0             # g: stow_weight_gap takes up to this off the gripper's tool point (ruling SR5)
+WEIGHT_GAP_TOL_G = 0.1               # g: it bisects the grams to this
+RANK_DIGITS = 9                      # _rank_key rounds |pitch - ARM_STOW_LOOK_DEG| to this many decimals: poses with
+                                     # one lift + seat + flex share a pitch to float noise (1e-14); the CoM ranks them
 LOOK_TESS = (0.1, 0.1)               # the look-ahead's blockers' tessellation (spec C4): mm off the surface, rad
                                      # between facets
 LOOK_LEGS = ("gait", "stance")       # the look-ahead's readings of the legs (spec C4): over the walk gait at every coxa
@@ -1123,10 +1133,15 @@ def look_axis(q_deg: Sequence[float]) -> np.ndarray:
     return _look_frame(q_deg)[1][:, 2]
 
 
+def _down_deg(axis: Sequence[float]) -> float:
+    """deg: a unit axis's angle below horizontal (down positive)."""
+    return math.degrees(math.asin(float(np.clip(-axis[2], -1.0, 1.0))))
+
+
 def look_pitch_deg(q_deg: Sequence[float]) -> float:
     """deg: the camera's pitch with the arm at q_deg, its RGB optical axis (look_axis) below horizontal (down
     positive). The stow search's ranking aims it at ARM_STOW_LOOK_DEG (rule 2)."""
-    return math.degrees(math.asin(float(np.clip(-look_axis(q_deg)[2], -1.0, 1.0))))
+    return _down_deg(look_axis(q_deg))
 
 
 @functools.cache
@@ -1347,55 +1362,117 @@ def _item_obb(item) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 @functools.cache
 def _screen_obstacles():
-    """The robot's items (stow_report's, the base's) whose boxes come within ARM_STOW_CLEAR of D5's box: their
-    axis-aligned boxes (lo, hi) and oriented ones (centres, axes, half sizes), stacked."""
-    clear, front = P.ARM_STOW_CLEAR, stow_front_x()
+    """The robot's items (stow_report's, the base's) whose boxes come within ARM_STOW_CLEAR of the stow's box: above the
+    top plate, behind the front feet and within ARM_STOW_JAW_HALF_Y of the centre line (the jaws' band, F1), so the
+    screen holds the open jaws to the legs. An item that starts ARM_STOW_CLEAR or more ahead of the front feet is left
+    to the exact rules (where the gripper reaches past them, rule 4). Their axis-aligned boxes (lo, hi) and oriented
+    ones (centres, axes, half sizes), stacked."""
+    clear, front, half_y = P.ARM_STOW_CLEAR, stow_front_x(), P.ARM_STOW_JAW_HALF_Y
     near = [it for it in _stow_robot() + _base_items()
             if it.box[1][2] > P.BODY_TOP_Z - clear and it.box[0][0] < front + clear
-            and it.box[0][1] < P.ARM_STOW_HALF_Y + clear and it.box[1][1] > -P.ARM_STOW_HALF_Y - clear]
+            and it.box[0][1] < half_y + clear and it.box[1][1] > -half_y - clear]
     obbs = [_item_obb(it) for it in near]
     return (np.array([it.box[0] for it in near]), np.array([it.box[1] for it in near]),
             np.array([o[0] for o in obbs]), np.array([o[1] for o in obbs]), np.array([o[2] for o in obbs]))
 
 
-def stow_grid() -> tuple[np.ndarray, ...]:
-    """The search's angles (deg): the lift, the elbow and the wrist flex every STOW_STEP_DEG over their ranges."""
+def _grid(lo: float, hi: float, step: float) -> np.ndarray:
+    """Every multiple of step from lo to hi (deg), both ends included to 1e-9."""
+    return np.arange(math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9) + 1) * step
+
+
+def stow_grid() -> tuple[np.ndarray, np.ndarray]:
+    """The search's angles (deg): the lift every STOW_STEP_DEG and the wrist flex every STOW_FLEX_STEP_DEG over their
+    ranges (ruling SR3). The elbow isn't gridded: the screen's is the seat."""
     lim = np.degrees(shared.joint_limits())
-    return tuple(np.arange(math.ceil(lo / STOW_STEP_DEG - 1e-9), math.floor(hi / STOW_STEP_DEG + 1e-9) + 1)
-                 * STOW_STEP_DEG for lo, hi in lim[1:4])
+    return _grid(*lim[1], STOW_STEP_DEG), _grid(*lim[3], STOW_FLEX_STEP_DEG)
+
+
+def stow_gripper_degs() -> tuple[float, float]:
+    """The search's gripper openings in the ranking's order (ruling SR10): fully open (open_gripper_deg), so the fingers
+    leave the camera's view, then closed (closed_gripper_deg), taken only when no open pose passes."""
+    return open_gripper_deg(), closed_gripper_deg()
+
+
+class ScreenPose(NamedTuple):
+    """A pose the stow screen keeps (stow_screen)."""
+    com_z: float               # mm: the turning links' CoM height (cad.arm_screen.com_z_many)
+    q: tuple[float, ...]       # deg, ARM_JOINTS order
+    pitch: float               # deg down: the camera's pitch (look_pitch_deg, by cad.arm_screen.look_pitch_many)
+    rest_ok: bool              # rule 5 with the rest: cad.arm_rest.rest_hold(q).ok (by _rest_ok_many)
+
+
+def _rank_key(pose: ScreenPose) -> tuple:
+    """The search's ranking (the fold design's; F9): the opening's place in stow_gripper_degs (every open pose first,
+    SR10), then the camera's pitch nearest ARM_STOW_LOOK_DEG (|pitch - ARM_STOW_LOOK_DEG| to RANK_DIGITS decimals, so
+    float noise doesn't rank), then the lowest CoM, then q."""
+    return (stow_gripper_degs().index(pose.q[-1]), round(abs(pose.pitch - P.ARM_STOW_LOOK_DEG), RANK_DIGITS),
+            pose.com_z, pose.q)
+
+
+def _rest_ok_many(q_deg: np.ndarray, frames: dict[str, np.ndarray]) -> np.ndarray:
+    """cad.arm_rest.rest_hold(q).ok (rule 5 with the rest, SR4) for each row of q_deg (n, 6), the elbow at the seat,
+    frames its cad.arm_screen.link_transforms_many: (n,) bool. A joint with a lever keeps within its stow cap for the
+    pad's force F in [(g - cap) / a, (g + cap) / a], one without needs |g| <= cap; some F >= 0 must do for every joint,
+    and the elbow's gravity must push into the rest by ARM_STOW_SEAT_MIN_NM or more."""
+    from cad import arm_rest
+    g = arm_screen.holding_torques_many(frames)
+    a = arm_screen.rest_levers_many(np.radians(q_deg))
+    caps = stow_torque_limits()
+    lever = np.abs(a) > arm_rest.LEVER_MIN
+    safe = np.where(lever, a, 1.0)
+    ends = np.stack([(g - caps) / safe, (g + caps) / safe])
+    lo = np.maximum(0.0, np.where(lever, ends.min(0), -np.inf).max(1))
+    hi = np.where(lever, ends.max(0), np.inf).min(1)
+    held = (lever | (np.abs(g) <= caps)).all(1)
+    push = g[:, arm_rest.ELBOW] * np.sign(a[:, arm_rest.ELBOW])
+    return held & (lo <= hi) & (push >= P.ARM_STOW_SEAT_MIN_NM)
 
 
 @functools.cache
-def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
-    """The stow search's cheap screen (spec D5): (CoM z in mm, q in deg) of each grid pose whose ARM_COLLISION boxes
-    (each round its link's meshes) keep D5's box, need at most ARM_STOW_TORQUE_FRAC of each joint's sustained torque (exact:
-    the statics need no solids), whose camera looks ahead (spec C4: wrist_camera.look_axes_ok of the RGB optical axis,
-    so101.wrist_cam()'s on its link; exact, look_axis's) and come no nearer than ARM_STOW_CLEAR to the robot's items
-    (their oriented boxes) or to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't share a joint
-    and aren't excluded), by the separating axes. The boxes hold the solids, so a pose it keeps may still fail the
-    exact rules (stow_passes), and one it drops breaks them or comes within the boxes' slack of breaking them. The pan
-    at STOW_PAN_DEG, the gripper closed, the wrist roll at STOW_ROLLS_DEG; the shoulder's boxes aren't held to the
-    robot (they don't move: the exact report has them). Sorted by the CoM's height."""
-    from cad import wrist_camera
-    lift, elbow, flex = stow_grid()
-    clear, front, limits = P.ARM_STOW_CLEAR, stow_front_x(), stow_torque_limits()
+def stow_screen() -> tuple[ScreenPose, ...]:
+    """The stow search's cheap screen (the 2026-12-04 fold design's search; spec D5). The poses: stow_grid's lift and
+    wrist flex, the pan at STOW_PAN_DEG, the elbow at the seat (ARM_REST_SEAT_DEG itself: rest_hold counts the forearm
+    seated only within 0.05 deg of it), the gripper at each of stow_gripper_degs (SR10) and the wrist roll at each of
+    STOW_ROLLS_DEG. A ScreenPose is kept for each whose ARM_COLLISION boxes (each round its link's meshes) keep the box
+    (rule 4, F1: above the top plate; the gripper links', so101.GRIPPER_LINKS, up to ARM_STOW_FRONT_REACH past the
+    front feet, the others' behind them; the jaw links', so101.JAW_LINKS, within ARM_STOW_JAW_HALF_Y of the centre line
+    and past ARM_STOW_HALF_Y only with their lowest corner at the legs' top, cad.body.leg_max_z, + ARM_STOW_CLEAR or
+    above, the others' within ARM_STOW_HALF_Y); whose gripper points forward (rule 2: forward_ok of its approach axis)
+    and whose camera looks ahead (spec C4: wrist_camera.look_axes_ok of the RGB optical axis), both exact (the
+    kinematics); and whose boxes come no nearer than ARM_STOW_CLEAR to the robot's items (_screen_obstacles' oriented
+    boxes) or to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't share a joint and aren't
+    excluded), by the separating axes. The boxes hold the solids, so a pose it keeps may still fail the exact rules
+    (stow_passes), and one it drops breaks them or comes within the boxes' slack of breaking them. The shoulder's boxes
+    aren't held to the robot (they don't move: the exact report has them). rest_ok is rule 5 exactly (_rest_ok_many:
+    the statics need no solids), a flag, not a filter: stow_weight_gap reads the poses that fail it. Sorted by
+    _rank_key."""
+    from cad import body, wrist_camera
+    lift, flex = stow_grid()
+    clear, front = P.ARM_STOW_CLEAR, stow_front_x()
     olo, ohi, oc, oa, oh = _screen_obstacles()
     boxes = arm_screen.collision_boxes()
+    links = [b[0] for b in boxes]
+    reach = np.array([P.ARM_STOW_FRONT_REACH if link in so101.GRIPPER_LINKS else 0.0 for link in links])
+    jaw = np.array([link in so101.JAW_LINKS for link in links])
+    half_y, above_legs = np.where(jaw, P.ARM_STOW_JAW_HALF_Y, P.ARM_STOW_HALF_Y), body.leg_max_z() + clear
     cam_link, _, cam_quat = so101.wrist_cam()
     cam_axis = shared._quat_matrix(cam_quat)[:, 2]          # the optical axis in its link's frame
-    e, w, r = np.meshgrid(elbow, flex, np.array(STOW_ROLLS_DEG), indexing="ij")
-    rest = np.stack([e.ravel(), w.ravel(), r.ravel()], 1)
+    w, r, g = np.meshgrid(flex, np.array(STOW_ROLLS_DEG), np.array(stow_gripper_degs()), indexing="ij")
+    rest = np.stack([w.ravel(), r.ravel(), g.ravel()], 1)
     out = []
     for a in lift:
         q = np.zeros((len(rest), len(shared.ARM_JOINTS)))
-        q[:, 0], q[:, 1], q[:, 2:5], q[:, 5] = STOW_PAN_DEG, a, rest, closed_gripper_deg()
+        q[:, 0], q[:, 1], q[:, 2], q[:, 3:] = STOW_PAN_DEG, a, P.ARM_REST_SEAT_DEG, rest
         frames = arm_screen.link_transforms_many(np.radians(q))
         c, ax, corners = arm_screen.placed_boxes(frames)
-        ok = ((corners[..., 2].min((1, 2)) >= P.BODY_TOP_Z) & (corners[..., 0].max((1, 2)) <= front)
-              & (np.abs(corners[..., 1]).max((1, 2)) <= P.ARM_STOW_HALF_Y))
-        ok &= (np.abs(arm_screen.holding_torques_many(frames)) <= limits).all(1)
+        low, wide = corners[..., 2].min(2), np.abs(corners[..., 1]).max(2)          # (n, boxes)
+        ok = ((low.min(1) >= P.BODY_TOP_Z) & (corners[..., 0].max(2) <= front + reach).all(1)
+              & (wide <= half_y).all(1) & (~jaw | (wide <= P.ARM_STOW_HALF_Y) | (low >= above_legs)).all(1))
         ok &= wrist_camera.look_axes_ok(frames[cam_link][:, :3, :3] @ cam_axis)
         idx = np.flatnonzero(ok)
+        axes = arm_screen.approach_axes_many(frames)
+        idx = idx[np.array([forward_ok(axes[i]) for i in idx], dtype=bool)]
         if not len(idx):
             continue
         lo, hi = corners[idx].min(2), corners[idx].max(2)
@@ -1412,43 +1489,141 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
         if not len(idx):
             continue
         idx = idx[arm_screen.self_clear(c[idx], ax[idx], clear)]
-        z = arm_screen.com_z_many({k: v[idx] for k, v in frames.items()}) * MM
-        out += [(float(z[k]), tuple(float(v) for v in q[i])) for k, i in enumerate(idx)]
-    return tuple(sorted(out))
+        kept = {k: v[idx] for k, v in frames.items()}
+        z, pitch = arm_screen.com_z_many(kept) * MM, arm_screen.look_pitch_many(kept)
+        rest_ok = _rest_ok_many(q[idx], kept)
+        out += [ScreenPose(float(z[k]), tuple(float(v) for v in q[i]), float(pitch[k]), bool(rest_ok[k]))
+                for k, i in enumerate(idx)]
+    return tuple(sorted(out, key=_rank_key))
 
 
-def _stow_first(cands, passes: Callable[[tuple[float, ...]], bool]) -> tuple[float, ...] | None:
-    """The search's ranking: the first of cands (stow_screen's, by the CoM) that passes, the lowest CoM. None where none
-    does."""
-    return next((q for _, q in cands if passes(q)), None)
+def _stow_first(cands: Sequence[ScreenPose], passes: Callable[[tuple[float, ...]], bool]) -> tuple[float, ...] | None:
+    """The search's pick: the q of the first of cands (ScreenPoses, in _rank_key's order) whose rest_ok holds and that
+    passes. None where none does."""
+    return next((p.q for p in cands if p.rest_ok and passes(p.q)), None)
 
 
-def _no_stow(cands) -> str:
-    """stow_search's failure: of the screen's poses, how many pass D5 but fail the look-ahead (spec C4: look_ahead_ok,
-    the legs over the walk gait), and how many of those pass on the looser reading spec C4 offers the user,
-    look_ahead_ok(q, legs="stance") (the legs at the walk stance alone), with the best of them by the search's ranking
-    (_stow_first). The rules run in stow_passes' order, the clearance last."""
-    d5 = [q for _, q in cands if _stow_rules(q, lambda p: not look_ahead_ok(p))]
+def _rule_readings(q: tuple[float, ...]) -> dict[str, str]:
+    """Each stow rule's numbers at q (_no_stow's), by its name in stow_rules: rest_hold's worst joint against its cap,
+    the push into the rest and the pad's force; the box problems; the approach axis's yaw and pitch; the look-ahead's
+    counts; the fold clearance; the clearance to the robot and itself. Needs the STEPs (FETCH)."""
+    from cad import arm_rest, checks
+    hold, caps = arm_rest.rest_hold(q), stow_torque_limits()
+    worst = shared.ARM_JOINTS.index(hold.worst)
+    force = ("no force of the pad holds every joint" if hold.f_range is None else
+             f"the pad's force {hold.f_range[0]:.2f} to {hold.f_range[1]:.2f} N")
+    axis, view, fold = approach_axis(q), look_ahead(q), arm_rest.fold_clearance(q)
+    return {"rule 5 torque": f"worst {hold.worst} {abs(hold.at_seat[worst]):.3f} of its cap {caps[worst]:.3f} N*m with "
+                             f"the pad's force at the seat, {hold.f_seat:.2f} N; the elbow pushes into the rest "
+                             f"{hold.push_nm:.3f} N*m (at least {P.ARM_STOW_SEAT_MIN_NM:g}); {force}",
+            "rule 4 box": "; ".join(stow_box_problems(q)) or "inside the box",
+            "rule 2 forward": f"the approach axis yaw {math.degrees(math.atan2(axis[1], axis[0])):.1f} deg "
+                              f"(ARM_STOW_APPROACH_YAW_DEG {P.ARM_STOW_APPROACH_YAW_DEG:g}), pitch "
+                              f"{_down_deg(axis):.2f} deg down",
+            "rule 3 look-ahead": f"RGB axis yaw {view.yaw_deg:.1f} deg; of the {view.points} ground points "
+                                 f"{view.out_of_view} out of the RGB view, {view.blocked} of the rest blocked"
+                                 + (f", the most by {view.worst}" if view.worst else ""),
+            "rule 1 fold clearance": f"{fold.mm:.2f} mm, {fold.a} to {fold.b}" if fold.a else f"over {fold.mm:g} mm",
+            "rule 1 clearance": checks._sweep_text(stow_report(q, P.ARM_STOW_CLEAR))}
+
+
+def _no_stow(cands: Sequence[ScreenPose]) -> str:
+    """stow_search's failure (the hard stop: the closest pose and its numbers). The first of cands by the ranking
+    (_rank_key's order), its opening, camera pitch and CoM, and each stow rule's verdict there (stow_rules, each run on
+    its own, F8) with its numbers (_rule_readings). Then, of cands, how many pass every rule but the look-ahead (spec
+    C4: look_ahead_ok, the legs over the walk gait) and how many of those pass on the looser reading spec C4 offers the
+    user, look_ahead_ok(q, legs="stance") (the legs at the walk stance alone), with the best of them by the search's
+    ranking (_stow_first). The rules run in stow_rules' order."""
+    if not cands:
+        return "no stowed pose: the stow screen (stow_screen) keeps none of the grid's poses"
+    first = cands[0]
+    readings = _rule_readings(first.q)
+    rules = "; ".join(f"{name} {'passes' if check(first.q) else 'fails'} ({readings[name]})"
+                      for name, check in stow_rules())
+    d5 = [p.q for p in cands if _stow_rules(p.q, lambda q: not look_ahead_ok(q))]
     stance = {q for q in d5 if look_ahead_ok(q, legs="stance")}
     best = _stow_first(cands, stance.__contains__)
-    return (f"no stowed pose of the {len(cands)} the screen passes meets D5 and the look-ahead (C4): {len(d5)} pass D5 "
-            f"but fail the look-ahead; {len(stance)} pass on the stance reading, look_ahead_ok(q, legs=\"stance\") (the "
+    return (f"no stowed pose of the {len(cands)} the screen keeps passes every rule (stow_rules); the first by the "
+            f"ranking, {_q_text(first.q)} (the gripper {'open' if first.q[-1] == open_gripper_deg() else 'closed'}, "
+            f"the camera {first.pitch:.2f} deg down, CoM z {first.com_z:.1f} mm): {rules}. Of the {len(cands)}: "
+            f"{len(d5)} pass every rule but the look-ahead (C4: look_ahead_ok, the legs over the walk gait at every "
+            f"coxa angle); {len(stance)} of them pass on the stance reading, look_ahead_ok(q, legs=\"stance\") (the "
             f"legs at the walk stance alone, the looser reading spec C4 offers the user)"
             + ("" if best is None else f", the best {_q_text(best)}"))
 
 
 @functools.cache
 def stow_search() -> tuple[float, ...]:
-    """Measures ARM_STOW_DEG (spec D5, with C4's look-ahead): of the screen's poses (stow_screen) that pass every stow
-    rule exactly (stow_passes: D5's and the camera's look-ahead), the one with the lowest CoM (_stow_first). The poses
-    are tried in that order until one passes. If none does, ValueError saying how many pass D5 but the look-ahead and
-    how many pass on its stance reading, with the best (_no_stow). Needs the STEPs (FETCH)."""
+    """Measures ARM_STOW_DEG (the 2026-12-04 fold design's search): the screen's poses (stow_screen) sorted by _rank_key
+    again (a no-op on the real screen; a stubbed screen's order doesn't matter, F9), and the first whose rest_ok holds
+    that passes every stow rule exactly (stow_passes), tried in that order (_stow_first). The ranking gives the
+    fallbacks: the passing pose nearest ARM_STOW_LOOK_DEG, and the gripper closed only when no open pose passes (SR10).
+    If none passes, ValueError naming the first pose by the ranking with each rule's verdict and numbers, and the
+    stance reading's count (_no_stow). Needs the STEPs (FETCH)."""
     _need_steps()
-    cands = stow_screen()
+    cands = tuple(sorted(stow_screen(), key=_rank_key))
     best = _stow_first(cands, stow_passes)
     if best is None:
         raise ValueError(_no_stow(cands))
     return best
+
+
+# --- the gripper's weight gap (the fold design's "The gripper's weight"; rulings SR5, F2) ---
+
+class WeightGap(NamedTuple):
+    """stow_weight_gap's reading."""
+    grams: float | None              # g off the gripper's tool point for the best 15 deg pose to pass rule 5: 0.0 with
+                                     # the stow's camera at 15 deg itself; None where no 15 deg pose passes that way
+    pose: tuple[float, ...] | None   # that pose (deg): ARM_STOW_DEG with 0.0; None with None
+    least_pitch: float               # deg down: the least camera pitch among the screen's poses at ARM_STOW_DEG's
+                                     # opening
+
+
+def _grams_off(q: tuple[float, ...]) -> float | None:
+    """g: the least taken off the gripper's tool point (a negative item at it, SR5) with which rule 5 passes at q
+    (cad.arm_rest.rest_hold(q, item_kg=-g / 1000).ok), bisected to WEIGHT_GAP_TOL_G (the passing end); None if
+    WEIGHT_GAP_MAX_G isn't enough."""
+    from cad import arm_rest
+
+    def held(g: float) -> bool:
+        return arm_rest.rest_hold(q, item_kg=-g / G_PER_KG).ok
+    if held(0.0):
+        return 0.0
+    if not held(WEIGHT_GAP_MAX_G):
+        return None
+    lo, hi = 0.0, WEIGHT_GAP_MAX_G
+    while hi - lo > WEIGHT_GAP_TOL_G:
+        mid = (lo + hi) / 2
+        lo, hi = (lo, mid) if held(mid) else (mid, hi)
+    return hi
+
+
+def stow_weight_gap() -> WeightGap:
+    """The gripper's weight gap at ARM_STOW_DEG (the fold design's "The gripper's weight"; rulings SR5, F2):
+    - (0.0, ARM_STOW_DEG, least) when the stow's camera pitch (look_pitch_deg) is within STOW_FLEX_STEP_DEG / 2 of
+      ARM_STOW_LOOK_DEG;
+    - else, of the screen's poses at ARM_STOW_DEG's gripper opening with the camera that near ARM_STOW_LOOK_DEG and
+      passing every stow rule but "rule 5 torque" (stow_rules, F8), the one that needs the least off the tool point
+      (_grams_off): (grams, that pose, least);
+    - (None, None, least) where there is no such pose, or none passes within WEIGHT_GAP_MAX_G: never an infinite gap.
+    least is the least camera pitch among the screen's poses at ARM_STOW_DEG's opening (F2: at roll -90 the camera is
+    about 20 deg down at the least, whatever the gripper weighs). The rules need the STEPs (FETCH) where a pose is that
+    near ARM_STOW_LOOK_DEG."""
+    stow = tuple(P.ARM_STOW_DEG)
+    same = [p for p in stow_screen() if p.q[-1] == stow[-1]]
+    if not same:
+        raise ValueError(f"the stow screen holds no pose with ARM_STOW_DEG's gripper ({stow[-1]:g} deg)")
+    least, half = min(p.pitch for p in same), STOW_FLEX_STEP_DEG / 2
+    if abs(look_pitch_deg(stow) - P.ARM_STOW_LOOK_DEG) <= half:
+        return WeightGap(0.0, stow, least)
+    others = [check for name, check in stow_rules() if name != "rule 5 torque"]
+    best = None
+    for p in same:
+        if abs(p.pitch - P.ARM_STOW_LOOK_DEG) <= half and all(check(p.q) for check in others):
+            grams = _grams_off(p.q)
+            if grams is not None and (best is None or grams < best[0]):
+                best = (grams, p.q)
+    return WeightGap(*best, least) if best else WeightGap(None, None, least)
 
 
 @functools.cache

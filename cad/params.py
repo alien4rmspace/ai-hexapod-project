@@ -488,11 +488,14 @@ ARM_STOW_APPROACH_YAW_DEG = 15.0  # deg: the stowed gripper's approach axis poin
                            # this of +x, at any pitch (rule 2; cad.arm.forward_ok)
 ARM_STOW_LOOK_DEG = 15.0   # deg down: the stowed camera's pitch on its optical axis (cad.arm.look_pitch_deg) that the
                            # stow search's ranking aims at, the user's choice (rule 2): an aim, not a rule
-ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -4.8)   # measured (cad.arm.stow_search): the stowed arm's
-                           # joint angles, deg (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll,
-                           # gripper; spec D5), the gripper closed: TWIN_GRIPPER_RANGE_DEG's closed end. The other five
-                           # are the search's on the Fin-Ray gripper, re-searched in Task 8 (the stow fold).
-                           # test_stow_is_the_search_result re-runs it
+ARM_STOW_DEG = (0.0, -70.0, 88.28, -18.0, -90.0, 96.0)   # measured (cad.arm.stow_search;
+                           # test_stow_is_the_search_result re-runs it): the stowed arm's joint angles, deg
+                           # (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper; spec D5 as the
+                           # 2026-12-04 fold design amends it). The SO-101 fold: the elbow at the seat
+                           # (ARM_REST_SEAT_DEG itself, the forearm on its rest pad), the wrist rolled -90 and the
+                           # gripper fully open (TWIN_GRIPPER_RANGE_DEG's open end, ruling SR10); the approach 0.28 deg
+                           # down, the camera 20.26 deg down (the ranking's aim, ARM_STOW_LOOK_DEG, is out of reach at
+                           # roll -90: F2)
 ARM_PICK_X = (260.0, 340.0)  # mm: pick zone, ground points in the body frame x (27 to 107 mm ahead of the front feet; spec D6)
 ARM_PICK_Y = (-60.0, 60.0)   # mm: pick zone, y
 ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_GRID over the zone
