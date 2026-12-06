@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from build123d import Align, Box, Compound, Location
 
-from cad import arm, arm_screen, assembly, checks, finray, mass_report, so101
+from cad import arm, arm_screen, assembly, checks, finray, mass_report, so101, wrist_camera
 from cad import params as P
 from cad.parts import crush_rib
 from hexapod import arm as harm
@@ -196,6 +196,128 @@ def test_stow_screen_keeps_the_stow():
     """The search's cheap screen (the ARM_COLLISION boxes, every box inside its link's meshes' box) passes the stowed
     pose: the screen only drops poses the exact rules would drop too, or near them."""
     assert tuple(P.ARM_STOW_DEG) in {q for _, q in arm.stow_screen()}
+
+
+# --- the look-ahead view (spec C4 of the wrist-camera design) ---
+
+def test_look_axis_rule():
+    """The stowed camera's axis points down and, in plan view, within CAMERA_LOOK_YAW_MAX_DEG (15) of +x."""
+    t14, t16 = math.radians(14.0), math.radians(16.0)
+    assert wrist_camera.look_axis_ok(np.array([math.cos(t14), math.sin(t14), -0.3]))
+    assert not wrist_camera.look_axis_ok(np.array([math.cos(t16), math.sin(t16), -0.3]))
+    assert not wrist_camera.look_axis_ok(np.array([1.0, 0.0, 0.1]))
+
+
+def test_look_ground_points():
+    """The ground ahead (spec C4): 16 x 7 = 112 points at the walk stance's ground, 0.5 to 2.0 m past the front feet,
+    within 0.3 m of the centre line, every CAMERA_LOOK_GRID."""
+    pts, front = arm.look_ground_points(), arm.stow_front_x()
+    assert pts.shape == (112, 3)
+    assert pts[:, 0].min() == pytest.approx(front + 500.0) and pts[:, 0].max() == pytest.approx(front + 2000.0)
+    assert len(np.unique(pts[:, 0].round(6))) == 16 and len(np.unique(pts[:, 1].round(6))) == 7
+    assert np.abs(pts[:, 1]).max() <= 300.0 + 1e-9
+    assert (pts[:, 2] == -P.WALK_HEIGHT).all()
+
+
+def _no_blockers(q_deg, legs="gait"):
+    return np.zeros((0, 3, 3))
+
+
+@needs_steps
+def test_look_ahead_counts_blockers(monkeypatch):
+    """With nothing in the way, a pose that looks ahead with every ground point in the RGB view (stow_screen()'s first
+    such) passes, no point blocked; a 5 m wall 100 mm ahead of the lens, square to its axis, blocks all 112."""
+    monkeypatch.setattr(arm, "_look_blockers", _no_blockers)
+    q = next((q for _, q in arm.stow_screen() if arm.look_ahead(q).out_of_view == 0), None)
+    assert q is not None, "no stow_screen() pose has every ground point in the RGB view"
+    assert wrist_camera.look_axis_ok(arm.look_axis(q))
+    clear = arm.look_ahead(q)
+    assert (clear.points, clear.out_of_view, clear.blocked, clear.worst) == (112, 0, 0, "") and clear.ok
+    lens, axes = arm._look_frame(q)
+    axis = axes[:, 2]
+    u = np.cross(axis, (0.0, 0.0, 1.0))
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    a, b, c, d = (lens + 100.0 * axis + 2500.0 * (su * u + sv * v) for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1)))
+    wall = np.array([[a, b, c], [a, c, d]])
+    monkeypatch.setattr(arm, "_look_blockers", lambda q_deg, legs="gait": wall)
+    monkeypatch.setattr(arm, "_look_parts", lambda q_deg, legs="gait": (("wall", wall),))
+    walled = arm.look_ahead(q)
+    assert (walled.out_of_view, walled.blocked, walled.worst) == (0, 112, "wall") and not walled.ok
+
+
+@needs_steps
+def test_look_blockers_cull_nothing_that_hides(monkeypatch):
+    """_look_parts keeps only the items whose box a ray crosses: with that cull off (every item kept) the rays to the
+    same points are hidden exactly as with it. The items are the arm's solids but the camera's own (its bracket stays a
+    blocker) and the robot's non-keep-out ones with the arm base's. The pose: stow_screen()'s first with every ground
+    point in view, its gripper closed, where the closed blades hide some points (the stance reading, the legs posed
+    once)."""
+    first = next(q for _, q in arm.stow_screen() if arm._look_rays(q)[3].all())
+    q = (*first[:5], arm.closed_gripper_deg())
+    _, starts, ends, view = arm._look_rays(q)
+    culled = arm._look_parts(q, "stance")
+    monkeypatch.setattr(arm, "_boxes_crossed", lambda s, e, lo, hi: np.ones(len(lo), dtype=bool))
+    whole = arm._look_parts(q, "stance")
+    names = [n for n, _ in whole]
+    assert "gripper wrist_cam_bracket" in names and "gripper gemini_336" not in names
+    robot = [it.name for it in arm._pick_robot() + arm._base_items() if not it.keep_out]
+    assert names == [f"{link} {label}" for link, items in arm.link_solids().items() for label, _ in items
+                     if label != "gemini_336"] + robot
+    s, e = starts[view], ends[view]
+    hidden = wrist_camera.segments_hit(s, e, np.concatenate([t for _, t in culled]))
+    assert hidden.any()
+    assert (hidden == wrist_camera.segments_hit(s, e, np.concatenate([t for _, t in whole]))).all()
+
+
+def test_stow_passes_needs_the_look_ahead(monkeypatch):
+    """stow_passes holds the look-ahead (spec C4) with D5's rules: the torque, the box and the clearance passing, it
+    passes exactly when look_ahead_ok does."""
+    monkeypatch.setattr(arm, "stow_torque", lambda q: (0.0, 1.0, ""))
+    monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
+    monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: "a stub report")
+    monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: True)
+    monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": False)
+    assert not arm.stow_passes((0.0,) * 6)
+    monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": True)
+    assert arm.stow_passes((0.0,) * 6)
+
+
+def test_screen_poses_look_ahead():
+    """stow_screen keeps only poses whose camera axis looks ahead (look_axis_ok), and some."""
+    poses = [q for _, q in arm.stow_screen()]
+    assert poses
+    assert all(wrist_camera.look_axis_ok(arm.look_axis(q)) for q in poses)
+
+
+@pytest.fixture
+def fresh_stow_search():
+    """The stow search's cache cleared before and after."""
+    arm.stow_search.cache_clear()
+    yield
+    arm.stow_search.cache_clear()
+
+
+@needs_steps
+def test_stow_search_reports_the_stance_reading(monkeypatch, fresh_stow_search):
+    """No pose passing, and the look-ahead passing only on the looser reading (the legs at the walk stance alone, spec
+    C4): stow_search's ValueError says how many screen poses pass D5 but fail the look-ahead, how many pass on the
+    stance reading and the best of them (the search's ranking: every shadow 0 here, so the lowest CoM). D5's own rules
+    are stubbed to pass, so nothing is measured on the solids."""
+    monkeypatch.setattr(arm, "stow_passes", lambda q: False)
+    monkeypatch.setattr(arm, "lidar_shadow_deg", lambda q: 0.0)
+    monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": legs == "stance")
+    monkeypatch.setattr(arm, "stow_torque", lambda q: (0.0, 1.0, ""))
+    monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
+    monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: "a stub report")
+    monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: True)
+    with pytest.raises(ValueError) as e:
+        arm.stow_search()
+    text, cands = str(e.value), arm.stow_screen()
+    assert "stance" in text
+    assert f"{len(cands)} pass D5 but fail the look-ahead" in text
+    assert f"{len(cands)} pass on the stance reading" in text
+    assert f"the best {arm._q_text(cands[0][1])}" in text
 
 
 # --- the lidar's shadow (D4) ---
@@ -449,8 +571,8 @@ def test_arm_rows():
     STLs, R10)."""
     rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
     hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stow holding torque (D5)",
-            "pick zone reachable (D6)", "pick poses clear the robot (D6)", "150 g held within sustained torque (D6)",
-            "pick CoM margin (D6)"]
+            "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)", "pick poses clear the robot (D6)",
+            "150 g held within sustained torque (D6)", "pick CoM margin (D6)"]
     reported = ["lidar shadow: arm stowed (D4)", "lidar shadow: arm picking (D4)",
                 "heaviest item at the far corners (D6)"]
     assert sorted(rows) == sorted(hard + reported)

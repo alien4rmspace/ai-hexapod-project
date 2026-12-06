@@ -42,10 +42,14 @@ The whole arm (cad.checks' arm_stow_checks and arm_pick_checks). Its links' STEP
 held to the base (the shoulder sweep is). Joint angles are in degrees but where a function says rad (the IK's).
 - The stow (D5, ARM_STOW_DEG): `stow_report` (the robot's solids and keep-outs, the base, the legs over the walk gait
   at every coxa angle, itself; ARM_STOW_CLEAR), `stow_box_problems` (above the top plate, behind the front feet,
-  within ARM_STOW_HALF_Y), `stow_torque` (ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque). `stow_search` measures
+  within ARM_STOW_HALF_Y), `stow_torque` (ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque), and the
+  wrist camera's look-ahead (spec C4 of the 2026-12-03 wrist-camera design: `look_ahead`, `look_ahead_ok`; its RGB
+  axis `look_axis` down and ahead, the ground ahead, `look_ground_points`, in its view and hidden by nothing of the
+  robot, `_look_blockers`). `stow_search` measures
   ARM_STOW_DEG: a grid (STOW_STEP_DEG on the lift, elbow and wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper
-  closed) screened on the ARM_COLLISION boxes (`stow_screen`, its vectorised kernel in cad.arm_screen), then the
-  exact rules on the solids in order of the smallest lidar shadow (within STOW_SHADOW_TOL_DEG) and the lowest CoM.
+  closed) screened on the ARM_COLLISION boxes and the camera's axis (`stow_screen`, its vectorised kernel in
+  cad.arm_screen), then the exact rules on the solids (`stow_passes`) in order of the smallest lidar shadow (within
+  STOW_SHADOW_TOL_DEG) and the lowest CoM.
 - The lidar's shadow (D4): `lidar_shadow_deg`, the azimuth span the solids cut within LIDAR_SHADOW_SLAB of
   LIDAR_SCAN_Z seen from LIDAR_XY, from their tessellations (`shadow_intervals`, each solid's span).
 - The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
@@ -62,7 +66,8 @@ import copy
 import functools
 import importlib
 import math
-from typing import TYPE_CHECKING, NamedTuple, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Callable, NamedTuple, Sequence
 
 import numpy as np
 from build123d import Align, Box, Compound, Cylinder, GeomType, Location, Part, Plane, Shape, Solid, Vector
@@ -851,6 +856,11 @@ STOW_SHADOW_TOL_DEG = 0.5            # lidar shadows within this of the smallest
                                      # CoM wins (spec D5): every passing pose blocks 18.3 to 19.9 deg, because
                                      # the shoulder servo is in the scan plane in all of them
 SHADOW_TESS = (0.1, 0.1)             # the shadow's tessellation: mm off the surface, rad between facets
+LOOK_TESS = (0.1, 0.1)               # the look-ahead's blockers' tessellation (spec C4): mm off the surface, rad
+                                     # between facets
+LOOK_LEGS = ("gait", "stance")       # the look-ahead's readings of the legs (spec C4): over the walk gait at every coxa
+                                     # angle (stow_leg_poses, D5's), or at the walk stance alone (the looser one)
+LOOK_CAMERA = "gemini_336"           # the camera's own solid: the look-ahead's rays start at its lens, so it hides none
 GROUND_SLAB = (2000.0, 10.0)         # mm: the pick sweep's ground, a slab this wide and thick (not a part dimension)
 JAW_MESHES = ("gripper_jaw_a", "gripper_jaw_b", "finray_blade")   # the twin gripper's jaws and their blades: exempt
                                      # from the ground in the pick sweep (F7; their tips' height is G11's, spec F4)
@@ -1000,17 +1010,24 @@ def stow_report(q_deg: Sequence[float], cap: float | None = None) -> SweepReport
     return _stow_sweep(_q_key(q_deg), P.CLEARANCE_CAP if cap is None else float(cap))
 
 
-def stow_extents(q_deg: Sequence[float]) -> dict[str, tuple[float, str]]:
-    """The arm's STEP solids at q_deg (their bounding boxes, torso frame): the lowest z, the largest x and the largest
-    |y|, each with its solid ("<link> <mesh>"). Needs the STEPs (FETCH)."""
+@functools.lru_cache(maxsize=None)
+def _stow_extents(q: tuple[float, ...]) -> tuple[tuple[float, str], tuple[float, str], tuple[float, str]]:
     _need_steps()
-    locs = link_locations(np.radians(np.asarray(q_deg, dtype=float)))
+    locs = link_locations(np.radians(np.asarray(q, dtype=float)))
     low, front, side = (math.inf, ""), (-math.inf, ""), (-math.inf, "")
     for link, items in link_solids().items():
         for mesh, s in items:
             bb, name = s.moved(locs[link]).bounding_box(), f"{link} {mesh}"
             low, front = min(low, (bb.min.Z, name)), max(front, (bb.max.X, name))
             side = max(side, (max(-bb.min.Y, bb.max.Y), name))
+    return low, front, side
+
+
+def stow_extents(q_deg: Sequence[float]) -> dict[str, tuple[float, str]]:
+    """The arm's STEP solids at q_deg (their bounding boxes, torso frame): the lowest z, the largest x and the largest
+    |y|, each with its solid ("<link> <mesh>"). Cached by the pose (_q_key): stow_search's failure (_no_stow) holds
+    every screen pose to the box again. Needs the STEPs (FETCH)."""
+    low, front, side = _stow_extents(_q_key(q_deg))
     return {"min_z": low, "max_x": front, "max_abs_y": side}
 
 
@@ -1032,12 +1049,212 @@ def stow_box_problems(q_deg: Sequence[float]) -> list[str]:
     return out
 
 
-def stow_passes(q_deg: Sequence[float]) -> bool:
-    """Whether the arm at q_deg meets every D5 rule exactly: the holding torque, the box (stow_box_problems) and the
-    clearance (stow_report, measured up to ARM_STOW_CLEAR). Needs the STEPs (FETCH)."""
+# --- the stowed camera's look-ahead (spec C4 of the 2026-12-03 wrist-camera design) ---
+
+@dataclass(frozen=True)
+class LookAhead:
+    """The stowed camera's look-ahead view with the arm at a pose (spec C4; look_ahead)."""
+    ok: bool           # the rule: the axis looks ahead (wrist_camera.look_axis_ok), every point in view, none blocked
+    yaw_deg: float     # deg: the RGB optical axis's plan view from +x, counter-clockwise
+    down: bool         # whether that axis points down
+    points: int        # the ground points (look_ground_points)
+    out_of_view: int   # of them, those outside the RGB lens's field of view (P.CAMERA_RGB_FOV_DEG)
+    blocked: int       # of those in view, those whose ray something of the robot crosses (_look_blockers)
+    worst: str         # the item that hides the most of them ("" where none is hidden): an arm solid "<link> <label>"
+                       # or a robot item's name (a leg's solid at any of its poses)
+
+
+def _look_frame(q_deg: Sequence[float]) -> tuple[np.ndarray, np.ndarray]:
+    """The RGB lens's centre (mm) and the camera's axes as columns (z the optical axis), torso frame, with the arm at
+    q_deg: so101.wrist_cam()'s lens frame on its link, placed by hexapod.arm.link_transforms."""
+    link, pos, quat = so101.wrist_cam()
+    t = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))[link]
+    return (t[:3, :3] @ np.asarray(pos) + t[:3, 3]) * MM, t[:3, :3] @ shared._quat_matrix(quat)
+
+
+def look_axis(q_deg: Sequence[float]) -> np.ndarray:
+    """The RGB lens's optical axis (a unit vector, torso frame) with the arm at q_deg (spec C4)."""
+    return _look_frame(q_deg)[1][:, 2]
+
+
+@functools.cache
+def look_ground_points() -> np.ndarray:
+    """The ground ahead that the stowed camera must see (spec C4): (n, 3), mm, torso frame, at the walk stance's ground
+    (z = -WALK_HEIGHT), x from stow_front_x() + CAMERA_LOOK_X[0] to + CAMERA_LOOK_X[1] and y from -CAMERA_LOOK_HALF_Y to
+    +CAMERA_LOOK_HALF_Y, every CAMERA_LOOK_GRID, ends included (16 x 7 = 112), x outermost. Cached, read-only."""
+    grid = P.CAMERA_LOOK_GRID
+
+    def steps(lo: float, hi: float) -> np.ndarray:
+        return lo + grid * np.arange(math.floor((hi - lo) / grid + 1e-9) + 1)
+    x, y = np.meshgrid(steps(*(stow_front_x() + v for v in P.CAMERA_LOOK_X)),
+                       steps(-P.CAMERA_LOOK_HALF_Y, P.CAMERA_LOOK_HALF_Y), indexing="ij")
+    pts = np.column_stack([x.ravel(), y.ravel(), np.full(x.size, -P.WALK_HEIGHT)])
+    pts.setflags(write=False)
+    return pts
+
+
+def _look_rays(q_deg: Sequence[float]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The look-ahead's rays with the arm at q_deg, torso frame, mm: (the RGB optical axis, the rays' starts (n, 3) and
+    ends (n, 3), whether each end is in the RGB lens's view (n,)). A ray runs from wrist_camera.RAY_START out along the
+    axis from the lens, as the grasp view's do, to its ground point (look_ground_points); a point is in view by its
+    direction from the lens in the camera's axes (wrist_camera.in_view, P.CAMERA_RGB_FOV_DEG)."""
+    from cad import wrist_camera
+    lens, axes = _look_frame(q_deg)
+    pts = look_ground_points()
+    view = wrist_camera.in_view((pts - lens) @ axes, P.CAMERA_RGB_FOV_DEG)
+    return axes[:, 2], np.repeat([lens + wrist_camera.RAY_START * axes[:, 2]], len(pts), axis=0), pts, view
+
+
+_LOOK_TRIS: dict[int, tuple[object, np.ndarray, np.ndarray]] = {}
+
+
+def _prep_tris(prep) -> tuple[np.ndarray, np.ndarray]:
+    """A sweep item's shape (its cad.checks._Prep) tessellated (LOOK_TESS) in its own frame, once per shape: its
+    triangles (n, 3, 3), Z-ordered (wrist_camera._coherent: segments_hit's runs stay tight under any placement), and
+    their box's corners (8, 3). A copy is tessellated: the cached shape keeps its own mesh."""
+    hit = _LOOK_TRIS.get(id(prep))
+    if hit is None:
+        from cad import wrist_camera
+        verts, tris = copy.deepcopy(Shape.cast(prep.topo)).tessellate(*LOOK_TESS)
+        v = np.array([(p.X, p.Y, p.Z) for p in verts]).reshape(-1, 3)
+        t = wrist_camera._coherent(v[np.array(tris, dtype=int).reshape(-1, 3)])
+        lo, hi = (v.min(0), v.max(0)) if len(v) else (np.zeros(3), np.zeros(3))
+        hit = _LOOK_TRIS[id(prep)] = (prep, t, arm_screen.CORNER_SIGNS * (hi - lo) / 2 + (hi + lo) / 2)
+    return hit[1], hit[2]
+
+
+def _by_matrix(points: np.ndarray, m: np.ndarray) -> np.ndarray:
+    """Points or triangles moved by m (3x4, mm: a sweep item's matrix)."""
+    return points @ m[:, :3].T + m[:, 3]
+
+
+def _look_legs(legs: str) -> str:
+    if legs not in LOOK_LEGS:
+        raise ValueError(f"legs is one of {LOOK_LEGS}, not {legs!r}")
+    return legs
+
+
+@functools.cache
+def _look_robot(legs: str) -> tuple[tuple, np.ndarray, np.ndarray]:
+    """The robot's items that can hide the stowed camera's view (spec C4): the non-keep-out items of _stow_robot() for
+    "gait" (the body's solids and the legs at every stow_leg_poses pose) or of _pick_robot() for "stance" (the legs at
+    the walk stance alone), and the arm base's (_base_items: its solids and the pan lead, which stow_report also
+    holds the arm to). (the items, their triangles' boxes' low corners (n, 3) and high ones (n, 3)), torso frame, mm."""
+    robot = _stow_robot() if _look_legs(legs) == "gait" else _pick_robot()
+    items = tuple(it for it in robot + _base_items() if not it.keep_out)
+    corners = np.array([_by_matrix(_prep_tris(it.prep)[1], it.m) for it in items])
+    return items, corners.min(1), corners.max(1)
+
+
+def _boxes_crossed(starts: np.ndarray, ends: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """(m,) bool: whether any segment starts[i] -> ends[i] meets each box [lo[j], hi[j]] (wrist_camera._crosses_box,
+    the slab test), the boxes that miss the segments' own box dropped first."""
+    from cad import wrist_camera
+    out = ((lo <= np.maximum(starts.max(0), ends.max(0))) & (hi >= np.minimum(starts.min(0), ends.min(0)))).all(1)
+    idx = np.flatnonzero(out)
+    if len(idx):
+        n = len(starts)
+        met = wrist_camera._crosses_box(np.tile(starts, (len(idx), 1)), np.tile(ends - starts, (len(idx), 1)),
+                                        np.repeat(lo[idx], n, axis=0), np.repeat(hi[idx], n, axis=0))
+        out[idx] = met.reshape(len(idx), n).any(1)
+    return out
+
+
+def _look_parts(q_deg: Sequence[float], legs: str = "gait") -> tuple[tuple[str, np.ndarray], ...]:
+    """(name, triangles (n, 3, 3), torso frame, mm) of each item that can hide the stowed camera's view with the arm at
+    q_deg (spec C4): the arm's solids at q_deg but the camera's own (LOOK_CAMERA; its bracket stays), named
+    "<link> <label>" and placed by their link's frame (hexapod.arm.link_transforms), and _look_robot(legs)'s, placed by
+    their item's matrix; each its shape's tessellation (_prep_tris, once per shape). Only the items whose triangles'
+    box one of the look-ahead's rays crosses (_look_rays, to every ground point, in view or not): no other can hide a
+    point. Needs the STEPs (FETCH)."""
+    _need_steps()
+    _, starts, ends, _ = _look_rays(q_deg)
+    t = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))
+    own = []
+    for link, label, prep in _arm_preps():
+        if label_mesh(link, label) != LOOK_CAMERA:
+            m = t[link][:3].copy()
+            m[:, 3] *= MM
+            own.append((f"{link} {label}", prep, m))
+    items, lo, hi = _look_robot(legs)
+    named = own + [(it.name, it.prep, it.m) for it in items]
+    own_corners = np.array([_by_matrix(_prep_tris(prep)[1], m) for _, prep, m in own])
+    keep = _boxes_crossed(starts, ends, np.vstack([own_corners.min(1), lo]), np.vstack([own_corners.max(1), hi]))
+    return tuple((named[k][0], _by_matrix(_prep_tris(named[k][1])[0], named[k][2])) for k in np.flatnonzero(keep))
+
+
+def _look_blockers(q_deg: Sequence[float], legs: str = "gait") -> np.ndarray:
+    """(n, 3, 3) torso-frame mm triangles of everything that can hide the stowed camera's view with the arm at q_deg
+    (spec C4): _look_parts' together (the arm's solids but the camera's own; the robot's non-keep-out items, the legs
+    by `legs`: "gait" at every stow_leg_poses pose, "stance" at the walk stance alone; the arm base). Needs the STEPs
+    (FETCH)."""
+    parts = _look_parts(q_deg, legs)
+    return np.concatenate([t for _, t in parts]) if parts else np.zeros((0, 3, 3))
+
+
+def _hides_most(q_deg: Sequence[float], legs: str, starts: np.ndarray, ends: np.ndarray) -> str:
+    """The name of _look_parts' item (a leg's solid at any of its poses counted as one) that crosses the most of the
+    rays starts -> ends (wrist_camera.segments_hit), the first on a tie; "" where none crosses one."""
+    from cad import wrist_camera
+    hidden: dict[str, np.ndarray] = {}
+    for name, tris in _look_parts(q_deg, legs):
+        hit = wrist_camera.segments_hit(starts, ends, tris)
+        hidden[name] = hidden[name] | hit if name in hidden else hit
+    name, most = max(((n, int(h.sum())) for n, h in hidden.items()), key=lambda c: c[1], default=("", 0))
+    return name if most else ""
+
+
+def look_ahead(q_deg: Sequence[float], legs: str = "gait") -> LookAhead:
+    """The stowed camera's look-ahead view with the arm at q_deg (spec C4): its RGB optical axis (look_axis) must look
+    ahead (wrist_camera.look_axis_ok: down, and in plan view within CAMERA_LOOK_YAW_MAX_DEG of +x), every ground point
+    (look_ground_points) must be inside the RGB lens's view, and no ray to one may cross anything of the robot
+    (_look_blockers: the arm's solids but the camera's own, the body, the arm base and the legs, read by `legs`: "gait",
+    D5's walk gait at every coxa angle, or "stance", the walk stance alone, the looser reading spec C4 offers the user).
+    The rays (_look_rays) to the points in view are cast (wrist_camera.segments_hit); `worst` names the item that hides
+    the most of them. Needs the STEPs (FETCH) where a point is in view."""
+    from cad import wrist_camera
+    _look_legs(legs)
+    axis, starts, ends, view = _look_rays(q_deg)
+    s, e = starts[view], ends[view]
+    hit = wrist_camera.segments_hit(s, e, _look_blockers(q_deg, legs)) if len(s) else np.zeros(0, dtype=bool)
+    return LookAhead(ok=wrist_camera.look_axis_ok(axis) and bool(view.all()) and not hit.any(),
+                     yaw_deg=math.degrees(math.atan2(axis[1], axis[0])), down=bool(axis[2] < 0), points=len(ends),
+                     out_of_view=int((~view).sum()), blocked=int(hit.sum()),
+                     worst=_hides_most(q_deg, legs, s[hit], e[hit]) if hit.any() else "")
+
+
+@functools.lru_cache(maxsize=None)
+def _look_ok(q: tuple[float, ...], legs: str) -> bool:
+    from cad import wrist_camera
+    axis, starts, ends, view = _look_rays(q)
+    if not (wrist_camera.look_axis_ok(axis) and view.all()):
+        return False
+    return not wrist_camera.segments_hit(starts, ends, _look_blockers(q, legs)).any()
+
+
+def look_ahead_ok(q_deg: Sequence[float], legs: str = "gait") -> bool:
+    """look_ahead(q_deg, legs).ok, cached by the pose (_q_key). It casts no ray where the axis or the view already
+    fails, and names no worst item: stow_passes holds every candidate to it. Needs the STEPs (FETCH) where it casts."""
+    return _look_ok(_q_key(q_deg), _look_legs(legs))
+
+
+# --- the stow's rules and its search (spec D5, with C4's look-ahead) ---
+
+def _stow_rules(q_deg: Sequence[float], look: Callable[[Sequence[float]], bool]) -> bool:
+    """The stow's rules at q_deg exactly, in stow_passes' order: D5's holding torque, then its box
+    (stow_box_problems), then `look` (the look-ahead, spec C4, or a reading of it), then D5's clearance (stow_report,
+    measured up to ARM_STOW_CLEAR), each tried only where the ones before it pass."""
     tau, limit, _ = stow_torque(q_deg)
-    return (tau <= limit and not stow_box_problems(q_deg)
+    return (tau <= limit and not stow_box_problems(q_deg) and look(q_deg)
             and sweep_clears(stow_report(q_deg, P.ARM_STOW_CLEAR), P.ARM_STOW_CLEAR))
+
+
+def stow_passes(q_deg: Sequence[float]) -> bool:
+    """Whether the arm at q_deg meets every stow rule exactly (_stow_rules): D5's holding torque, then its box
+    (stow_box_problems), then the camera's look-ahead (spec C4: look_ahead_ok, the legs over D5's walk gait at every
+    coxa angle), then D5's clearance (stow_report, measured up to ARM_STOW_CLEAR), the dearest, last [decision]. Needs
+    the STEPs (FETCH)."""
+    return _stow_rules(q_deg, look_ahead_ok)
 
 
 # --- the stow search's screen: the ARM_COLLISION boxes over a grid of poses (the kernel: cad.arm_screen) ---
@@ -1080,16 +1297,20 @@ def stow_grid() -> tuple[np.ndarray, ...]:
 def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     """The stow search's cheap screen (spec D5): (CoM z in mm, q in deg) of each grid pose whose ARM_COLLISION boxes
     (each round its link's meshes) keep D5's box, need at most ARM_STOW_TORQUE_FRAC of each joint's sustained torque (exact:
-    the statics need no solids) and come no nearer than ARM_STOW_CLEAR to the robot's items (their oriented boxes) or
-    to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't share a joint and aren't excluded), by
-    the separating axes. The boxes hold the solids, so a pose it keeps may still fail the exact rules (stow_passes),
-    and one it drops breaks them or comes within the boxes' slack of breaking them. The pan at STOW_PAN_DEG, the
-    gripper closed, the wrist roll at STOW_ROLLS_DEG; the shoulder's boxes aren't held to the robot (they don't move:
-    the exact report has them). Sorted by the CoM's height."""
+    the statics need no solids), whose camera looks ahead (spec C4: wrist_camera.look_axes_ok of the RGB optical axis,
+    so101.wrist_cam()'s on its link; exact, look_axis's) and come no nearer than ARM_STOW_CLEAR to the robot's items
+    (their oriented boxes) or to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't share a joint
+    and aren't excluded), by the separating axes. The boxes hold the solids, so a pose it keeps may still fail the
+    exact rules (stow_passes), and one it drops breaks them or comes within the boxes' slack of breaking them. The pan
+    at STOW_PAN_DEG, the gripper closed, the wrist roll at STOW_ROLLS_DEG; the shoulder's boxes aren't held to the
+    robot (they don't move: the exact report has them). Sorted by the CoM's height."""
+    from cad import wrist_camera
     lift, elbow, flex = stow_grid()
     clear, front, limits = P.ARM_STOW_CLEAR, stow_front_x(), stow_torque_limits()
     olo, ohi, oc, oa, oh = _screen_obstacles()
     boxes = arm_screen.collision_boxes()
+    cam_link, _, cam_quat = so101.wrist_cam()
+    cam_axis = shared._quat_matrix(cam_quat)[:, 2]          # the optical axis in its link's frame
     e, w, r = np.meshgrid(elbow, flex, np.array(STOW_ROLLS_DEG), indexing="ij")
     rest = np.stack([e.ravel(), w.ravel(), r.ravel()], 1)
     out = []
@@ -1101,6 +1322,7 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
         ok = ((corners[..., 2].min((1, 2)) >= P.BODY_TOP_Z) & (corners[..., 0].max((1, 2)) <= front)
               & (np.abs(corners[..., 1]).max((1, 2)) <= P.ARM_STOW_HALF_Y))
         ok &= (np.abs(arm_screen.holding_torques_many(frames)) <= limits).all(1)
+        ok &= wrist_camera.look_axes_ok(frames[cam_link][:, :3, :3] @ cam_axis)
         idx = np.flatnonzero(ok)
         if not len(idx):
             continue
@@ -1123,21 +1345,46 @@ def stow_screen() -> tuple[tuple[float, tuple[float, ...]], ...]:
     return tuple(sorted(out))
 
 
+def _stow_first(cands, shadow: dict, passes: Callable[[tuple[float, ...]], bool]) -> tuple[float, ...] | None:
+    """The search's ranking: of cands (stow_screen's, by the CoM) that pass, the one with the smallest shadow, then the
+    lowest CoM, shadows within STOW_SHADOW_TOL_DEG of the smallest counting as equal; tried in that order until one
+    passes. None where none does."""
+    least = next((shadow[q] for _, q in sorted(cands, key=lambda c: (shadow[c[1]], c[0], c[1])) if passes(q)), None)
+    if least is None:
+        return None
+    return next(q for _, q in cands if shadow[q] <= least + STOW_SHADOW_TOL_DEG and passes(q))
+
+
+def _no_stow(cands, shadow: dict) -> str:
+    """stow_search's failure: of the screen's poses, how many pass D5 but fail the look-ahead (spec C4: look_ahead_ok,
+    the legs over the walk gait), and how many of those pass on the looser reading spec C4 offers the user,
+    look_ahead_ok(q, legs="stance") (the legs at the walk stance alone), with the best of them by the search's ranking
+    (_stow_first). The rules run in stow_passes' order, the clearance last."""
+    d5 = [q for _, q in cands if _stow_rules(q, lambda p: not look_ahead_ok(p))]
+    stance = {q for q in d5 if look_ahead_ok(q, legs="stance")}
+    best = _stow_first(cands, shadow, stance.__contains__)
+    return (f"no stowed pose of the {len(cands)} the screen passes meets D5 and the look-ahead (C4): {len(d5)} pass D5 "
+            f"but fail the look-ahead; {len(stance)} pass on the stance reading, look_ahead_ok(q, legs=\"stance\") (the "
+            f"legs at the walk stance alone, the looser reading spec C4 offers the user)"
+            + ("" if best is None else f", the best {_q_text(best)}"))
+
+
 @functools.cache
 def stow_search() -> tuple[float, ...]:
-    """Measures ARM_STOW_DEG (spec D5): of the screen's poses (stow_screen) that pass every D5 rule exactly
-    (stow_passes), the one with the smallest lidar shadow (lidar_shadow_deg), then the lowest CoM. Shadows within
-    STOW_SHADOW_TOL_DEG of the smallest count as equal: the shoulder-lift servo stands in the scan plane in every pose,
-    so the shadows span under 2 deg over the whole screen, the CoM some 60 mm. The poses are tried in that order until
-    one passes. Needs the STEPs (FETCH)."""
+    """Measures ARM_STOW_DEG (spec D5, with C4's look-ahead): of the screen's poses (stow_screen) that pass every stow
+    rule exactly (stow_passes: D5's and the camera's look-ahead), the one with the smallest lidar shadow
+    (lidar_shadow_deg), then the lowest CoM (_stow_first). Shadows within STOW_SHADOW_TOL_DEG of the smallest count as
+    equal: the shoulder-lift servo stands in the scan plane in every pose, so the shadows span under 2 deg over the
+    whole screen, the CoM some 60 mm. The poses are tried in that order until one passes. If none does, ValueError
+    saying how many pass D5 but the look-ahead and how many pass on its stance reading, with the best (_no_stow). Needs
+    the STEPs (FETCH)."""
     _need_steps()
     cands = stow_screen()
     shadow = {q: lidar_shadow_deg(q) for _, q in cands}
-    least = next((shadow[q] for _, q in sorted(cands, key=lambda c: (shadow[c[1]], c[0], c[1])) if stow_passes(q)),
-                 None)
-    if least is None:
-        raise ValueError(f"no stowed pose of the {len(cands)} the screen passes meets D5")
-    return next(q for _, q in cands if shadow[q] <= least + STOW_SHADOW_TOL_DEG and stow_passes(q))
+    best = _stow_first(cands, shadow, stow_passes)
+    if best is None:
+        raise ValueError(_no_stow(cands, shadow))
+    return best
 
 
 # --- the lidar's shadow (spec D4) ---

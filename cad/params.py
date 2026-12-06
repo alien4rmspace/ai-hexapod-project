@@ -579,6 +579,15 @@ CAMERA_POSE = ((-0.5, 78.64, 22.83), (0.0, 0.0, 0.984808, -0.173648))  # measure
                            #   over its -92 to 97 deg, the jaws 50.43 mm (jaw A at 96 deg), against ARM_STOW_CLEAR
                            # - stow_half_width_mm 105.9 at roll 0 (reported only, ruling R11); stow_band_mm 44.9 at
                            #   roll -87.5 deg, within ARM_STOW_HALF_Y (60), so D5's |y| band can hold the camera
+# The stowed camera's look-ahead view (spec C4 of the 2026-12-03 wrist-camera design; cad.arm.look_ahead, a stow rule in
+# cad.arm.stow_passes): the RGB lens sees the ground ahead, and nothing of the robot hides it
+CAMERA_LOOK_YAW_MAX_DEG = 15.0  # deg: the stowed camera's optical axis points down and, in plan view, lies within this
+                           # of the body's +x (spec C4)
+CAMERA_LOOK_X = (500.0, 2000.0)  # mm: the ground it must see runs from this far to this far past the front feet's x at
+                           # the walk stance (cad.arm.stow_front_x; spec C4, the spec's call on the numbers)
+CAMERA_LOOK_HALF_Y = 300.0  # mm: ... within this of the centre line (spec C4)
+CAMERA_LOOK_GRID = 100.0   # mm: that ground's points (cad.arm.look_ground_points) every this along x and y, ends
+                           # included: 16 x 7 = 112 (the plan's call)
 # SO-101 arm base (spec D2; cad.arm places the arm, cad.parts.arm_base and arm_base_collar hold its pan STS3215). The
 # arm frame of these comments: origin on the pan output (the official shoulder frame, on the pan servo's horn face),
 # x forward (the arm's direction at pan 0), y left, z up. The pan servo stands output up, its far end toward -x, so

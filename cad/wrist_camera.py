@@ -9,7 +9,8 @@ results are what cad.params' CAMERA_* constants hold (tests/cad/test_wrist_camer
 Rays, views and clearances (spec C3, C5), in the gripper link's frame ("the gripper frame", mm; so101 and the STLs are
 in m, converted here):
 - the camera's pose (`CameraPose`, `camera_rotation`, `pose_matrix`), its lenses (`lens_points`) and their fields of
-  view (`in_view`); `segments_hit` casts rays against triangles;
+  view (`in_view`); `segments_hit` casts rays against triangles; the stowed camera's look-ahead axis rule
+  (`look_axis_ok`, `look_axes_ok`: spec C4, which cad.arm's look_ahead holds the stow to);
 - the camera as the pose search sees it (`camera_package`): its STL's convex hull (`hull_tris`, ruling R2), the
   right-angle USB-C plug's head and the cable's first run (ruling P14), and the bracket as a slab over its back (ruling
   R9);
@@ -314,6 +315,21 @@ def in_view(d: np.ndarray, fov_deg: tuple[float, float]) -> np.ndarray:
     half_x, half_y = (math.radians(a) / 2 for a in fov_deg)
     return ((d[:, 2] > 0) & (np.abs(np.arctan2(d[:, 0], d[:, 2])) <= half_x)
             & (np.abs(np.arctan2(d[:, 1], d[:, 2])) <= half_y))
+
+
+def look_axes_ok(axes: np.ndarray) -> np.ndarray:
+    """(n,) bool: whether each optical axis (n, 3), in the torso frame, looks ahead as the stowed camera must (spec C4):
+    it points down (z < 0) and its plan view, (x, y), lies within P.CAMERA_LOOK_YAW_MAX_DEG of +x (x > 0: an axis
+    straight down has no plan view and fails)."""
+    a = np.asarray(axes, dtype=float).reshape(-1, 3)
+    yaw = np.degrees(np.arctan2(a[:, 1], a[:, 0]))
+    return (a[:, 2] < 0) & (a[:, 0] > 0) & (np.abs(yaw) <= P.CAMERA_LOOK_YAW_MAX_DEG)
+
+
+def look_axis_ok(axis: np.ndarray) -> bool:
+    """Whether the optical axis (3,), in the torso frame, looks ahead (look_axes_ok: down, and in plan view within
+    P.CAMERA_LOOK_YAW_MAX_DEG of +x; spec C4)."""
+    return bool(look_axes_ok(axis)[0])
 
 
 def _tris(tris) -> np.ndarray:

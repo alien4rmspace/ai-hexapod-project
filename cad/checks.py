@@ -49,14 +49,15 @@ joint's range; the arm base's), leg_checks (FK, self-collision, range of motion,
 ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's checks), assembly_checks (every assembly path:
 servos, plugs, lay-ins, riders, insertions), robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's
 shoulder sweep over its pan range on the arm base, the pan servo's lead among its obstacles, and its plugs reported,
-spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, and its lidar shadow, D4), arm_pick_checks
-(the pick zone, spec D6: reach, clearance, the item's torque, the CoM, the shadow while picking and the heaviest
-item), gripper_checks (the twin-jaw gripper, spec G6, G7, G10: the hold's friction margin and the teeth's stress, hard;
-its range and its mass against the Fin-Ray parts it replaces, reported; all from params and cad.twin_jaw's functions, no
-files), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON), stiffness_checks (cad.stiffness:
-the foot's deflection) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a function of
-its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report, cad.stiffness, cad.urdf) that the part
-tests call too, so a test and its run_all row can't drift apart.
+spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4, and its lidar
+shadow, D4), arm_pick_checks (the pick zone, spec D6: reach, clearance, the item's torque, the CoM, the shadow while
+picking and the heaviest item), gripper_checks (the twin-jaw gripper, spec G6, G7, G10: the hold's friction margin
+and the teeth's stress, hard; its range and its mass against the Fin-Ray parts it replaces, reported; all from
+params and cad.twin_jaw's functions, no files), mass_checks (cad.mass_report: mass, CoM, tripod margins, the
+committed JSON), stiffness_checks (cad.stiffness: the foot's deflection) and urdf_checks (cad.urdf: the URDF and
+MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm,
+cad.mass_report, cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift
+apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -846,6 +847,7 @@ ARM_STOW_CLEAR_ROW = "arm stowed clear (D5)"
 ARM_STOW_BOX_ROW = "arm stowed inside its box (D5)"
 ARM_STOW_TORQUE_ROW = "arm stow holding torque (D5)"
 ARM_STOW_SHADOW_ROW = "lidar shadow: arm stowed (D4)"
+ARM_STOW_LOOK_ROW = "arm stowed camera looks ahead (C4)"
 PICK_REACH_ROW = "pick zone reachable (D6)"
 PICK_CLEAR_ROW = "pick poses clear the robot (D6)"
 PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
@@ -855,8 +857,8 @@ PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
 GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed fit", "nut walls"))
 """The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11): built from the
 official STEPs, so they fail without them."""
-ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, PICK_CLEAR_ROW,
-                 *GRIPPER_PART_ROWS)
+ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW,
+                 PICK_CLEAR_ROW, *GRIPPER_PART_ROWS)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
 without the STEPs or the Fin-Ray STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
 ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
@@ -1312,12 +1314,26 @@ def arm_plug_row() -> CheckResult:
     return CheckResult(ARM_PLUG_ROW, ps.worst is None and b.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, text, False)
 
 
+def _look_row(view: arm.LookAhead, pose: str) -> CheckResult:
+    """ARM_STOW_LOOK_ROW (spec C4, hard) from the look-ahead at the pose named `pose`: the axis's yaw and whether it
+    points down, the ground points out of the RGB view and blocked, and the item that hides the most."""
+    x0, x1 = P.CAMERA_LOOK_X
+    text = (f"RGB axis yaw {view.yaw_deg:.1f} deg (CAMERA_LOOK_YAW_MAX_DEG {P.CAMERA_LOOK_YAW_MAX_DEG:g}), "
+            f"{'pointing down' if view.down else 'not pointing down'}; of the {view.points} ground points ({x0:g} to "
+            f"{x1:g} mm past the front feet, |y| <= {P.CAMERA_LOOK_HALF_Y:g}, every {P.CAMERA_LOOK_GRID:g}): "
+            f"{view.out_of_view} out of the RGB view, {view.blocked} of the rest blocked (the legs over the walk gait "
+            f"at every coxa angle){f', the most by {view.worst}' if view.worst else ''}; at {pose}")
+    return CheckResult(ARM_STOW_LOOK_ROW, view.ok, text, True)
+
+
 def arm_stow_checks() -> list[CheckResult]:
     """Spec D5 at ARM_STOW_DEG (measured: cad.arm.stow_search). Hard: the stowed arm clears the robot (cad.arm.
     stow_report: the body's solids and keep-outs, the arm base but for the shoulder, the legs over the walk gait at
     every coxa angle, itself) by ARM_STOW_CLEAR; its solids stay above the top plate, behind the front feet and
-    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque.
-    Reported: its lidar shadow (spec D4). The rows that need the STEPs fail without them, naming them."""
+    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own servo's
+    sustained torque; and its wrist camera looks ahead (spec C4 of the 2026-12-03 wrist-camera design:
+    cad.arm.look_ahead, the legs over the walk gait at every coxa angle). Reported: its lidar shadow (spec D4). The
+    rows that need the STEPs fail without them, naming them."""
     q = P.ARM_STOW_DEG
     tau, limit, joint = arm.stow_torque(q)
     pose = f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
@@ -1329,6 +1345,7 @@ def arm_stow_checks() -> list[CheckResult]:
     if missing:
         return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),
                 CheckResult(ARM_STOW_BOX_ROW, False, missing, True), torque,
+                CheckResult(ARM_STOW_LOOK_ROW, False, missing, True),
                 CheckResult(ARM_STOW_SHADOW_ROW, False, missing, False)]
     r, e, problems = arm.stow_report(q), arm.stow_extents(q), arm.stow_box_problems(q)
     front = arm.stow_front_x()
@@ -1340,6 +1357,7 @@ def arm_stow_checks() -> list[CheckResult]:
                         f"{_sweep_text(r)} (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g}) at {pose}", True),
             CheckResult(ARM_STOW_BOX_ROW, not problems, "; ".join(problems) or box, True),
             torque,
+            _look_row(arm.look_ahead(q), pose),
             CheckResult(ARM_STOW_SHADOW_ROW, True,
                         f"{arm.lidar_shadow_deg(q):.2f} deg of azimuth within {P.LIDAR_SHADOW_SLAB:g} mm of the scan "
                         f"plane (z {P.LIDAR_SCAN_Z:g}), seen from the lidar at ({P.LIDAR_XY[0]:g}, {P.LIDAR_XY[1]:g}): "
