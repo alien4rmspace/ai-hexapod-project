@@ -110,6 +110,17 @@ def test_closed_end_of_the_gripper_range():
     assert gap(closed) < gap(closed + 1) < gap(closed + 10)
 
 
+def test_open_gripper_deg():
+    """The stowed gripper's open end (ruling SR10): the gripper joint's open end (hexapod.arm.joint_limits) rounded down
+    to 0.1 deg, inside the range, and above closed_gripper_deg()."""
+    lo, hi = np.degrees(harm.joint_limits()[-1])
+    got = arm.open_gripper_deg()
+    assert got == math.floor(hi * 10 + 1e-9) / 10 == pytest.approx(P.TWIN_GRIPPER_RANGE_DEG[1])
+    assert round(got * 10) == pytest.approx(got * 10, abs=1e-9)                     # on the 0.1 deg grid
+    assert lo - 1e-9 <= got <= hi + 1e-9 and hi - got < 0.1
+    assert got > arm.closed_gripper_deg()
+
+
 @needs_steps
 def test_link_solids_carry_the_camera():
     """The gripper's solids end with the wrist camera's (spec C6): the Gemini 336 (the hull of its STL) and its bracket

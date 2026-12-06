@@ -940,6 +940,68 @@ ARM_COLLISION["gripper"] = (*TWIN_COLLISION["gripper"], *CAMERA_COLLISION)   # t
                            # that wants the twin gripper's own boxes takes TWIN_COLLISION's, not a position here
 ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
                            # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
+# The stowed arm's rest (spec "The rest" of docs/superpowers/specs/2026-12-04-arm-stow-fold-design.md; rulings SR1, SR2)
+ARM_REST_LINK = "upper_arm"  # the link the rest pad is bonded to (ruling SR1): the folding forearm lands on the upper
+                           # arm, its parent, so the seat doesn't move with the lift
+ARM_REST_PAD_T = 4.0       # mm: the rest pad's TPU over its cheek's flat face (ruling SR2): over MIN_WALL, so it gives a
+                           # little under the walking bounces; it prints in the "foot" class, the TPU foot caps'
+ARM_REST_PAD_BOND = "flexible polyurethane adhesive (shoe-repair type)"   # (my call; F13) bonds the pad to the printed
+                           # upper arm: TPU is itself a polyurethane, so it takes the TPU and the printed PLA/PETG alike,
+                           # and it cures flexible, so the joint gives with the pad instead of cracking under the bounces
+ARM_REST_BARE = ((1.8706, -11.8522, -2.2976), (0.0, -0.970641, 0.2405328))
+                           # measured (cad.arm_rest.fold_contact(pad=False); test_rest_contacts_are_params): where the
+                           # folding forearm meets the bare upper arm, (point mm, unit normal out of the part toward the
+                           # forearm) in ARM_REST_LINK's frame: its wrist-servo holder on the upper arm's low cheek's
+                           # inner round, at an elbow of 90.72 deg, on the exact solids (SR1's ~92 was a tessellated
+                           # estimate: ruling S2-1)
+ARM_REST_PAD_NORMAL = (0.0, -1.0, 0.0)
+                           # measured (cad.arm_rest.pad_normal; test_pad_normal_is_params): the pads' outer faces' unit
+                           # normal in ARM_REST_LINK's frame, ARM_REST_BARE's normal less its part along the elbow axis
+                           # (the frame's z): square to that axis, so the forearm, closing about it, meets a line across
+                           # both pads (ruling S2-2)
+ARM_REST_PAD_SIZE = ((20.5, 9.2), (20.5, 11.3))
+                           # mm: each pad's outer face (along, across), the low cheek's (-z) then the high cheek's (ruling
+                           # S2-2, F13); along is across x ARM_REST_PAD_NORMAL (+x), across the elbow axis (z). Along:
+                           # from 3 mm past the forearm's wrist-servo holder's far end at the seat (x -22.5) to x -5.0,
+                           # short of where the shoulder's lift servo and its holder sweep past the cheeks' rounded ends
+                           # as the lift turns (ARM_REST_LIFT_MAX_DEG). Across: on the low cheek from 3 mm past the holder's
+                           # edge (z -8.2) to -2.0, on the high cheek from 38.6 to the cheek's edge (49.9): each inner
+                           # edge stops short of the shoulder's lift servo, which turns between the cheeks (a low pad out
+                           # to its cheek's inner edge, z 0.93, comes under ARM_SWEEP_CLEAR from it at every lift)
+ARM_REST_PAD_AT = ((-15.25, -12.0, -6.6), (-15.25, -12.0, 44.25))
+                           # mm, ARM_REST_LINK's frame: each pad's back centre, in its ARM_REST_PAD_SIZE's middle on its
+                           # cheek's flat -y face (y -12.0, the upper arm's STEP: flat for x <= 0, z -8.5 to -3.5 low,
+                           # 39.9 to 44.9 high); its outer face's centre lies ARM_REST_PAD_T out along ARM_REST_PAD_NORMAL.
+                           # The two differ only along the elbow axis, so the outer faces share one plane
+ARM_REST_SEAT_DEG = 88.28  # measured (cad.arm_rest.fold_contact().seat_deg; test_seat_is_inside_the_official_range):
+                           # the elbow angle at which the folding forearm first touches the pad (its wrist-servo holder,
+                           # on the low pad; 0.1 mm off the high one), to 0.05 deg; within the elbow's official range
+                           # (<= 96.8). Bare, it would be 90.72 (ARM_REST_BARE)
+ARM_REST_CONTACT = ((-20.7435, -16.0, 18.3), (0.0, -1.0, 0.0))
+                           # measured (cad.arm_rest.fold_contact(); test_rest_contacts_are_params): the rest's contact,
+                           # (point mm, unit normal out of the pad toward the forearm) in ARM_REST_LINK's frame: the
+                           # mid-point of the two pads' contact points (on their shared outer plane: the holder's rounded
+                           # edges land on the pads' inner edges, z -2.0 and 38.6), and that plane's normal (ruling
+                           # S2-2). S3's statics and S6's sim take it as the one contact
+ARM_REST_LIFT_MAX_DEG = 65.0  # measured (cad.arm_rest.pad_lift_max; test_lift_max_is_params): the highest shoulder lift
+                           # (deg) at which the pad keeps ARM_SWEEP_CLEAR to the shoulder, every degree from the lift's
+                           # lower limit up, floored to 5 (ruling S2-3). Every pick waypoint lifts less
+                           # (test_pick_waypoints_lift_within_the_max); the lift's joint limit stays +-100
+ARM_REST_INERTIAL = (      # measured (cad.arm_rest.rest_inertial; test_rest_inertial_is_params): the pad's two solids at
+                           # the "foot" class's printed TPU density (cad.part.effective_density), (mass kg, CoM m (3),
+                           # fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in ARM_REST_LINK's frame, SI.
+                           # cad.so101.links() adds it to that link's (so101._combine)
+    0.002125019,
+    (-0.0152498243, -0.0138937931, 0.0220835782),
+    (1.39187697e-06, 1.46306689e-06, 7.76450982e-08, -7.44482413e-13, 2.92026021e-12, -3.36199674e-09))
+ARM_REST_COLLISION = (("box", (10.3, 4.6, 2.4), (-15.2, -13.6, -6.6), (0.7071068, 0.7071068, 0.0, 0.0)),
+                      ("box", (10.3, 5.7, 2.5), (-15.2, -13.5, 44.2), (0.7071068, 0.7071068, 0.0, 0.0)))
+                           # measured (cad.arm_rest.fit_collision_box; test_rest_box_is_params): the pad's two collision
+                           # boxes, ARM_COLLISION's form, mm in ARM_REST_LINK's frame, the low cheek's first: each fitted
+                           # over its pad's tessellation in the pads' axes (along, across, normal), its centre to the
+                           # nearest 0.1 and its half sizes up to the 0.1 that still covers
+ARM_COLLISION[ARM_REST_LINK] = (*ARM_COLLISION[ARM_REST_LINK], *ARM_REST_COLLISION)   # the pad's two boxes last (ruling
+                           # S2-2, as the camera's, P24): code that wants the upper arm's own boxes takes the first two
 
 # Spacer walls: two bolt columns joined by a web, standing between the plates; each column takes an
 # M3 bolt from above and one from below (heads counterbored flush into the top and bottom plates),

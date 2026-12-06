@@ -312,13 +312,14 @@ def test_arm_collision_is_the_sims(model):
         assert ours == pytest.approx(_boxes(sim, f"arm_{link.name}", collide=True), abs=1e-9), link.name
 
 
-def _mesh_geoms(m, body: str) -> list[tuple[str, np.ndarray, np.ndarray]]:
-    """A body's visual mesh geoms: (mesh name, pos, quat with w >= 0), sorted; the sim's mesh names lose "arm_"."""
+def _mesh_geoms(m, body: str, prefix: str = "") -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """A body's visual mesh geoms: (mesh name, pos, quat with w >= 0), sorted; the mesh names lose `prefix` (the sim's
+    lose "arm_", which it puts before every arm mesh's name: the rest pad's own "arm_" stays)."""
     out = []
     for g in range(m.ngeom):
         if m.geom_bodyid[g] == m.body(body).id and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
             q = m.geom_quat[g] * (1 if m.geom_quat[g][0] >= 0 else -1)
-            out.append((m.mesh(m.geom_dataid[g]).name.removeprefix("arm_"), m.geom_pos[g].copy(), q))
+            out.append((m.mesh(m.geom_dataid[g]).name.removeprefix(prefix), m.geom_pos[g].copy(), q))
     return sorted(out, key=lambda r: (r[0], *np.round(r[1], 6)))
 
 
@@ -328,7 +329,7 @@ def test_arm_visuals_are_the_official_meshes(urdf_path, model):
     duplicates), copied byte for byte beside the URDF's own and placed as the sim places them."""
     sim = load_model()
     for link in ARM_LINKS:
-        ours, theirs = _mesh_geoms(model, f"arm_{link.name}"), _mesh_geoms(sim, f"arm_{link.name}")
+        ours, theirs = _mesh_geoms(model, f"arm_{link.name}"), _mesh_geoms(sim, f"arm_{link.name}", "arm_")
         assert [r[0] for r in ours] == sorted(m.name for m in link.meshes if not m.collision)
         assert [r[0] for r in ours] == [r[0] for r in theirs]
         for (_, p, q), (_, p2, q2) in zip(ours, theirs):

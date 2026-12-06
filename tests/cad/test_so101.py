@@ -31,11 +31,12 @@ def test_arm_mass_above_the_base():
     assert sum(l.inertial.mass for l in so101.official_links() if l.name != "base") == pytest.approx(0.485006, abs=1e-6)
     assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(
         0.485006 + 0.0195 + sum(P.TWIN_INERTIALS[n][0] for n in P.TWIN_INERTIALS) - 0.087 - 0.012
-        + P.CAMERA_INERTIAL[0], abs=1e-6)
-    # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g, and the wrist
-    # camera's 111.83 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL):
-    # 0.485006 + 0.0195 + (0.103045 + 0.042651 + 0.041960) - 0.099 + 0.111828 = 0.704991 (the palm with the bosses)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.704991, abs=1e-6)
+        + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
+    # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g, the wrist
+    # camera's 111.83 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 2.13 g
+    # (ARM_REST_INERTIAL): 0.485006 + 0.0195 + (0.103045 + 0.042651 + 0.041960) - 0.099 + 0.111828 + 0.002125 = 0.707116
+    # (the palm with the bosses)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.707116, abs=1e-6)
 
 
 def test_shoulder_carries_the_sts3250():
@@ -49,11 +50,13 @@ def test_shoulder_carries_the_sts3250():
     assert got.mass == pytest.approx(want.mass, abs=1e-12)
     assert got.com == pytest.approx(want.com, abs=1e-12) and got.inertia == pytest.approx(want.inertia, abs=1e-12)
     # every other official link is the XML's but for the gripper links' meshes (test_gripper_meshes_are_twin), the
-    # gripper's range (P.TWIN_GRIPPER_RANGE_DEG), the wrist roll's (P.TWIN_WRIST_ROLL_DEG, ruling S31) and the
-    # gripper links' inertials (P.TWIN_INERTIALS); jaw_b isn't in the XML
+    # gripper's range (P.TWIN_GRIPPER_RANGE_DEG), the wrist roll's (P.TWIN_WRIST_ROLL_DEG, ruling S31), the gripper
+    # links' inertials (P.TWIN_INERTIALS) and the rest pad's link's mesh and mass (test_rest_pad_on_its_link); jaw_b
+    # isn't in the XML
     assert all(replace(fit[n], meshes=off[n].meshes, range_rad=off[n].range_rad, inertial=off[n].inertial) == off[n]
                for n in off if n != "shoulder")
-    assert all(fit[n].inertial == off[n].inertial for n in off if n != "shoulder" and n not in P.TWIN_INERTIALS)
+    assert all(fit[n].inertial == off[n].inertial for n in off
+               if n not in ("shoulder", P.ARM_REST_LINK) and n not in P.TWIN_INERTIALS)
     assert fit["moving_jaw_so101_v1"].range_rad == pytest.approx((math.radians(-4.8), math.radians(96.0)), abs=1e-12)
     assert fit["gripper"].range_rad == pytest.approx(tuple(map(math.radians, P.TWIN_WRIST_ROLL_DEG)), abs=1e-12)
     assert fit["gripper"].range_rad != pytest.approx(off["gripper"].range_rad)          # narrowed: not the XML's
@@ -172,6 +175,7 @@ def test_parses_without_assets(tmp_path, monkeypatch):
     assert not so101.assets_present() and not so101.steps_present() and not so101.official_steps_present()
     missing = so101.assets_missing()
     assert so101.FETCH in missing and finray.FETCH in missing and so101.TWIN_FETCH in missing
+    assert so101.REST_FETCH in missing
 
 
 def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
@@ -182,6 +186,8 @@ def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     for m in ET.parse(so101.XML_PATH).getroot().iter("mesh"):
         (tmp_path / m.get("file")).write_bytes(b"")
+    for name in so101.REST_MESHES:                       # the rest pad's: test_assets_present_needs_the_rest_pad's
+        (tmp_path / f"{name}.stl").write_bytes(b"")
     assert not so101.assets_present() and not so101.finray_present() and not so101.steps_present()
     steps = all((so101.STEP_DIR / v).is_file() for v in so101.STEP_FOR_MESH.values())
     assert so101.official_steps_present() == steps                           # the gripper's STLs aren't STEPs
@@ -235,7 +241,8 @@ def test_gripper_meshes_are_twin():
     jaws = set(STOCK_JAWS) | {"finray_fixed_jaw", "finray_moving_jaw"}
     assert not any(m.name in jaws for l in so101.links() for m in l.meshes)
     off = {l.name: l for l in so101.official_links()}
-    assert all(ls[n].meshes == off[n].meshes for n in off if n not in GRIPPER_LINKS)
+    assert all(ls[n].meshes == off[n].meshes for n in off if n not in (*GRIPPER_LINKS, P.ARM_REST_LINK))
+    assert ls[P.ARM_REST_LINK].meshes == (*off[P.ARM_REST_LINK].meshes, *so101.rest_meshes())   # the pad's, last
 
 
 def test_plate_mesh_poses_compose():
@@ -317,6 +324,40 @@ def test_combine_is_mass_report_combine():
     assert got.mass == pytest.approx(want.mass, abs=1e-12)
     assert got.com == pytest.approx(want.com, abs=1e-12)
     assert got.inertia == pytest.approx(want.inertia, abs=1e-12)
+
+
+def test_rest_pad_on_its_link():
+    """The rest pad (ruling SR1, S2-2) is on ARM_REST_LINK only: its one STL (both its solids, in the link's frame) at
+    the origin with the identity quaternion, once as a visual and once as a collision-class entry, after the XML's.
+    The link's mass is the XML's plus ARM_REST_INERTIAL's (so101._combine), and its collision shapes end with the
+    pad's two boxes."""
+    by = {l.name: l for l in so101.links()}
+    off = {l.name: l for l in so101.official_links()}
+    assert so101.REST_MESHES == ("arm_rest_pad",)
+    got = sorted((m.collision, m.pos, m.quat) for m in by[P.ARM_REST_LINK].meshes if m.name == "arm_rest_pad")
+    assert got == [(False, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)), (True, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0))]
+    for l in so101.links():
+        if l.name != P.ARM_REST_LINK:
+            assert not any(m.name in so101.REST_MESHES for m in l.meshes), l.name
+    link, xml = by[P.ARM_REST_LINK].inertial, off[P.ARM_REST_LINK].inertial
+    assert link.mass == pytest.approx(xml.mass + P.ARM_REST_INERTIAL[0], abs=1e-9)
+    assert link == so101._combine(xml, Inertial(*P.ARM_REST_INERTIAL))
+    assert P.ARM_COLLISION[P.ARM_REST_LINK][-len(P.ARM_REST_COLLISION):] == P.ARM_REST_COLLISION
+
+
+@pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
+def test_assets_present_needs_the_rest_pad(monkeypatch, tmp_path):
+    """Without the rest pad's STL the assets aren't present, and assets_missing names REST_FETCH, once (the SO-101's
+    meshes clause leaves it out)."""
+    import shutil
+    for f in so101.ASSETS_DIR.glob("*.stl"):
+        if f.stem not in so101.REST_MESHES:
+            shutil.copy(f, tmp_path / f.name)
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    assert not so101.assets_present()
+    missing = so101.assets_missing()
+    assert so101.REST_FETCH in missing and missing.count(so101.REST_FETCH) == 1
+    assert so101.FETCH not in missing and so101.CAMERA_FETCH not in missing
 
 
 @pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
@@ -419,11 +460,12 @@ def test_so101_is_stdlib_only():
 
 def test_every_mesh_has_a_step():
     """Every mesh of links() has a STEP but the waveshare plate, the Fin-Ray blade (a solid from its mesh), the twin
-    gripper's parts (built from the official STEPs, cad.parts) and the wrist camera's two (its hull, its bracket); the stock jaws' STEPs stay listed (fetched and checked,
-    and the twin parts are cut from them), though no link carries them now."""
+    gripper's parts (built from the official STEPs, cad.parts), the wrist camera's two (its hull, its bracket) and the
+    rest pad (cut from the upper arm's STEPs, cad.parts.arm_rest_pad); the stock jaws' STEPs stay listed (fetched and
+    checked, and the twin parts are cut from them), though no link carries them now."""
     meshes = {m.name for l in so101.links() for m in l.meshes}
     assert meshes == ((set(so101.STEP_FOR_MESH) - set(STOCK_JAWS)) | {WAVESHARE} | {"finray_blade"}
-                      | set(so101.TWIN_MESHES) | set(so101.CAMERA_MESHES))
+                      | set(so101.TWIN_MESHES) | set(so101.CAMERA_MESHES) | set(so101.REST_MESHES))
     steps = {v for k, v in so101.STEP_FOR_MESH.items() if not k.startswith("sts3215")}
     assert len(steps) == 10 == len({v for v in steps})
     # every value resolves from STEP_DIR when the files are here (the STS3215 ones to cad/vendor/STS3215_03a.step)

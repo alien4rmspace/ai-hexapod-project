@@ -275,8 +275,10 @@ def mesh_solid(mesh: str) -> Shape:
     the blade on the twin jaws) is built from its STL in so101.ASSETS_DIR (m, so x 1000; _polyhedron), checked valid
     and within MESH_VOLUME_TOL of the mesh's signed volume; the wrist camera's (so101.CAMERA_MESHES): the bracket's is
     cad.parts.wrist_cam_bracket's build().solid (in the gripper frame), the Gemini 336's the polyhedron of
-    cad.wrist_camera.hull_tris() (ruling R2: the convex hull of its STL, in the camera frame)."""
-    if mesh in so101.TWIN_MESHES or mesh == "wrist_cam_bracket":
+    cad.wrist_camera.hull_tris() (ruling R2: the convex hull of its STL, in the camera frame); the rest pad's
+    (so101.REST_MESHES) is cad.parts.arm_rest_pad's build().solid (its two solids, in P.ARM_REST_LINK's frame, cut from
+    that link's STEPs)."""
+    if mesh in so101.TWIN_MESHES or mesh in so101.REST_MESHES or mesh == "wrist_cam_bracket":
         return importlib.import_module(f"cad.parts.{mesh}").build().solid
     if mesh == "gemini_336":
         from cad import wrist_camera
@@ -292,14 +294,15 @@ def mesh_solid(mesh: str) -> Shape:
 
 
 def _placements(link: so101.Link) -> list[tuple[str, so101.Mesh]]:
-    """The link's meshes that have a solid (a STEP, a twin gripper part or a Fin-Ray part's mesh: mesh_solid), one per
-    placement (the XML lists most meshes twice at one pose, as visual and as collision geom; a twin jaw has its blade
-    mesh at two), each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for the mesh's further
-    placements on the link (a jaw's second blade is "finray_blade_2"), so no two of a link's solids share a label."""
+    """The link's meshes that have a solid (a STEP, a twin gripper part, a Fin-Ray part's mesh, the wrist camera's or
+    the rest pad's: mesh_solid), one per placement (the XML lists most meshes twice at one pose, as visual and as
+    collision geom; a twin jaw has its blade mesh at two), each with its label: the mesh's name, and "<mesh>_2",
+    "<mesh>_3" ... for the mesh's further placements on the link (a jaw's second blade is "finray_blade_2"), so no two
+    of a link's solids share a label."""
     out, seen, count = [], set(), {}
     for m in link.meshes:
         has_solid = (m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES or m.name in so101.TWIN_MESHES
-                     or m.name in so101.CAMERA_MESHES)
+                     or m.name in so101.CAMERA_MESHES or m.name in so101.REST_MESHES)
         if has_solid and (m.name, m.pos, m.quat) not in seen:
             seen.add((m.name, m.pos, m.quat))
             count[m.name] = count.get(m.name, 0) + 1
@@ -983,6 +986,12 @@ def stow_torque(q_deg: Sequence[float]) -> tuple[float, float, str]:
 def closed_gripper_deg() -> float:
     """The stowed gripper (closed, spec D5): the official range's closed end, rounded into the range to 0.1 deg."""
     return math.ceil(math.degrees(shared.joint_limits()[-1, 0]) * 10 - 1e-9) / 10
+
+
+def open_gripper_deg() -> float:
+    """The stowed gripper fully open (ruling SR10): the gripper range's open end, rounded into the range to 0.1 deg (as
+    closed_gripper_deg rounds the closed end)."""
+    return math.floor(math.degrees(shared.joint_limits()[-1, 1]) * 10 + 1e-9) / 10
 
 
 @functools.lru_cache(maxsize=64)

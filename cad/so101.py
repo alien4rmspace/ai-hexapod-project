@@ -75,6 +75,11 @@ CAMERA_MESHES = ("gemini_336", "wrist_cam_bracket")
 CAMERA_FETCH = ("save Orbbec's `[3D][STP]Gemini 336 Asm with FOV_V2.0_20241107.stp` (in Gemini336_CAD_Files_V2.0.zip, "
                 "from Orbbec's 'Download CAD Files (Gemini 330 Series)' page; ask the user first) as "
                 "cad/vendor/gemini_336.step, then run python -m cad.wrist_camera")
+# The stowed arm's rest pad (spec "The rest" of the 2026-12-04 arm stow fold design; rulings SR1, S2-2): one printed
+# TPU part of two solids, bonded to P.ARM_REST_LINK's two cheeks, built in that link's frame from the official STEPs
+# (cad.parts.arm_rest_pad). Its STL is gitignored, in ASSETS_DIR.
+REST_MESHES = ("arm_rest_pad",)
+REST_FETCH = "run python -m cad.arm_rest (it builds the rest pad from the SO-101 STEPs)"
 _TWIN_FOR_STOCK = {"wrist_roll_follower_so101_v1": "gripper_palm", "moving_jaw_so101_v1": "gripper_jaw_a"}
 _JAW_B_FOR_STOCK = {"moving_jaw_so101_v1": "gripper_jaw_b"}  # on JAW_B, at the stock moving jaw's mesh pose
 
@@ -242,6 +247,13 @@ def camera_meshes() -> tuple[Mesh, ...]:
     return tuple(Mesh(name, *poses[name], collision) for name in CAMERA_MESHES for collision in (False, True))
 
 
+def rest_meshes() -> tuple[Mesh, ...]:
+    """The rest pad's mesh on P.ARM_REST_LINK (REST_MESHES; rulings SR1, S2-2): its STL is in that link's frame, so it
+    sits at the origin with the identity quaternion, listed as a visual and as a collision-class entry, as the XML
+    pairs its meshes."""
+    return tuple(Mesh(name, _ORIGIN, _IDENTITY, collision) for name in REST_MESHES for collision in (False, True))
+
+
 @functools.lru_cache(maxsize=None)
 def links() -> tuple[Link, ...]:
     """The arm as fitted on the hexapod: official_links() with
@@ -255,6 +267,8 @@ def links() -> tuple[Link, ...]:
       and its mass in the link's inertial (P.CAMERA_INERTIAL, with P.TWIN_INERTIALS' parts-only: _combine);
     - the wrist_roll joint's range, the window over which the twin jaws clear the wrist (P.TWIN_WRIST_ROLL_DEG; ruling
       S31: they reach its bracket past it);
+    - the rest pad (spec "The rest" of the 2026-12-04 arm stow fold design; rulings SR1, S2-2) on P.ARM_REST_LINK:
+      rest_meshes() after the XML's, and its mass in the link's inertial (P.ARM_REST_INERTIAL: _combine);
     - jaw B's link, last (jaw_b_link, from the fitted moving jaw: a mimic of the gripper joint), with its twin_meshes()
       and P.TWIN_INERTIALS.
     Everything else is the XML's."""
@@ -270,6 +284,9 @@ def links() -> tuple[Link, ...]:
         if l.name == _ROLL_LINK:
             l = replace(l, meshes=(*l.meshes, *camera_meshes()),
                         inertial=_combine(l.inertial, Inertial(*P.CAMERA_INERTIAL)))
+        if l.name == P.ARM_REST_LINK:
+            l = replace(l, meshes=(*l.meshes, *rest_meshes()),
+                        inertial=_combine(l.inertial, Inertial(*P.ARM_REST_INERTIAL)))
         if l.name == _GRIPPER_LINK:
             l = replace(l, range_rad=tuple(math.radians(d) for d in P.TWIN_GRIPPER_RANGE_DEG))
         if l.name == _ROLL_LINK:
@@ -332,20 +349,22 @@ def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float
 
 def assets_present() -> bool:
     """Every mesh links() names has its STL in ASSETS_DIR: the official ones (cad.vendor_fetch), the twin gripper's
-    parts' (TWIN_FETCH), the Fin-Ray blade's (python -m cad.finray) and the wrist camera's (CAMERA_FETCH). The stock
-    jaws' aren't needed: no link carries them."""
+    parts' (TWIN_FETCH), the Fin-Ray blade's (python -m cad.finray), the wrist camera's (CAMERA_FETCH) and the rest
+    pad's (REST_FETCH). The stock jaws' aren't needed: no link carries them."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
 
 
 def assets_missing() -> str:
     """'' when assets_present(), else which meshes are missing and how to get them: the official ones from FETCH, the
     twin gripper's parts' from TWIN_FETCH, the Fin-Ray blade's from the user's 3MF (cad.finray.FETCH), the wrist camera's
-    from CAMERA_FETCH."""
+    from CAMERA_FETCH, the rest pad's from REST_FETCH."""
     from cad import finray                  # imported here: it imports this module
     missing = {m.name for l in links() for m in l.meshes if not (ASSETS_DIR / f"{m.name}.stl").is_file()}
     out = []
-    if missing - set(FINRAY_MESHES) - set(TWIN_MESHES) - set(CAMERA_MESHES):
+    if missing - set(FINRAY_MESHES) - set(TWIN_MESHES) - set(CAMERA_MESHES) - set(REST_MESHES):
         out.append(f"the SO-101's meshes aren't in cad/vendor/so101/assets: {FETCH}")
+    if missing & set(REST_MESHES):
+        out.append(f"the rest pad's STL isn't in cad/vendor/so101/assets: {REST_FETCH}")
     if missing & set(CAMERA_MESHES):
         out.append(f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {CAMERA_FETCH}")
     if missing & set(TWIN_MESHES):

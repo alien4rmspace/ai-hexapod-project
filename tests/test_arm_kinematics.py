@@ -49,8 +49,8 @@ def _reference_model() -> mujoco.MjModel:
     """The official MJCF with its mesh geoms and assets stripped (the chain, joints, inertials and sites stay; it
     compiles without the meshes), its `gripperframe` site moved to so101.site()'s pose (the twin tool point, spec G8
     of the twin-jaw design), the gripper's two official bodies' inertials the twin gripper's (P.TWIN_INERTIALS, spec
-    G7), each mimic link of so101.links() added (_with_mimics: jaw B, its joint after ARM_JOINTS) and its base body
-    at mount_transform()."""
+    G7), the rest pad's link's with the pad (P.ARM_REST_INERTIAL, ruling S2-2), each mimic link of so101.links() added
+    (_with_mimics: jaw B, its joint after ARM_JOINTS) and its base body at mount_transform()."""
     xml = so101.XML_PATH.read_text(encoding="utf-8")
     xml = re.sub(r"<asset>.*?</asset>", "", xml, flags=re.S)
     xml = re.sub(r"<geom[^>]*mesh=[^>]*/>", "", xml)
@@ -61,7 +61,7 @@ def _reference_model() -> mujoco.MjModel:
                                f'quat="{" ".join(map(repr, site_quat))}"/>', xml)
     assert n == 1
     for link in so101.links():
-        if link.name in P.TWIN_INERTIALS and link.mimic is None:     # the twin gripper's official bodies (jaw B: below)
+        if (link.name in P.TWIN_INERTIALS or link.name == P.ARM_REST_LINK) and link.mimic is None:   # jaw B: below
             i = link.inertial
             xml, n = re.subn(rf'(<body name="{link.name}"[^>]*>.*?)<inertial[^>]*/>',
                              lambda s: s[1] + f'<inertial pos="{" ".join(map(repr, i.com))}" mass="{i.mass!r}" '
@@ -280,7 +280,8 @@ def test_collision_primitives_per_link():
     want = {l.name for l in so101.links() if any(m.collision for m in l.meshes)}
     assert set(P.ARM_COLLISION) == want and "base" not in want
     for link, prims in P.ARM_COLLISION.items():
-        assert 1 <= len(prims) <= (4 if link == "gripper" else 3)   # the gripper's two camera boxes on top
+        # on top: the gripper's two camera boxes, the upper arm's two rest pad boxes (ruling S2-2)
+        assert 1 <= len(prims) <= {"gripper": 4, P.ARM_REST_LINK: 5}.get(link, 3)
         for p in prims:
             assert (p[0], len(p)) in {("box", 4), ("capsule", 4)}
 
