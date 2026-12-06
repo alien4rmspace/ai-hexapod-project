@@ -129,14 +129,15 @@ def test_print_steps_in_their_print_pose(tmp_path):
 
 
 def test_assembly_step_names_every_instance(tmp_path):
-    """The walk-stance STEP: each placed solid an instance named by its label (LF_femur, coxa_servo_LF, ...) holding
-    its part, named for it (femur, sts3215): copies placed from one solid share a product but not a name."""
+    """The walk-stance STEP: each placed part an instance named by its label (LF_femur, coxa_servo_LF, ...) holding
+    its part, named for it (femur, sts3215): copies placed from one solid share a product but not a name. Every solid
+    of every part comes back (the rest pad is one part of two solids, ruling S2-2)."""
     path = build.write_assembly_step(tmp_path / "hexapod_walk.step")
     back = import_step(path)
     placed = assembly.robot("walk")
     assert [c.label for c in back.children] == [p.label for p in placed]
     assert [[g.label for g in c.children] for c in back.children] == [[p.kind.split(":", 1)[1]] for p in placed]
-    assert len(back.solids()) == len(placed)
+    assert len(back.solids()) == sum(len(p.solid.solids()) for p in placed)
 
 
 # --- the BOM ---
