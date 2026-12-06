@@ -483,6 +483,23 @@ def test_grasp_view_depth_shares_never_fail(monkeypatch):
     assert view.ok, view
 
 
+@pytest.mark.parametrize("step", [0.5, 0.25, 0.3])
+def test_frame_grid_spans_the_field(step):
+    """Ruling P18: a lens's frame grid spans its whole field of view, edges included: per axis, evenly spaced from
+    -fov/2 to +fov/2 (the angles in_view reads), the fewest rays that keep the step at most `step`."""
+    for fov in (P.CAMERA_RGB_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG):
+        d = wrist_camera._frame_grid(fov, step)
+        assert np.allclose(np.linalg.norm(d, axis=1), 1.0) and (d[:, 2] > 0).all()
+        angles = (np.degrees(np.arctan2(d[:, 0], d[:, 2])), np.degrees(np.arctan2(d[:, 1], d[:, 2])))
+        for a, full in zip(angles, fov):
+            ticks = np.unique(np.round(a, 9))
+            assert ticks[0] == approx(-full / 2, abs=1e-9) and ticks[-1] == approx(full / 2, abs=1e-9), (fov, step)
+            gaps = np.diff(ticks)
+            assert gaps.max() <= step + 1e-9 and full / (len(ticks) - 2) > step, (fov, step, len(ticks))
+            assert gaps == approx(gaps[0], abs=1e-6), (fov, step)
+        assert len(d) == len(np.unique(np.round(angles[0], 9))) * len(np.unique(np.round(angles[1], 9)))
+
+
 def test_open_view_counts_a_finger(monkeypatch):
     """[M8], ruling P17: open_view_hidden is each lens's share of its frame grid that the open gripper or the wrist
     covers. No palm and no wrist; jaw A the square that hides every ray from the RGB lens, at the open end only: the
@@ -684,10 +701,14 @@ def test_stored_pose_passes():
 @needs_camera_stl
 @needs_meshes
 def test_stored_pose_clear_when_open():
-    """[M8], ruling P17: with the jaws open, nothing of the gripper or the wrist (at any roll) is in the RGB lens's
-    frame at the stored pose."""
-    shares = wrist_camera.open_view_hidden(wrist_camera.stored_pose())
-    assert shares[0] == 0, f"P.CAMERA_POSE: the open frame's shares (RGB, depth -x, depth +x) are {shares}"
+    """[M8], rulings P17 and P18: with the jaws open, nothing of the gripper or the wrist (at any roll) is in the RGB
+    lens's frame at the stored pose, on the search's grid (OPEN_VIEW_STEP_DEG) and on a 0.25 deg one, edges included
+    in both."""
+    pose = wrist_camera.stored_pose()
+    for step in (wrist_camera.OPEN_VIEW_STEP_DEG, 0.25):
+        shares = wrist_camera.open_view_hidden(pose, step)
+        assert shares[0] == 0, (f"P.CAMERA_POSE: on a {step:g} deg grid the open frame's shares (RGB, depth -x, "
+                                f"depth +x) are {shares}")
 
 
 @needs_camera_stl

@@ -1202,8 +1202,8 @@ Z_SCAN = 60.0            # mm: ... down to this far under it; a combination stil
 BAND_STEP_DEG = 0.5      # deg: stow_band_mm takes the wrist roll's range every this, ends included
 STOW_FOLD_DEG = (-80.0, 90.8, 4.0)   # deg: the shoulder lift, elbow and wrist flex at the stow-fold spec's fold
                          # (2026-12-04-arm-stow-fold-design.md), where stow_band_mm measures (ruling P14)
-OPEN_VIEW_STEP = 1.0     # deg: open_view_hidden's frame grid: a ray at every whole multiple of this, along camera x and
-                         # y, inside the lens's field of view (M8, ruling P17)
+OPEN_VIEW_STEP_DEG = 0.5   # deg: open_view_hidden's frame grid (_frame_grid) spans each lens's whole field of view,
+                           # edges included, evenly, at most this apart along camera x and y (M8; rulings P17, P18)
 OPEN_VIEW_RAY = 2000.0   # mm: ... each ray running this far from its lens
 OPEN_VIEW_ROLL_STEP = 10.0   # deg: ... and the wrist taken at every whole multiple of this inside roll_window_deg(),
                              # and at both its ends
@@ -1255,11 +1255,11 @@ def stow_band_mm(pose: CameraPose) -> tuple[float, float]:
     return widths[k], float(rolls[k])
 
 
-def _frame_grid(fov_deg: tuple[float, float]) -> np.ndarray:
-    """A lens's frame grid (n, 3), unit directions in the camera's axes: (tan a_x, tan a_y, 1) at every whole multiple
-    of OPEN_VIEW_STEP with |a_x| <= fov_x / 2 and |a_y| <= fov_y / 2 (the angles in_view reads)."""
-    ax, ay = (OPEN_VIEW_STEP * np.arange(-k, k + 1)
-              for k in (math.floor(a / 2 / OPEN_VIEW_STEP + 1e-9) for a in fov_deg))
+def _frame_grid(fov_deg: tuple[float, float], step_deg: float = OPEN_VIEW_STEP_DEG) -> np.ndarray:
+    """A lens's frame grid (n, 3), unit directions in the camera's axes: (tan a_x, tan a_y, 1) over the whole field of
+    view, edges included (ruling P18). Per axis the angles (the ones in_view reads) run evenly from -fov/2 to +fov/2,
+    np.linspace's, the fewest that keep them at most step_deg apart."""
+    ax, ay = (np.linspace(-a / 2, a / 2, math.ceil(a / step_deg - 1e-9) + 1) for a in fov_deg)
     tx, ty = np.meshgrid(np.tan(np.radians(ax)), np.tan(np.radians(ay)))
     d = np.column_stack([tx.ravel(), ty.ravel(), np.ones(tx.size)])
     return d / np.linalg.norm(d, axis=1, keepdims=True)
@@ -1274,16 +1274,16 @@ def _open_view_rolls() -> list[float]:
     return [lo, *(r for r in inside if lo < r < hi), hi]
 
 
-def open_view_hidden(pose: CameraPose) -> Shares:
+def open_view_hidden(pose: CameraPose, step_deg: float = OPEN_VIEW_STEP_DEG) -> Shares:
     """Per lens (the RGB lens, then the depth imagers at camera -x and +x), the share of its frame grid (_frame_grid of
-    P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG) that the open gripper or the wrist covers (M8, ruling P17). Each ray
-    starts RAY_START out along the optical axis and ends OPEN_VIEW_RAY from the lens along its direction. The meshes:
-    gripper_tris(), both fingers (finger_tris) at the open end (gripper_degrees()[-1]) and wrist_tris() at each roll of
-    _open_view_rolls(), moved by inv(T_gripper at that roll) @ T_gripper at roll 0 (hexapod.arm.link_transforms). A
-    ray counts once, whatever it meets."""
+    P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG at step_deg: the whole field, edges included) that the open gripper
+    or the wrist covers (M8; rulings P17, P18). Each ray starts RAY_START out along the optical axis and ends
+    OPEN_VIEW_RAY from the lens along its direction. The meshes: gripper_tris(), both fingers (finger_tris) at the open
+    end (gripper_degrees()[-1]) and wrist_tris() at each roll of _open_view_rolls(), moved by inv(T_gripper at that
+    roll) @ T_gripper at roll 0 (hexapod.arm.link_transforms). A ray counts once, whatever it meets."""
     axes = pose_matrix(pose)[:3, :3]
     fovs = (P.CAMERA_RGB_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG)
-    grids = [_frame_grid(fov) @ axes.T for fov in fovs]
+    grids = [_frame_grid(fov, step_deg) @ axes.T for fov in fovs]
     lenses = lens_points(pose)
     starts = np.concatenate([np.repeat([lens + RAY_START * axes[:, 2]], len(g), axis=0)
                              for lens, g in zip(lenses, grids)])
@@ -1353,7 +1353,8 @@ def camera_pose_search() -> CameraPose:
        slab; ruling P15) at flex_axis_z_mm() (M2), lowered by Z_STEP until wrist_roll_clearance_mm of the whole
        package is P.ARM_STOW_CLEAR or more; still short Z_SCAN down, the combination fails;
     5. jaw_clearance_mm of the whole package (the plug's head and the cable's run included) P.ARM_STOW_CLEAR or more;
-    6. clear when open (M8, ruling P17): open_view_hidden(pose)[0] == 0, the depth imagers' shares reported only;
+    6. clear when open (M8; rulings P17, P18): open_view_hidden(pose)[0] == 0, the RGB lens's whole field at
+       OPEN_VIEW_STEP_DEG, edges included; the depth imagers' shares reported only;
     7. grasp_view(pose).ok.
     Every combination is tried. Of those that pass, the first by (M5): the fewest item points out of view,
     sum(item_out_of_view); then the smallest max(item_hidden[1], item_hidden[2]), the worst share either depth imager
