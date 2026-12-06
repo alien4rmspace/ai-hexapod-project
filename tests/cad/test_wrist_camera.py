@@ -804,3 +804,18 @@ def test_search_needs_a_clear_open_view(monkeypatch, fresh_search):
     ports = re.findall(r"^port ([+-]1): tilt \d+ got furthest, failing step 6, the open view,.*$", text, re.MULTILINE)
     assert ports == ["-1", "+1"], text
     assert not calls, f"the grasp view ran {len(calls)} times"
+
+
+@needs_camera
+def test_camera_inertial_is_params():
+    """P.CAMERA_INERTIAL is the camera, its bracket, four screws and two nuts, measured (wrist_camera.camera_inertial)
+    in the gripper frame; re-measure it with that and write it into params.py if this fails."""
+    from cad.parts import wrist_cam_bracket
+    got, want = wrist_camera.camera_inertial(), P.CAMERA_INERTIAL
+    msg = "CAMERA_INERTIAL in params.py is stale: re-measure it with wrist_camera.camera_inertial()"
+    assert got.mass == approx(want[0], abs=1e-6), msg
+    assert got.com == approx(want[1], abs=1e-6), msg
+    assert got.inertia == approx(want[2], abs=1e-9), msg
+    screws = sum(wrist_cam_bracket.build().screws) * P.M3_SCREW_G_PER_MM
+    total = P.VENDOR["gemini_336"].mass_g + wrist_cam_bracket.mass_g() + screws + 2 * P.M3_NUT_MASS_G
+    assert got.mass * 1000 == approx(total, abs=1e-6), msg

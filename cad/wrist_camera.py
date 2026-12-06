@@ -39,6 +39,7 @@ import numpy as np
 from cad import params as P
 from cad import so101
 from hexapod import arm as shared
+from hexapod.cad_props import Inertial
 
 Vec3 = tuple[float, float, float]
 Quat = tuple[float, float, float, float]
@@ -184,6 +185,42 @@ def write_assets(dest: Path | None = None) -> list[Path]:
     urdf.write_stl([twin_jaw.metres(wrist_cam_bracket.build().solid)], bracket,
                    (urdf.VISUAL_TOL[0] / 1000, urdf.VISUAL_TOL[1]))
     return [path, bracket]
+
+
+def camera_inertial() -> Inertial:
+    """The wrist camera's parts as one inertial in the gripper frame, SI (spec C6 of the 2026-12-03 wrist-camera design;
+    P.CAMERA_INERTIAL is its measured value), each part once:
+    - the camera: VENDOR["gemini_336"].mass_g spread evenly through camera_solids() (one density over their total
+      volume), at the stored pose;
+    - the bracket (cad.parts.wrist_cam_bracket) at its printed density (cad.part.effective_density);
+    - its four screws, P.M3_SCREW_G_PER_MM per mm of length, each a point mass at its mid-length: the camera screws'
+      heads on the plate's outer face (P.CAMERA_BRACKET_T out from each back hole's datum), running into the camera;
+      the boss screws' heads on the foot's outer face (P.CAMERA_BOSS_H + P.CAMERA_BRACKET_T out from each boss's
+      datum), running -y into the boss;
+    - two P.M3_NUT_MASS_G nuts, each at the middle of its boss's slot (cad.parts.gripper_palm.camera_slots).
+    The palm's bosses are in P.TWIN_INERTIALS' palm, not here."""
+    from build123d import Location
+    from cad.mass_report import combine, solid_inertial
+    from cad.part import effective_density
+    from cad.parts import gripper_palm, wrist_cam_bracket
+    pose = pose_matrix(stored_pose())
+    place = wrist_cam_bracket._camera_location(pose)
+    solids = camera_solids()
+    rho = P.VENDOR["gemini_336"].mass_g * 1e-3 / (sum(s.volume for s in solids) * 1e-9)       # kg/m^3
+    part = wrist_cam_bracket.build()
+    items = [solid_inertial(s.moved(place), rho) for s in solids]
+    items.append(solid_inertial(part.solid, effective_density(part)))
+    t = P.CAMERA_BRACKET_T
+    # (datum, where the screw's head sits along it, the screw's direction of run along it: +1 or -1), then its length
+    seats = [(part.datums[f"camera_hole_{k}"], -t, 1.0) for k in range(2)]
+    seats += [(part.datums[f"boss_{k}"], P.CAMERA_BOSS_H + t, -1.0) for k in range(2)]
+    for (axis, head, run), length in zip(seats, part.screws):
+        at = np.array(tuple(axis.position)) + np.array(tuple(axis.direction)) * (head + run * length / 2)
+        items.append(Inertial(length * P.M3_SCREW_G_PER_MM * 1e-3, tuple(float(v) * 1e-3 for v in at), (0.0,) * 6))
+    for slot in gripper_palm.camera_slots():
+        at = (slot * Location((0.0, 0.0, slot.depth / 2))).position
+        items.append(Inertial(P.M3_NUT_MASS_G * 1e-3, (at.X * 1e-3, at.Y * 1e-3, at.Z * 1e-3), (0.0,) * 6))
+    return combine(items)
 
 
 # --- rays, views and clearances (spec C3, C5) ---

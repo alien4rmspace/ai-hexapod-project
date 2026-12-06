@@ -93,7 +93,8 @@ def test_arm_parts_at_the_stow():
             for link, items in arm.link_solids().items() for label, s in items]
     assert [(p.label, p.link, p.kind) for p in parts] == [w[:3] for w in want]
     assert len({p.label for p in parts}) == len(parts)
-    assert sorted(p.kind for p in parts if p.link == "gripper") == ["so101:gripper_palm", "so101:sts3215_03a_v1"]
+    assert sorted(p.kind for p in parts if p.link == "gripper") == [
+        "so101:gemini_336", "so101:gripper_palm", "so101:sts3215_03a_v1", "so101:wrist_cam_bracket"]
     for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), ("jaw_b", "gripper_jaw_b")):
         assert [(p.label, p.kind) for p in parts if p.link == link] == [
             (f"arm_{link}_{jaw}", f"so101:{jaw}"), (f"arm_{link}_finray_blade", "so101:finray_blade"),

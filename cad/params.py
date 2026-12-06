@@ -92,6 +92,7 @@ STS3250_MASS_G = 74.5      # retailer listing
 M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; the Fin-Ray gripper's bolts (spec F5)
 FINRAY_BOLTS = 8           # the Fin-Ray gripper's M3x20 screws: two per blade plate, four plates
 M3_NYLOC_MASS_G = 0.5      # estimate: an M3 steel nyloc nut (ISO 10511)
+M3_NUT_MASS_G = 0.3        # estimate: an M3 plain steel hex nut (DIN 934): the wrist camera bracket's two boss nuts
 M3_WASHER_MASS_G = 0.12    # estimate: an M3 steel flat washer (ISO 7089)
 M3_SCREW_G_PER_MM = M3X20_MASS_G / 20  # estimate: g per mm of an M3 screw's length, from the M3x20's
 
@@ -870,6 +871,18 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
             (0.00236742387, -0.0262758023, 0.0227710552),
             (2.41142251e-05, 8.86480028e-06, 1.97594603e-05, 1.08570929e-06, -1.0929717e-07, -4.37959098e-06)),
 }
+CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6 of the 2026-12-03 wrist-camera design):
+                           # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in the `gripper` link's
+                           # frame, SI like TWIN_INERTIALS. The wrist camera's parts, each once: the Gemini 336 (VENDOR's
+                           # 99 g spread through its STEP's solids, at CAMERA_POSE), its bracket (cad.parts.wrist_cam_bracket
+                           # at the palm's printed density), its four screws (M3_SCREW_G_PER_MM per mm: two M3x6 into the
+                           # camera, two M3x8 into the bosses; point masses at their mid-lengths) and the two boss nuts
+                           # (M3_NUT_MASS_G, at their slots' middles). The palm's bosses are in TWIN_INERTIALS' palm, not
+                           # here. cad.so101.links() adds it to `gripper`'s TWIN_INERTIALS (so101._combine).
+                           # test_camera_inertial_is_params re-measures it
+    0.11182832,
+    (6.3031743e-06, 0.077840117, 0.0259570145),
+    (2.91342403e-05, 7.94022543e-05, 7.83223331e-05, 1.58431357e-06, 1.07204489e-06, -7.4232129e-06))
 ARM_COLLISION = {          # the SO-101 links' collision shapes for the sim (spec D1), mm in each link's frame, ("box",
                            # (hx, hy, hz), (x, y, z), (w, x, y, z)) or ("capsule", r, (x0, y0, z0), (x1, y1, z1)). The
                            # four arm links' are measured (fit from the official collision meshes, group 3): each mesh's

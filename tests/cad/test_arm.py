@@ -112,12 +112,22 @@ def test_closed_end_of_the_gripper_range():
 
 
 @needs_steps
+def test_link_solids_carry_the_camera():
+    """The gripper's solids end with the wrist camera's (spec C6): the Gemini 336 (the hull of its STL) and its bracket
+    (cad.parts.wrist_cam_bracket)."""
+    labels = [m for m, _ in arm.link_solids()["gripper"]]
+    assert labels[-2:] == ["gemini_336", "wrist_cam_bracket"]
+    assert not any(m in so101.CAMERA_MESHES for link, items in arm.link_solids().items() if link != "gripper"
+                   for m, _ in items)
+
+
+@needs_steps
 def test_link_solids_carry_the_twin_parts():
     """The gripper link's solids are its STS3215 (the STEP) and the palm; jaw A's link, jaw A and both its blades; jaw
     B's, jaw B and both its blades: the twin parts built from the STEPs (cad.parts), the blades from their mesh, where
     links() places them."""
     solids = arm.link_solids()
-    assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "gripper_palm"]
+    assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "gripper_palm", "gemini_336", "wrist_cam_bracket"]
     assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["gripper_jaw_a", "finray_blade", "finray_blade_2"]
     assert [m for m, _ in solids["jaw_b"]] == ["gripper_jaw_b", "finray_blade", "finray_blade_2"]
     assert arm.JAW_MESHES == ("gripper_jaw_a", "gripper_jaw_b", "finray_blade")
@@ -332,7 +342,9 @@ def test_item_torques_add_up():
 
 def test_pan_tipping_moments():
     mx, my = arm.pan_tipping_moments()
-    assert 0.9 < math.hypot(mx, my) < 1.4 and my > mx > 0     # the pick zone is ahead: mostly pitch
+    # A plausibility range on an intermediate, not a limit (the limits are the grip rows: the yield check and
+    # collar_slip's cap). Re-centred on the measured 1.63 N m with the wrist camera's mass (1.32 before).
+    assert 1.1 < math.hypot(mx, my) < 1.75 and my > mx > 0     # the pick zone is ahead: mostly pitch
 
 
 def test_bearing_area_is_the_crushed_face():

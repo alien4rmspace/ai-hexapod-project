@@ -150,21 +150,27 @@ def official_links() -> tuple[Link, ...]:
     return _load(XML_PATH)[0]
 
 
-def _plus_point_mass(i: Inertial, kg: float, at: tuple[float, float, float]) -> Inertial:
-    """i with a point mass kg at `at` (same frame, m) added: the total mass, the mass-weighted CoM and the inertia about
-    it (parallel axes). fullinertia is Ixx Iyy Izz Ixy Ixz Iyz, the off-diagonals as matrix entries, as in
-    cad.mass_report.combine (which this file may not import: it needs numpy)."""
-    m = i.mass + kg
-    c = tuple((i.mass * a + kg * b) / m for a, b in zip(i.com, at))
-    xx, yy, zz, xy, xz, yz = i.inertia
-    t = [[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]]
-    for mass, p in ((i.mass, i.com), (kg, at)):
-        d = tuple(a - b for a, b in zip(p, c))
+def _combine(a: Inertial, b: Inertial) -> Inertial:
+    """a and b as one body (same frame, SI): the total mass, the mass-weighted CoM and the inertia about it (parallel
+    axes). fullinertia is Ixx Iyy Izz Ixy Ixz Iyz, the off-diagonals as matrix entries: the rule of
+    cad.mass_report.combine (which this file may not import: it needs numpy; test_combine_is_mass_report_combine)."""
+    m = a.mass + b.mass
+    c = tuple((a.mass * p + b.mass * q) / m for p, q in zip(a.com, b.com))
+    t = [[0.0] * 3 for _ in range(3)]
+    for i in (a, b):
+        xx, yy, zz, xy, xz, yz = i.inertia
+        own = ((xx, xy, xz), (xy, yy, yz), (xz, yz, zz))
+        d = tuple(p - q for p, q in zip(i.com, c))
         d2 = sum(v * v for v in d)
         for r in range(3):
             for s in range(3):
-                t[r][s] += mass * ((d2 if r == s else 0.0) - d[r] * d[s])
+                t[r][s] += own[r][s] + i.mass * ((d2 if r == s else 0.0) - d[r] * d[s])
     return Inertial(m, c, (t[0][0], t[1][1], t[2][2], t[0][1], t[0][2], t[1][2]))
+
+
+def _plus_point_mass(i: Inertial, kg: float, at: tuple[float, float, float]) -> Inertial:
+    """i with a point mass kg at `at` (same frame, m) added (_combine)."""
+    return _combine(i, Inertial(kg, at, (0.0,) * 6))
 
 
 def _qmul(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, float, float, float]:
@@ -227,6 +233,15 @@ def twin_meshes() -> dict[str, tuple[Mesh, ...]]:
             JAW_B: _swap_meshes(stock_jaw, _JAW_B_FOR_STOCK, P.TWIN_PLATE_POSES)}
 
 
+def camera_meshes() -> tuple[Mesh, ...]:
+    """The wrist camera's meshes on the `gripper` link (CAMERA_MESHES; spec C6 of the 2026-12-03 wrist-camera design):
+    the Gemini 336 at P.CAMERA_POSE (its STL is in the camera frame), then its bracket at the origin (its STL is in the
+    gripper frame). Each is listed as a visual and as a collision-class entry, as the XML pairs its meshes."""
+    pos, quat = P.CAMERA_POSE
+    poses = {"gemini_336": (tuple(v / 1000 for v in pos), tuple(quat)), "wrist_cam_bracket": (_ORIGIN, _IDENTITY)}
+    return tuple(Mesh(name, *poses[name], collision) for name in CAMERA_MESHES for collision in (False, True))
+
+
 @functools.lru_cache(maxsize=None)
 def links() -> tuple[Link, ...]:
     """The arm as fitted on the hexapod: official_links() with
@@ -236,6 +251,8 @@ def links() -> tuple[Link, ...]:
       twin_meshes()' palm and jaw A where the stock follower and moving jaw were, and their inertials from the twin
       parts (P.TWIN_INERTIALS), not the XML's;
     - the gripper joint's range, the twin jaws' measured one (P.TWIN_GRIPPER_RANGE_DEG; spec G5);
+    - the wrist camera (spec C6 of the 2026-12-03 wrist-camera design) on `gripper`: camera_meshes() after the palm's,
+      and its mass in the link's inertial (P.CAMERA_INERTIAL, with P.TWIN_INERTIALS' parts-only: _combine);
     - the wrist_roll joint's range, the window over which the twin jaws clear the wrist (P.TWIN_WRIST_ROLL_DEG; ruling
       S31: they reach its bracket past it);
     - jaw B's link, last (jaw_b_link, from the fitted moving jaw: a mimic of the gripper joint), with its twin_meshes()
@@ -250,6 +267,9 @@ def links() -> tuple[Link, ...]:
             l = replace(l, inertial=_plus_point_mass(l.inertial, extra, at))
         if l.name in twin:
             l = replace(l, meshes=twin[l.name], inertial=Inertial(*P.TWIN_INERTIALS[l.name]))
+        if l.name == _ROLL_LINK:
+            l = replace(l, meshes=(*l.meshes, *camera_meshes()),
+                        inertial=_combine(l.inertial, Inertial(*P.CAMERA_INERTIAL)))
         if l.name == _GRIPPER_LINK:
             l = replace(l, range_rad=tuple(math.radians(d) for d in P.TWIN_GRIPPER_RANGE_DEG))
         if l.name == _ROLL_LINK:
@@ -303,19 +323,22 @@ def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float
 
 def assets_present() -> bool:
     """Every mesh links() names has its STL in ASSETS_DIR: the official ones (cad.vendor_fetch), the twin gripper's
-    parts' (TWIN_FETCH) and the Fin-Ray blade's (python -m cad.finray). The stock jaws' aren't needed: no link carries
-    them."""
+    parts' (TWIN_FETCH), the Fin-Ray blade's (python -m cad.finray) and the wrist camera's (CAMERA_FETCH). The stock
+    jaws' aren't needed: no link carries them."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
 
 
 def assets_missing() -> str:
     """'' when assets_present(), else which meshes are missing and how to get them: the official ones from FETCH, the
-    twin gripper's parts' from TWIN_FETCH, the Fin-Ray blade's from the user's 3MF (cad.finray.FETCH)."""
+    twin gripper's parts' from TWIN_FETCH, the Fin-Ray blade's from the user's 3MF (cad.finray.FETCH), the wrist camera's
+    from CAMERA_FETCH."""
     from cad import finray                  # imported here: it imports this module
     missing = {m.name for l in links() for m in l.meshes if not (ASSETS_DIR / f"{m.name}.stl").is_file()}
     out = []
-    if missing - set(FINRAY_MESHES) - set(TWIN_MESHES):
+    if missing - set(FINRAY_MESHES) - set(TWIN_MESHES) - set(CAMERA_MESHES):
         out.append(f"the SO-101's meshes aren't in cad/vendor/so101/assets: {FETCH}")
+    if missing & set(CAMERA_MESHES):
+        out.append(f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {CAMERA_FETCH}")
     if missing & set(TWIN_MESHES):
         out.append(f"the twin-jaw gripper's STLs aren't in cad/vendor/so101/assets: {TWIN_FETCH}")
     if missing & set(FINRAY_MESHES):
@@ -341,6 +364,7 @@ def official_steps_present() -> bool:
 
 
 def steps_present() -> bool:
-    """What the CAD's arm solids need: the STEPs (official_steps_present; the twin gripper's parts are built from them)
-    and the Fin-Ray STLs (finray_present), the blade's solid built from its."""
-    return official_steps_present() and finray_present()
+    """What the CAD's arm solids need: the STEPs (official_steps_present; the twin gripper's parts are built from them),
+    the Fin-Ray STLs (finray_present), the blade's solid built from its, and the camera's STLs (camera_present), the
+    camera's solid the hull of its."""
+    return official_steps_present() and finray_present() and camera_present()

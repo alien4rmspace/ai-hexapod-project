@@ -271,9 +271,14 @@ def mesh_solid(mesh: str) -> Shape:
     (so101.TWIN_MESHES) is its cad.parts module's build().solid (built from the official STEPs, in its mesh's frame:
     the stock follower's for the palm, the stock moving jaw's for each jaw); a Fin-Ray part's (so101.FINRAY_MESHES,
     the blade on the twin jaws) is built from its STL in so101.ASSETS_DIR (m, so x 1000; _polyhedron), checked valid
-    and within MESH_VOLUME_TOL of the mesh's signed volume."""
-    if mesh in so101.TWIN_MESHES:
+    and within MESH_VOLUME_TOL of the mesh's signed volume; the wrist camera's (so101.CAMERA_MESHES): the bracket's is
+    cad.parts.wrist_cam_bracket's build().solid (in the gripper frame), the Gemini 336's the polyhedron of
+    cad.wrist_camera.hull_tris() (ruling R2: the convex hull of its STL, in the camera frame)."""
+    if mesh in so101.TWIN_MESHES or mesh == "wrist_cam_bracket":
         return importlib.import_module(f"cad.parts.{mesh}").build().solid
+    if mesh == "gemini_336":
+        from cad import wrist_camera
+        return _polyhedron(wrist_camera.hull_tris())
     if mesh not in so101.FINRAY_MESHES:
         return step_solid(mesh)
     tris = _stl_triangles(so101.ASSETS_DIR / f"{mesh}.stl") * MM
@@ -291,7 +296,8 @@ def _placements(link: so101.Link) -> list[tuple[str, so101.Mesh]]:
     placements on the link (a jaw's second blade is "finray_blade_2"), so no two of a link's solids share a label."""
     out, seen, count = [], set(), {}
     for m in link.meshes:
-        has_solid = m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES or m.name in so101.TWIN_MESHES
+        has_solid = (m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES or m.name in so101.TWIN_MESHES
+                     or m.name in so101.CAMERA_MESHES)
         if has_solid and (m.name, m.pos, m.quat) not in seen:
             seen.add((m.name, m.pos, m.quat))
             count[m.name] = count.get(m.name, 0) + 1
@@ -665,6 +671,8 @@ def steps_missing() -> str:
     out = [official_steps_missing()]
     if not so101.finray_present():
         out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
+    if not so101.camera_present():
+        out.append(f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {so101.CAMERA_FETCH}")
     return "; ".join(t for t in out if t)
 
 
