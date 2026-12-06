@@ -20,8 +20,9 @@ STL = so101.ASSETS_DIR / "wrist_cam_bracket.stl"
 
 
 def _tris() -> np.ndarray:
-    """The bracket's solid tessellated in the gripper frame (its mesh pose is the identity), mm."""
-    return _mesh_of(wrist_cam_bracket.build().solid)
+    """The bracket (its solid tessellated in the gripper frame: its mesh pose is the identity) and its four screws'
+    heads (wrist_camera.bracket_tris at the stored pose; ruling P19), mm."""
+    return wrist_camera.bracket_tris(wrist_camera.stored_pose())
 
 
 def _on_axis(axis: Axis, point) -> float:
@@ -102,9 +103,25 @@ def test_bosses_clear_the_wrist_and_jaws():
 
 
 @needs_camera
+def test_package_carries_the_screws_heads():
+    """Ruling P19: camera_package's "part" carries the bracket's four screws' heads (bracket_tris), so the tests below
+    hold them too: each boss screw's head M3_HEAD_D square and M3_HEAD_H tall on the foot's outer face (the bosses'
+    tops + CAMERA_BRACKET_T) on its boss's axis."""
+    pose = wrist_camera.stored_pose()
+    points = [t.reshape(-1, 3) for t in (wrist_camera.bracket_tris(pose), wrist_camera.camera_package(pose, "part"))]
+    foot, r = P.CAMERA_BOSSES[0][1] + P.CAMERA_BOSS_H + P.CAMERA_BRACKET_T, P.M3_HEAD_D / 2
+    for x, _, z in P.CAMERA_BOSSES:
+        for corner in ((x - r, foot, z - r), (x + r, foot + P.M3_HEAD_H, z + r)):
+            for pts in points:
+                assert np.isclose(pts, corner, rtol=0.0, atol=1e-9).all(axis=1).any(), (x, corner)
+    with pytest.raises(ValueError, match="stored pose"):
+        wrist_camera.bracket_tris(wrist_camera.make_pose(1, -1, 10.0, (-0.5, 70.0, 20.0)))
+
+
+@needs_camera
 def test_camera_clears_both_jaws():
-    """The camera with its bracket, plug and cable (camera_package's "part") clears both jaws by ARM_STOW_CLEAR at
-    every degree of gripper_degrees(), its ends included."""
+    """The camera with its bracket, its screws' heads, plug and cable (camera_package's "part") clears both jaws by
+    ARM_STOW_CLEAR at every degree of gripper_degrees(), its ends included."""
     got = wrist_camera.jaw_clearance_mm(wrist_camera.camera_package(wrist_camera.stored_pose(), "part"))
     assert got[0] >= P.ARM_STOW_CLEAR, got
 
@@ -118,7 +135,8 @@ def test_camera_clears_the_wrist_at_every_roll():
 
 @needs_camera
 def test_bracket_under_the_package_top():
-    """[M6]: nothing of the bracket or its screws rises over the search's slab package (itself under the flex axis)."""
+    """[M6]: nothing of the bracket or its screws' heads rises over the search's slab package (itself under the flex
+    axis)."""
     pose = wrist_camera.stored_pose()
     part = wrist_camera.camera_package(pose, "part", cable=False)[..., 2].max()
     slab = wrist_camera.camera_package(pose, cable=False)[..., 2].max()
@@ -127,7 +145,7 @@ def test_bracket_under_the_package_top():
 
 @needs_camera
 def test_bracket_leaves_the_plug_room():
-    """Ruling P14: the bracket doesn't meet the right-angle plug's head or the cable's run."""
+    """Ruling P14: the bracket and its screws' heads don't meet the right-angle plug's head or the cable's run."""
     head, run = wrist_camera.plug_tris(wrist_camera.stored_pose())
     tris = _tris()
     assert mesh_distance(tris, head) > 0.0
@@ -148,7 +166,7 @@ def test_part_package_needs_the_stored_pose():
 @needs_camera
 def test_bracket_hides_no_ray():
     """[M6]: no ray grasp_view casts (grasp_rays: each lens to the gap at every open degree and to every pick's item)
-    crosses the bracket."""
+    crosses the bracket or its screws' heads."""
     pose = wrist_camera.stored_pose()
     starts, ends = wrist_camera.grasp_rays(pose)
     hit = wrist_camera.segments_hit(starts, ends, _tris())
@@ -161,7 +179,8 @@ def test_bracket_hides_no_ray():
 
 @needs_camera
 def test_bracket_keeps_the_colour_frame_clear():
-    """[M8], ruling P17: with the jaws open, no ray of the colour lens's frame grid crosses the bracket."""
+    """[M8], ruling P17: with the jaws open, no ray of the colour lens's frame grid crosses the bracket or its screws'
+    heads."""
     starts, ends = wrist_camera.open_view_rays(wrist_camera.stored_pose())[0]
     hit = wrist_camera.segments_hit(starts, ends, _tris())
     assert not hit.any(), f"the bracket is in the colour frame: {int(hit.sum())} of {len(hit)} rays"

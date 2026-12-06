@@ -49,8 +49,9 @@ NAME = "gripper_palm"
 FAR = 200.0                # mm: past anything of the palm, for the cuts' boxes
 OVER = 1.0                 # mm: a cut runs this far past the faces it opens through (no coplanar cut)
 BOSS_POINTS = 72           # the outer boss plate's outline takes the boss's circle as this many points
-CAMERA_STEM_X = (-6.3, 8.5)  # mm, gripper x: the camera bosses' stem, from the +y face out to their heads: 0.5 mm off
-                           # the face's counterbore (x -6.8) and 3.8 mm off jaw A at its nearest (x 9: 3.78 mm)
+CAMERA_STEM_X = (-6.2, 8.5)  # mm, gripper x: the camera bosses' stem, from the +y face out to their heads: from the
+                           # heads' -x end (0.6 mm off the face's counterbore at x -6.8, over the servo's case screw)
+                           # to 4.34 mm off jaw A at its nearest (to x 9.5 it would be 3.55)
 CAMERA_STEM_TOP = -8.6     # mm, gripper z: the stem's top, under the wrist's lowest sweep at the face (the heads, out
                            # past y 28, rise higher: the wrist's sweep is higher there)
 CAMERA_HEAD_PAD = 0.05     # mm: each camera boss's head stands this far outside its nut's walls (M3_NUT_WALL round

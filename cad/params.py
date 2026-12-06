@@ -519,12 +519,19 @@ CAMERA_RGB_HIDE_MAX = 0.25  # the most of the RGB lens's rays the fingers may hi
 CAMERA_TILT_MAX_DEG = 30.0  # deg: the camera's optical axis leans toward the gap by 0 to this (spec C2)
 CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's plate on the camera's back face (spec C2; the pose search's slab adds
                            # M3_HEAD_H for the screws' heads: ruling R9)
-CAMERA_BOSSES = ((-6.0, 24.0, -10.25), (8.0, 24.0, -10.25))  # mm: chosen, not measured: the camera bracket's two M3
-                           # bosses on the palm's +y face (cad.parts.gripper_palm.camera_bosses; spec C2, C5, [M6]),
+CAMERA_BOSSES = ((-0.5, 24.0, -10.25), (13.5, 24.0, -10.25))  # mm: chosen, not measured: the camera bracket's two
+                           # M3 bosses on the palm's +y face (cad.parts.gripper_palm.camera_bosses; spec C2, C5, [M6]),
                            # each an axis point on that face (gripper y 24.0) with its axis along +y. 14 mm apart, so
-                           # the bracket's web stands between the two screws' heads; z -10.25 keeps the bosses, the
-                           # bracket's foot and the screws' heads ARM_STOW_CLEAR under the wrist's roll and out of
-                           # every lens's frame; x -6 keeps the bosses' stem off the face's counterbore at x -6.8
+                           # the bracket's web stands between the two screws' heads. x -0.5 keeps the -x boss's head
+                           # (its walled nut's corner, 5.71 out along x) 0.59 off the face's counterbore (x -8.8 +- 2.0,
+                           # z -13.15): the gripper servo's case screw there keeps a straight driver's path along -y
+                           # (test_palm_leaves_the_case_screws_driver_paths); the head reaches x 19.2, 5.3 mm off jaw
+                           # A (its stem stops at x 8.5: CAMERA_STEM_X). z -10.25 keeps the bosses, the
+                           # bracket's foot and the boss screws' heads ARM_STOW_CLEAR off the wrist over the roll's
+                           # range and off both jaws, and out of every lens's frame (the bosses:
+                           # test_bosses_clear_the_wrist_and_jaws; the bracket and its four screws' heads, ruling P19:
+                           # cad.wrist_camera.bracket_tris in camera_package's "part" and the ray tests,
+                           # tests/cad/test_wrist_cam_bracket.py)
 CAMERA_BOSS_H = 12.0       # mm: the bosses' height out of the palm's +y face. Each holds its M3 nut in a slot
                            # (M3_NUT_DEPTH) M3_NUT_WALL under its top, with M3_NUT_WALL round it, the slot's channel
                            # opening outward along x (-x on the -x boss, +x on the +x one); its screw's hole is blind,
@@ -853,9 +860,9 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
                            # span); `moving_jaw_so101_v1`: jaw A, its two TPU blades and four screws (M3X20_MASS_G each,
                            # point masses at the blades' holes); `jaw_b`: jaw B, its blades and screws.
                            # cad.so101.links() carries them. test_link_inertials_are_params re-measures them
-    "gripper": (0.10304674,
-            (-0.00124322634, 0.0010688559, -0.0200120559),
-            (2.44421081e-05, 3.89067991e-05, 4.59140413e-05, -1.47493977e-06, -8.43269595e-08, -3.66429923e-07)),
+    "gripper": (0.103045353,
+            (-0.00115535513, 0.00106788791, -0.0200122672),
+            (2.4440045e-05, 3.89973722e-05, 4.60024752e-05, -1.76077269e-06, -1.73031974e-07, -3.65582174e-07)),
     "moving_jaw_so101_v1": (0.0426510995,
             (-0.00232689276, -0.0261732197, 0.0208271848),
             (2.46940177e-05, 9.65392578e-06, 1.94968989e-05, -1.1085817e-06, 2.54529367e-07, -2.40523858e-06)),

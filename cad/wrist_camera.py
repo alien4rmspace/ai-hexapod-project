@@ -30,6 +30,7 @@ import hashlib
 import itertools
 import math
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -450,6 +451,22 @@ def _bracket_tris() -> np.ndarray:
     return _frozen(_mesh_of(wrist_cam_bracket.build().solid))
 
 
+def bracket_tris(pose: CameraPose) -> np.ndarray:
+    """The built bracket (cad.parts.wrist_cam_bracket) and its four screws' heads, triangles (n, 3, 3) in the gripper
+    frame, mm, in this order: the bracket; the two camera screws' heads, each M3_HEAD_D square and M3_HEAD_H tall on
+    the plate's outer face over its back hole (P.CAMERA_BACK_HOLES); the two boss screws' heads (ruling P19), each the
+    same on the foot's outer face (the bosses' tops, P.CAMERA_BOSSES' y + P.CAMERA_BOSS_H, + P.CAMERA_BRACKET_T) on its
+    boss's axis. The bracket is built for the stored pose (stored_pose): any other is a ValueError."""
+    if pose != stored_pose():
+        raise ValueError(f"the built bracket fits the stored pose only (P.CAMERA_POSE), not {pose}")
+    r, h = P.M3_HEAD_D / 2, P.M3_HEAD_H
+    top = P.CAMERA_BACK_HOLES[0][2] - P.CAMERA_BRACKET_T                     # camera z: the plate's outer face
+    camera = [_box_tris((x - r, y - r, top - h), (x + r, y + r, top)) for x, y, _ in P.CAMERA_BACK_HOLES]
+    foot = P.CAMERA_BOSSES[0][1] + P.CAMERA_BOSS_H + P.CAMERA_BRACKET_T      # gripper y: the foot's outer face
+    boss = [_box_tris((x - r, foot, z - r), (x + r, foot + h, z + r)) for x, _, z in P.CAMERA_BOSSES]
+    return np.concatenate([_bracket_tris(), _moved(np.concatenate(camera), pose_matrix(pose)), *boss])
+
+
 def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) -> np.ndarray:
     """The camera as the pose search sees it, triangles (n, 3, 3) in the gripper frame, mm, in this order:
     - the hull (hull_tris);
@@ -457,9 +474,8 @@ def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) 
     - with cable, the cable's straight run (_plug_boxes);
     - with bracket "slab", the bracket as one slab over the camera's back face (the hull's footprint),
       P.CAMERA_BRACKET_T + P.M3_HEAD_H thick (the plate and the screws' heads; ruling R9);
-    - with bracket "part", the built bracket (cad.parts.wrist_cam_bracket, Task C4), then the two camera screws' heads,
-      each M3_HEAD_D square and M3_HEAD_H tall on the plate over its back hole (P.CAMERA_BACK_HOLES). The bracket is
-      built for the stored pose (stored_pose): "part" at any other pose is a ValueError.
+    - with bracket "part", the built bracket and its four screws' heads (bracket_tris: the camera screws' and the boss
+      screws'). The bracket is built for the stored pose (stored_pose): "part" at any other pose is a ValueError.
     ValueError for any other bracket."""
     if bracket not in ("slab", "part"):
         raise ValueError(f"no bracket {bracket!r}: camera_package takes 'slab' or 'part'")
@@ -472,10 +488,7 @@ def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) 
     if bracket == "slab":
         parts.append(_box_tris((lo[0], lo[1], lo[2] - P.CAMERA_BRACKET_T - P.M3_HEAD_H), (hi[0], hi[1], lo[2])))
         return _moved(np.concatenate(parts), pose_matrix(pose))
-    top, r = P.CAMERA_BACK_HOLES[0][2] - P.CAMERA_BRACKET_T, P.M3_HEAD_D / 2      # the plate's outer face
-    heads = [_box_tris((x - r, y - r, top - P.M3_HEAD_H), (x + r, y + r, top)) for x, y, _ in P.CAMERA_BACK_HOLES]
-    m = pose_matrix(pose)
-    return np.concatenate([_moved(np.concatenate(parts), m), _bracket_tris(), _moved(np.concatenate(heads), m)])
+    return np.concatenate([_moved(np.concatenate(parts), pose_matrix(pose)), bracket_tris(pose)])
 
 
 @functools.cache
@@ -1102,15 +1115,42 @@ def _rays(starts: np.ndarray, points: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return np.repeat(starts, len(points), axis=0), np.tile(points, (len(starts), 1))
 
 
+@dataclass(frozen=True)
+class _RaySet:
+    """Ray targets (n, 3) and the rays every lens casts to them (_rays: a lens's n rays together, the lenses in turn),
+    gripper frame, mm."""
+    targets: np.ndarray
+    starts: np.ndarray
+    ends: np.ndarray
+
+
+def _grasp_ray_sets(pose: CameraPose) -> tuple[Iterator[tuple[float, dict[str, np.ndarray], bool, _RaySet]],
+                                               list[_RaySet]]:
+    """The rays grasp_view casts from the camera at pose, each lens's from _ray_starts: (gaps, items), the one source
+    of them (grasp_view iterates them, grasp_rays concatenates them).
+    - gaps, an iterator over gripper_degrees(): (the degree, the fingers' triangles there (finger_tris), whether they
+      are apart (_apart; rulings P8, P12), the gap's set: _gap_points' targets where they are apart, none where not);
+    - items, per pick (_item_boxes' order): its set, _item_points' targets (the item's faces toward the RGB lens)."""
+    starts, rgb, tool = _ray_starts(pose), lens_points(pose)[0], _tool_mm()
+
+    def ray_set(targets: np.ndarray) -> _RaySet:
+        return _RaySet(targets, *_rays(starts, targets))
+
+    def gaps() -> Iterator[tuple[float, dict[str, np.ndarray], bool, _RaySet]]:
+        for deg in gripper_degrees():
+            fingers = {f: _tris(t) for f, t in finger_tris(float(deg)).items()}
+            apart = _apart(fingers)
+            yield float(deg), fingers, apart, ray_set(_gap_points(fingers, tool) if apart else np.zeros((0, 3)))
+    return gaps(), [ray_set(_item_points(box, rgb)) for box in _item_boxes()]
+
+
 def grasp_rays(pose: CameraPose) -> tuple[np.ndarray, np.ndarray]:
-    """(starts, ends), gripper frame, mm: every ray grasp_view casts from the camera at pose, each lens's (_ray_starts)
-    to the gap's targets (gap_points) at every degree of gripper_degrees() where the fingers are apart, then to every
-    pick's item targets (_item_points, _item_boxes' order); within each set the lenses in turn (_rays)."""
-    starts = _ray_starts(pose)
-    rgb = lens_points(pose)[0]
-    sets = [gap_points(float(deg)) for deg in gripper_degrees()] + [_item_points(box, rgb) for box in _item_boxes()]
-    pairs = [_rays(starts, points) for points in sets]
-    return np.concatenate([s for s, _ in pairs]), np.concatenate([e for _, e in pairs])
+    """(starts, ends), gripper frame, mm: every ray grasp_view casts from the camera at pose (_grasp_ray_sets): each
+    lens's to the gap's targets at every degree of gripper_degrees() where the fingers are apart, then to every pick's
+    item targets; within each set the lenses in turn."""
+    gaps, items = _grasp_ray_sets(pose)
+    sets = [ray_set for *_, ray_set in gaps] + items
+    return np.concatenate([r.starts for r in sets]), np.concatenate([r.ends for r in sets])
 
 
 def _meets(tris: np.ndarray, box) -> bool:
@@ -1147,19 +1187,16 @@ def grasp_view(pose: CameraPose) -> GraspView:
     grip_block within P.CAMERA_GRIP_BLOCK_MAX."""
     axes = pose_matrix(pose)[:3, :3]
     lenses = lens_points(pose)
-    starts = _ray_starts(pose)
     fovs = (P.CAMERA_RGB_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG)
-    tool, degs, palm = _tool_mm(), gripper_degrees(), _tris(gripper_tris())
+    degs, palm = gripper_degrees(), _tris(gripper_tris())
 
     def outside(points: np.ndarray) -> list[int]:
         return [int((~in_view((points - lens) @ axes, fov)).sum()) for lens, fov in zip(lenses, fovs)]
 
-    def rays(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        return _rays(starts, points)
-
     boxes = _item_boxes()
-    targets = [_item_points(box, lenses[0]) for box in boxes]
-    items = [rays(t) for t in targets]
+    gap_sets, item_sets = _grasp_ray_sets(pose)
+    targets = [r.targets for r in item_sets]
+    items = [(r.starts, r.ends) for r in item_sets]
     corners = [box[1] + (CORNER_SIGNS * box[3]) @ box[2].T for box in boxes]
     depths = [float(((c - lenses[0]) @ axes[:, 2]).min()) for c in corners]
     every = np.concatenate(corners)
@@ -1173,16 +1210,13 @@ def grasp_view(pose: CameraPose) -> GraspView:
     gap_rays, gap_counts, item_counts = [], [], []     # the gap's rays per degree; (degree, hidden per lens, targets);
                                                        # (pick, degree, hidden per lens, targets)
 
-    def per_lens(hits: np.ndarray) -> np.ndarray:      # rays(...)'s hits, counted per lens
-        return hits.reshape(len(starts), -1).sum(axis=1)
+    def per_lens(hits: np.ndarray) -> np.ndarray:      # a ray set's hits, counted per lens
+        return hits.reshape(len(lenses), -1).sum(axis=1)
     prev = None
-    for i, deg in enumerate(degs):
-        fingers = {f: _tris(t) for f, t in finger_tris(float(deg)).items()}
+    for i, (deg, fingers, apart, gap) in enumerate(gap_sets):
         both = np.concatenate(list(fingers.values()))
-        apart = _apart(fingers)
-        gap_targets = _gap_points(fingers, tool) if apart else np.zeros((0, 3))
+        gap_targets, gs, ge = gap.targets, gap.starts, gap.ends
         out_of_view += sum(outside(gap_targets))
-        gs, ge = rays(gap_targets)
         if apart:
             gap_rays.append((gs, ge))
         if any(f is None for f in fit):

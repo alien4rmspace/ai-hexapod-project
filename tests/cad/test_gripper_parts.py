@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 import pytest
-from build123d import Axis, Box, Location, Vector
+from build123d import Axis, Box, GeomType, Location, Vector
 from pytest import approx
 
 from cad import arm, finray, finray_fit, so101, twin_jaw
@@ -24,6 +24,9 @@ VOLUME_NOISE = 0.01     # mm^3: two volumes of the same piece of the follower's 
                         # booleans, differ by this much at most (2.5e-3 and 4e-3 seen)
 CAMERA_PAD = 0.5        # mm: test_palm_keeps_the_wrist_seat leaves out the camera bosses' box grown this much (a cut on
                         # the +y face itself, where the follower's B-spline face lies, comes back empty)
+PATH_FROM = 0.05        # mm: a case screw's driver's path starts this far out from its counterbore's floor (no coplanar
+                        # cut)
+PATH_PAST = 1.0         # mm: ... and runs this far out past the camera bosses' tops
 
 
 def _vol(shape) -> float:
@@ -380,6 +383,46 @@ def test_palm_keeps_the_servo_pocket_but_the_band():
     assert stock - kept <= 1.0 and kept <= stock + VOLUME_NOISE, (stock, kept)
 
 
+def _case_screw_counterbores() -> list[tuple[float, float, float, float]]:
+    """The follower's counterbores over the gripper servo's case screws on the palm's +y side, gripper frame, mm,
+    measured from the STEPs: for each of the stock STS3215's pilot holes (twin_jaw.SERVO; a cylinder along y under 1 mm
+    in radius) on its +y end with a hole of the follower on its axis, (x, z, the radius of the follower's widest
+    cylinder there, that cylinder's least y: the counterbore's floor). Sorted."""
+    def along_y(solid) -> list[tuple[float, float, float, float]]:
+        out = []
+        for f in solid.faces():
+            if f.geom_type == GeomType.CYLINDER and abs(abs(f.axis_of_rotation.direction.Y) - 1.0) < 1e-9:
+                at = f.axis_of_rotation.position
+                out.append((at.X, at.Z, f.radius, f.bounding_box().min.Y))
+        return out
+    follower = along_y(twin_jaw.stock_solid(twin_jaw.FOLLOWER))
+    bores = set()
+    for x, z, r, y in along_y(twin_jaw.stock_solid(twin_jaw.SERVO)):
+        on = [c for c in follower if abs(c[0] - x) < 1e-6 and abs(c[1] - z) < 1e-6]
+        if r < 1.0 and y > 0.0 and on:
+            widest = max(on, key=lambda c: c[2])
+            bores.add((x, z, widest[2], widest[3]))
+    return sorted(bores)
+
+
+@needs_steps
+def test_palm_leaves_the_case_screws_driver_paths():
+    """The gripper servo is held by its supplied M2 case screws (R13): two are driven along -y through the follower's +y
+    face into the servo's pilot holes, their heads in that face's counterbores (x -8.8, z -13.15 and -33.65, radius
+    2.0, measured from the STEPs). The palm, its camera bosses included, leaves each a straight driver's path: a
+    cylinder of the counterbore's radius on its axis, from PATH_FROM past its floor to PATH_PAST past the bosses' tops,
+    holds nothing of it. The camera bracket may cover them: it comes off with its two screws."""
+    bores = _case_screw_counterbores()
+    got = [(round(x, 2), round(z, 2), round(r, 2)) for x, z, r, _ in bores]
+    assert got == [(-8.8, -33.65, 2.0), (-8.8, -13.15, 2.0)], got
+    palm = _palm()
+    out = P.CAMERA_BOSSES[0][1] + P.CAMERA_BOSS_H + PATH_PAST
+    for x, z, r, floor in bores:
+        held = _vol(palm & twin_jaw.along_y(r, x, z, floor + PATH_FROM, out))
+        assert held <= VOLUME_NOISE, (f"the palm holds {held:.2f} mm^3 of the case screw's driver's path at x {x:.2f}, "
+                                      f"z {z:.2f}")
+
+
 @needs_steps
 def test_palm_keeps_the_wrist_seat():
     """Spec G3, the wrist-horn seat as it is: of the stock above the servo's top (gripper z -11.0, where it sits under
@@ -392,7 +435,7 @@ def test_palm_keeps_the_wrist_seat():
     bb, pad = gripper_palm.camera_bosses().bounding_box(), CAMERA_PAD
     camera = twin_jaw.box(bb.min.X - pad, bb.max.X + pad, bb.min.Y - pad, FAR, bb.min.Z - pad, bb.max.Z + pad)
     stock, kept = _lost((_outside_the_band() & twin_jaw.box(-FAR, FAR, -FAR, FAR, top, FAR)) - camera)
-    assert stock > 1.0e4                                            # the seat is there: 14988 mm^3 of the follower
+    assert stock > 1.0e4                                            # the seat is there: 14997 mm^3 of the follower
     assert stock - kept <= 1.0 and kept <= stock + VOLUME_NOISE, (stock, kept)
 
 
