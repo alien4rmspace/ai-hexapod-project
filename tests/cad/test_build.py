@@ -207,6 +207,14 @@ def test_bom_from_the_cad():
                 in text), name
         assert f"`{name}_x{PART_COUNTS[name]}.step`" in text
     assert "horn and case screws" in text                            # the supplied servo screws: named, not counted
+    assert f"| M3 washer | {build.washer_count(parts)} | tibia 12 |" in text
+
+
+def test_washers_under_the_tibia_joint_bolts():
+    """ISO 7089 M3 washers: one under each of the yoke's two joint bolt heads, six legs."""
+    assert build.washer_count(build_all()) == 12
+    assert "M3 washer" not in build.bom_markdown({**build_all(), "tibia": fake_part(name="tibia")}).split(
+        "### Bearings")[0]
 
 
 def test_vendor_status_follows_the_files():
@@ -258,7 +266,7 @@ def test_readme_has_the_bom_markers():
 # --- error containment (Minor 3) and the STEP-trimmed prints (R47) ---
 
 def _boom():
-    raise ValueError("the lidar mast is 3.00 mm tall, too short")
+    raise ValueError("the femur is 3.00 mm thick, too thin")
 
 
 def _fine():
@@ -272,7 +280,7 @@ def test_a_gatherer_that_raises_is_a_failing_hard_row(monkeypatch, capsys):
     rows = checks.run_all()
     assert [r.name for r in rows] == ["fine", "checks ran: _boom", "fine"]
     bad = rows[1]
-    assert bad.hard and not bad.ok and bad.value == "raised ValueError: the lidar mast is 3.00 mm tall, too short"
+    assert bad.hard and not bad.ok and bad.value == "raised ValueError: the femur is 3.00 mm thick, too thin"
     assert checks.main() == 1
     out = capsys.readouterr().out
     assert "FAIL  hard  checks ran: _boom" in out and "PASS  hard  fine" in out
@@ -284,14 +292,14 @@ def test_a_part_that_cannot_be_built_fails_the_build(monkeypatch, capsys, tmp_pa
     """build_all raising (a parameter no part can be built with) is logged, the checks still run and print, and the
     build exits 1 and writes nothing."""
     def no_parts():
-        raise ValueError("the lidar mast is too short")
+        raise ValueError("the femur is too thin")
     monkeypatch.setattr(build, "build_all", no_parts)
     monkeypatch.setattr(checks, "CHECKS", [_fine])
     monkeypatch.setattr(build, "OUT_DIR", tmp_path / "out")
     monkeypatch.setattr(build, "README", tmp_path / "README.md")
     assert build.main([]) == 1
     out = capsys.readouterr().out
-    assert "parts: building failed, ValueError: the lidar mast is too short" in out and "PASS  hard  fine" in out
+    assert "parts: building failed, ValueError: the femur is too thin" in out and "PASS  hard  fine" in out
     assert not (tmp_path / "out").exists() and not (tmp_path / "README.md").exists()
 
 

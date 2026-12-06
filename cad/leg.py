@@ -9,7 +9,8 @@ are the sim's (coxa, femur, tibia) in degrees; the knee (brief convention) is 90
 - femur = coxa * T(bracket femur_axis) * R(-y, femur), the femur's femur_axis datum on it;
 - tibia = femur * T(femur knee_axis) * R(-y, tibia), the tibia's knee_axis datum on it.
 
-Links: "coxa" = coxa bracket + STS3250, "femur" = femur + knee STS3215, "tibia" = tibia + foot cap.
+Links: "coxa" = coxa bracket + STS3250, "femur" = femur + knee STS3215 + the belly plate (the leg redesign's Task
+10: it rides in the fold and knee-range sweeps), "tibia" = the tibia's yoke + its lattice shank + the foot cap.
 The coxa STS3215 is body-fixed (Task 11). Solid labels are part names (cad.parts) or VENDOR keys.
 
 Bus cable (R25). The chain runs body -> coxa STS3215 -> STS3250 -> knee STS3215, so one lead
@@ -53,11 +54,11 @@ from pathlib import Path
 from typing import NamedTuple, Sequence
 
 import numpy as np
-from build123d import Align, Axis, Box, Cylinder, Location, Part, Plane, Shape, Vector
+from build123d import Align, Axis, Box, Compound, Cylinder, Location, Part, Plane, Shape, Vector
 
 from cad import params as P
 from cad import vendor_parts
-from cad.parts import coxa_bracket, foot_cap
+from cad.parts import belly_plate, coxa_bracket, foot_cap, tibia_shank
 from cad.parts import femur as femur_mod
 from cad.parts import tibia as tibia_mod
 from cad.parts.femur import _at, _box, pitch_stack
@@ -84,8 +85,9 @@ def _link_solids() -> dict[str, tuple[tuple[str, Shape], ...]]:
         "coxa": (("coxa_bracket", bracket.solid),
                  ("sts3250", vendor_parts.load("sts3250").solid.moved(bracket.datums["femur_servo"]))),
         "femur": (("femur", femur.solid),
-                  ("sts3215", vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"]))),
-        "tibia": (("tibia", tibia.solid), ("foot_cap", cap.solid)),
+                  ("sts3215", vendor_parts.load("sts3215").solid.moved(femur.datums["tibia_servo"])),
+                  ("belly_plate", belly_plate.build().solid)),
+        "tibia": (("tibia", tibia.solid), ("tibia_shank", tibia_shank.build().solid), ("foot_cap", cap.solid)),
     }
 
 
@@ -460,14 +462,16 @@ def plugs_before_servo_overlap(joint: str) -> float:
 
 def rider_overlaps(joint: str, shift: float) -> list[tuple[float, int, float]]:
     """Assembly order (R25): servos seated, plugs on and leads laid in their grooves, then each rider slides on (R19:
-    "hip", the femur along HIP_INSERT_DIR; "knee", the tibia along KNEE_INSERT_DIR), shifted `shift` along its axis,
-    without touching its holder's plugs or leads: path_overlaps against the holder's keep-outs."""
+    "hip", the femur along HIP_INSERT_DIR; "knee", the tibia link, its shank bolted on and its cap pressed on, along
+    KNEE_INSERT_DIR), shifted `shift` along its axis, without touching its holder's plugs or leads: path_overlaps
+    against the holder's keep-outs."""
     if joint == "hip":
         a, link, holder, direction = (0.0, P.HIP_INSERT_FEMUR_DEG, 0.0), "femur", "coxa", P.HIP_INSERT_DIR
     else:
         a, link, holder, direction = (0.0, 0.0, P.KNEE_INSERT_DEG - 90.0), "tibia", "femur", P.KNEE_INSERT_DIR
     loc = Location((0, shift, 0)) * link_locations(a)[link]
-    rider = _link_solids()[link][0][1].moved(loc)
+    solids = [s for _, s in _link_solids()[link]]
+    rider = (solids[0] if joint == "hip" else Part(Compound(solids).wrapped)).moved(loc)
     obstacles = [s for k, s in zip(keep_out_parts(), keep_outs(a)) if k.link == holder]
     return path_overlaps(rider, obstacles, direction)
 
@@ -635,8 +639,8 @@ def rom_report(step_deg: float = 10) -> dict[str, float]:
 # --- renders and rom.json ---
 
 _COLOURS = {"coxa_bracket": (0.55, 0.65, 0.8, 1.0), "sts3250": (0.15, 0.15, 0.18, 1.0),
-            "femur": (0.9, 0.6, 0.25, 1.0), "sts3215": (0.15, 0.15, 0.18, 1.0),
-            "tibia": (0.8, 0.3, 0.3, 1.0), "foot_cap": (0.2, 0.2, 0.2, 1.0)}
+            "femur": (0.9, 0.6, 0.25, 1.0), "belly_plate": (0.9, 0.6, 0.25, 1.0), "sts3215": (0.15, 0.15, 0.18, 1.0),
+            "tibia": (0.8, 0.3, 0.3, 1.0), "tibia_shank": (0.8, 0.3, 0.3, 1.0), "foot_cap": (0.2, 0.2, 0.2, 1.0)}
 _KEEP_OUT_RGBA = (0.1, 0.8, 0.9, 0.7)
 
 

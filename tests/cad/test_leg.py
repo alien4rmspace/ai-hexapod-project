@@ -49,9 +49,17 @@ def test_link_frames_sit_on_the_part_datums():
 
 def test_link_solids():
     labels = {link: [label for label, _ in items] for link, items in leg.link_solids().items()}
-    assert labels == {"coxa": ["coxa_bracket", "sts3250"], "femur": ["femur", "sts3215"],
-                      "tibia": ["tibia", "foot_cap"]}
-    assert len(leg.posed(WALK.sim_angles_deg())) == 6
+    assert labels == {"coxa": ["coxa_bracket", "sts3250"], "femur": ["femur", "sts3215", "belly_plate"],
+                      "tibia": ["tibia", "tibia_shank", "foot_cap"]}
+    assert len(leg.posed(WALK.sim_angles_deg())) == 8
+
+
+def test_every_leg_solid_has_a_render_colour():
+    """The renders colour each solid by its label: a new part without one crashes the build there."""
+    for items in leg.link_solids().values():
+        for label, _ in items:
+            rgba = leg.colour(label)
+            assert len(rgba) == 4 and all(0.0 <= c <= 1.0 for c in rgba), label
 
 
 # --- self-collision ---
@@ -72,23 +80,28 @@ def test_no_self_collision_over_gait_range(femur, knee):
     assert leg.collisions((0, femur, knee - 90)) == []
 
 
+LEG_KNEE_FLOOR_AT_FEMUR_MIN = 33.5  # R67, measured: the leg alone, the 210 mm tibia
+
+
 def test_knee_fold_limit_at_the_femur_floor():
-    """R27: with the femur at the bottom of its range the knee folds only to KNEE_MIN_AT_FEMUR_MIN:
-    one ROM_RESOLUTION_DEG below it the foot cap runs into the bracket's yaw idler arm under the yaw
-    axis (and only that); from it up the leg is clear. rom_report() reports it."""
-    f, k0 = P.FEMUR_RANGE_DEG[0], P.KNEE_MIN_AT_FEMUR_MIN
+    """R27: with the femur at the bottom of its range the leg alone lets the knee fold to 33.5: one
+    ROM_RESOLUTION_DEG below it the tibia shank's foot end runs into the bracket's yaw idler arm under the
+    yaw axis (and only that; at 180 mm it was the foot cap); from it up the leg is clear. rom_report()
+    reports it. Since the 210 mm tibia (R67) the body stops the fold sooner, so KNEE_MIN_AT_FEMUR_MIN sits
+    above this (test_assembly.test_r27_boundary_against_the_body)."""
+    f, k0 = P.FEMUR_RANGE_DEG[0], LEG_KNEE_FLOOR_AT_FEMUR_MIN
+    assert k0 <= P.KNEE_MIN_AT_FEMUR_MIN
     below = leg.collisions((0, f, k0 - P.ROM_RESOLUTION_DEG - 90))
-    assert [(a, b) for a, b, _ in below] == [("coxa_bracket", "foot_cap")]
-    assert [(a, b) for a, b, _ in leg.collisions((0, f, 33 - 90))] == [("coxa_bracket", "foot_cap")]
-    for k in (k0, k0 + P.ROM_RESOLUTION_DEG, 40.0, 60.0, 100.0, P.KNEE_RANGE_DEG[1]):
+    assert [(a, b) for a, b, _ in below] == [("coxa_bracket", "tibia_shank")]
+    for k in (k0, k0 + P.ROM_RESOLUTION_DEG, P.KNEE_MIN_AT_FEMUR_MIN, 40.0, 60.0, 100.0, P.KNEE_RANGE_DEG[1]):
         assert leg.collisions((0, f, k - 90)) == [], k
     assert leg.rom_report()["knee_min_at_femur_min"] == pytest.approx(k0)
 
 
 def test_collisions_are_caught():
-    """The checker is not blind: at knee 20 (below the 27.1 deg the tibia clears) the tibia runs
-    into the femur."""
-    hits = leg.collisions((0, WALK.femur_deg, 20 - 90))
+    """The checker is not blind: at knee 10 (below the 16 deg the two-piece tibia clears; the one-piece one cleared
+    27.1) the tibia runs into the femur."""
+    hits = leg.collisions((0, WALK.femur_deg, 10 - 90))
     assert any({a, b} == {"tibia", "femur"} and v > 100 for a, b, v in hits)
 
 
@@ -97,7 +110,7 @@ def _vol(a, b):
     return 0.0 if common is None else common.volume
 
 
-@pytest.mark.parametrize("a", [(15.0, 45.0, -70.0), (0.0, -60.0, -57.0)])
+@pytest.mark.parametrize("a", [(15.0, 45.0, -80.0), (0.0, -60.0, -57.0)])
 def test_collisions_match_a_brute_force_check(a):
     """The cached pair checks agree with every posed solid and keep-out tested directly (at two
     poses that collide)."""

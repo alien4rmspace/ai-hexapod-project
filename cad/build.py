@@ -64,7 +64,7 @@ _ARM_PREFIXES = ("arm_", "gripper_", "wrist_cam")   # a part whose name starts s
 def is_arm_part(name: str) -> bool:
     """The part belongs to the arm (its print STEP goes in ARM_STEP_DIR), not the hexapod's body or legs."""
     return name.startswith(_ARM_PREFIXES)
-_RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
+_RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "ASA": (0.85, 0.85, 0.82, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
 _SEAT_TOL = 1e-6     # mm: a cylinder this close to the 623 seat's radius is one (not a part dimension)
 _SPAN_TOL = 1e-3     # mm: a seat's face pieces whose axial spans meet within this are one seat (not a dimension)
 
@@ -82,6 +82,16 @@ def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
             screws[n] += k
         nuts += part.nuts * k
     return screws, nuts
+
+
+def washer_count(parts: Mapping[str, BuiltPart]) -> int:
+    """The robot's M3 washers: each part's own (BuiltPart.washers) times its PART_COUNTS."""
+    return sum(part.washers * PART_COUNTS[name] for name, part in parts.items())
+
+
+def insert_count(parts: Mapping[str, BuiltPart]) -> int:
+    """The robot's M3 heat-set inserts: each part's own (BuiltPart.inserts) times its PART_COUNTS."""
+    return sum(part.inserts * PART_COUNTS[name] for name, part in parts.items())
 
 
 def arm_mount_nuts() -> int:
@@ -159,12 +169,13 @@ def arm_servo_parts() -> Counter[str]:
 
 def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     """The README's BOM block: the printed parts (count, material, print settings, print-pose size, mass each, STEP),
-    the M3 screws by length and the nuts with the parts they go in (the arm mount's nuts and the arm base's collar
-    bolts on a line of their own), the 623 bearings (bearing_seats), the bought parts as the robot places them
-    (cad.assembly.robot) plus the arm's other five servos (arm_servo_parts), which are bought as 12 V parts, and the
-    SO-101 arm's printed links (so101_status), whose mass is the links with their five servos (the official inertials,
-    the shoulder lift's STS3250 added; the official model puts the pan servo in its base, which isn't counted), so a
-    reader adding up the BOM is told not to count those five twice, and that the pan servo's mass still counts."""
+    the M3 screws by length and the nuts (and washers and heat-set inserts, when a part has any) with the parts they
+    go in (the arm mount's nuts and the arm base's collar bolts on a line of their own), the 623 bearings
+    (bearing_seats), the bought parts as the robot places them (cad.assembly.robot) plus the arm's other five servos
+    (arm_servo_parts), which are bought as 12 V parts, and the SO-101 arm's printed links (so101_status), whose mass is
+    the links with their five servos (the official inertials, the shoulder lift's STS3250 added; the official model
+    puts the pan servo in its base, which isn't counted), so a reader adding up the BOM is told not to count those
+    five twice, and that the pan servo's mass still counts."""
     lines = ["<!-- Written by `python -m cad.build` from the CAD: edits between the BOM markers are overwritten. -->",
              "", "### Printed parts", "",
              "Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies.", "",
@@ -185,12 +196,21 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     pad_nuts = arm_mount_nuts()
     by_len = {n: {name: part.screws.count(n) * PART_COUNTS[name] for name, part in parts.items()} for n in screws}
     nut_in = {name: part.nuts * PART_COUNTS[name] for name, part in parts.items()}
+    washer_in = {name: part.washers * PART_COUNTS[name] for name, part in parts.items()}
+    insert_in = {name: part.inserts * PART_COUNTS[name] for name, part in parts.items()}
     lines += ["### Fasteners", "",
               f"M3 only: socket head cap screws (ISO 4762, {P.M3_HEAD_D:g} mm head) and hex nuts (ISO 4032, "
-              f"{P.M3_NUT_H:g} mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.", "",
+              f"{P.M3_NUT_H:g} mm), and plain washers (ISO 7089) and heat-set inserts where listed. Lengths are the "
+              "stocked ones (`M3_LENGTHS`) that span each joint.", "",
               "| Item | Count | Goes in |", "|---|---|---|"]
     lines += [f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |" for n in sorted(screws)]
-    lines += [f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |", "",
+    lines.append(f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |")
+    if washer_count(parts):
+        lines.append(f"| M3 washer | {washer_count(parts)} | {_used_in(washer_in)} |")
+    if insert_count(parts):
+        lines.append(f"| M3 heat-set insert, OD {P.HEAT_SET_INSERT_OD:g} x {P.HEAT_SET_INSERT_L:g} mm | "
+                     f"{insert_count(parts)} | {_used_in(insert_in)} |")    # the OD the femur's hole is sized for
+    lines += ["",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
               f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange. `arm_base_collar`'s "
               f"{parts['arm_base'].nuts} through-bolts go down `arm_base`'s side walls into its "

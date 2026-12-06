@@ -45,7 +45,7 @@ def build() -> BuiltPart:
     bb = solid.moved(turn).bounding_box()
     head = _frame((x0, 0.0, zp), (-1, 0, 0), (0, 0, 1))                  # the pivot screw's head seat, +z out of it
     return BuiltPart(
-        name="battery_latch", solid=solid, material="PETG", print_class="frame",
+        name="battery_latch", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
         datums={"pivot_head": head},
         screws=[screw_length(P.LATCH_T + P.M3_NUT_WALL)], nuts=0, nut_pockets=[],

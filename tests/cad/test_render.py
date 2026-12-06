@@ -2,6 +2,7 @@ import imageio.v3 as iio
 import pytest
 from build123d import Box, Location
 
+from cad import params as P
 from cad.part import BuiltPart, effective_density
 from cad.render import render_png, summarize
 
@@ -28,7 +29,8 @@ def _box_part():
 
 
 def test_effective_density():
-    f = min(1, 6 * 400 * 5 * 0.42 / 8000)
+    f = min(1, (4 * 400 * 5 * P.PRINT_LINE_W + 400 * (P.PRINT_TOP_LAYERS + P.PRINT_BOTTOM_LAYERS) * P.PRINT_LAYER_H)
+            / 8000)   # walls on the sides, layers on the top and bottom
     assert effective_density(_box_part()) == pytest.approx(1270 * (f + (1 - f) * 0.40), rel=1e-6)
 
 

@@ -45,17 +45,17 @@ crosses its limit. Every run is logged to `logs/run_<date>_<time>.csv`.
 Options for `view.py` and `record.py`:
 
 ```powershell
-python view.py --gait wave --swing 0.4 --step-height 0.04 --height 0.12 --terrain bumpy
+python view.py --gait wave --swing 0.4 --step-height 0.035 --height 0.12 --terrain bumpy
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--gait` | tripod | tripod, ripple or wave |
 | `--swing` | 0.5 | seconds each leg's swing takes, in every gait; the cycle is 2× this in tripod, 3× in ripple, 6× in wave |
-| `--step-height` | 0.03 | foot lift, m |
-| `--stride` | 0.08 | longest foot travel per step, m (caps speed) |
-| `--height` | 0.13 | hip height above ground, m (0.08–0.17) |
-| `--reach` | 0.19 | horizontal hip-to-foot distance, m |
+| `--step-height` | 0.03 | foot lift, m (up to about 0.037) |
+| `--stride` | 0.08 | longest foot travel per step, m (caps speed; up to about 0.098) |
+| `--height` | 0.12 | hip height above ground, m (0.11–0.129: the CAD's low and tall stances) |
+| `--reach` | 0.165 | horizontal hip-to-foot distance, m (0.16 or more) |
 | `--terrain` | flat | flat, or bumpy: a 6 m × 6 m patch of bumps up to 3 cm with flat ground beyond (`--seed` picks the layout) |
 | `--payload` | 0 | extra mass carried on the body, kg (see below) |
 | `--payload-pos` | centred on top | payload centre from the body centre: forward, sideways (+ right), up, in m |
@@ -101,10 +101,10 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (5.11 kg
-from the CAD with the arm, 4.52 kg without, so `--payload 1.0` makes a 6.11 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.79 kg
+from the CAD with the arm, 4.19 kg without, so `--payload 1.0` makes a 5.79 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
-box, level with the lidar's top. It is a notional mass, so the stowed arm passes
+box, level with the Jetson's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
 `--payload-pos` places its centre relative to the body centre: forward, sideways
 (positive to the right) and up, in metres. A higher block raises the centre of mass;
@@ -142,7 +142,7 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.52 kg without the arm). The arm adds its printed base, from the
+and bought parts (4.19 kg without the arm). The arm adds its printed base, from the
 same file, and the SO-101's links, from its official model with the STS3250's extra
 19.5 g on the shoulder (596 g in all). After changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
@@ -208,12 +208,24 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Gait switching.** A switch waits for the end of the cycle, but no gait has all
   six feet down at that moment. One or two feet jump between the ground and
   mid-swing, and those servos briefly spike. The robot stays upright.
-- **Tripod at full speed.** At its top speed the tripod's knee servos run close to
-  or over their sustained limit: a 1 s RMS of 97% walking forward, 113% sideways.
-  Ripple and wave stay well inside every limit at theirs (knees 71% and 56% forward).
-  A longer `--swing` eases the tripod but lowers every gait's top speed. No servo's
-  peak reaches stall at any gait's top speed, forward or sideways (87% at most). A
-  servo being pushed backwards can momentarily exceed its stall torque.
+- **Tripod at full speed.** At its top speed the tripod's knee servos run closest to
+  their sustained limit: a 1 s RMS of 83% of it walking forward, 90% sideways.
+  Ripple and wave stay well inside every limit at theirs (knees 60% and 53% forward,
+  62% and 56% sideways). A longer `--swing` eases the tripod but lowers every gait's
+  top speed. No servo's peak reaches stall at any gait's top speed, forward or
+  sideways (97% at most, a tripod femur walking sideways). A servo being pushed
+  backwards can momentarily exceed its stall torque. (Measured 2026-12-06 with the
+  210 mm tibia, 9 s at top speed after 3 s to settle.)
+- **Knee at its stop.** The ranges in the table hold each option's other settings at
+  their defaults: the start-up check tries the stride's ends and the swing's top at every
+  height the keys reach (with the 210 mm tibia the low stance limits them; with the
+  180 mm one, 0.05 m steps and 0.12 m strides fitted). It doesn't try the swing's path in
+  between, where the foot moves in and up at once. At full speed in tripod the knee is
+  asked to fold to about 22° at the walk height and 16° at the low one, under its 26°
+  limit, and the controller holds it at 26° (about 7% of each leg's steps at the walk
+  height forward, 5% sideways; 4% or less in ripple and wave). The knee figures above
+  count that. The stop is kept on purpose (R67): it eases the knee, and the foot
+  swings at most 14 mm wide of its path (23 mm sideways) and 2 mm low.
 - **Not included yet:** carrying an item while walking (the pick puts it back), driving
   the arm from the keyboard, RL training and real-robot code.
 
