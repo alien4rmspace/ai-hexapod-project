@@ -456,7 +456,8 @@ optical axis, to grid points.
     - `CAMERA_TILT_DEG` (whole degrees);
     - `CAMERA_POSE = ((x, y, z), (w, qx, qy, qz))` (mm, gripper frame; position to 0.01, quaternion to 1e-6).
 - Produces, in `cad/wrist_camera.py`: module constants `Z_STEP = 0.5` and `Z_SCAN = 60.0` (mm); for **[M8]** (P17),
-  `OPEN_VIEW_STEP = 1.0` (deg, the frame grid's step), `OPEN_VIEW_RAY = 2000.0` (mm, how far from the lens the rays
+  `OPEN_VIEW_STEP_DEG = 0.5` (deg, the frame grid's largest step; P18, in place of a 1° `OPEN_VIEW_STEP`),
+  `OPEN_VIEW_RAY = 2000.0` (mm, how far from the lens the rays
   run) and `OPEN_VIEW_ROLL_STEP = 10.0` (deg, the wrist's roll sampling); and:
   - `flex_axis_z_mm() -> float` **[M2]**: the wrist_flex joint's axis's height in the gripper frame, mm.
     - It is the `wrist` link's origin through `inv(T_gripper) @ T_wrist` at q = 0 (`hexapod.arm.link_transforms`).
@@ -498,9 +499,10 @@ optical axis, to grid points.
     the wrist covers.
     - The open end is `gripper_degrees()[-1]`, the gripper joint's top end (96.0°). The stow plan's S2 later adds
       `cad.arm.open_gripper_deg()`, the same end rounded into the range to 0.1°.
-    - The grid, in camera axes: the directions (tan a_x, tan a_y, 1) at every whole multiple of `OPEN_VIEW_STEP` with
-      |a_x| ≤ fov_x/2 and |a_y| ≤ fov_y/2, the angles `in_view` reads. The RGB lens takes `CAMERA_RGB_FOV_DEG`, the
-      depth imagers `CAMERA_DEPTH_FOV_DEG`.
+    - The grid, in camera axes: the directions (tan a_x, tan a_y, 1), with a_x and a_y each from
+      `np.linspace(-fov/2, +fov/2, n)`, the field's edges included. Here n is the fewest that keep the step at most
+      `OPEN_VIEW_STEP_DEG`, and a_x, a_y are the angles `in_view` reads (P18: a grid of whole degrees stopped short of
+      the frame's edge band). The RGB lens takes `CAMERA_RGB_FOV_DEG`, the depth imagers `CAMERA_DEPTH_FOV_DEG`.
     - Each ray starts `RAY_START` out along the optical axis, as `grasp_view`'s do, and ends `OPEN_VIEW_RAY` from the
       lens along its direction.
     - The meshes: `gripper_tris()`, both fingers' `finger_tris` at the open end, and `wrist_tris()` posed at each roll

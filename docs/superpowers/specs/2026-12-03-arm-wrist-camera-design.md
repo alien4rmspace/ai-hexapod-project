@@ -194,7 +194,8 @@ looking down along the fingers, they always hide a sliver.
   - either finger, at the open end;
   - the wrist link, at any roll of the wrist's range (−92° to 97°), sampled every 10° and at both ends.
 
-  The rays are a 1° grid over the colour lens's field of view (86° × 55°), each from just in front of the lens (C3's
+  The rays are a grid over the colour lens's whole field of view (86° × 55°), edges included, at most 0.5° apart
+  (P18), each from just in front of the lens (C3's
   ray start) out to 2 m. The depth imagers' shares of their own frames are reported, not pass/fail. The search checks
   this after the clearances and before the grasp view, and the built bracket is held to it too (C2).
 
