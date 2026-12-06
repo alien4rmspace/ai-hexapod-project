@@ -863,7 +863,7 @@ def part_checks() -> list[CheckResult]:
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
     cheeks' lips, round the belly plate's heat-set insert in the femur, FOOT_CAP_WALL_MIN round the foot cap; the arm
     base's round its screws, bolts and the servo pocket) and the bottom plate's tie slots and both plates' small
-    through-cuts MIN_WALL off the edge; the support-free scan for the parts printed without supports or long bridges
+    through-cuts MIN_WALL off the edge, its coxa plug windows BODY_PLUG_WINDOW_WALL off it; the support-free scan for the parts printed without supports or long bridges
     (the tibia's yoke and its cap, the arm base and its collar, the belly plate; the tibia's shank, its idler face's
     bridges up to PRINT_BRIDGE_MAX; the other parts carry short bridges the part tests accept); reported (R47),
     whether the parts trimmed to a vendor STEP's solid (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its
@@ -892,7 +892,12 @@ def part_checks() -> list[CheckResult]:
     n = min(walls, key=walls.get)
     out.append(CheckResult("walls: body_bottom tie slots", walls[n] >= P.MIN_WALL,
                            f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
-    near = [msg for plate in (body_bottom, body_top) for msg in body.edge_wall_problems(plate.build())]
+    windows = {n: body_bottom.plug_window_edge_wall(n) for n in LEG_NAMES}
+    n = min(windows, key=windows.get)
+    out.append(CheckResult("walls: body_bottom plug windows", windows[n] >= P.BODY_PLUG_WINDOW_WALL - 1e-6,
+                           f"{windows[n]:.2f} mm to the plate's edge at {n} "
+                           f"(BODY_PLUG_WINDOW_WALL {P.BODY_PLUG_WINDOW_WALL:g})", True))
+    near =[msg for plate in (body_bottom, body_top) for msg in body.edge_wall_problems(plate.build())]
     out.append(CheckResult("walls: plate holes to the edge", not near,
                            "none" if not near else "; ".join(near) + f" (MIN_WALL {P.MIN_WALL:g})", True))
     for name, bridge in (("tibia", P.PRINT_TEARDROP_MIN_D), ("tibia_shank", P.PRINT_BRIDGE_MAX),

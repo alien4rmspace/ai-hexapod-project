@@ -13,8 +13,10 @@ joint's body-fixed parts.
 
 Plates (`plate_outline`, one sheet each, inside the bed): the rectangle through the hips, a slim lobe
 round each hip (`hip_nose`: a collar of BODY_HIP_COLLAR_R round the hip axis and a tab round the coxa
-lead's tie, `hip_tie_tab`, their concave corners rounded to BODY_LOBE_FILLET_R; no fan over the lead's slack
-loop since 2026-12-04; `hip_keep` follows it), a tab ahead of the front hips for the arm pad and a
+lead's tie, `hip_tie_tab`, and one round the coxa plug window, `plug_window` grown by BODY_PLUG_WINDOW_WALL, their
+concave corners rounded to BODY_LOBE_FILLET_R; no fan over the lead's slack loop since 2026-12-04, and the window's
+tab since then, so the lobe that holds the coxa idler axle joins the plate on both sides of the window; `hip_keep`
+follows it), a tab ahead of the front hips for the arm pad and a
 tongue behind the rear hips for the battery bay's floor, less every leg's swept footprint (the bracket
 and STS3250 between the plates, the femur near the hip and its hip loop; plan view, over
 COXA_RANGE_DEG, grown by BODY_LEG_CLEAR). Nothing of the plates stands proud where a bracket's horn

@@ -221,3 +221,14 @@ are in `cad/README.md`, under Strength and stiffness. They are not copied here, 
   figures (383.5 g, 29.05 N·m/deg) were measured again with them, the fresh-clone pair in one process with
   `vendor_parts.VENDOR_DIR` pointed at an empty folder (not in a separate checkout, as BR46's were): R66 in
   `2026-11-26-hexapod-cad-decisions.md` (section 7.16) gives why and the cost if wrong.
+
+### The plug windows' tabs (2026-12-04, built 2026-12-05)
+
+- **BR48:** each hip lobe keeps a tab round the coxa plug window, the window grown by `BODY_PLUG_WINDOW_WALL`
+  (= `BODY_BOTTOM_RIM`, 6 mm), square like the tie tab. With the collar alone the corner hips' windows met the plates'
+  edge, and the lobe holding the coxa idler axle hung on one side of the window (LF and RR on 1.2 mm); the user saw it
+  in the slicer and chose the fix from a sketch (`2026-12-04-plug-window-tab-design.md`). 516 mm² more outline, the
+  plates still 249 × 246.5 mm; the build reads 389.8 g of structure and 29.16 N·m/deg (3.64 x), and the fresh-clone
+  pair 387.5 g and 29.13 N·m/deg, measured as BR47's were. A new hard row ("walls: body_bottom plug windows")
+  holds the wall, since "walls: plate holes to the edge" sees closed holes only. If wrong: a few grams the corner lobes
+  didn't need; the shell model still can't say how much load the lobe carries (its hip is one rigid body).

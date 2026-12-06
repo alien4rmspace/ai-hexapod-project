@@ -725,10 +725,14 @@ def test_outline_only_shrinks():
     assert extra is None or extra.area < 1e-3
 
 
-def test_hip_lobe_is_the_collar_and_the_tie_tab():
-    """No fan over the coxa lead's slack loop (the user's choice, 2026-12-04): each lobe is the collar and the tab
-    round the lead's tie, their inside corners rounded."""
-    core = body._one(body._disc(P.BODY_HIP_COLLAR_R).fuse(body.hip_tie_tab()))
+def test_hip_lobe_is_the_collar_and_its_tabs():
+    """No fan over the coxa lead's slack loop (the user's choice, 2026-12-04): each lobe is the collar, the tab
+    round the lead's tie and the tab round the coxa plug window (BODY_PLUG_WINDOW_WALL, the user's call the same
+    day), their inside corners rounded."""
+    w0, w1, v0, v1 = body.plug_window_xy()
+    m = P.BODY_PLUG_WINDOW_WALL
+    window_tab = body._rect(w0 - m, w1 + m, v0 - m, v1 + m)
+    core = body._one(body._disc(P.BODY_HIP_COLLAR_R).fuse(body.hip_tie_tab()).fuse(window_tab))
     nose = body.hip_nose()
     missing = core.cut(nose)
     assert missing is None or sum(f.area for f in body.faces(missing)) < 1e-3   # all of the collar and the tab

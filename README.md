@@ -100,8 +100,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (4.87 kg
-from the CAD with the arm, 4.28 kg without, so `--payload 1.0` makes a 5.87 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.88 kg
+from the CAD with the arm, 4.28 kg without, so `--payload 1.0` makes a 5.88 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the Jetson's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
