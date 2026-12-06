@@ -519,37 +519,43 @@ CAMERA_RGB_HIDE_MAX = 0.25  # the most of the RGB lens's rays the fingers may hi
 CAMERA_TILT_MAX_DEG = 30.0  # deg: the camera's optical axis leans toward the gap by 0 to this (spec C2)
 CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's plate on the camera's back face (spec C2; the pose search's slab adds
                            # M3_HEAD_H for the screws' heads: ruling R9)
-CAMERA_STANDOFF_Y = 55.0   # mm: chosen, not measured: the camera's inner face (its hull's least y) stands this far from
-                           # the wrist-roll axis along the gripper's y, the spot the user was shown and approved
-                           # (2026-12-05; spec C2, M3)
+CAMERA_STANDOFF_Y = 65.0   # mm: chosen, not measured: the camera's inner face (its hull's least y) stands this far from
+                           # the wrist-roll axis along the gripper's y (spec C2, M3). 55.0 first, the spot the user was
+                           # first shown and approved (2026-12-05); then 65.0, the user's choice (ruling P17): there,
+                           # with the jaws open, the colour frame is clear of the gripper and the wrist (M8), and the
+                           # grasp view is better than at 55; it costs about 1 N.cm more on the wrist roll
 # The camera's pose on the raised SO-101-style mount, measured by cad.wrist_camera.camera_pose_search (spec C2, C3;
-# M1 to M5; test_camera_pose_is_params re-runs it): the depth pair over the jaws' mirror plane, the inner face at
+# M1 to M5, M8; test_camera_pose_is_params re-runs it): the depth pair over the jaws' mirror plane, the inner face at
 # CAMERA_STANDOFF_Y, the package's top at the wrist-flex axis (61.1 mm up the gripper frame; the roll clears there, so
 # it isn't lowered)
 CAMERA_SIDE = 1            # measured (camera_pose_search): the gripper's +y side, away from the gear band (M1: the only
                            # side it tries)
 CAMERA_PORT = -1           # measured: the USB-C end toward the gripper's -x. Port +1 at the same tilt ties on M5's
-                           # first two ranks (no item point out of view, worst depth item share 0.160) and loses on
+                           # first two ranks (23 item points out of view, worst depth item share 0.157) and loses on
                            # the last
-CAMERA_TILT_DEG = 19.0     # measured: the optical axis leans this far from the gripper's -z toward the gap. Every tilt
-                           # passes from 4 (port -1) and 3 (port +1) up to 30; under them gap points fall out of view.
-                           # From 19 up no item point is out of any lens's view, and 19 has the least worst depth item
-                           # share, 0.160 (20 to 22: 0.167, one ray in 150 more)
-CAMERA_POSE = ((-0.5, 68.52, 22.70), (0.0, 0.0, 0.986286, -0.165048))  # measured: mm, the camera frame's origin in
+CAMERA_TILT_DEG = 21.0     # measured: the optical axis leans this far from the gripper's -z toward the gap. Tilts 7 to
+                           # 21 pass, either port; under 7 gap points fall out of view, and from 22 up the open
+                           # gripper is in the colour frame (M8: 0.8% at 22; at 21.25 already 16 of its 4785 rays, on
+                           # the gripper body). Every passing tilt has RGB item points out of view, fewest at 21 (23;
+                           # 272 at 19), so M5's first rank takes the top of the band
+CAMERA_POSE = ((-0.5, 78.76, 22.96), (0.0, 0.0, 0.983255, -0.182236))  # measured: mm, the camera frame's origin in
                            # the gripper frame (z rounded down, keeping the top under the flex axis), and its rotation
                            # (w, x, y, z), camera_rotation's. The C3 report at it (the depth imagers at camera -x, the
                            # gripper's +x at this port, then +x):
-                           # - the item 108.3 to 108.4 mm from the RGB lens along its axis, past CAMERA_DEPTH_MIN
-                           #   (100); no item point out of any lens's view (0, 0, 0)
-                           # - hidden by the fingers, the worst degree: the RGB lens's gap 0.116 (gripper 0 deg) and
-                           #   item 0.133 (pick (260, 0), its fit at 16 deg), against CAMERA_RGB_HIDE_MAX; the depth
-                           #   imagers' gap 0.362 and 0.261, item 0.160 and 0.153. Pooled over every degree: RGB gap
-                           #   0.010, item 0.006; depth gap 0.028 and 0.023, item 0.051 and 0.014
-                           # - palm_block 0.000; grip_block 0.222 (pick (260, 0) at 15 deg) against
+                           # - the item 112.9 to 113.0 mm from the RGB lens along its axis, past CAMERA_DEPTH_MIN
+                           #   (100); item points out of view: 23 RGB, 0 and 0 depth (reported)
+                           # - hidden by the fingers, the worst degree: the RGB lens's gap 0.087 (gripper 0 deg) and
+                           #   item 0.097 (pick (260, 60), gripper 25 deg), against CAMERA_RGB_HIDE_MAX; the depth
+                           #   imagers' gap 0.275 and 0.188, item 0.113 and 0.157. Pooled over every degree: RGB gap
+                           #   0.006, item 0.004; depth gap 0.021 and 0.017, item 0.011 and 0.009
+                           # - palm_block 0.000; grip_block 0.124 (pick (300, 30) at 18 deg) against
                            #   CAMERA_GRIP_BLOCK_MAX
-                           # - clearances (the plug's head and the cable's run included): the wrist's roll 16.49 mm
-                           #   over its -92 to 97 deg, the jaws 42.32 mm (jaw A at 96 deg), against ARM_STOW_CLEAR
-                           # - stow_half_width_mm 94.7 at roll 0 (reported only, ruling R11); stow_band_mm 44.8 at
+                           # - the open frame (M8; jaws at 96 deg, the wrist at every roll): RGB 0 (the rule); depth
+                           #   0.042 and 0.041, reported (fingers 0.023 and 0.017, gripper body 0.024 and 0.027, the
+                           #   wrist 0)
+                           # - clearances (the plug's head and the cable's run included): the wrist's roll 26.48 mm
+                           #   over its -92 to 97 deg, the jaws 50.64 mm (jaw A at 96 deg), against ARM_STOW_CLEAR
+                           # - stow_half_width_mm 107.1 at roll 0 (reported only, ruling R11); stow_band_mm 44.9 at
                            #   roll -87.5 deg, within ARM_STOW_HALF_Y (60), so D5's |y| band can hold the camera
 # SO-101 arm base (spec D2; cad.arm places the arm, cad.parts.arm_base and arm_base_collar hold its pan STS3215). The
 # arm frame of these comments: origin on the pan output (the official shoulder frame, on the pan servo's horn face),

@@ -18,8 +18,8 @@ in m, converted here):
   (`wrist_tris`);
 - the grasp view (`grasp_view`, `GraspView`: spec C3, rulings R4 to R6, M4) and the clearances from the fingers over
   the gripper's range (`jaw_clearance_mm`) and from the wrist over the wrist roll's (`wrist_roll_clearance_mm`, ruling
-  P2);
-- the camera's pose on the raised SO-101-style mount (spec C2, C3; M1 to M5): `camera_pose_search` measures it,
+  P2); the colour frame with the jaws open (`open_view_hidden`: M8, ruling P17);
+- the camera's pose on the raised SO-101-style mount (spec C2, C3; M1 to M5, M8): `camera_pose_search` measures it,
   cad.params' CAMERA_SIDE, CAMERA_PORT, CAMERA_TILT_DEG and CAMERA_POSE hold it (`stored_pose`), and it is reported
   against the stow's |y| band (`stow_half_width_mm`, `stow_band_mm`; rulings R11, P14).
 """
@@ -1195,13 +1195,18 @@ def _hidden_shares(counts: list[tuple[np.ndarray, int]], lost: int = 0) -> tuple
     return tuple(float(v) for v in worst), tuple(float(v) for v in pooled)
 
 
-# --- the camera's pose (spec C2, C3: the raised SO-101-style mount, M1 to M5) ---
+# --- the camera's pose (spec C2, C3: the raised SO-101-style mount, M1 to M5, M8) ---
 
 Z_STEP = 0.5             # mm: the pose search lowers the package from the wrist-flex axis by this until the roll clears
 Z_SCAN = 60.0            # mm: ... down to this far under it; a combination still short there fails
 BAND_STEP_DEG = 0.5      # deg: stow_band_mm takes the wrist roll's range every this, ends included
 STOW_FOLD_DEG = (-80.0, 90.8, 4.0)   # deg: the shoulder lift, elbow and wrist flex at the stow-fold spec's fold
                          # (2026-12-04-arm-stow-fold-design.md), where stow_band_mm measures (ruling P14)
+OPEN_VIEW_STEP = 1.0     # deg: open_view_hidden's frame grid: a ray at every whole multiple of this, along camera x and
+                         # y, inside the lens's field of view (M8, ruling P17)
+OPEN_VIEW_RAY = 2000.0   # mm: ... each ray running this far from its lens
+OPEN_VIEW_ROLL_STEP = 10.0   # deg: ... and the wrist taken at every whole multiple of this inside roll_window_deg(),
+                             # and at both its ends
 
 
 def flex_axis_z_mm() -> float:
@@ -1250,10 +1255,56 @@ def stow_band_mm(pose: CameraPose) -> tuple[float, float]:
     return widths[k], float(rolls[k])
 
 
+def _frame_grid(fov_deg: tuple[float, float]) -> np.ndarray:
+    """A lens's frame grid (n, 3), unit directions in the camera's axes: (tan a_x, tan a_y, 1) at every whole multiple
+    of OPEN_VIEW_STEP with |a_x| <= fov_x / 2 and |a_y| <= fov_y / 2 (the angles in_view reads)."""
+    ax, ay = (OPEN_VIEW_STEP * np.arange(-k, k + 1)
+              for k in (math.floor(a / 2 / OPEN_VIEW_STEP + 1e-9) for a in fov_deg))
+    tx, ty = np.meshgrid(np.tan(np.radians(ax)), np.tan(np.radians(ay)))
+    d = np.column_stack([tx.ravel(), ty.ravel(), np.ones(tx.size)])
+    return d / np.linalg.norm(d, axis=1, keepdims=True)
+
+
+def _open_view_rolls() -> list[float]:
+    """The wrist rolls (deg) open_view_hidden takes: roll_window_deg()'s ends and every whole multiple of
+    OPEN_VIEW_ROLL_STEP between them."""
+    lo, hi = roll_window_deg()
+    inside = [OPEN_VIEW_ROLL_STEP * k for k in range(math.ceil(lo / OPEN_VIEW_ROLL_STEP),
+                                                     math.floor(hi / OPEN_VIEW_ROLL_STEP) + 1)]
+    return [lo, *(r for r in inside if lo < r < hi), hi]
+
+
+def open_view_hidden(pose: CameraPose) -> Shares:
+    """Per lens (the RGB lens, then the depth imagers at camera -x and +x), the share of its frame grid (_frame_grid of
+    P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG) that the open gripper or the wrist covers (M8, ruling P17). Each ray
+    starts RAY_START out along the optical axis and ends OPEN_VIEW_RAY from the lens along its direction. The meshes:
+    gripper_tris(), both fingers (finger_tris) at the open end (gripper_degrees()[-1]) and wrist_tris() at each roll of
+    _open_view_rolls(), moved by inv(T_gripper at that roll) @ T_gripper at roll 0 (hexapod.arm.link_transforms). A
+    ray counts once, whatever it meets."""
+    axes = pose_matrix(pose)[:3, :3]
+    fovs = (P.CAMERA_RGB_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG, P.CAMERA_DEPTH_FOV_DEG)
+    grids = [_frame_grid(fov) @ axes.T for fov in fovs]
+    lenses = lens_points(pose)
+    starts = np.concatenate([np.repeat([lens + RAY_START * axes[:, 2]], len(g), axis=0)
+                             for lens, g in zip(lenses, grids)])
+    ends = np.concatenate([lens + OPEN_VIEW_RAY * g for lens, g in zip(lenses, grids)])
+    q = np.zeros(len(shared.ARM_JOINTS))
+    home = shared.link_transforms(q)["gripper"]
+    wrist = _tris(wrist_tris())
+    parts = [_tris(gripper_tris()), *(_tris(t) for t in finger_tris(float(gripper_degrees()[-1])).values())]
+    for roll in _open_view_rolls():
+        q[shared.ARM_JOINTS.index(_ROLL_JOINT)] = math.radians(roll)
+        rel = np.linalg.inv(shared.link_transforms(q)["gripper"]) @ home
+        rel[:3, 3] *= 1000.0
+        parts.append(_moved(wrist, rel))
+    hits = segments_hit(starts, ends, np.concatenate(parts))
+    return tuple(float(h.mean()) for h in np.split(hits, np.cumsum([len(g) for g in grids])[:-1]))
+
+
 @dataclass(frozen=True)
 class _Tried:
     """One (port, tilt) of camera_pose_search: the pose it reached, the step that failed there (0: none, it passes)
-    with that step's numbers, and its grasp view where step 6 ran."""
+    with that step's numbers, and its grasp view where step 7 ran."""
     pose: CameraPose
     step: int
     numbers: str
@@ -1278,9 +1329,13 @@ def _try_pose(port: int, tilt: float) -> _Tried:
     if jaw < P.ARM_STOW_CLEAR:
         return _Tried(pose, 5, f"the jaw clearance, {jaw:.2f} mm (at least {P.ARM_STOW_CLEAR:g}) from {finger} at "
                                f"gripper {deg:g} deg")
+    shares = open_view_hidden(pose)
+    if shares[0] > 0:
+        return _Tried(pose, 6, f"the open view, the RGB lens's frame {shares[0]:.4f} covered with the jaws open (none "
+                               f"allowed); depth {shares[1]:.4f} and {shares[2]:.4f}, reported")
     view = grasp_view(pose)
     if not view.ok:
-        return _Tried(pose, 6, f"the grasp view, the RGB lens's gap {view.gap_hidden[0]:.3f} and item "
+        return _Tried(pose, 7, f"the grasp view, the RGB lens's gap {view.gap_hidden[0]:.3f} and item "
                                f"{view.item_hidden[0]:.3f} hidden (at most {P.CAMERA_RGB_HIDE_MAX:g}), grip block "
                                f"{view.grip_block:.3f} (at most {P.CAMERA_GRIP_BLOCK_MAX:g}), {view.out_of_view} gap "
                                f"rays out of view (none allowed)", view)
@@ -1289,7 +1344,7 @@ def _try_pose(port: int, tilt: float) -> _Tried:
 
 @functools.cache
 def camera_pose_search() -> CameraPose:
-    """The camera's pose on the raised SO-101-style mount (spec C2, C3; M1 to M5), deterministic. Side +1 only (M1),
+    """The camera's pose on the raised SO-101-style mount (spec C2, C3; M1 to M5, M8), deterministic. Side +1 only (M1),
     away from the gear band. For port -1 and +1, and each whole tilt from 0 to P.CAMERA_TILT_MAX_DEG (_try_pose):
     1. the rotation: camera_rotation(1, port, tilt);
     2. x: the depth imagers' midpoint (lens_points' last two) on the tool point's x, the jaws' mirror plane (M1);
@@ -1298,7 +1353,8 @@ def camera_pose_search() -> CameraPose:
        slab; ruling P15) at flex_axis_z_mm() (M2), lowered by Z_STEP until wrist_roll_clearance_mm of the whole
        package is P.ARM_STOW_CLEAR or more; still short Z_SCAN down, the combination fails;
     5. jaw_clearance_mm of the whole package (the plug's head and the cable's run included) P.ARM_STOW_CLEAR or more;
-    6. grasp_view(pose).ok.
+    6. clear when open (M8, ruling P17): open_view_hidden(pose)[0] == 0, the depth imagers' shares reported only;
+    7. grasp_view(pose).ok.
     Every combination is tried. Of those that pass, the first by (M5): the fewest item points out of view,
     sum(item_out_of_view); then the smallest max(item_hidden[1], item_hidden[2]), the worst share either depth imager
     loses; then the smaller tilt; then port -1. If none passes, ValueError with a line per port: the tilt that got
