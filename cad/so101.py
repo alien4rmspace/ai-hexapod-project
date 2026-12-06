@@ -63,6 +63,11 @@ _GRIPPER_LINK = "moving_jaw_so101_v1"   # the link that carries the gripper join
 _ROLL_LINK = "gripper"      # the link that turns on the wrist_roll joint: its range is P.TWIN_WRIST_ROLL_DEG (S31)
 _TOOL_SITE = "gripperframe"  # the tool point's site, on the gripper body: site() moves it for the twin gripper (G8)
 JAW_B = "jaw_b"         # the twin-jaw gripper's second moving jaw's link (spec G1 of the 2026-12-03 twin-jaw design)
+GRIPPER_LINKS = (_ROLL_LINK, _GRIPPER_LINK, JAW_B)   # the gripper link and the links it carries, links() order: the
+                            # palm, the wrist camera and its bracket ride on the first, each jaw with its two blades on
+                            # the others. Defined here alone (pre-flight F14): cad.wrist_camera and cad.arm use it
+JAW_LINKS = GRIPPER_LINKS[1:]   # the jaw links: both jaws, each with its two Fin-Ray blades (not the palm, the camera
+                            # or its bracket): the stow's |y| band of their own (rule 4, F1; cad.arm.stow_box_problems)
 # The twin-jaw gripper's printed parts (spec G3, G4 of the 2026-12-03 twin-jaw design): the palm and the two jaws. Each
 # stands in for a stock mesh, in that mesh's frame (_TWIN_FOR_STOCK; jaw B in the stock moving jaw's, on JAW_B), each
 # jaw carrying two blades at P.TWIN_PLATE_POSES (twin_meshes). Their STLs are built from the official STEPs

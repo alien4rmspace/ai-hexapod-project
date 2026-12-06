@@ -474,7 +474,20 @@ ARM_STOW_CLEAR = 3.0       # mm: the stowed arm clears the body, deck, Jetson, m
 ARM_STOW_SEAT_MIN_NM = 0.05  # N*m: the least the stowed elbow's gravity must push the forearm into its rest (rule 5,
                            # SR4): the rest holds the forearm down against the walking bounces, not just balances it
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
-ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part stays within |y| <= this (spec D5)
+ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part but the jaw links stays within |y| <= this (spec D5; rule 4 of
+                           # the 2026-12-04 arm stow fold design)
+ARM_STOW_JAW_HALF_Y = 120.0  # mm: the jaw links' (cad.so101.JAW_LINKS: both jaws and their blades) stowed |y| band, the
+                           # user's decision of 2026-12-06 (rule 4, pre-flight F1): past ARM_STOW_HALF_Y only above
+                           # the legs' top + ARM_STOW_CLEAR (cad.body.leg_max_z), and within this. Measured 111.9 fully
+                           # open at roll -90 (pre-flight F1), plus 8
+ARM_STOW_FRONT_REACH = 80.0  # mm: the stowed gripper link and what rides on it (cad.so101.GRIPPER_LINKS: the jaws, the
+                           # blades, the camera and its bracket) may reach this far past the front feet
+                           # (cad.arm.stow_front_x); every other part stays behind them (rule 4: the measured 75 mm,
+                           # plus 5 for the twin jaw and the camera)
+ARM_STOW_APPROACH_YAW_DEG = 15.0  # deg: the stowed gripper's approach axis points down and, in plan view, lies within
+                           # this of +x, at any pitch (rule 2; cad.arm.forward_ok)
+ARM_STOW_LOOK_DEG = 15.0   # deg down: the stowed camera's pitch on its optical axis (cad.arm.look_pitch_deg) that the
+                           # stow search's ranking aims at, the user's choice (rule 2): an aim, not a rule
 ARM_STOW_DEG = (0.0, -70.0, 45.0, -95.0, 0.0, -4.8)   # measured (cad.arm.stow_search): the stowed arm's
                            # joint angles, deg (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll,
                            # gripper; spec D5), the gripper closed: TWIN_GRIPPER_RANGE_DEG's closed end. The other five

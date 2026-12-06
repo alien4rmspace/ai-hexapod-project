@@ -20,11 +20,13 @@ from typing import Sequence
 import numpy as np
 
 from cad import params as P
+from cad import so101
 from hexapod import arm as shared
 
 MM = 1000.0                  # mm per metre
 CORNER_SIGNS = np.array(list(itertools.product((-1.0, 1.0), repeat=3)))   # a box's 8 corners, in half sizes
 AXIS_MIN = 1e-6              # a cross product of two box axes this short (parallel axes) separates nothing
+APPROACH_LINK = so101.GRIPPER_LINKS[0]   # the gripper link: the approach axis is its -z (the tool site's x)
 
 
 def turns(axis: Sequence[float], q: np.ndarray) -> np.ndarray:
@@ -63,6 +65,20 @@ def holding_torques_many(frames: dict[str, np.ndarray]) -> np.ndarray:
             m, c = loads[name]
             tau[:, j] += mult * m * shared.GRAVITY * np.cross(axis, c - anchor)[:, 2]
     return tau
+
+
+def approach_axes_many(frames: dict[str, np.ndarray]) -> np.ndarray:
+    """cad.arm.approach_axis for each pose of frames (link_transforms_many's): the gripper link's -z (unit vectors,
+    torso frame), (n, 3)."""
+    return -frames[APPROACH_LINK][:, :3, 2]
+
+
+def look_pitch_many(frames: dict[str, np.ndarray]) -> np.ndarray:
+    """cad.arm.look_pitch_deg for each pose of frames: the camera's optical axis (so101.wrist_cam()'s, through
+    P.CAMERA_POSE, on the gripper link) below horizontal, deg (down positive), (n,)."""
+    link, _, quat = so101.wrist_cam()
+    z = frames[link][:, 2, :3] @ shared._quat_matrix(quat)[:, 2]
+    return np.degrees(np.arcsin(np.clip(-z, -1.0, 1.0)))
 
 
 def com_z_many(frames: dict[str, np.ndarray]) -> np.ndarray:

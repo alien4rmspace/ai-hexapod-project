@@ -57,7 +57,6 @@ _RECEPTACLE = (5.0, 10.0, 3.0)  # mm (x, y, z): the USB-C receptacle's bounding 
 _RECEPTACLE_TOL = 0.3    # mm
 _STL_TOL = (0.2, 0.8)    # mm and rad: the camera's STL mesh deflection; the visual meshes' 0.1 mm gives 311k triangles,
                          # past MuJoCo's 200k
-_GRIPPER_LINKS = ("gripper", "moving_jaw_so101_v1", so101.JAW_B)   # the links the camera's mass and view sit on
 
 
 def step_present() -> bool:
@@ -82,7 +81,8 @@ def missing() -> str:
     out = []
     if not verified():
         out.append(f"cad/vendor/gemini_336.step is missing or isn't Orbbec's file: {FETCH}")
-    names = {m.name for l in so101.links() if l.name in _GRIPPER_LINKS for m in l.meshes} - set(so101.CAMERA_MESHES)
+    names = ({m.name for l in so101.links() if l.name in so101.GRIPPER_LINKS for m in l.meshes}
+             - set(so101.CAMERA_MESHES))
     if not all((so101.ASSETS_DIR / f"{n}.stl").is_file() for n in names):
         out.append(so101.assets_missing())
     if not so101.camera_present():

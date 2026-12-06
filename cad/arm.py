@@ -40,12 +40,16 @@ plugs fitted over the pins, ARM_PAN_RANGE_DEG (the pins' contact) is an upper bo
 The whole arm (cad.checks' arm_stow_checks and arm_pick_checks). Its links' STEP solids are sweep items named
 "<link> <mesh>"; the arm's own pairs are the links that don't share a joint, as in the sim, and the shoulder isn't
 held to the base (the shoulder sweep is). Joint angles are in degrees but where a function says rad (the IK's).
-- The stow (D5, ARM_STOW_DEG): `stow_report` (the robot's solids and keep-outs, the base, the legs over the walk gait
-  at every coxa angle, itself; ARM_STOW_CLEAR), `stow_box_problems` (above the top plate, behind the front feet,
-  within ARM_STOW_HALF_Y), the holding torque with the rest (cad.arm_rest.rest_hold: ARM_STOW_TORQUE_FRAC
-  of each joint's own servo's sustained torque), and the wrist camera's look-ahead (spec C4 of the
-  2026-12-03 wrist-camera design: `look_ahead`, `look_ahead_ok`; its RGB axis `look_axis` down and ahead, the ground
-  ahead, `look_ground_points`, in its view and hidden by nothing of the robot, `_look_blockers`). `stow_search` measures
+- The stow (D5 as the 2026-12-04 fold design's rules amend it, ARM_STOW_DEG), its rules in one ordered table
+  (`stow_rules`): `stow_report` (the robot's solids and keep-outs, the base, the legs over the walk gait at every coxa
+  angle, itself; ARM_STOW_CLEAR) with the fold clearance (cad.arm_rest.fold_clearance), `stow_box_problems` (above the
+  top plate; the gripper links, so101.GRIPPER_LINKS, up to ARM_STOW_FRONT_REACH past the front feet, the others
+  behind them; within ARM_STOW_HALF_Y, but the jaw links, so101.JAW_LINKS, within ARM_STOW_JAW_HALF_Y and past
+  ARM_STOW_HALF_Y only above the legs' top), pointing forward (`forward_ok` of `approach_axis`), the holding torque
+  with the rest (cad.arm_rest.rest_hold: ARM_STOW_TORQUE_FRAC of each joint's own servo's sustained torque), and the
+  wrist camera's look-ahead (spec C4 of the 2026-12-03 wrist-camera design: `look_ahead`, `look_ahead_ok`; its RGB
+  axis `look_axis` down and ahead, its pitch `look_pitch_deg`, the ground ahead, `look_ground_points`, in its view and
+  hidden by nothing of the robot, `_look_blockers`). `stow_search` measures
   ARM_STOW_DEG: a grid (STOW_STEP_DEG on the lift, elbow and wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper
   closed) screened on the ARM_COLLISION boxes and the camera's axis (`stow_screen`, its vectorised kernel in
   cad.arm_screen), then the exact rules on the solids (`stow_passes`) in order of the lowest CoM.
@@ -1002,24 +1006,31 @@ def stow_report(q_deg: Sequence[float], cap: float | None = None) -> SweepReport
 
 
 @functools.lru_cache(maxsize=None)
-def _stow_extents(q: tuple[float, ...]) -> tuple[tuple[float, str], tuple[float, str], tuple[float, str]]:
+def _stow_extents(q: tuple[float, ...]) -> tuple[tuple[str, tuple[float, str] | None], ...]:
     _need_steps()
     locs = link_locations(np.radians(np.asarray(q, dtype=float)))
-    low, front, side = (math.inf, ""), (-math.inf, ""), (-math.inf, "")
-    for link, items in link_solids().items():
-        for mesh, s in items:
-            bb, name = s.moved(locs[link]).bounding_box(), f"{link} {mesh}"
-            low, front = min(low, (bb.min.Z, name)), max(front, (bb.max.X, name))
-            side = max(side, (max(-bb.min.Y, bb.max.Y), name))
-    return low, front, side
+    boxes = [(link, f"{link} {mesh}", s.moved(locs[link]).bounding_box())
+             for link, items in link_solids().items() for mesh, s in items]
+
+    def wide(bb) -> float:
+        return max(-bb.min.Y, bb.max.Y)
+    grip, jaw = so101.GRIPPER_LINKS, so101.JAW_LINKS
+    return (("min_z", min((bb.min.Z, n) for _, n, bb in boxes)),
+            ("max_x", max((bb.max.X, n) for link, n, bb in boxes if link not in grip)),
+            ("gripper_max_x", max((bb.max.X, n) for link, n, bb in boxes if link in grip)),
+            ("max_abs_y", max((wide(bb), n) for link, n, bb in boxes if link not in jaw)),
+            ("jaw_max_abs_y", max((wide(bb), n) for link, n, bb in boxes if link in jaw)),
+            ("jaw_wide_min_z", min(((bb.min.Z, n) for link, n, bb in boxes
+                                    if link in jaw and wide(bb) > P.ARM_STOW_HALF_Y), default=None)))
 
 
-def stow_extents(q_deg: Sequence[float]) -> dict[str, tuple[float, str]]:
-    """The arm's STEP solids at q_deg (their bounding boxes, torso frame): the lowest z, the largest x and the largest
-    |y|, each with its solid ("<link> <mesh>"). Cached by the pose (_q_key): stow_search's failure (_no_stow) holds
-    every screen pose to the box again. Needs the STEPs (FETCH)."""
-    low, front, side = _stow_extents(_q_key(q_deg))
-    return {"min_z": low, "max_x": front, "max_abs_y": side}
+def stow_extents(q_deg: Sequence[float]) -> dict[str, tuple[float, str] | None]:
+    """The arm's STEP solids at q_deg (their bounding boxes, torso frame), each extent with its solid ("<link>
+    <mesh>"): "min_z" the lowest z; "max_x" the largest x of the links but so101.GRIPPER_LINKS, "gripper_max_x" theirs;
+    "max_abs_y" the largest |y| of the links but so101.JAW_LINKS, "jaw_max_abs_y" theirs; "jaw_wide_min_z" the lowest
+    z of the jaw links' solids that reach past +-ARM_STOW_HALF_Y, None where none does (rule 4, F1). Cached by the pose
+    (_q_key): stow_search's failure (_no_stow) holds every screen pose to the box again. Needs the STEPs (FETCH)."""
+    return dict(_stow_extents(_q_key(q_deg)))
 
 
 def stow_front_x() -> float:
@@ -1028,16 +1039,60 @@ def stow_front_x() -> float:
 
 
 def stow_box_problems(q_deg: Sequence[float]) -> list[str]:
-    """What breaks D5's box at q_deg, if anything: an arm solid under the top plate (BODY_TOP_Z), ahead of the front
-    feet (stow_front_x) or farther than ARM_STOW_HALF_Y from the centre line. Needs the STEPs (FETCH)."""
-    e, out = stow_extents(q_deg), []
-    if e["min_z"][0] < P.BODY_TOP_Z:
-        out.append(f"{e['min_z'][1]} under the top plate: z {e['min_z'][0]:.2f} < {P.BODY_TOP_Z:g}")
-    if e["max_x"][0] > (front := stow_front_x()):
-        out.append(f"{e['max_x'][1]} ahead of the front feet: x {e['max_x'][0]:.2f} > {front:.2f}")
-    if e["max_abs_y"][0] > P.ARM_STOW_HALF_Y:
-        out.append(f"{e['max_abs_y'][1]} out to |y| {e['max_abs_y'][0]:.2f} > ARM_STOW_HALF_Y {P.ARM_STOW_HALF_Y:g}")
+    """What breaks the stow's box (rule 4 of the 2026-12-04 fold design, with F1) at q_deg, if anything:
+    - an arm solid under the top plate (BODY_TOP_Z);
+    - one of the gripper links' (so101.GRIPPER_LINKS: the gripper and what rides on it) more than ARM_STOW_FRONT_REACH
+      past the front feet (stow_front_x), or another link's ahead of them;
+    - one but the jaw links' (so101.JAW_LINKS) farther than ARM_STOW_HALF_Y from the centre line, or a jaw link's
+      farther than ARM_STOW_JAW_HALF_Y;
+    - a jaw link's solid past +-ARM_STOW_HALF_Y with its lowest z under the legs' top (cad.body.leg_max_z) +
+      ARM_STOW_CLEAR.
+    Needs the STEPs (FETCH)."""
+    e, out, front = stow_extents(q_deg), [], stow_front_x()
+    (z, low), (x, ahead), (gx, grip) = e["min_z"], e["max_x"], e["gripper_max_x"]
+    (y, side), (jy, jaw), wide = e["max_abs_y"], e["jaw_max_abs_y"], e["jaw_wide_min_z"]
+    if z < P.BODY_TOP_Z:
+        out.append(f"{low} under the top plate: z {z:.2f} < {P.BODY_TOP_Z:g}")
+    if x > front:
+        out.append(f"{ahead} ahead of the front feet: x {x:.2f} > {front:.2f}")
+    if gx > front + P.ARM_STOW_FRONT_REACH:
+        out.append(f"{grip} too far out: x {gx:.2f} > the front feet {front:.2f} + ARM_STOW_FRONT_REACH "
+                   f"{P.ARM_STOW_FRONT_REACH:g}")
+    if y > P.ARM_STOW_HALF_Y:
+        out.append(f"{side} out to |y| {y:.2f} > ARM_STOW_HALF_Y {P.ARM_STOW_HALF_Y:g}")
+    if jy > P.ARM_STOW_JAW_HALF_Y:
+        out.append(f"{jaw} out to |y| {jy:.2f} > ARM_STOW_JAW_HALF_Y {P.ARM_STOW_JAW_HALF_Y:g}")
+    if wide is not None:
+        from cad import body
+        legs = body.leg_max_z()
+        if wide[0] < legs + P.ARM_STOW_CLEAR:
+            out.append(f"{wide[1]} past |y| {P.ARM_STOW_HALF_Y:g} down to z {wide[0]:.2f} < the legs' top {legs:.2f} "
+                       f"+ ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g}")
     return out
+
+
+def stow_reach_mm(q_deg: Sequence[float]) -> float:
+    """mm: how far the gripper links' solids reach past the front feet at q_deg (stow_extents' "gripper_max_x" less
+    stow_front_x; rule 4 holds it to ARM_STOW_FRONT_REACH). Needs the STEPs (FETCH)."""
+    return stow_extents(q_deg)["gripper_max_x"][0] - stow_front_x()
+
+
+DOWN_TOL = 1e-9          # an axis points down only where its z is under -DOWN_TOL: the level pose's float noise (z
+                         # -7.5e-16) isn't down (pre-flight F3)
+
+
+def approach_axis(q_deg: Sequence[float]) -> np.ndarray:
+    """The gripper's approach axis with the arm at q_deg (a unit vector, torso frame): the gripper link's -z, which is
+    the tool site's x (hexapod.arm's approach axis, out of the jaws). Kinematics alone: no STEPs."""
+    t = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))[arm_screen.APPROACH_LINK]
+    return -t[:3, 2]
+
+
+def forward_ok(axis: Sequence[float]) -> bool:
+    """Rule 2 of the 2026-12-04 fold design (the stow points forward): the approach axis points down (z under
+    -DOWN_TOL, F3) and, in plan view, lies within ARM_STOW_APPROACH_YAW_DEG of +x, at any pitch."""
+    x, y, z = (float(v) for v in axis)
+    return z < -DOWN_TOL and abs(math.degrees(math.atan2(y, x))) <= P.ARM_STOW_APPROACH_YAW_DEG
 
 
 # --- the stowed camera's look-ahead (spec C4 of the 2026-12-03 wrist-camera design) ---
@@ -1066,6 +1121,12 @@ def _look_frame(q_deg: Sequence[float]) -> tuple[np.ndarray, np.ndarray]:
 def look_axis(q_deg: Sequence[float]) -> np.ndarray:
     """The RGB lens's optical axis (a unit vector, torso frame) with the arm at q_deg (spec C4)."""
     return _look_frame(q_deg)[1][:, 2]
+
+
+def look_pitch_deg(q_deg: Sequence[float]) -> float:
+    """deg: the camera's pitch with the arm at q_deg, its RGB optical axis (look_axis) below horizontal (down
+    positive). The stow search's ranking aims it at ARM_STOW_LOOK_DEG (rule 2)."""
+    return math.degrees(math.asin(float(np.clip(-look_axis(q_deg)[2], -1.0, 1.0))))
 
 
 @functools.cache
@@ -1229,23 +1290,43 @@ def look_ahead_ok(q_deg: Sequence[float], legs: str = "gait") -> bool:
     return _look_ok(_q_key(q_deg), _look_legs(legs))
 
 
-# --- the stow's rules and its search (spec D5, with C4's look-ahead) ---
+# --- the stow's rules and its search (the 2026-12-04 fold design's rules, with C4's look-ahead) ---
+
+def stow_rules(look: Callable[[Sequence[float]], bool] | None = None
+               ) -> tuple[tuple[str, Callable[[Sequence[float]], bool]], ...]:
+    """The stow's rules, one ordered table of (name, check) (pre-flight F8): each check says whether the arm at q_deg
+    meets its rule exactly. Everything that runs the rules goes through it, in its order, the dearest last:
+    1. "rule 5 torque": the holding torque with the rest (cad.arm_rest.rest_hold);
+    2. "rule 4 box": stow_box_problems finds nothing;
+    3. "rule 2 forward": the approach axis points forward and down (forward_ok of approach_axis);
+    4. "rule 3 look-ahead": `look`, the camera's look-ahead (spec C4) or a reading of it; None: look_ahead_ok (the
+       legs over the walk gait at every coxa angle);
+    5. "rule 1 fold clearance": the forearm's solids ARM_STOW_CLEAR or more from the upper arm's but the pad's
+       (cad.arm_rest.fold_clearance, SR9);
+    6. "rule 1 clearance": the robot and itself by ARM_STOW_CLEAR (stow_report measured up to it, sweep_clears).
+    Each check looks its functions up when called, so a patched one holds. Rules 1, 3 and 4 need the STEPs (FETCH)."""
+    from cad import arm_rest
+
+    def ahead(q: Sequence[float]) -> bool:
+        return (look_ahead_ok if look is None else look)(q)
+    return (("rule 5 torque", lambda q: arm_rest.rest_hold(q).ok),
+            ("rule 4 box", lambda q: not stow_box_problems(q)),
+            ("rule 2 forward", lambda q: forward_ok(approach_axis(q))),
+            ("rule 3 look-ahead", ahead),
+            ("rule 1 fold clearance", lambda q: arm_rest.fold_clearance(q).mm >= P.ARM_STOW_CLEAR),
+            ("rule 1 clearance", lambda q: sweep_clears(stow_report(q, P.ARM_STOW_CLEAR), P.ARM_STOW_CLEAR)))
+
 
 def _stow_rules(q_deg: Sequence[float], look: Callable[[Sequence[float]], bool]) -> bool:
-    """The stow's rules at q_deg exactly, in stow_passes' order: rule 5's holding torque with the rest
-    (arm_rest.rest_hold), then its box (stow_box_problems), then `look` (the look-ahead, spec C4, or a reading of it),
-    then D5's clearance (stow_report, measured up to ARM_STOW_CLEAR), each tried only where the ones before it pass."""
-    from cad import arm_rest
-    return (arm_rest.rest_hold(q_deg).ok and not stow_box_problems(q_deg) and look(q_deg)
-            and sweep_clears(stow_report(q_deg, P.ARM_STOW_CLEAR), P.ARM_STOW_CLEAR))
+    """stow_passes with `look` for the look-ahead (stow_rules(look)): every rule in order, each tried only where the
+    ones before it pass."""
+    return all(check(q_deg) for _, check in stow_rules(look))
 
 
 def stow_passes(q_deg: Sequence[float]) -> bool:
-    """Whether the arm at q_deg meets every stow rule exactly (_stow_rules): rule 5's holding torque with the rest
-    (arm_rest.rest_hold), then its box (stow_box_problems), then the camera's look-ahead (spec C4: look_ahead_ok, the
-    legs over D5's walk gait at every coxa angle), then D5's clearance (stow_report, measured up to ARM_STOW_CLEAR),
-    the dearest, last [decision]. Needs the STEPs (FETCH)."""
-    return _stow_rules(q_deg, look_ahead_ok)
+    """Whether the arm at q_deg meets every stow rule exactly: stow_rules()' checks in order, stopping at the first that
+    fails (the look-ahead's legs over the walk gait at every coxa angle). Needs the STEPs (FETCH)."""
+    return all(check(q_deg) for _, check in stow_rules())
 
 
 # --- the stow search's screen: the ARM_COLLISION boxes over a grid of poses (the kernel: cad.arm_screen) ---

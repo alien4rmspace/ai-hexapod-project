@@ -844,6 +844,7 @@ ARM_RANGE_ROW = "arm pan range (D2)"
 ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
 ARM_STOW_CLEAR_ROW = "arm stowed clear (D5)"
 ARM_STOW_BOX_ROW = "arm stowed inside its box (D5)"
+ARM_STOW_FORWARD_ROW = "arm stowed points forward (D5)"
 ARM_STOW_TORQUE_ROW = "arm stow holding torque (D5)"
 ARM_STOW_LOOK_ROW = "arm stowed camera looks ahead (C4)"
 CAMERA_VIEW_ROW = "wrist camera grasp view (C3)"
@@ -1324,18 +1325,57 @@ def _look_row(view: arm.LookAhead, pose: str) -> CheckResult:
     return CheckResult(ARM_STOW_LOOK_ROW, view.ok, text, True)
 
 
+def _stow_pose(q: Sequence[float]) -> str:
+    return f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
+
+
+def arm_stow_forward_row() -> CheckResult:
+    """ARM_STOW_FORWARD_ROW (rule 2 of the 2026-12-04 fold design, hard) at ARM_STOW_DEG: the gripper's approach axis
+    (cad.arm.approach_axis) points down and, in plan view, within ARM_STOW_APPROACH_YAW_DEG of +x (cad.arm.forward_ok).
+    Its value gives the approach's yaw and pitch, the camera's pitch (cad.arm.look_pitch_deg) against the ranking's aim
+    ARM_STOW_LOOK_DEG, and the gripper's opening (ruling SR10): open when ARM_STOW_DEG's gripper is
+    cad.arm.open_gripper_deg(), else closed, no open pose passing. Kinematics alone: it needs no STEPs."""
+    q = P.ARM_STOW_DEG
+    axis = arm.approach_axis(q)
+    yaw, pitch = math.degrees(math.atan2(axis[1], axis[0])), math.degrees(math.asin(float(np.clip(-axis[2], -1, 1))))
+    opening = ("gripper open" if abs(q[-1] - arm.open_gripper_deg()) < 1e-9 else
+               "gripper closed (no open pose passes)")
+    text = (f"approach axis yaw {yaw:.1f} deg (ARM_STOW_APPROACH_YAW_DEG {P.ARM_STOW_APPROACH_YAW_DEG:g}), pitch "
+            f"{pitch:.2f} deg down; the camera {arm.look_pitch_deg(q):.1f} deg down (ARM_STOW_LOOK_DEG "
+            f"{P.ARM_STOW_LOOK_DEG:g}, the ranking's aim); {opening}; at {_stow_pose(q)}")
+    return CheckResult(ARM_STOW_FORWARD_ROW, arm.forward_ok(axis), text, True)
+
+
+def _stow_box_text(q: Sequence[float]) -> str:
+    """ARM_STOW_BOX_ROW's extents at q (cad.arm.stow_extents), each against its bound (rule 4, F1)."""
+    e, front = arm.stow_extents(q), arm.stow_front_x()
+    wide = e["jaw_wide_min_z"]
+    jaws = (f"the jaws' |y| {e['jaw_max_abs_y'][0]:.2f} ({e['jaw_max_abs_y'][1]}; ARM_STOW_JAW_HALF_Y "
+            f"{P.ARM_STOW_JAW_HALF_Y:g}), " +
+            (f"none past |y| {P.ARM_STOW_HALF_Y:g}" if wide is None else
+             f"the lowest past |y| {P.ARM_STOW_HALF_Y:g} at z {wide[0]:.2f} ({wide[1]}; the legs' top "
+             f"{body.leg_max_z():.2f} + ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g})"))
+    return (f"lowest z {e['min_z'][0]:.2f} ({e['min_z'][1]}; the top plate {P.BODY_TOP_Z:g}), foremost x "
+            f"{e['max_x'][0]:.2f} ({e['max_x'][1]}; the front feet {front:.2f}), gripper "
+            f"{arm.stow_reach_mm(q):.2f} mm past the front feet ({e['gripper_max_x'][1]}; ARM_STOW_FRONT_REACH "
+            f"{P.ARM_STOW_FRONT_REACH:g}), widest |y| but the jaws {e['max_abs_y'][0]:.2f} ({e['max_abs_y'][1]}; "
+            f"ARM_STOW_HALF_Y {P.ARM_STOW_HALF_Y:g}), {jaws}")
+
+
 def arm_stow_checks() -> list[CheckResult]:
-    """Spec D5 at ARM_STOW_DEG (measured: cad.arm.stow_search). Hard: the stowed arm clears the robot (cad.arm.
-    stow_report: the body's solids and keep-outs, the arm base but for the shoulder, the legs over the walk gait at
-    every coxa angle, itself) by ARM_STOW_CLEAR; its solids stay above the top plate, behind the front feet and
-    within ARM_STOW_HALF_Y of the centre line; it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own servo's
-    sustained torque with the rest's force (cad.arm_rest.rest_hold, rule 5); and its wrist camera looks
+    """Spec D5, as the 2026-12-04 fold design's rules amend it, at ARM_STOW_DEG (measured: cad.arm.stow_search). Hard:
+    the stowed arm clears the robot (cad.arm.stow_report: the body's solids and keep-outs, the arm base but for the
+    shoulder, the legs over the walk gait at every coxa angle, itself) and its forearm the upper arm but on the pad
+    (cad.arm_rest.fold_clearance, SR9) by ARM_STOW_CLEAR; its solids keep the box (cad.arm.stow_box_problems: above
+    the top plate, behind the front feet but the gripper's reach, within ARM_STOW_HALF_Y of the centre line but the
+    jaws' band); it points forward (arm_stow_forward_row); it holds itself on ARM_STOW_TORQUE_FRAC of each joint's own
+    servo's sustained torque with the rest's force (cad.arm_rest.rest_hold, rule 5); and its wrist camera looks
     ahead (spec C4 of the 2026-12-03 wrist-camera design: cad.arm.look_ahead, the legs over the walk gait at every coxa
     angle). The rows that need the STEPs fail without them, naming them."""
     q = P.ARM_STOW_DEG
     from cad import arm_rest
     hold, caps = arm_rest.rest_hold(q), arm.stow_torque_limits()
-    pose = f"ARM_STOW_DEG ({', '.join(f'{v:g}' for v in q)})"
+    pose = _stow_pose(q)
     held = ", ".join(f"{j} {abs(t):.3f}/{c:.3f}" for j, t, c in zip(arm.shared.ARM_JOINTS, hold.at_seat, caps))
     force = ("off the seat: the forearm isn't on the pad" if hold.f_range is None and not hold.seated else
              "no force of the pad holds every joint" if hold.f_range is None else
@@ -1348,16 +1388,15 @@ def arm_stow_checks() -> list[CheckResult]:
     missing = arm.steps_missing()
     if missing:
         return [CheckResult(ARM_STOW_CLEAR_ROW, False, missing, True),
-                CheckResult(ARM_STOW_BOX_ROW, False, missing, True), torque,
+                CheckResult(ARM_STOW_BOX_ROW, False, missing, True), arm_stow_forward_row(), torque,
                 CheckResult(ARM_STOW_LOOK_ROW, False, missing, True)]
-    r, e, problems = arm.stow_report(q), arm.stow_extents(q), arm.stow_box_problems(q)
-    front = arm.stow_front_x()
-    box = (f"lowest z {e['min_z'][0]:.2f} ({e['min_z'][1]}; the top plate {P.BODY_TOP_Z:g}), foremost x "
-           f"{e['max_x'][0]:.2f} ({e['max_x'][1]}; the front feet {front:.2f}), widest |y| {e['max_abs_y'][0]:.2f} "
-           f"({e['max_abs_y'][1]}; ARM_STOW_HALF_Y {P.ARM_STOW_HALF_Y:g})")
-    return [CheckResult(ARM_STOW_CLEAR_ROW, arm.sweep_clears(r, P.ARM_STOW_CLEAR),
-                        f"{_sweep_text(r)} (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g}) at {pose}", True),
-            CheckResult(ARM_STOW_BOX_ROW, not problems, "; ".join(problems) or box, True),
+    r, fold, problems = arm.stow_report(q), arm_rest.fold_clearance(q), arm.stow_box_problems(q)
+    folded = f"{fold.mm:.2f} mm, {fold.a} to {fold.b}" if fold.a else f"over {fold.mm:g} mm"
+    return [CheckResult(ARM_STOW_CLEAR_ROW, arm.sweep_clears(r, P.ARM_STOW_CLEAR) and fold.mm >= P.ARM_STOW_CLEAR,
+                        f"{_sweep_text(r)}; the fold (the forearm to the upper arm but the pad and the joint pairs, "
+                        f"SR9): {folded} (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g}) at {pose}", True),
+            CheckResult(ARM_STOW_BOX_ROW, not problems, "; ".join([*problems, _stow_box_text(q)]), True),
+            arm_stow_forward_row(),
             torque,
             _look_row(arm.look_ahead(q), pose)]
 

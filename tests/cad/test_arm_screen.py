@@ -173,6 +173,19 @@ def test_many_match_the_shared_with_a_mimic_link():
     assert frozenset(("moving_jaw_so101_v1", "jaw_b")) not in pairs and frozenset(("gripper", "jaw_b")) not in pairs
 
 
+def test_axes_many_are_the_singles():
+    """S4: the vectorised approach axes and camera pitches are cad.arm's approach_axis and look_pitch_deg, on 20 random
+    poses."""
+    from cad import arm
+    q = _poses(20)
+    frames = arm_screen.link_transforms_many(q)
+    axes, pitches = arm_screen.approach_axes_many(frames), arm_screen.look_pitch_many(frames)
+    assert axes.shape == (20, 3) and pitches.shape == (20,)
+    for k, row in enumerate(np.degrees(q)):
+        assert np.abs(axes[k] - arm.approach_axis(row)).max() <= 1e-9, row
+        assert pitches[k] == pytest.approx(arm.look_pitch_deg(row), abs=1e-9), row
+
+
 def test_rest_levers_are_rest_lever():
     """S3: the vectorised lever is cad.arm_rest.rest_lever on 20 random poses (seed 0)."""
     from cad import arm_rest

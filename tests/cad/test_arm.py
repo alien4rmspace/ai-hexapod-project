@@ -53,28 +53,149 @@ def test_stow_is_the_search_result():
 @needs_steps
 def test_stow_clear_and_boxed():
     """The stowed arm clears the robot (the body, deck, Jetson, mast, the arm base, the legs over the walk gait at
-    every coxa angle) and itself by ARM_STOW_CLEAR, every solid above the top plate, behind the front feet and within
-    ARM_STOW_HALF_Y of the centre line."""
+    every coxa angle) and itself by ARM_STOW_CLEAR, and keeps its box (rule 4, F1), solid by solid: above the top
+    plate; the gripper links' (so101.GRIPPER_LINKS) at most ARM_STOW_FRONT_REACH past the front feet, the others'
+    behind them; the jaw links' (so101.JAW_LINKS) within ARM_STOW_JAW_HALF_Y of the centre line, and past
+    ARM_STOW_HALF_Y only with their lowest z at the legs' top + ARM_STOW_CLEAR or above; the others' within
+    ARM_STOW_HALF_Y."""
+    from cad import body
     r = arm.stow_report(P.ARM_STOW_DEG)
     assert arm.sweep_clears(r, P.ARM_STOW_CLEAR), r
+    front, above_legs = harm.front_feet_x() * 1000, body.leg_max_z() + P.ARM_STOW_CLEAR
     for name, s in _solids(P.ARM_STOW_DEG).items():
-        bb = s.bounding_box()
+        link, bb = name.split(" ")[0], s.bounding_box()
+        wide = max(-bb.min.Y, bb.max.Y)
         assert bb.min.Z >= P.BODY_TOP_Z, name
-        assert bb.max.X <= harm.front_feet_x() * 1000, name
-        assert max(-bb.min.Y, bb.max.Y) <= P.ARM_STOW_HALF_Y, name
+        assert bb.max.X <= front + (P.ARM_STOW_FRONT_REACH if link in so101.GRIPPER_LINKS else 0.0), name
+        if link in so101.JAW_LINKS:
+            assert wide <= P.ARM_STOW_JAW_HALF_Y, name
+            assert wide <= P.ARM_STOW_HALF_Y or bb.min.Z >= above_legs, name
+        else:
+            assert wide <= P.ARM_STOW_HALF_Y, name
     assert arm.stow_box_problems(P.ARM_STOW_DEG) == []
 
 
 @needs_steps
 def test_stow_box_problems_name_the_broken_bound():
-    """Poses that break D5's box are reported, each naming its bound: reaching out ahead of the front feet, swung
-    sideways past ARM_STOW_HALF_Y, and (reaching down) under the top plate."""
+    """Poses that break the box (rule 4) are reported, each pose's bound among its problems (these poses break two or
+    three: the gripper's reach, and the camera's |y| at roll 0): reaching out ahead (the gripper past
+    ARM_STOW_FRONT_REACH, or another part ahead of the front feet), swung sideways past ARM_STOW_HALF_Y, and (reaching
+    down) under the top plate."""
     ahead = arm.stow_box_problems((0.0, 0.0, 0.0, 0.0, 0.0, -10.0))
-    assert len(ahead) == 1 and "ahead of the front feet" in ahead[0]
+    assert any("ARM_STOW_FRONT_REACH" in p or "ahead of the front feet" in p for p in ahead), ahead
     aside = arm.stow_box_problems((90.0, *P.ARM_STOW_DEG[1:]))
-    assert len(aside) == 1 and "ARM_STOW_HALF_Y" in aside[0]
+    assert any("ARM_STOW_HALF_Y" in p for p in aside), aside
     down = arm.stow_box_problems((0.0, 40.0, 0.0, 0.0, 0.0, -10.0))
-    assert any("under the top plate" in p for p in down)
+    assert any("under the top plate" in p for p in down), down
+
+
+def test_gripper_links():
+    """F14: the gripper link and the links it carries, defined once (so101, links() order), and the jaw links among
+    them: both jaws, each with its two blades (the palm, the camera and its bracket ride on the gripper link)."""
+    assert so101.GRIPPER_LINKS == ("gripper", "moving_jaw_so101_v1", "jaw_b")
+    assert [l.name for l in so101.links() if l.name in so101.GRIPPER_LINKS] == list(so101.GRIPPER_LINKS)
+    assert so101.JAW_LINKS == so101.GRIPPER_LINKS[1:]
+    assert not hasattr(wrist_camera, "_GRIPPER_LINKS")
+
+
+def _boxed(**keys):
+    """stow_extents' values with every bound kept (rule 4), but the keys given."""
+    front = arm.stow_front_x()
+    e = {"min_z": (P.BODY_TOP_Z + 10.0, "a low solid"), "max_x": (front - 10.0, "a front solid"),
+         "gripper_max_x": (front + 10.0, "a gripper solid"), "max_abs_y": (40.0, "a wide solid"),
+         "jaw_max_abs_y": (40.0, "a jaw solid"), "jaw_wide_min_z": None}
+    return {**e, **keys}
+
+
+def test_box_lets_the_gripper_reach(monkeypatch):
+    """Rule 4: the gripper links reach up to ARM_STOW_FRONT_REACH past the front feet; every other part stays behind
+    them. Each broken bound is one problem, naming it."""
+    front = arm.stow_front_x()
+
+    def problems(**keys):
+        monkeypatch.setattr(arm, "stow_extents", lambda q: _boxed(**keys))
+        return arm.stow_box_problems(P.ARM_STOW_DEG)
+    assert problems() == []
+    assert problems(gripper_max_x=(front + 79.9, "gripper gemini_336")) == []
+    reach = problems(gripper_max_x=(front + 80.1, "gripper gemini_336"))
+    assert len(reach) == 1 and "ARM_STOW_FRONT_REACH" in reach[0] and "gripper gemini_336" in reach[0], reach
+    ahead = problems(max_x=(front + 0.1, "wrist wrist_roll_pitch_so101_v2"))
+    assert len(ahead) == 1 and "ahead of the front feet" in ahead[0], ahead
+
+
+def test_box_lets_the_open_jaws_out_above_the_legs(monkeypatch):
+    """F1 (the user's decision of 2026-12-06): the jaw links may stand past ARM_STOW_HALF_Y, but only with their
+    lowest z at the legs' top + ARM_STOW_CLEAR or above, and within ARM_STOW_JAW_HALF_Y; every other part keeps
+    ARM_STOW_HALF_Y. Inside it the legs' height doesn't apply. The legs' top is patched: no solids needed."""
+    from cad import body
+    monkeypatch.setattr(body, "leg_max_z", lambda: 128.79)
+    above = 128.79 + P.ARM_STOW_CLEAR
+
+    def problems(**keys):
+        monkeypatch.setattr(arm, "stow_extents", lambda q: _boxed(**keys))
+        return arm.stow_box_problems(P.ARM_STOW_DEG)
+    jaw = (111.9, "jaw_b finray_blade")
+    assert problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above + 0.1, "jaw_b finray_blade")) == []
+    low = problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above - 0.1, "jaw_b finray_blade"))
+    assert len(low) == 1 and "the legs' top" in low[0], low
+    wide = problems(jaw_max_abs_y=(120.1, "jaw_b finray_blade"), jaw_wide_min_z=(above + 0.1, "jaw_b finray_blade"))
+    assert len(wide) == 1 and "ARM_STOW_JAW_HALF_Y" in wide[0], wide
+    assert problems(jaw_max_abs_y=(55.0, "jaw_b finray_blade"), jaw_wide_min_z=None) == []
+    camera = problems(max_abs_y=(60.1, "gripper gemini_336"))
+    assert len(camera) == 1 and "ARM_STOW_HALF_Y" in camera[0] and "ARM_STOW_JAW_HALF_Y" not in camera[0], camera
+
+
+def test_forward_rule():
+    """Rule 2: the approach axis points down and, in plan view, within ARM_STOW_APPROACH_YAW_DEG (15) of +x, at any
+    pitch. Float noise at level isn't down (F3)."""
+    t14, t16 = math.radians(14.0), math.radians(16.0)
+    assert arm.forward_ok(np.array([math.cos(t14), math.sin(t14), -0.5]))
+    assert not arm.forward_ok(np.array([math.cos(t16), math.sin(t16), -0.5]))
+    assert not arm.forward_ok(np.array([1.0, 0.0, 0.01]))
+    assert not arm.forward_ok(np.array([1.0, 0.0, -7.5e-16]))
+    assert arm.forward_ok(np.array([math.cos(t14), -math.sin(t14), -0.9]))
+
+
+def test_forward_rule_at_the_level_pose():
+    """F3: with the lift, the seat and the wrist flex summing to 0 the approach axis is level, its z float noise, and
+    it doesn't point down."""
+    q = (0.0, -80.0, P.ARM_REST_SEAT_DEG, 80.0 - P.ARM_REST_SEAT_DEG, -90.0, arm.open_gripper_deg())
+    axis = arm.approach_axis(q)
+    assert abs(axis[2]) < 1e-9
+    assert not arm.forward_ok(axis)
+
+
+def test_approach_axis_is_the_tool_sites_x():
+    """The approach axis (the gripper link's -z) is the tool site's x axis (gripperframe: so101.site, placed by
+    hexapod.arm.link_transforms), at 5 random poses within the joint ranges."""
+    lim = np.degrees(harm.joint_limits())
+    body, _, quat = so101.site("gripperframe")
+    for q in lim[:, 0] + np.random.default_rng(0).random((5, len(harm.ARM_JOINTS))) * (lim[:, 1] - lim[:, 0]):
+        want = harm.link_transforms(np.radians(q))[body][:3, :3] @ harm._quat_matrix(quat)[:, 0]
+        assert np.abs(arm.approach_axis(q) - want).max() <= 1e-9, q
+
+
+def test_look_pitch(monkeypatch):
+    """The camera's pitch is its optical axis's angle below horizontal, deg (down positive)."""
+    t = math.radians(15.0)
+    monkeypatch.setattr(arm, "look_axis", lambda q: np.array([math.cos(t), 0.0, -math.sin(t)]))
+    assert arm.look_pitch_deg(P.ARM_STOW_DEG) == pytest.approx(15.0, abs=1e-9)
+
+
+def test_camera_box_counts_against_the_rest():
+    """Review Focus 5: the camera rides raised on the gripper's +y face, so a wrist rolled +-90 can put it beside the
+    forearm or the pad. Neither shares a joint with the gripper, so the screen holds each of the camera's two boxes
+    (the last two of ARM_COLLISION["gripper"]) to each of the pad's two (the last two of ARM_COLLISION["upper_arm"])
+    and to each of the forearm's (lower_arm)."""
+    links = [b[0] for b in arm_screen.collision_boxes()]
+    at = {link: [i for i, name in enumerate(links) if name == link] for link in set(links)}
+    camera = at["gripper"][-len(P.CAMERA_COLLISION):]
+    pad = at[P.ARM_REST_LINK][-len(P.ARM_REST_COLLISION):]
+    assert len(camera) == 2 and len(pad) == 2 and at["lower_arm"]
+    pairs = {frozenset((int(i), int(j))) for i, j in zip(*arm_screen.self_pairs())}
+    for c in camera:
+        for other in pad + at["lower_arm"]:
+            assert frozenset((c, other)) in pairs, (c, links[other])
 
 
 def test_sustained_torques_follow_each_joints_servo():
@@ -280,18 +401,53 @@ def test_look_blockers_cull_nothing_that_hides(monkeypatch):
     assert (hidden == wrist_camera.segments_hit(s, e, np.concatenate([t for _, t in whole]))).all()
 
 
-def test_stow_passes_needs_the_look_ahead(monkeypatch):
-    """stow_passes holds the look-ahead (spec C4) with D5's rules: the torque, the box and the clearance passing, it
-    passes exactly when look_ahead_ok does."""
+STOW_RULES = ("rule 5 torque", "rule 4 box", "rule 2 forward", "rule 3 look-ahead", "rule 1 fold clearance",
+              "rule 1 clearance")
+
+
+def _stub_rules(monkeypatch, calls: list, failing: str = "") -> None:
+    """Every stow rule's function stubbed to pass (the rule named `failing` to fail), each logging its rule's name in
+    calls when called: nothing is measured on the solids."""
     from cad import arm_rest
-    monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: SimpleNamespace(ok=True))
-    monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
+
+    def stub(rule, passing, failed):
+        def f(*args, **kwargs):
+            calls.append(rule)
+            return failed if rule == failing else passing
+        return f
+    clear = P.ARM_STOW_CLEAR
+    monkeypatch.setattr(arm_rest, "rest_hold", stub(STOW_RULES[0], SimpleNamespace(ok=True), SimpleNamespace(ok=False)))
+    monkeypatch.setattr(arm, "stow_box_problems", stub(STOW_RULES[1], [], ["a stub problem"]))
+    monkeypatch.setattr(arm, "forward_ok", stub(STOW_RULES[2], True, False))
+    monkeypatch.setattr(arm, "look_ahead_ok", stub(STOW_RULES[3], True, False))
+    monkeypatch.setattr(arm_rest, "fold_clearance", stub(STOW_RULES[4], SimpleNamespace(mm=clear),
+                                                         SimpleNamespace(mm=clear - 0.01)))
     monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: "a stub report")
-    monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: True)
-    monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": False)
-    assert not arm.stow_passes((0.0,) * 6)
-    monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": True)
-    assert arm.stow_passes((0.0,) * 6)
+    monkeypatch.setattr(arm, "sweep_clears", stub(STOW_RULES[5], True, False))
+
+
+def test_stow_passes_needs_each_rule(monkeypatch):
+    """F8: the stow's one ordered table of rules (stow_rules), which stow_passes and _stow_rules run in its order,
+    stopping at the first that fails. With every rule's function passing (the fold clearance at ARM_STOW_CLEAR exactly)
+    both pass; any one rule failing fails both, its own check alone, and the rules after it aren't run. _stow_rules
+    takes its look-ahead from its argument."""
+    q = (0.0,) * 6
+    assert tuple(name for name, _ in arm.stow_rules()) == STOW_RULES
+    calls = []
+    _stub_rules(monkeypatch, calls)
+    assert arm.stow_passes(q) and arm._stow_rules(q, arm.look_ahead_ok)
+    assert calls == list(STOW_RULES) * 2
+    for k, rule in enumerate(STOW_RULES):
+        calls.clear()
+        _stub_rules(monkeypatch, calls, failing=rule)
+        assert not arm.stow_passes(q), rule
+        assert calls == list(STOW_RULES[:k + 1]), rule
+        assert not arm._stow_rules(q, arm.look_ahead_ok), rule
+        assert [name for name, check in arm.stow_rules() if not check(q)] == [rule]
+    calls.clear()
+    _stub_rules(monkeypatch, calls, failing="rule 3 look-ahead")
+    assert arm._stow_rules(q, lambda q: True)
+    assert not arm.stow_passes(q)
 
 
 def test_screen_poses_look_ahead():
@@ -313,12 +469,14 @@ def fresh_stow_search():
 def test_stow_search_reports_the_stance_reading(monkeypatch, fresh_stow_search):
     """No pose passing, and the look-ahead passing only on the looser reading (the legs at the walk stance alone, spec
     C4): stow_search's ValueError says how many screen poses pass D5 but fail the look-ahead, how many pass on the
-    stance reading and the best of them (the search's ranking: the lowest CoM). D5's own rules
-    are stubbed to pass, so nothing is measured on the solids."""
+    stance reading and the best of them (the search's ranking: the lowest CoM). The other rules (stow_rules) are
+    stubbed to pass, so nothing is measured on the solids."""
     monkeypatch.setattr(arm, "stow_passes", lambda q: False)
     monkeypatch.setattr(arm, "look_ahead_ok", lambda q, legs="gait": legs == "stance")
     from cad import arm_rest
     monkeypatch.setattr(arm_rest, "rest_hold", lambda q, item_kg=0.0: SimpleNamespace(ok=True))
+    monkeypatch.setattr(arm_rest, "fold_clearance", lambda q: SimpleNamespace(mm=P.ARM_STOW_CLEAR))
+    monkeypatch.setattr(arm, "forward_ok", lambda axis: True)
     monkeypatch.setattr(arm, "stow_box_problems", lambda q: [])
     monkeypatch.setattr(arm, "stow_report", lambda q, cap=None: "a stub report")
     monkeypatch.setattr(arm, "sweep_clears", lambda report, clear=None: True)
@@ -547,11 +705,13 @@ def test_arm_rows():
     the Fin-Ray STLs the rows that need them fail, naming the fetch for each that's missing (finray.FETCH for the
     STLs, R10)."""
     rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
-    hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stow holding torque (D5)",
-            "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)", "pick poses clear the robot (D6)",
-            "150 g held within sustained torque (D6)", "pick CoM margin (D6)"]
+    hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stowed points forward (D5)",
+            "arm stow holding torque (D5)", "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)",
+            "pick poses clear the robot (D6)", "150 g held within sustained torque (D6)", "pick CoM margin (D6)"]
     reported = ["heaviest item at the far corners (D6)"]
     assert sorted(rows) == sorted(hard + reported)
+    assert checks.ARM_STOW_FORWARD_ROW == "arm stowed points forward (D5)"
+    assert checks.ARM_STOW_FORWARD_ROW not in checks.ARM_STEP_ROWS     # kinematics alone: it needs no STEPs (F12)
     assert all(rows[n].hard for n in hard) and not any(rows[n].hard for n in reported)
     if missing := arm.steps_missing():
         for n in checks.ARM_STEP_ROWS:
@@ -561,6 +721,19 @@ def test_arm_rows():
     else:
         assert all(rows[n].ok for n in hard), [rows[n] for n in hard if not rows[n].ok]
         assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value
+
+
+def test_forward_row_names_the_opening(monkeypatch):
+    """Ruling SR10: the forward row says which opening the stow took: open when ARM_STOW_DEG's gripper is
+    open_gripper_deg(), else closed, no open pose passing. Its value gives the approach's yaw and pitch and the
+    camera's pitch against ARM_STOW_LOOK_DEG."""
+    for deg, opening in ((arm.open_gripper_deg(), "gripper open"), (arm.closed_gripper_deg(), "gripper closed")):
+        monkeypatch.setattr(P, "ARM_STOW_DEG", (*P.ARM_STOW_DEG[:-1], deg))
+        row = checks.arm_stow_forward_row()
+        assert row.name == checks.ARM_STOW_FORWARD_ROW and row.hard
+        assert opening in row.value, row.value
+        assert "ARM_STOW_LOOK_DEG" in row.value and "ARM_STOW_APPROACH_YAW_DEG" in row.value, row.value
+        assert row.ok == arm.forward_ok(arm.approach_axis(P.ARM_STOW_DEG))
 
 
 def test_grip_rows():
