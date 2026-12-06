@@ -11,8 +11,9 @@ The arm (cfg.arm, spec D9): the SO-101's base fixed on the torso at the mount, t
 actuators and sensors follow the legs' (actuators 18-23). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns
 on a joint with no servo: a joint equality holds it at its multiplier times the joint it follows, and that servo's
 armature is shared by the two (R8). Its collision shapes are the ARM_COLLISION primitives, and the official meshes are
-its visuals when they're present. cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the start, that
-Simulation.set_grasp turns on.
+its visuals when they're present. The stowed forearm's rest is two contact-only geoms and their explicit pair, which
+meet at the seat (ruling SR8; _add_arm_rest). cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the
+start, that Simulation.set_grasp turns on.
 """
 
 from __future__ import annotations
@@ -56,6 +57,10 @@ _MM = 1000.0  # mm per m: params.py is in mm
 _TRACK_POS = (-0.6, -0.6, 0.4)   # m: the track camera from the CoM it follows, aimed at it (its xyaxes)
 _TRACK_ARM_ZOOM = 1.3            # with the arm, the camera this much further out along that line: the stowed arm's
                                  # top in frame as well as the feet (the bare robot's camera unchanged)
+REST_FACE, REST_SEAT = "arm_rest_face", "arm_rest_seat"   # the rest's two contact-only geoms and their pair (SR8)
+REST_FACE_HALF_MM = (15.0, 15.0, 0.5)   # mm: arm_rest_face's half sizes, its z along the rest's normal (ruling SR8; my
+                                        # call: small enough to stay inside the pad's footprint)
+REST_SEAT_R_MM = 5.0                    # mm: arm_rest_seat's radius, the forearm's contact sphere (ruling SR8; my call)
 
 
 def _fmt(*values: float) -> str:
@@ -216,10 +221,32 @@ def _add_arm_primitive(body: ET.Element, shape: tuple, group: str) -> None:
         raise ValueError(f"unknown ARM_COLLISION shape {shape[0]!r}")
 
 
+def _add_arm_rest(bodies: dict[str, ET.Element]) -> None:
+    """The stowed forearm's rest (ruling SR8) as two contact-only geoms (contype and conaffinity 0: they touch nothing
+    else) that meet exactly at P.ARM_REST_SEAT_DEG, from hexapod.arm.rest_points: on the rest link (P.ARM_REST_LINK),
+    REST_FACE, a thin box whose outer face (its +z, along the rest's normal) lies on the pad's contact plane, centred on
+    the contact point; on the forearm (hexapod.arm.REST_FOREARM), REST_SEAT, a sphere touching that plane at the point
+    at the seat. _add_arm_contacts pairs them. The covering boxes can't be the rest: the forearm's stand up to several
+    mm proud of its solids, so they would meet the pad's early and the elbow, commanded at the seat, would press into
+    them. The pad's ARM_COLLISION boxes still collide with everything that doesn't share a joint with the upper arm.
+    Hidden (group 3), with or without the meshes."""
+    rest = harm.rest_points()
+    half = np.divide(REST_FACE_HALF_MM, _MM)
+    turn = np.zeros(4)
+    mujoco.mju_quatZ2Vec(turn, rest.normal)
+    ET.SubElement(bodies[f"arm_{P.ARM_REST_LINK}"], "geom", name=REST_FACE, type="box", size=_fmt(*half),
+                  pos=_fmt(*(rest.pad - half[2] * rest.normal)), quat=_fmt(*turn), group="3", rgba=_ARM_RGBA,
+                  **_NO_COLLISION)
+    radius = REST_SEAT_R_MM / _MM
+    ET.SubElement(bodies[f"arm_{harm.REST_FOREARM}"], "geom", name=REST_SEAT, type="sphere", size=_fmt(radius),
+                  pos=_fmt(*(rest.forearm + radius * rest.forearm_normal)), group="3", rgba=_ARM_RGBA,
+                  **_NO_COLLISION)
+
+
 def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
     """The arm base, a fixed child of the torso at the mount (its frame the official `base` frame), then the SO-101's
-    links with their joints, inertials, collision primitives and mesh visuals (when present), and the arm_tool and
-    arm_grasp sites."""
+    links with their joints, inertials, collision primitives, the rest's two contact geoms (_add_arm_rest) and mesh
+    visuals (when present), and the arm_tool and arm_grasp sites."""
     mount = harm.mount_transform()[:3, 3]  # a translation: the base frame is level
     base = ET.SubElement(torso, "body", name="arm_base", pos=_fmt(*mount))
     centre, half = _arm_base_box(cfg)
@@ -251,6 +278,7 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
         _inertial(body, link.inertial)
         for shape in P.ARM_COLLISION[link.name]:  # drawn only when the meshes aren't there
             _add_arm_primitive(body, shape, group="3" if meshes else "0")
+    _add_arm_rest(bodies)
     if meshes:
         for link, mesh in _arm_visuals():
             ET.SubElement(bodies[f"arm_{link.name}"], "geom", type="mesh", mesh=f"arm_{mesh.name}",
@@ -302,7 +330,9 @@ def _add_arm_contacts(root: ET.Element, cfg: RobotConfig) -> None:
     arm bodies that share a joint (hexapod.arm.adjacent: each with its parent, the arm base with the shoulder too, and
     two links one joint turns, the moving jaw and jaw B: their primitives overlap at their joints), and the wrist with
     each jaw link (hexapod.arm.WRIST_JAW_EXCLUDES: their boxes overlap, their meshes clear over the wrist roll's
-    window; rulings S30, S31). Every other arm-arm and arm-leg pair collides (_ARM_COLLISION)."""
+    window; rulings S30, S31). Every other arm-arm and arm-leg pair collides (_ARM_COLLISION). One contact is added:
+    the rest's explicit pair (REST_FACE on the upper arm, REST_SEAT on the forearm: ruling SR8), which the upper arm's
+    and forearm's <exclude> doesn't touch (MuJoCo's excludes filter only the contype/conaffinity pairs)."""
     contact = ET.SubElement(root, "contact")
     links = so101.links()
     for link in links:
@@ -314,6 +344,7 @@ def _add_arm_contacts(root: ET.Element, cfg: RobotConfig) -> None:
                 ET.SubElement(contact, "exclude", body1=f"arm_{a.name}", body2=f"arm_{b.name}")
     for a, b in harm.WRIST_JAW_EXCLUDES:
         ET.SubElement(contact, "exclude", body1=f"arm_{a}", body2=f"arm_{b}")
+    ET.SubElement(contact, "pair", geom1=REST_FACE, geom2=REST_SEAT)
 
 
 def _add_item(world: ET.Element, root: ET.Element, cfg: RobotConfig) -> None:

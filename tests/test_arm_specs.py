@@ -1,7 +1,9 @@
 """The SO-101's specs in the sim (spec D6, D7, D10): the scripted pick at the zone's centre and two far corners lifts
 the item and keeps the body still, the gripper within its range and the item welded on while it is up (spec G8), the
-150 g hold at every zone point stays inside every servo's sustained limit, the pick touches nothing but the item, the
-twin jaws mirror each other all through it (R15), the stowed arm rides a tripod walk at top speed, and a pick outside
+150 g hold at every zone point stays inside every servo's sustained limit, the pick touches nothing but the item (and
+the rest it starts and ends on), the twin jaws mirror each other all through it (R15), the pick lifts the stow caps and
+sets them again (SR6), the stowed arm rides a tripod walk at top speed seated on its rest, on the full limits and on its
+stow caps (rule 6 of the fold design), a seat pressed past the rest stays within the elbow's cap, and a pick outside
 the zone is refused."""
 import math
 
@@ -12,7 +14,7 @@ import pytest
 from cad import params as P
 from hexapod import arm as harm
 from hexapod.arm import PickScript
-from hexapod.config import RobotConfig
+from hexapod.config import RobotConfig, arm_servos
 from hexapod.sim import Simulation
 from hexapod.telemetry import servo_torques
 from tests.test_arm_model import MIRROR_TOL_MM, jaws_mirror_miss_mm
@@ -23,6 +25,9 @@ ITEM_SPAWN_Z = P.ARM_ITEM_SIZE[2] / 2 / 1000   # m: the item's centre resting on
 SETTLE = 1.0                                   # s: the robot spawns SPAWN_CLEARANCE up and settles before a pick
 HOLD_SETTLE, HOLD_AVERAGE = 1.0, 0.2           # s: the holding test settles this long, then averages over the last
 GRIP_RANGE_TOL = math.radians(0.5)             # the gripper stays within its range to this through a pick (spec G8)
+WALK_TIME, SEATED_AFTER = 4.0, 1.0             # s: rule 6's walks, and the start their seated share leaves out
+SEATED_SHARE = 0.95                            # rule 6: the forearm on its rest in this share of the control steps
+PRESS_DEG, PRESS_TIME = 1.0, 2.0               # Review Focus 1: the elbow commanded this far past the seat, this long
 
 
 def _run(sim, seconds):
@@ -132,6 +137,7 @@ def test_holding_150g_every_zone_point():
         ik = harm.grasp_ik(centre)
         assert ik.ok, centre
         sim.reset()
+        sim.set_arm_torque_limits(None)      # the held pose is out of the stow: the full limits, as the pick has (SR6)
         _hold_item_at_grasp(sim, ik.q)
         torques = []
         for k in range(round(HOLD_SETTLE / sim.cfg.control_dt)):
@@ -149,12 +155,13 @@ def test_holding_150g_every_zone_point():
 
 @pytest.mark.parametrize("xy", PICKS)
 def test_pick_poses_touch_nothing_but_the_item(xy):
-    """Every control step of the scripted pick: the arm touches only the item, and the floor only with its jaws."""
+    """Every control step of the scripted pick: the arm touches only the item, and the floor only with its jaws (and,
+    stowed at its start and end, its rest: skip_rest)."""
     sim = _standing(xy)
     script = PickScript(sim, xy)
     bad = set()
     while not script.step():
-        for arm, other in sim.contacts("arm_"):
+        for arm, other in sim.contacts("arm_", skip_rest=True):
             if other != "item" and not (other == "world" and arm in JAWS):
                 bad.add((script.phase, arm, other))
     assert not bad
@@ -174,20 +181,84 @@ def test_jaws_mirror_through_the_pick():
     assert worst[0] <= MIRROR_TOL_MM, worst
 
 
-def test_walks_tripod_with_arm_stowed():
-    """4 s at the controller's top forward speed: the stowed arm's joints stay within 5 deg of the stow and it touches
-    nothing (spec D7)."""
-    sim = Simulation()
+def _walk_stowed(sim):
+    """WALK_TIME s of the tripod at the controller's top forward speed from the stow (rule 6): the speed commanded, each
+    arm joint's worst deviation from the stow (deg), the share of the control steps after the first SEATED_AFTER s with
+    the forearm on its rest (Simulation.rest_force() > 0), each arm servo's mean |torque| (N m) and the arm's contacts
+    other than its rest."""
     vx = sim.controller.clamp_command(10.0, 0.0, 0.0)[0]
     sim.controller.set_command(vx, 0.0, 0.0)
-    stow, worst, touched = harm.stow_pose(), 0.0, set()
-    for _ in range(round(4.0 / sim.cfg.control_dt)):
+    stow, worst, seated, torques, touched = harm.stow_pose(), np.zeros(len(harm.ARM_JOINTS)), [], [], set()
+    for k in range(round(WALK_TIME / sim.cfg.control_dt)):
         sim.step()
-        worst = max(worst, np.abs(_arm_q(sim) - stow).max())
-        touched.update(sim.contacts("arm_"))
-    assert sim.base_position()[0] > 0.5 * vx * 4.0      # it walked, at speed
-    assert np.degrees(worst) <= 5.0
-    assert not touched
+        worst = np.maximum(worst, np.degrees(np.abs(_arm_q(sim) - stow)))
+        if k >= round(SEATED_AFTER / sim.cfg.control_dt):
+            seated.append(sim.rest_force() > 0.0)
+        torques.append(np.abs(servo_torques(sim.model, sim.data)[sim._arm]))
+        touched.update(sim.contacts("arm_", skip_rest=True))
+    return vx, worst, float(np.mean(seated)), np.mean(torques, axis=0), touched
+
+
+def test_walks_tripod_with_arm_stowed():
+    """Rule 6's demand run (amends spec D7): on the full limits, 4 s at the tripod's top forward speed. The stowed arm's
+    joints stay within 5 deg of the stow, it touches nothing but its rest, the forearm stays seated in 95 % of the
+    control steps after the first second, and each arm servo's mean |torque| is within its stow cap."""
+    sim = Simulation()
+    sim.set_arm_torque_limits(None)
+    vx, worst, seated, mean, touched = _walk_stowed(sim)
+    assert sim.base_position()[0] > 0.5 * vx * WALK_TIME      # it walked, at speed
+    assert worst.max() <= 5.0, worst
+    assert not touched, touched
+    assert seated >= SEATED_SHARE, seated
+    assert np.all(mean <= harm.stow_torque_limits()), (mean, harm.stow_torque_limits())
+
+
+def test_walks_tripod_on_the_stow_caps():
+    """Rule 6's stowed-limits run: the same walk on reset()'s stow caps (SR6). A servo that needs more than its cap
+    shows as sag: every arm joint stays within 1 deg of the stow, the forearm seated as above, touching nothing else."""
+    sim = Simulation()
+    vx, worst, seated, _, touched = _walk_stowed(sim)
+    assert sim.base_position()[0] > 0.5 * vx * WALK_TIME
+    assert worst.max() <= 1.0, worst
+    assert not touched, touched
+    assert seated >= SEATED_SHARE, seated
+
+
+def test_seat_pressed_stays_within_the_cap():
+    """Review Focus 1: the elbow commanded PRESS_DEG past the seat (closing, as a pad printed thin or a seat measured
+    off would leave it) for PRESS_TIME s, standing, on the stow caps. It presses the forearm into its rest, but its
+    |actuator force| never passes its cap, and every other arm joint stays within 1 deg of the stow."""
+    sim = Simulation()
+    elbow = harm.ARM_JOINTS.index("elbow_flex")
+    stow, others = harm.stow_pose(), [j for j in range(len(harm.ARM_JOINTS)) if j != elbow]
+    target = stow.copy()
+    target[elbow] += math.radians(PRESS_DEG)
+    sim.set_arm_targets(target)
+    cap = harm.stow_torque_limits()[elbow]
+    actuator = sim.model.actuator("arm_elbow_flex").id
+    force, worst = [], 0.0
+    for _ in range(round(PRESS_TIME / sim.cfg.control_dt)):
+        sim.step()
+        force.append(abs(sim.data.actuator_force[actuator]))
+        worst = max(worst, np.degrees(np.abs(_arm_q(sim) - stow)[others]).max())
+    assert max(force) <= cap + 1e-9, (max(force), cap)
+    assert force[-1] == pytest.approx(cap) and sim.rest_force() > 0.0     # it does press, at its cap
+    assert worst <= 1.0, worst
+
+
+def test_pick_lifts_the_stow_caps():
+    """F6, SR6: the pick leaves the stow on the full limits (the built +-stall, all through "above") and sets the stow
+    caps again once it is stowed and settled."""
+    sim = _standing(PICKS[0])
+    caps, stall = harm.stow_torque_limits(), np.array([s.stall_torque for s in arm_servos()])
+    script = PickScript(sim, PICKS[0])
+    above = 0
+    while not script.step():
+        if script.phase == "above":
+            above += 1
+            assert sim.model.actuator_forcerange[sim._arm] == pytest.approx(np.column_stack([-stall, stall]))
+    assert above > 0
+    assert sim.model.actuator_forcerange[sim._arm] == pytest.approx(np.column_stack([-caps, caps]))
 
 
 def test_pick_outside_zone_rejected():

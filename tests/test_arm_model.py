@@ -1,5 +1,6 @@
 """The SO-101 in the sim model (spec D9): 24 servos with the arm's after the legs', the arm's mass, the stand keyframe
-at the stow, the shared FK, the meshes optional, the item and its grasp weld, the telemetry and the logs."""
+at the stow, the rest's contact pair and the stow caps (rulings SR6, SR8), the shared FK, the meshes optional, the item
+and its grasp weld, the telemetry and the logs."""
 import csv
 import math
 import shutil
@@ -13,7 +14,7 @@ from cad import params as P
 from cad import arm, so101
 from hexapod import arm as harm
 from hexapod.config import GaitParams, RobotConfig, arm_servo, arm_servos
-from hexapod.model_builder import build_mjcf, load_model
+from hexapod.model_builder import REST_FACE_HALF_MM, REST_SEAT_R_MM, build_mjcf, load_model
 from hexapod.sim import Simulation
 from hexapod.telemetry import TorqueMonitor
 
@@ -27,6 +28,7 @@ FOLDED_DEG = (0.0, -60.0, 90.0, 90.0, 0.0, P.TWIN_GRIPPER_RANGE_DEG[0])   # cad.
                                                                           # in the shoulder servo, the jaws closed
 REACH_LF_KNEE_DEG = (-40.0, 50.0, 0.0, 0.0, 0.0, 0.0)  # the arm swung left and down: its wrist on the LF knee
 LEGS = ("LF", "LM", "LR", "RF", "RM", "RR")
+REST_GEOMS = ("arm_rest_face", "arm_rest_seat")   # the rest's two contact-only geoms (ruling SR8): not ARM_COLLISION's
 
 
 def _run(sim, seconds):
@@ -159,16 +161,19 @@ def test_mimic_joint_in_the_sim():
 
 
 def test_jaw_b_follows_the_gripper_in_the_sim():
-    """Driven from the stow to open at 0.5 rad, the gripper gets there within 1 s and jaw B, which no servo drives,
-    follows it through the equality to 1e-3 rad: at minus its angle."""
+    """Stowed, the gripper is at the stow's own opening (fully open, ruling SR10) and jaw B at minus it. Driven from
+    there to 0.5 rad on the full limits (the stow caps lifted, as the pick lifts them: SR6), the gripper gets there
+    within 1 s and jaw B, which no servo drives, follows it through the equality to 1e-3 rad: at minus its angle."""
     sim = Simulation()
-    stowed = sim.data.joint("arm_gripper").qpos[0]
+    stowed, jaw_b = sim.data.joint("arm_gripper").qpos[0], sim.data.joint("arm_jaw_b").qpos[0]
+    assert stowed == pytest.approx(math.radians(P.ARM_STOW_DEG[-1]), abs=1e-9) and jaw_b == pytest.approx(-stowed)
+    sim.set_arm_torque_limits(None)
     target = sim.arm_targets.copy()
     target[5] = 0.5
     sim.set_arm_targets(target)
     _run(sim, 1.0)
     gripper, jaw_b = sim.data.joint("arm_gripper").qpos[0], sim.data.joint("arm_jaw_b").qpos[0]
-    assert stowed < 0.0 and gripper == pytest.approx(0.5, abs=0.02)
+    assert gripper == pytest.approx(0.5, abs=0.02)
     assert abs(jaw_b + gripper) <= 1e-3, (gripper, jaw_b)
 
 
@@ -203,9 +208,11 @@ def jaws_mirror_miss_mm(sim):
 
 
 def test_jaws_mirror_in_the_sim():
-    """R15: driven to the closed end, 0, PICK_OPEN and the open end, each held 1 s, the gripper gets there and jaw B,
-    which only the joint equality turns, stands jaw A's mirror image to MIRROR_TOL_MM (jaws_mirror_miss_mm)."""
+    """R15: driven to the closed end, 0, PICK_OPEN and the open end, each held 1 s on the full limits (SR6), the gripper
+    gets there and jaw B, which only the joint equality turns, stands jaw A's mirror image to MIRROR_TOL_MM
+    (jaws_mirror_miss_mm)."""
     sim = Simulation()
+    sim.set_arm_torque_limits(None)
     grip = harm.ARM_JOINTS.index("gripper")
     closed, open_ = harm.joint_limits()[grip]
     for angle in (closed, 0.0, harm.PICK_OPEN, open_):
@@ -241,7 +248,7 @@ def test_payload_block_left_out_of_the_arm():
     it): a notional mass like the torso box, so it's left out of the arm's contacts too."""
     sim = Simulation(RobotConfig(payload_mass=1.0))
     _run(sim, 0.5)
-    assert sim.contacts("arm_") == []
+    assert sim.contacts("arm_", skip_rest=True) == []
     assert np.degrees(np.abs(_arm_q(sim) - harm.stow_pose())).max() <= 2.0
 
 
@@ -276,7 +283,9 @@ def _posed(q_deg):
 
 
 def test_arm_touching_itself_is_seen():
-    pairs = _posed(FOLDED_DEG).contacts("arm_")
+    """The folded pose's self-contacts are seen, and no neighbouring links' boxes are (the rest's explicit pair, which
+    FOLDED_DEG's elbow presses past its seat, left out)."""
+    pairs = _posed(FOLDED_DEG).contacts("arm_", skip_rest=True)
     assert ("arm_shoulder", "arm_wrist") in pairs and ("arm_gripper", "arm_shoulder") in pairs
     links = [l for l in so101.links() if l.parent is not None]
     assert not any(tuple(sorted((f"arm_{l.parent}", f"arm_{l.name}"))) in pairs for l in links)  # neighbours: left out
@@ -294,7 +303,59 @@ def test_stand_keyframe_holds_the_stow():
     assert sim.data.ctrl[18:] == pytest.approx(harm.stow_pose())
     _run(sim, 2.0)
     assert np.degrees(np.abs(_arm_q(sim) - harm.stow_pose())).max() <= 2.0
-    assert sim.contacts("arm_") == []
+    assert sim.contacts("arm_", skip_rest=True) == []
+
+
+def _rest_pair_meets_at_the_seat(m):
+    """The rest (ruling SR8): arm_rest_face, a REST_FACE_HALF_MM box on the upper arm, and arm_rest_seat, a
+    REST_SEAT_R_MM sphere on the forearm, touch nothing else (contype and conaffinity 0) and meet through the model's
+    one explicit pair; with the elbow at ARM_REST_SEAT_DEG they are 0 apart (to 1e-5 m), and with it 2 deg open,
+    apart."""
+    face, seat = m.geom("arm_rest_face"), m.geom("arm_rest_seat")
+    assert (m.body(face.bodyid[0]).name, m.body(seat.bodyid[0]).name) == ("arm_upper_arm", "arm_lower_arm")
+    assert face.type[0] == mujoco.mjtGeom.mjGEOM_BOX and face.size == pytest.approx(np.divide(REST_FACE_HALF_MM, 1000))
+    assert seat.type[0] == mujoco.mjtGeom.mjGEOM_SPHERE and seat.size[0] == pytest.approx(REST_SEAT_R_MM / 1000)
+    assert all(g.contype[0] == g.conaffinity[0] == 0 for g in (face, seat))
+    assert m.npair == 1 and {int(m.pair_geom1[0]), int(m.pair_geom2[0])} == {face.id, seat.id}
+    d = _stand(m)
+    gap = {}
+    for opened in (0.0, 2.0):
+        d.joint("arm_elbow_flex").qpos[0] = math.radians(P.ARM_REST_SEAT_DEG - opened)
+        mujoco.mj_forward(m, d)
+        gap[opened] = mujoco.mj_geomDistance(m, d, face.id, seat.id, 0.01, None)
+    assert gap[0.0] == pytest.approx(0.0, abs=1e-5) and gap[2.0] > 0.0, gap
+
+
+def test_rest_geoms_meet_at_the_seat():
+    _rest_pair_meets_at_the_seat(load_model())
+
+
+def test_model_without_meshes_keeps_the_rest_pair(tmp_path, monkeypatch):
+    """Review Focus 3: a fresh clone (no STEPs, no meshes, no pad STL) builds the rest's two contact geoms and their
+    pair all the same: they need only ARM_REST_CONTACT."""
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    assert not so101.assets_present()
+    m = load_model()
+    assert m.nmesh == 0
+    _rest_pair_meets_at_the_seat(m)
+
+
+def test_reset_applies_the_stow_caps():
+    """Ruling SR6: the sim starts stowed, so construction and reset() put each arm servo's force range at +-its stow cap
+    (hexapod.arm.stow_torque_limits); set_arm_torque_limits(None) gives back the built +-stall, and a limit over a
+    servo's stall is held to its stall."""
+    sim = Simulation()
+    caps = harm.stow_torque_limits()
+    stall = np.array([s.stall_torque for s in arm_servos()])
+    arm = slice(18, 24)
+    assert sim.model.actuator_forcerange[arm] == pytest.approx(np.column_stack([-caps, caps]))
+    sim.set_arm_torque_limits(None)
+    assert sim.model.actuator_forcerange[arm] == pytest.approx(np.column_stack([-stall, stall]))
+    sim.set_arm_torque_limits(caps)                 # off the stall first, so the next call's clip is what shows
+    sim.set_arm_torque_limits(2 * stall)
+    assert sim.model.actuator_forcerange[arm] == pytest.approx(np.column_stack([-stall, stall]))
+    sim.reset()
+    assert sim.model.actuator_forcerange[arm] == pytest.approx(np.column_stack([-caps, caps]))
 
 
 def test_tool_site_matches_shared_fk():
@@ -325,7 +386,7 @@ def test_model_builds_without_meshes(monkeypatch):
     assert m.nmesh == 0
     assert m.body_mass == pytest.approx(with_meshes.body_mass, abs=1e-12)
     arm = {m.body(f"arm_{l}").id for l in P.ARM_COLLISION}
-    prims = [g for g in range(m.ngeom) if m.geom_bodyid[g] in arm]
+    prims = [g for g in range(m.ngeom) if m.geom_bodyid[g] in arm and m.geom(g).name not in REST_GEOMS]
     assert len(prims) == sum(len(v) for v in P.ARM_COLLISION.values())
     assert all(m.geom_group[g] == 0 and (m.geom_contype[g], m.geom_conaffinity[g]) == (5, 7) for g in prims)
 
@@ -374,7 +435,7 @@ def test_pick_open_clears_the_item():
 def test_meshes_are_the_arms_visuals():
     m = load_model()
     arm = {m.body(f"arm_{l}").id for l in P.ARM_COLLISION}
-    geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] in arm]
+    geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] in arm and m.geom(g).name not in REST_GEOMS]
     meshes = [g for g in geoms if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH]
     visuals = [mesh for l in so101.links() if l.parent is not None for mesh in l.meshes if not mesh.collision]
     assert len(meshes) == len(visuals) and m.nmesh == len({v.name for v in visuals})
@@ -425,11 +486,17 @@ def _place_item(sim, offset=(0.0, 0.0, 0.0)):
     mujoco.mj_forward(sim.model, sim.data)
 
 
+def _unstow(sim, q):
+    """The arm driven out of the stow to q: its stow caps lifted first (SR6), as the pick does."""
+    sim.set_arm_torque_limits(None)
+    sim.set_arm_targets(q)
+
+
 def test_grasp_only_near_the_item():
     sim = Simulation(RobotConfig(arm_item=ITEM_XY))
     weld = sim.model.equality("grasp").id
     assert sim.set_grasp(True) is False and not sim.data.eq_active[weld]    # stowed: the item is 0.3 m away
-    sim.set_arm_targets(UPRIGHT_OPEN)
+    _unstow(sim, UPRIGHT_OPEN)
     _run(sim, 2.0)
     _place_item(sim, offset=(P.ARM_GRASP_RADIUS / 1000 + 0.001, 0.0, 0.0))
     assert sim.set_grasp(True) is False and not sim.data.eq_active[weld]
@@ -443,7 +510,7 @@ def test_grasp_holds_the_item_where_it_is():
     the grasp point while the arm takes its weight (the arm itself sags a few mm); turned off, it drops."""
     sim = Simulation(RobotConfig(arm_item=ITEM_XY))
     weld = sim.model.equality("grasp").id
-    sim.set_arm_targets(UPRIGHT_OPEN)
+    _unstow(sim, UPRIGHT_OPEN)
     _run(sim, 2.0)
     _place_item(sim)
     start = sim.data.body("item").xpos.copy()
@@ -462,13 +529,15 @@ def test_grasp_holds_the_item_where_it_is():
 
 
 def test_reset_stows_and_lets_go():
+    """reset() puts the arm back in the stow, touching nothing but its rest, and lets the item go."""
     sim = Simulation(RobotConfig(arm_item=ITEM_XY))
-    sim.set_arm_targets(UPRIGHT_OPEN)
+    _unstow(sim, UPRIGHT_OPEN)
     _run(sim, 1.0)
     _place_item(sim)
     assert sim.set_grasp(True)
     sim.reset()
     assert sim.arm_targets == pytest.approx(harm.stow_pose()) and _arm_q(sim) == pytest.approx(harm.stow_pose())
+    assert sim.contacts("arm_", skip_rest=True) == []
     assert not sim.data.eq_active[sim.model.equality("grasp").id]
 
 
@@ -490,16 +559,21 @@ def test_bare_robot_has_no_arm_to_drive():
     sim.step()
     with pytest.raises(ValueError, match="arm"):
         sim.set_arm_targets(np.zeros(6))
+    with pytest.raises(ValueError, match="arm"):
+        sim.set_arm_torque_limits(None)
     with pytest.raises(ValueError, match="item"):
         sim.set_grasp(True)
 
 
 def test_contacts_name_the_touching_bodies():
+    """The stowed arm touches only its rest: the forearm (arm_lower_arm) on the upper arm, through the rest's pair
+    (SR8), which skip_rest leaves out."""
     sim = Simulation(RobotConfig(arm_item=ITEM_XY))
     _run(sim, 0.2)
     assert sim.contacts("item") == [("item", "world")]
     assert sim.contacts("LF_") == [("LF_tibia", "world")]
-    assert sim.contacts() == []
+    assert sim.contacts() == [("arm_lower_arm", "arm_upper_arm")]
+    assert sim.contacts(skip_rest=True) == []
 
 
 # --- telemetry and logs ---

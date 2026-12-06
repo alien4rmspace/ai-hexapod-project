@@ -478,7 +478,8 @@ class PickScript:
     """The scripted pick in the sim (spec D6): from the stow, reach above the item, lower the open jaws round it, close
     them and weld it on (Simulation.set_grasp), lift it ARM_LIFT and hold it PICK_HOLD, lower it back, release it and
     stow again (`phase`, PICK_PHASES; "done" after). step() plays one control period; the robot stands still all the
-    while (the gait command held at zero: all six feet stay down).
+    while (the gait command held at zero: all six feet stay down). The arm's servos run on their full limits from the
+    first step and on their stow caps again once it is stowed and settled (ruling SR6).
 
     item_xy is the item's centre, mm in the body frame (the world's at spawn); it must be in the pick zone (ARM_PICK_X,
     ARM_PICK_Y) and where the item is. Every pose is a grasp_ik pose, its aim a point in the torso frame, taken from the
@@ -524,6 +525,7 @@ class PickScript:
                 raise TimeoutError(f"the pick wasn't done after {timeout:g} s (phase {self.phase})")
 
     def _script(self) -> Iterator[None]:
+        self.sim.set_arm_torque_limits(None)          # the full limits before leaving the stow (F6, ruling SR6)
         stow, lift = stow_pose(), P.ARM_LIFT / _MM * _UP
         yield from self._move(stow)
         self.phase = "above"
@@ -557,6 +559,7 @@ class PickScript:
         yield from self._move_to(aim - lift + PICK_ABOVE * _UP)
         yield from self._move(stow)
         yield from self._wait(PICK_SETTLE)
+        self.sim.set_arm_torque_limits(stow_torque_limits())    # stowed and settled: the stow caps again (SR6)
 
     # --- motions: each yields once per control period ---
     def _step(self) -> None:
