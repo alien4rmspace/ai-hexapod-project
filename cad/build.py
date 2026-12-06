@@ -57,6 +57,13 @@ README = Path(__file__).parent / "README.md"
 BOM_START, BOM_END = "<!-- BOM:START -->", "<!-- BOM:END -->"
 ASSEMBLY_STANCE = "walk"
 _PRINT_STEPS = "*_x[0-9]*.step"                  # the print STEPs' names, <part>_x<count>.step
+ARM_STEP_DIR = "arm"                             # the arm's print STEPs go in this subfolder of the step folder
+_ARM_PREFIXES = ("arm_", "gripper_", "wrist_cam")   # a part whose name starts so is the arm's
+
+
+def is_arm_part(name: str) -> bool:
+    """The part belongs to the arm (its print STEP goes in ARM_STEP_DIR), not the hexapod's body or legs."""
+    return name.startswith(_ARM_PREFIXES)
 _RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
 _SEAT_TOL = 1e-6     # mm: a cylinder this close to the 623 seat's radius is one (not a part dimension)
 _SPAN_TOL = 1e-3     # mm: a seat's face pieces whose axial spans meet within this are one seat (not a dimension)
@@ -243,19 +250,23 @@ def write_bom(readme: Path, text: str) -> None:
 # --- the files ---
 
 def write_part_steps(parts: Mapping[str, BuiltPart], step_dir: Path) -> list[Path]:
-    """step_dir/<part>_x<count>.step per printed part, the part in its print pose; a print STEP there from an older
-    build (another part or count) is removed."""
+    """step_dir/<part>_x<count>.step per printed part, the part in its print pose; the arm's parts (is_arm_part) go in
+    step_dir/ARM_STEP_DIR instead. A print STEP in either folder from an older build (another part or count) is
+    removed."""
     step_dir = Path(step_dir)
+    arm_dir = step_dir / ARM_STEP_DIR
     step_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for name, part in parts.items():
         solid = part.solid.moved(part.print_location)       # a copy: the cached part keeps its own label
         solid.label = name
-        path = step_dir / f"{name}_x{PART_COUNTS[name]}.step"
+        folder = arm_dir if is_arm_part(name) else step_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{name}_x{PART_COUNTS[name]}.step"
         if not export_step(solid, path):
             raise OSError(f"couldn't write {path}")
         paths.append(path)
-    for old in set(step_dir.glob(_PRINT_STEPS)) - set(paths):
+    for old in (set(step_dir.glob(_PRINT_STEPS)) | set(arm_dir.glob(_PRINT_STEPS))) - set(paths):
         old.unlink()
     return paths
 

@@ -128,6 +128,19 @@ def test_print_steps_in_their_print_pose(tmp_path):
     assert bb.size.Y == pytest.approx(30.0, abs=1e-6)              # turned onto its side by the print pose
 
 
+
+def test_arm_print_steps_in_their_own_folder(tmp_path):
+    """The arm's print STEPs go in step/arm, apart from the hexapod's; an old arm STEP there is removed too."""
+    part = fake_part(solid=Box(10, 20, 30), print_location=Location((0, 0, 0)))
+    (tmp_path / "arm").mkdir()
+    (tmp_path / "arm" / "arm_old_x1.step").write_text("old")
+    with patch.dict(PART_COUNTS, {"femur": 6, "arm_base": 1}, clear=True):
+        paths = build.write_part_steps({"femur": part, "arm_base": part}, tmp_path)
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in paths) == ["arm/arm_base_x1.step", "femur_x6.step"]
+    assert sorted(p.name for p in (tmp_path / "arm").iterdir()) == ["arm_base_x1.step"]
+    assert build.is_arm_part("gripper_palm") and build.is_arm_part("wrist_cam_bracket")
+    assert not build.is_arm_part("femur") and not build.is_arm_part("body_top")
+
 def test_assembly_step_names_every_instance(tmp_path):
     """The walk-stance STEP: each placed solid an instance named by its label (LF_femur, coxa_servo_LF, ...) holding
     its part, named for it (femur, sts3215): copies placed from one solid share a product but not a name."""
