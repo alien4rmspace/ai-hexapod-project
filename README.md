@@ -71,6 +71,17 @@ The default robot carries the SO-101 arm folded: 24 servos, the legs' 0–17 and
 arm's 18–23 (`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`,
 `wrist_roll`, `gripper`), in the actuator order. `--no-arm` gives the bare robot.
 
+The arm has three parts of our own:
+- **A twin-jaw gripper** in place of the stock one. The gripper servo turns one jaw,
+  and a pair of printed gears turns the other jaw the same amount the other way, so
+  the two close evenly from both sides. Each jaw holds two soft TPU Fin-Ray blades,
+  which bend round what they hold. It opens from −4.8° (closed) to 96° (fully open).
+  In the sim the second jaw follows the first through a joint equality, not a servo.
+- **A wrist camera,** an Orbbec Gemini 336 depth camera, on a printed bracket on the
+  gripper's side. It looks down past the fingers at what it grips, and ahead when the
+  arm is folded. In the sim it is the camera `arm_wrist_cam`, at its colour lens.
+- **A rest pad** on the upper arm that the forearm lies on when folded (below).
+
 ```powershell
 python view.py --pick 300 0
 ```
@@ -82,9 +93,10 @@ python record.py --seconds 12 --pick 300 0 --out videos/arm_pick.mp4
 `--pick X Y` puts a 150 g box (60 × 40 × 40 mm) on the ground at X, Y mm in the body
 frame (forward, left) and plays the scripted pick: the arm reaches above the box,
 lowers its open jaws round it, closes them, lifts it 80 mm, holds it for 1 s, puts it
-back, lets go and folds back onto its rest. It leaves the fold elbow-first. The robot stands still meanwhile. The box must be in the pick
-zone: x 260 to 340 mm and y −60 to 60 mm, just ahead of the front feet. The grasp is a
-weld that turns on once the jaws close on the box, not friction.
+back, lets go and folds back onto its rest. It leaves the fold elbow-first. The robot
+stands still meanwhile. The box must be in the pick zone: x 260 to 340 mm and y −60 to
+60 mm, just ahead of the front feet. The grasp is a weld that turns on once the jaws
+close on the box, not friction.
 
 ### The stowed fold
 
@@ -114,7 +126,7 @@ holding the forearm up.
     The load is a few newtons on TPU. The pads may take a set, and printed with their
     outer face down, those edges are the first layer's and may flare.
   - With the shoulder lift above 65°, a pad comes within 2 mm of the shoulder. It
-    touches the shoulder near +92°. No pick goes above 61.1°. Whether to limit the lift
+    touches the shoulder from 91°. No pick goes above 61.1°. Whether to limit the lift
     in software is your call.
 - **The weight on the servos while stowed:** the elbow's gravity torque is 0.80 N·m. The
   pad takes it, with a push of about 8.7 N, so the elbow servo holds nothing in the CAD's
@@ -144,8 +156,10 @@ The elbow servo carries about 0.127 N·m (52 % of its cap) while seated, because
 sim's contact is soft: the forearm sinks about 0.25° into the pad.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
-fetches them. Without them the sim draws the arm as its collision boxes and works the
-same.
+fetches them. The gripper's, the camera's and the rest pad's meshes are made on your
+machine from those files, the blades' 3MF and the camera's STEP: see the Build section of
+[cad/README.md](cad/README.md#build) for the commands. Without the meshes the sim draws
+the arm as its collision boxes and works the same.
 
 ## Carry a payload
 
@@ -157,8 +171,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (5.11 kg
-from the CAD with the arm, 4.52 kg without, so `--payload 1.0` makes a 6.11 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (5.32 kg
+from the CAD with the arm, 4.52 kg without, so `--payload 1.0` makes a 6.32 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the lidar's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
@@ -198,9 +212,11 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.52 kg without the arm). The arm adds its printed base, from the
-same file, and the SO-101's links, from its official model with the STS3250's extra
-19.5 g on the shoulder (596 g in all). After changing `cad/params.py`, rebuild it with
+and bought parts (4.52 kg without the arm). The arm adds 798 g: its base with the pan
+servo (91 g), from the same file, and 707 g on the pan. That is the SO-101's links from
+its official model, with the STS3250's extra 19.5 g on the shoulder, plus the gripper,
+the camera on its bracket and the rest pad, from their measured masses in
+`cad/params.py`. After changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
 date. The CAD, its build and its checks are described in [cad/README.md](cad/README.md).
 
