@@ -455,7 +455,9 @@ HEAT_SET_INSERT_L = 4.0     # the user's M3 heat-set inserts (their parts list: 
                             # MIN_WALL of arm stays between its hole and the knee lead groove's ceiling (3.4)
 HEAT_SET_INSERT_OD = 5.0    # their outside diameter (the user's parts list): the brass fills the hole out to it once
                             # set, so the arm's skin round the insert is measured from it (femur.belly_seat)
-HEAT_SET_INSERT_D = 4.0     # the hole it melts into, typical for an M3 insert 5 mm across: check your insert's datasheet
+HEAT_SET_INSERT_D = 4.5     # the hole it melts into: the user's ASA step coupon (2026-12-06, 4.1 to 4.6, printed upright
+                            # as the femur prints it) took 4.5 as the one the insert's lead-in starts into and stands
+                            # up in. 4.0 (the typical figure, the fit kit's 3.9 to 4.1) was too small: it sat on top
 HEAT_SET_INSERT_DEPTH = 4.5  # the hole's depth: the insert and 0.5 past it, for the plastic it pushes ahead and the
                              # screw's tip
 BELLY_SCREW_CBORE = 0.9     # the screw head's counterbore into the plate (M3_HEAD_D + FIT_SLIP across), so the user's

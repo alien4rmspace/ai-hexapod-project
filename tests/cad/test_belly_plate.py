@@ -108,7 +108,7 @@ def test_plate_ribs_oppose_the_top_flanges():
 
 def test_one_insert_in_the_arm_between_the_counterbore_and_the_window():
     """Ruling 1 and the user's parts list: one M3 heat-set insert, 5 mm across and 4 mm long (HEAT_SET_INSERT_OD, _L),
-    in a HEAT_SET_INSERT_D hole (check the datasheet), 3.5 mm of arm in x from its outside to the arm-side lower
+    in a HEAT_SET_INSERT_D hole (the user's coupon: 4.5), 3.5 mm of arm in x from its outside to the arm-side lower
     case-screw counterbore and to the plug window; the link's skin (5 walls x PRINT_LINE_W = 2.1 mm, a named thin-wall
     exception) outside it in y on the arm's outer face and on a boss off the arm's servo-side face, which keeps
     SERVO_CLEAR off the STS3215's back; the hole HEAT_SET_INSERT_DEPTH deep from the rebate's ceiling, MIN_WALL under
@@ -116,7 +116,7 @@ def test_one_insert_in_the_arm_between_the_counterbore_and_the_window():
     seat, femur = femur_mod.belly_seat(), femur_mod.build()
     x, y = seat.insert
     r = P.HEAT_SET_INSERT_OD / 2
-    assert (P.HEAT_SET_INSERT_OD, P.HEAT_SET_INSERT_L, P.HEAT_SET_INSERT_D) == (5.0, 4.0, 4.0)
+    assert (P.HEAT_SET_INSERT_OD, P.HEAT_SET_INSERT_L, P.HEAT_SET_INSERT_D) == (5.0, 4.0, 4.5)
     assert seat.skin == pytest.approx(2.1) and (x, y) == pytest.approx((95.45, 19.9))
     assert x - r - 89.45 == pytest.approx(3.5) and 101.45 - (x + r) == pytest.approx(3.5)
     assert seat.out_y - (y + r) == pytest.approx(seat.skin) and y - r - seat.boss_y == pytest.approx(seat.skin)
