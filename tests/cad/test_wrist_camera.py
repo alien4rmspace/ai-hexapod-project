@@ -366,6 +366,7 @@ def test_grasp_view_counts_a_wall(monkeypatch):
     _parts(monkeypatch, jaw_a=_slope(pose))
     view = wrist_camera.grasp_view(pose)
     assert view.gap_blocked > 0 and view.item_blocked > 0, view
+    assert view.gap_hidden == view.item_hidden == (1.0, 1.0, 1.0), view
     assert view.grip_block == 1.0 and not view.ok
 
 
@@ -439,23 +440,74 @@ def test_item_out_of_view_is_reported_not_failed(monkeypatch):
     assert "item view" in view.worst, view.worst
 
 
-def test_plug_runs_along_port_x(monkeypatch):
-    """camera_package's plug (its second 12 triangles, after a 12-triangle stand-in hull) starts at P.CAMERA_USB_PORT
-    and runs P.CAMERA_PLUG[0] along the gripper's port x, 12 mm wide along the camera's y and 7 thick along its z,
-    centred on the port, for either port."""
+def _square(pose, lens: int, below: float = 5.0, size: float = 16.0) -> np.ndarray:
+    """A square (two triangles) `size` mm a side, square to the optical axis and centred on it, `below` mm in front of
+    lens `lens` (lens_points' order: the RGB lens, then the depth imagers at camera -x and +x)."""
+    m = wrist_camera.pose_matrix(pose)
+    c = wrist_camera.lens_points(pose)[lens] + below * m[:3, 2]
+    h = size / 2
+    a, b, d, e = (c + sx * h * m[:3, 0] + sy * h * m[:3, 1] for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)))
+    return np.array([[a, b, d], [a, d, e]])
+
+
+def _hide_lens(monkeypatch, pose, lens: int) -> None:
+    """No palm, and jaw B (the -x finger, so the gap's rows stay open) a _square in front of lens `lens` at every degree
+    but the closed end, where both fingers are empty: the items fit there and the grip is clean. Looking down from 200
+    mm, the square hides every ray from that lens and none from the other two (14 mm or more off it)."""
+    square, closed = _square(pose, lens), wrist_camera.gripper_degrees()[0]
+    monkeypatch.setattr(wrist_camera, "finger_tris",
+                        lambda deg: {"jaw_a": EMPTY, "jaw_b": EMPTY if deg == closed else square})
+    monkeypatch.setattr(wrist_camera, "gripper_tris", lambda: EMPTY)
+
+
+def test_grasp_view_rgb_hide_rule(monkeypatch):
+    """[M4]: the fingers hiding more than P.CAMERA_RGB_HIDE_MAX of the RGB lens's rays, to the gap or to an item, at
+    one degree, fails; each share is per lens."""
+    pose = _down_pose()
+    _hide_lens(monkeypatch, pose, 0)
+    view = wrist_camera.grasp_view(pose)
+    assert view.gap_hidden[0] == view.item_hidden[0] == 1.0, view
+    assert view.gap_hidden[1:] == view.item_hidden[1:] == (0.0, 0.0), view
+    assert view.grip_block == 0 and view.out_of_view == 0, view
+    assert not view.ok, view
+
+
+def test_grasp_view_depth_shares_never_fail(monkeypatch):
+    """[M4]: a depth imager that loses every ray, to the gap and to the items, is reported and passes."""
+    pose = _down_pose()
+    _hide_lens(monkeypatch, pose, 1)
+    view = wrist_camera.grasp_view(pose)
+    assert view.gap_hidden[1] == view.item_hidden[1] == 1.0, view
+    assert view.gap_hidden[0] == view.item_hidden[0] == 0.0, view
+    assert view.ok, view
+
+
+def test_plug_turns_along_the_back(monkeypatch):
+    """Ruling P14: camera_package's right-angle head (its second 12 triangles, after a 12-triangle stand-in hull) runs
+    from P.CAMERA_USB_PORT P.CAMERA_PLUG_RA[0] out along the gripper's port x, 12 mm wide along the camera's y, and
+    along the camera's z from 3.5 mm in front of the port's axis (half the head's 7 mm) to 25 behind it, toward the
+    camera's back; the cable's run (the next 12), P.CAMERA_CABLE_D square on the head's middle, goes on from there 30
+    mm further back. For either port. With cable=False the run's 12 triangles are gone and nothing else changes."""
     stand_in = wrist_camera._box_tris((-45.0, -12.5, -15.0), (45.0, 12.5, 15.0))
     monkeypatch.setattr(wrist_camera, "hull_tris", lambda: stand_in)
+    half = P.CAMERA_CABLE_D / 2
+    parts = {"head": (slice(12, 24), (0.0, P.CAMERA_PLUG_RA[0], -6.0, 6.0, -25.0, 3.5)),
+             "cable": (slice(24, 36), (6.0 - half, 6.0 + half, -half, half, -55.0, -25.0))}
     for port in (1, -1):
         pose = wrist_camera.make_pose(1, port, 20.0, (3.0, 40.0, -60.0))
         m = wrist_camera.pose_matrix(pose)
-        plug = wrist_camera.camera_package(pose)[12:24].reshape(-1, 3)
-        rel = plug - wrist_camera._moved(np.array(P.CAMERA_USB_PORT), m)
-        along, across, through = rel @ (float(port), 0.0, 0.0), rel @ m[:3, 1], rel @ m[:3, 2]
-        assert (along.min(), along.max()) == approx((0.0, P.CAMERA_PLUG[0]), abs=1e-9), port
-        assert (across.min(), across.max()) == approx((-6.0, 6.0), abs=1e-9), port
-        assert (through.min(), through.max()) == approx((-3.5, 3.5), abs=1e-9), port
-        assert np.abs(rel - np.outer(along, (port, 0.0, 0.0)) - np.outer(across, m[:3, 1])
-                      - np.outer(through, m[:3, 2])).max() < 1e-9      # nothing off those three axes
+        package = wrist_camera.camera_package(pose)
+        mouth = wrist_camera._moved(np.array(P.CAMERA_USB_PORT), m)
+        for name, (where, want) in parts.items():
+            rel = package[where].reshape(-1, 3) - mouth
+            along, across, through = rel @ (float(port), 0.0, 0.0), rel @ m[:3, 1], rel @ m[:3, 2]
+            got = (along.min(), along.max(), across.min(), across.max(), through.min(), through.max())
+            assert got == approx(want, abs=1e-9), (name, port)
+            assert np.abs(rel - np.outer(along, (port, 0.0, 0.0)) - np.outer(across, m[:3, 1])
+                          - np.outer(through, m[:3, 2])).max() < 1e-9, (name, port)     # nothing off those axes
+        bare = wrist_camera.camera_package(pose, cable=False)
+        rest = np.concatenate([package[:24], package[36:]])
+        assert bare.shape == rest.shape and np.abs(bare - rest).max() < 1e-12, port
 
 
 @needs_meshes
@@ -482,3 +534,141 @@ def test_gap_points_between_the_fingers():
             near = t[np.linalg.norm(gap, axis=1) < g]
             if len(near):
                 assert np.linalg.norm(_point_tri(np.tile(p, (len(near), 1)), near) - p, axis=1).min() >= g - 1e-9, p
+
+
+# --- the camera's pose (spec C2, C3: the raised SO-101-style mount, [M1]-[M5]) ---
+
+def test_depth_pair_over_the_mirror_plane():
+    """[M1]: the depth imagers' midpoint is on the jaws' mirror plane, the tool point's x (params only)."""
+    lenses = wrist_camera.lens_points(wrist_camera.stored_pose())
+    tool_x = so101.site("gripperframe")[1][0] * 1000.0
+    assert lenses[1:, 0].mean() == approx(tool_x, abs=0.01), "P.CAMERA_POSE: the depth pair is off the mirror plane"
+
+
+def test_camera_on_the_plus_y_side():
+    """[M1]: the +y side, away from the gear band (params only)."""
+    assert P.CAMERA_SIDE == 1 and wrist_camera.stored_pose().side == 1, "P.CAMERA_SIDE"
+
+
+def test_flex_axis_height():
+    """[M2]: flex_axis_z_mm is the wrist link's origin's height in the gripper frame, and the wrist_flex axis lies level
+    there: the same at any arm pose (the roll turns the gripper frame about its z)."""
+    rng = np.random.default_rng(0)
+    lim = shared.joint_limits()
+    axis = np.array(next(l.axis for l in so101.links() if l.joint == "wrist_flex"), dtype=float)
+    height = wrist_camera.flex_axis_z_mm()
+    for _ in range(5):
+        q = rng.uniform(lim[:, 0], lim[:, 1])
+        t = shared.link_transforms(q)
+        rel = np.linalg.inv(t["gripper"]) @ t["wrist"]
+        assert rel[2, 3] * 1000.0 == approx(height, abs=1e-9), q
+        assert (rel[:3, :3] @ axis)[2] == approx(0.0, abs=1e-9), q
+    assert height == approx(61.1, abs=0.1), f"the arm model moved: the wrist-flex axis is {height} mm up, not 61.1"
+
+
+@needs_camera_stl
+@needs_meshes
+def test_package_top_under_the_flex_axis():
+    """[M2], ruling P15: the package's top (the camera, the plug's head and the bracket's slab; the cable's run leaves
+    upward past it) is at or under the wrist-flex axis."""
+    top = wrist_camera.camera_package(wrist_camera.stored_pose(), cable=False)[..., 2].max()
+    assert top <= wrist_camera.flex_axis_z_mm() + 1e-6, "P.CAMERA_POSE z: the package's top is over the flex axis"
+
+
+@needs_camera_stl
+@needs_meshes
+def test_stow_band():
+    """Ruling P14: stow_band_mm is the least, over the wrist roll's range, of the package's largest torso |y| at the
+    stow spec's fold, with the roll where it falls."""
+    from cad import arm
+    pose = wrist_camera.stored_pose()
+    mm, roll = wrist_camera.stow_band_mm(pose)
+    lo, hi = wrist_camera.roll_window_deg()
+    assert lo <= roll <= hi
+    package = wrist_camera.camera_package(pose).reshape(-1, 3)
+
+    def half_width(r: float) -> float:
+        g = shared.link_transforms(np.radians((arm.STOW_PAN_DEG, -80.0, 90.8, 4.0, r, arm.closed_gripper_deg())))
+        return float(np.abs(package @ g["gripper"][1, :3] + g["gripper"][1, 3] * 1000.0).max())
+    assert mm == approx(half_width(roll), abs=1e-6)
+    whole = min(half_width(float(r)) for r in range(math.ceil(lo), math.floor(hi) + 1))
+    assert whole >= mm - 1e-9, (whole, mm)
+
+
+@pytest.fixture
+def fresh_search():
+    """The pose search's cache cleared before and after."""
+    wrist_camera.camera_pose_search.cache_clear()
+    yield
+    wrist_camera.camera_pose_search.cache_clear()
+
+
+@needs_camera_stl
+@needs_meshes
+def test_camera_pose_is_params():
+    """The pose search re-measured ([M1]-[M5]): its result is P.CAMERA_SIDE, P.CAMERA_PORT, P.CAMERA_TILT_DEG and
+    P.CAMERA_POSE."""
+    got, want = wrist_camera.camera_pose_search(), wrist_camera.stored_pose()
+    assert got.side == want.side, "P.CAMERA_SIDE"
+    assert got.port == want.port, "P.CAMERA_PORT"
+    assert got.tilt_deg == want.tilt_deg, "P.CAMERA_TILT_DEG"
+    assert got.pos == approx(want.pos, abs=0.01), "P.CAMERA_POSE position"
+    assert got.quat == approx(want.quat, abs=1e-6), "P.CAMERA_POSE quaternion"
+    assert got.quat == approx(P.CAMERA_POSE[1], abs=1e-6), "P.CAMERA_POSE quaternion"
+
+
+@needs_camera_stl
+@needs_meshes
+def test_stored_pose_passes():
+    """The stored pose passes the grasp view (C3), stands CAMERA_STANDOFF_Y off the roll axis ([M3]) and clears the
+    jaws and the wrist's roll (C5)."""
+    pose = wrist_camera.stored_pose()
+    view = wrist_camera.grasp_view(pose)
+    assert view.ok, view.worst
+    hull = wrist_camera._moved(wrist_camera.hull_tris(), wrist_camera.pose_matrix(pose))
+    assert hull[..., 1].min() == approx(P.CAMERA_STANDOFF_Y, abs=0.01), "P.CAMERA_POSE y"
+    package = wrist_camera.camera_package(pose)
+    assert wrist_camera.jaw_clearance_mm(package)[0] >= P.ARM_STOW_CLEAR
+    assert wrist_camera.wrist_roll_clearance_mm(package) >= P.ARM_STOW_CLEAR
+    assert 0 <= P.CAMERA_TILT_DEG <= 30
+
+
+def _view(ok: bool, out_of_view=(0, 0, 0), depth: float = 0.0) -> "wrist_camera.GraspView":
+    """A stand-in grasp view: ok or not, its item points out of view per lens and both depth imagers' worst item
+    share."""
+    return wrist_camera.GraspView(ok=ok, out_of_view=0, gap_blocked=0, item_blocked=0, grip_block=0.0, palm_block=0.0,
+                                  item_depth_mm=(105.0, 105.0), worst="(a stand-in)", item_out_of_view=out_of_view,
+                                  item_hidden=(0.1, depth, depth))
+
+
+@needs_camera_stl
+@needs_meshes
+def test_search_ranks(monkeypatch, fresh_search):
+    """[M5]: of the passing poses, the fewest item points out of view, then the smallest worst depth item share, then
+    the smaller tilt, then port -1. The stand-in passes tilts 18 to 22 with either port: 18 has 3 item points out of
+    view (and the least depth share), 19 and 22 a depth share of 0.16, and 20 and 21 0.15."""
+    monkeypatch.setattr(wrist_camera, "wrist_roll_clearance_mm", lambda tris: 100.0)
+    monkeypatch.setattr(wrist_camera, "jaw_clearance_mm", lambda tris: (100.0, 0.0, "jaw_a"))
+    depth = {18: 0.10, 19: 0.16, 20: 0.15, 21: 0.15, 22: 0.16}
+
+    def stand_in(pose):
+        tilt = round(pose.tilt_deg)
+        return _view(tilt in depth, (3, 0, 0) if tilt == 18 else (0, 0, 0), depth.get(tilt, 0.0))
+    monkeypatch.setattr(wrist_camera, "grasp_view", stand_in)
+    got = wrist_camera.camera_pose_search()
+    assert (got.side, got.port, got.tilt_deg) == (1, -1, 20.0), got
+
+
+@needs_camera_stl
+@needs_meshes
+def test_search_raises_with_the_numbers(monkeypatch, fresh_search):
+    """With no pose passing, the search raises, one line per port: the tilt that got furthest, the step that failed
+    there and its numbers. The real z loop and roll clearance run; the jaw clearance is stood in for (the real one
+    takes about 11 s a pose this far from the jaws)."""
+    monkeypatch.setattr(wrist_camera, "jaw_clearance_mm", lambda tris: (100.0, 0.0, "jaw_a"))
+    monkeypatch.setattr(wrist_camera, "grasp_view", lambda pose: _view(False))
+    with pytest.raises(ValueError) as raised:
+        wrist_camera.camera_pose_search()
+    text = str(raised.value)
+    assert "port" in text and "tilt" in text, text
+    assert "port -1: tilt 0 got furthest, failing step 6" in text and "port +1: tilt 0" in text, text

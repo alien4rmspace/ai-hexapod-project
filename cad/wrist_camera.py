@@ -10,13 +10,18 @@ Rays, views and clearances (spec C3, C5), in the gripper link's frame ("the grip
 in m, converted here):
 - the camera's pose (`CameraPose`, `camera_rotation`, `pose_matrix`), its lenses (`lens_points`) and their fields of
   view (`in_view`); `segments_hit` casts rays against triangles;
-- the camera as the pose search sees it (`camera_package`): its STL's convex hull (`hull_tris`, ruling R2), the USB-C
-  plug and the cable's bend, and the bracket as a slab over its back (ruling R9);
+- the camera as the pose search sees it (`camera_package`): its STL's convex hull (`hull_tris`, ruling R2), the
+  right-angle USB-C plug's head and the cable's first run (ruling P14), and the bracket as a slab over its back (ruling
+  R9);
 - the gripper's meshes from so101.links()' visual entries: the palm and its servo (`gripper_tris`), each finger, a jaw
   with its two blades, at a gripper angle (`finger_tris`, over `gripper_degrees`), and the wrist at roll 0
   (`wrist_tris`);
-- the grasp view (`grasp_view`, `GraspView`: spec C3, rulings R4 to R6) and the clearances from the fingers over the
-  gripper's range (`jaw_clearance_mm`) and from the wrist over the wrist roll's (`wrist_roll_clearance_mm`, ruling P2).
+- the grasp view (`grasp_view`, `GraspView`: spec C3, rulings R4 to R6, M4) and the clearances from the fingers over
+  the gripper's range (`jaw_clearance_mm`) and from the wrist over the wrist roll's (`wrist_roll_clearance_mm`, ruling
+  P2);
+- the camera's pose on the raised SO-101-style mount (spec C2, C3; M1 to M5): `camera_pose_search` measures it,
+  cad.params' CAMERA_SIDE, CAMERA_PORT, CAMERA_TILT_DEG and CAMERA_POSE hold it (`stored_pose`), and it is reported
+  against the stow's |y| band (`stow_half_width_mm`, `stow_band_mm`; rulings R11, P14).
 """
 from __future__ import annotations
 
@@ -410,30 +415,29 @@ def hull_tris() -> np.ndarray:
     return _frozen(t)
 
 
-def camera_package(pose: CameraPose, bracket: str = "slab") -> np.ndarray:
-    """The camera as the pose search sees it, triangles (n, 3, 3) in the gripper frame, mm:
+def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) -> np.ndarray:
+    """The camera as the pose search sees it, triangles (n, 3, 3) in the gripper frame, mm, in this order:
     - the hull (hull_tris);
-    - the plug: a P.CAMERA_PLUG box from the port (P.CAMERA_USB_PORT, the receptacle's mouth) out along camera +x (the
-      gripper's port x), P.CAMERA_PLUG[1] wide along camera y and [2] thick along camera z, centred on the port (P6);
-    - the bend: a box from the plug's end, P.CAMERA_CABLE_BEND_R + P.CAMERA_CABLE_D on along the gripper's port x and
-      the same up its +z (from P.CAMERA_CABLE_D / 2 under the plug's axis: the cable's own thickness), and
-      P.CAMERA_CABLE_D wide along its y, centred on the plug's axis;
+    - the right-angle plug's head (ruling P14), a box in the camera frame: P.CAMERA_PLUG_RA's reach from the port
+      (P.CAMERA_USB_PORT, the receptacle's mouth) out along +x (the gripper's port x), its width along y centred on the
+      port, and along z from half its thickness in front of the port's axis to its length behind it (-z, the camera's
+      back, toward the wrist). It stays within the hull's x extent (the mouth at x 32.5, the hull's end at 44.7);
+    - with cable, the cable's straight run: P.CAMERA_CABLE_D square, on the head's middle in x and y, P.CAMERA_CABLE_RUN
+      on from the head's back end along -z (its bend up the arm comes after: spec C8);
     - with bracket "slab", the bracket as one slab over the camera's back face (the hull's footprint),
       P.CAMERA_BRACKET_T + P.M3_HEAD_H thick (the plate and the screws' heads; ruling R9). Task C4 adds "part"."""
     if bracket != "slab":
         raise ValueError(f"no bracket {bracket!r}: camera_package takes 'slab'")
-    m = pose_matrix(pose)
     hull = hull_tris()
     lo, hi = hull.reshape(-1, 3).min(axis=0), hull.reshape(-1, 3).max(axis=0)
     port = np.array(P.CAMERA_USB_PORT)
-    length, width, thick = P.CAMERA_PLUG
-    plug = _box_tris(port - (0.0, width / 2, thick / 2), port + (length, width / 2, thick / 2))
-    slab = _box_tris((lo[0], lo[1], lo[2] - P.CAMERA_BRACKET_T - P.M3_HEAD_H), (hi[0], hi[1], lo[2]))
-    end = _moved(port + (length, 0.0, 0.0), m)
-    reach, half = P.CAMERA_CABLE_BEND_R + P.CAMERA_CABLE_D, P.CAMERA_CABLE_D / 2
-    x0, x1 = sorted((end[0], end[0] + pose.port * reach))
-    bend = _box_tris((x0, end[1] - half, end[2] - half), (x1, end[1] + half, end[2] - half + reach))
-    return np.concatenate([_moved(np.concatenate([hull, plug, slab]), m), bend])
+    reach, width, length, thick = P.CAMERA_PLUG_RA
+    parts = [hull, _box_tris(port + (0.0, -width / 2, -length), port + (reach, width / 2, thick / 2))]
+    if cable:
+        end, half = port + (reach / 2, 0.0, -length), P.CAMERA_CABLE_D / 2      # the head's back end, mid x and y
+        parts.append(_box_tris(end + (-half, -half, -P.CAMERA_CABLE_RUN), end + (half, half, 0.0)))
+    parts.append(_box_tris((lo[0], lo[1], lo[2] - P.CAMERA_BRACKET_T - P.M3_HEAD_H), (hi[0], hi[1], lo[2])))
+    return _moved(np.concatenate(parts), pose_matrix(pose))
 
 
 @functools.cache
@@ -869,24 +873,37 @@ def wrist_roll_clearance_mm(tris: np.ndarray) -> float:
     return best - SAMPLE
 
 
+Shares = tuple[float, float, float]     # one per lens: the RGB lens, then the depth imagers at camera -x and +x
+
+
 @dataclass(frozen=True)
 class GraspView:
     """grasp_view's result (spec C3). The counts are of rays, a lens to a target, at each degree or pick they are cast
-    at. "The open degrees" are those of gripper_degrees() where the fingers are apart (_apart; rulings P8, P12)."""
+    at. "The open degrees" are those of gripper_degrees() where the fingers are apart (_apart; rulings P8, P12). The
+    hidden shares (M4) are per lens, in item_out_of_view's order, of the rays the two fingers hide: only the RGB
+    lens's bear on ok, against P.CAMERA_RGB_HIDE_MAX; the depth imagers' are reported."""
     ok: bool
     out_of_view: int         # gap rays whose target is outside its lens's field of view, at the open degrees (R4, P10)
-    gap_blocked: int         # gap rays a finger blocks, over the open degrees (P8)
+    gap_blocked: int         # gap rays a finger blocks, over the open degrees (P8; reported)
     item_blocked: int        # item rays a finger blocks from the pick's fit to the open end, over the picks; a pick
-                             # whose item never fits adds all its rays
+                             # whose item never fits adds all its rays (reported)
     grip_block: float        # the worst pick's share of its item rays that the palm and both fingers block at its grip
                              # (R5, R6)
     palm_block: float        # the palm's largest share of a degree's gap rays over the open degrees (R5, P8; reported)
     item_depth_mm: tuple[float, float]  # the item's nearest point along the RGB lens's axis, from it: min and max over
                              # the picks (reported; the depth works from P.CAMERA_DEPTH_MIN)
-    worst: str               # the worst of each rule that fails, the grip's worst pick, and the items out of view
+    worst: str               # the RGB lens's worst gap degree and worst (pick, degree) with the depth imagers' shares,
+                             # the worst of each other rule that fails, the grip's worst pick, and the items out of view
     item_out_of_view: tuple[int, int, int] = (0, 0, 0)  # per lens (the RGB, then the depth imagers at camera -x and
                              # +x): the item targets outside its field of view, summed over the picks (P10; reported)
     grip_deg: float = math.nan  # the gripper angle at the worst pick's grip (R6; reported); nan where no pick fits
+    gap_hidden: Shares = (0.0, 0.0, 0.0)       # per lens: the worst open degree's share of its gap rays hidden (M4)
+    item_hidden: Shares = (0.0, 0.0, 0.0)      # per lens: the worst (pick, degree)'s share of its rays to the pick's
+                             # item hidden, over each pick's degrees from its fit to the open end; 1.0 for a pick whose
+                             # item never fits (M4)
+    gap_hidden_all: Shares = (0.0, 0.0, 0.0)   # per lens: gap_hidden's rays pooled over every open degree (reported)
+    item_hidden_all: Shares = (0.0, 0.0, 0.0)  # per lens: item_hidden's rays pooled over every pick and degree; a pick
+                             # whose item never fits adds its rays once, all hidden (reported)
 
 
 def _tool_mm() -> np.ndarray:
@@ -1046,15 +1063,20 @@ def grasp_view(pose: CameraPose) -> GraspView:
     """The grasp view (spec C3) from the camera at pose. Rays go from each lens (lens_points), starting RAY_START out
     along the optical axis, to the targets; a lens's field of view is P.CAMERA_RGB_FOV_DEG or P.CAMERA_DEPTH_FOV_DEG.
     - The gap: at each degree of gripper_degrees() where the fingers are apart (_apart; rulings P8, P12), the targets of
-      _gap_points; no finger (finger_tris) may block a ray to them, and each must be inside each lens's field of view
-      (R4, P10). The palm's (gripper_tris') share of each such degree's gap rays is reported (R5).
+      _gap_points; the fingers (finger_tris) may hide at most P.CAMERA_RGB_HIDE_MAX of the RGB lens's rays to them at
+      any one degree (gap_hidden, M4), and each must be inside each lens's field of view (R4, P10). The palm's
+      (gripper_tris') share of each such degree's gap rays is reported (R5).
     - The item, at each pick pose (_item_boxes): the targets on its faces that face the RGB lens (_item_points). It
       fits at the first degree of gripper_degrees() at which neither finger meets the box (_meets); one that never fits
-      fails. From there to the open end no finger may block an item ray. At the grip, the degree before the fit (the
-      closed end if it fits there; R6), the palm and both fingers may block at most P.CAMERA_GRIP_BLOCK_MAX of the
-      pick's item rays, the three lenses' pooled (R5). The item targets outside each lens's field of view are
-      reported (item_out_of_view, P10); they don't bear on ok.
-    ok needs no gap ray out of view, no gap or item ray blocked, and grip_block within P.CAMERA_GRIP_BLOCK_MAX."""
+      fails. From there to the open end the fingers may hide at most P.CAMERA_RGB_HIDE_MAX of the RGB lens's rays to
+      it at any one degree, each pick on its own (item_hidden, M4). At the grip, the degree before the fit (the closed
+      end if it fits there; R6), the palm and both fingers may block at most P.CAMERA_GRIP_BLOCK_MAX of the pick's item
+      rays, the three lenses' pooled (R5). The item targets outside each lens's field of view are reported
+      (item_out_of_view, P10); they don't bear on ok.
+    - The depth imagers' hidden shares, and every lens's shares pooled over the degrees (the *_all fields), are
+      reported; so are the blocked counts.
+    ok needs no gap ray out of view, the RGB lens's gap_hidden and item_hidden within P.CAMERA_RGB_HIDE_MAX, and
+    grip_block within P.CAMERA_GRIP_BLOCK_MAX."""
     m = pose_matrix(pose)
     axes = m[:3, :3]
     lenses = lens_points(pose)
@@ -1081,8 +1103,11 @@ def grasp_view(pose: CameraPose) -> GraspView:
                                        palm), np.cumsum([len(s) for s, _ in items])[:-1])
     fit: list[int | None] = [None] * len(boxes)
     grip: list[tuple[float, float, int]] = []          # (share, degree, pick) per pick that fits
-    gap_rays, gap_counts, item_counts = [], [], []     # the gap's rays per degree; (degree, blocked); (pick, degree,
-                                                       # blocked)
+    gap_rays, gap_counts, item_counts = [], [], []     # the gap's rays per degree; (degree, hidden per lens, targets);
+                                                       # (pick, degree, hidden per lens, targets)
+
+    def per_lens(hits: np.ndarray) -> np.ndarray:      # rays(...)'s hits, counted per lens
+        return hits.reshape(len(starts), -1).sum(axis=1)
     prev = None
     for i, deg in enumerate(degs):
         fingers = {f: _tris(t) for f, t in finger_tris(float(deg)).items()}
@@ -1105,26 +1130,37 @@ def grasp_view(pose: CameraPose) -> GraspView:
         hits = segments_hit(np.concatenate([gs] + [items[k][0] for k in open_]),
                             np.concatenate([ge] + [items[k][1] for k in open_]), both)
         if apart:
-            gap_counts.append((float(deg), int(hits[:len(gs)].sum())))
+            gap_counts.append((float(deg), per_lens(hits[:len(gs)]), len(gap_targets)))
         for k, part in zip(open_, np.split(hits[len(gs):], np.cumsum([len(items[k][0]) for k in open_])[:-1])):
-            item_counts.append((k, float(deg), int(part.sum())))
+            item_counts.append((k, float(deg), per_lens(part), len(targets[k])))
         prev = both
     never = [k for k in range(len(boxes)) if fit[k] is None]
     palm_gap = np.split(segments_hit(np.concatenate([s for s, _ in gap_rays]), np.concatenate([e for _, e in gap_rays]),
                                      palm), np.cumsum([len(s) for s, _ in gap_rays])[:-1]) if gap_rays else []
     palm_block = max((float(h.mean()) for h in palm_gap if len(h)), default=0.0)
-    gap_blocked = sum(n for _, n in gap_counts)
-    item_blocked = sum(n for *_, n in item_counts) + sum(len(items[k][0]) for k in never)
+    gap_blocked = sum(int(h.sum()) for _, h, _ in gap_counts)
+    item_blocked = sum(int(h.sum()) for *_, h, _ in item_counts) + sum(len(items[k][0]) for k in never)
+    gap_hidden, gap_hidden_all = _hidden_shares([(h, n) for _, h, n in gap_counts])
+    item_hidden, item_hidden_all = _hidden_shares([(h, n) for *_, h, n in item_counts]
+                                                  + [(np.full(len(starts), len(targets[k])), len(targets[k]))
+                                                     for k in never])      # a pick that never fits: all hidden, once
+    if never:
+        item_hidden = (1.0, 1.0, 1.0)
     grip_block = max((share for share, *_ in grip), default=0.0)
+
+    def depth_text(at_worst: Shares, pooled: Shares) -> str:      # the depth imagers' shares, for worst
+        return (f"; depth {at_worst[1]:.3f} and {at_worst[2]:.3f} at the worst degree, {pooled[1]:.3f} and "
+                f"{pooled[2]:.3f} over all")
     worst = []
-    if gap_blocked:
-        deg, n = max(gap_counts, key=lambda c: c[1])
-        worst.append(f"gap: {gap_blocked} rays blocked, {n} at gripper {deg:g} deg")
+    if any(n for *_, n in gap_counts):
+        deg, h, n = max((c for c in gap_counts if c[2]), key=lambda c: c[1][0] / c[2])
+        worst.append(f"gap: RGB {h[0] / n:.3f} hidden at gripper {deg:g} deg" + depth_text(gap_hidden, gap_hidden_all))
     if never:
         worst.append(f"item: never fits at pick {', '.join(boxes[k][0] for k in never)}")
-    if sum(n for *_, n in item_counts):
-        k, deg, n = max(item_counts, key=lambda c: c[2])
-        worst.append(f"item: {item_blocked} rays blocked, {n} at pick {boxes[k][0]}, gripper {deg:g} deg")
+    if any(n for *_, n in item_counts):
+        k, deg, h, n = max((c for c in item_counts if c[3]), key=lambda c: c[2][0] / c[3])
+        worst.append(f"item: RGB {h[0] / n:.3f} hidden at pick {boxes[k][0]}, gripper {deg:g} deg"
+                     + depth_text(item_hidden, item_hidden_all))
     if out_of_view:
         worst.append(f"view: {out_of_view} gap rays out of view")
     grip_deg = math.nan
@@ -1133,9 +1169,144 @@ def grasp_view(pose: CameraPose) -> GraspView:
         worst.append(f"grip: {share:.3f} blocked at pick {boxes[k][0]}, gripper {grip_deg:g} deg")
     if any(item_out_of_view):
         worst.append("item view (reported): {} RGB, {} and {} depth targets out of view".format(*item_out_of_view))
-    ok = not (out_of_view or gap_blocked or item_blocked) and grip_block <= P.CAMERA_GRIP_BLOCK_MAX
-    return GraspView(ok, out_of_view, gap_blocked, item_blocked, grip_block, palm_block,
-                     (min(depths), max(depths)), "; ".join(worst), item_out_of_view, grip_deg)
+    ok = (not out_of_view and gap_hidden[0] <= P.CAMERA_RGB_HIDE_MAX and item_hidden[0] <= P.CAMERA_RGB_HIDE_MAX
+          and grip_block <= P.CAMERA_GRIP_BLOCK_MAX)
+    return GraspView(ok, out_of_view, gap_blocked, item_blocked, grip_block, palm_block, (min(depths), max(depths)),
+                     "; ".join(worst), item_out_of_view, grip_deg, gap_hidden=gap_hidden, item_hidden=item_hidden,
+                     gap_hidden_all=gap_hidden_all, item_hidden_all=item_hidden_all)
+
+
+def _hidden_shares(counts: list[tuple[np.ndarray, int]]) -> tuple[Shares, Shares]:
+    """Per lens, from counts [(the rays hidden per lens, the targets each lens casts to)]: the largest share hidden over
+    the counts, and the share hidden of all their rays pooled; 0 where there are no targets."""
+    worst, hidden, total = np.zeros(3), np.zeros(3), 0
+    for h, n in counts:
+        if n:
+            worst, hidden, total = np.maximum(worst, h / n), hidden + h, total + n
+    pooled = hidden / total if total else np.zeros(3)
+    return tuple(float(v) for v in worst), tuple(float(v) for v in pooled)
+
+
+# --- the camera's pose (spec C2, C3: the raised SO-101-style mount, M1 to M5) ---
+
+Z_STEP = 0.5             # mm: the pose search lowers the package from the wrist-flex axis by this until the roll clears
+Z_SCAN = 60.0            # mm: ... down to this far under it; a combination still short there fails
+BAND_STEP_DEG = 0.5      # deg: stow_band_mm takes the wrist roll's range every this, ends included
+STOW_FOLD_DEG = (-80.0, 90.8, 4.0)   # deg: the shoulder lift, elbow and wrist flex at the stow-fold spec's fold
+                         # (2026-12-04-arm-stow-fold-design.md), where stow_band_mm measures (ruling P14)
+
+
+def flex_axis_z_mm() -> float:
+    """mm: the wrist_flex joint's axis's height in the gripper frame (M2): the `wrist` link's origin, on that axis,
+    through inv(T_gripper) @ T_wrist at q = 0 (hexapod.arm.link_transforms). The axis lies level in that frame, so the
+    height is the same at every wrist roll and all along the axis."""
+    t = shared.link_transforms(np.zeros(len(shared.ARM_JOINTS)))
+    return float((np.linalg.inv(t["gripper"]) @ t["wrist"])[2, 3] * 1000.0)
+
+
+def stored_pose() -> CameraPose:
+    """The measured pose as cad.params holds it (camera_pose_search; test_camera_pose_is_params): make_pose of
+    P.CAMERA_SIDE, P.CAMERA_PORT, P.CAMERA_TILT_DEG and P.CAMERA_POSE's position."""
+    return make_pose(P.CAMERA_SIDE, P.CAMERA_PORT, P.CAMERA_TILT_DEG, P.CAMERA_POSE[0])
+
+
+def _torso_half_width(package: np.ndarray, q_deg) -> float:
+    """mm: the largest |y| in the torso frame of package (n, 3, 3, gripper frame, mm), the arm at q_deg (ARM_JOINTS
+    order, hexapod.arm.link_transforms)."""
+    g = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))["gripper"]
+    return float(np.abs(package.reshape(-1, 3) @ g[1, :3] + g[1, 3] * 1000.0).max())
+
+
+def stow_half_width_mm(pose: CameraPose) -> float:
+    """mm: the package's (camera_package) largest |y| in the torso frame, the arm at (cad.arm.STOW_PAN_DEG, 0, 0, 0, 0,
+    the closed gripper). Reported, not a search rule (ruling R11): the stow search holds D5's |y| rule."""
+    from cad import arm
+    return _torso_half_width(camera_package(pose), (arm.STOW_PAN_DEG, 0.0, 0.0, 0.0, 0.0, arm.closed_gripper_deg()))
+
+
+def stow_band_mm(pose: CameraPose) -> tuple[float, float]:
+    """(mm, roll deg): the least, over the wrist roll's range (roll_window_deg, every BAND_STEP_DEG, ends included), of
+    the package's (camera_package) largest |y| in the torso frame at the stow-fold spec's fold, (cad.arm.STOW_PAN_DEG,
+    STOW_FOLD_DEG, the roll, the closed gripper), and the roll where it falls (the first, on a tie). Reported against
+    D5's P.ARM_STOW_HALF_Y (rulings R11, P14). At pan 0 the lift, elbow and flex turn about axes along the torso's y,
+    so they don't change it."""
+    from cad import arm
+    package = camera_package(pose)
+    lo, hi = roll_window_deg()
+    rolls = lo + BAND_STEP_DEG * np.arange(int(math.floor((hi - lo) / BAND_STEP_DEG + 1e-9)) + 1)
+    if hi - rolls[-1] > 1e-9:
+        rolls = np.append(rolls, hi)
+    widths = [_torso_half_width(package, (arm.STOW_PAN_DEG, *STOW_FOLD_DEG, r, arm.closed_gripper_deg()))
+              for r in rolls]
+    k = int(np.argmin(widths))
+    return widths[k], float(rolls[k])
+
+
+@dataclass(frozen=True)
+class _Tried:
+    """One (port, tilt) of camera_pose_search: the pose it reached, the step that failed there (0: none, it passes)
+    with that step's numbers, and its grasp view where step 6 ran."""
+    pose: CameraPose
+    step: int
+    numbers: str
+    view: GraspView | None = None
+
+
+def _try_pose(port: int, tilt: float) -> _Tried:
+    """camera_pose_search's steps for side +1 at (port, tilt)."""
+    rot = camera_rotation(1, port, tilt)
+    x = float(_tool_mm()[0] - lens_points(make_pose(1, port, tilt, (0.0, 0.0, 0.0)))[1:, 0].mean())
+    y = float(P.CAMERA_STANDOFF_Y - (hull_tris().reshape(-1, 3) @ rot.T)[:, 1].min())
+    z = flex_axis_z_mm() - float(camera_package(make_pose(1, port, tilt, (x, y, 0.0)), cable=False)[..., 2].max())
+    for k in range(int(round(Z_SCAN / Z_STEP)) + 1):
+        pose = make_pose(1, port, tilt, (x, y, z - k * Z_STEP))
+        package = camera_package(pose)
+        roll = wrist_roll_clearance_mm(package)
+        if roll >= P.ARM_STOW_CLEAR:
+            break
+    else:
+        return _Tried(pose, 4, f"the roll clearance, {roll:.2f} mm (at least {P.ARM_STOW_CLEAR:g}) {Z_SCAN:g} mm down")
+    jaw, deg, finger = jaw_clearance_mm(package)
+    if jaw < P.ARM_STOW_CLEAR:
+        return _Tried(pose, 5, f"the jaw clearance, {jaw:.2f} mm (at least {P.ARM_STOW_CLEAR:g}) from {finger} at "
+                               f"gripper {deg:g} deg")
+    view = grasp_view(pose)
+    if not view.ok:
+        return _Tried(pose, 6, f"the grasp view, the RGB lens's gap {view.gap_hidden[0]:.3f} and item "
+                               f"{view.item_hidden[0]:.3f} hidden (at most {P.CAMERA_RGB_HIDE_MAX:g}), grip block "
+                               f"{view.grip_block:.3f} (at most {P.CAMERA_GRIP_BLOCK_MAX:g}), {view.out_of_view} gap "
+                               f"rays out of view (none allowed)", view)
+    return _Tried(pose, 0, "", view)
+
+
+@functools.cache
+def camera_pose_search() -> CameraPose:
+    """The camera's pose on the raised SO-101-style mount (spec C2, C3; M1 to M5), deterministic. Side +1 only (M1),
+    away from the gear band. For port -1 and +1, and each whole tilt from 0 to P.CAMERA_TILT_MAX_DEG (_try_pose):
+    1. the rotation: camera_rotation(1, port, tilt);
+    2. x: the depth imagers' midpoint (lens_points' last two) on the tool point's x, the jaws' mirror plane (M1);
+    3. y: the hull's least y, its inner face at this tilt, at P.CAMERA_STANDOFF_Y (M3);
+    4. z: the package's top without the cable's run (camera_package(cable=False): the hull, the plug's head and the
+       slab; ruling P15) at flex_axis_z_mm() (M2), lowered by Z_STEP until wrist_roll_clearance_mm of the whole
+       package is P.ARM_STOW_CLEAR or more; still short Z_SCAN down, the combination fails;
+    5. jaw_clearance_mm of the whole package (the plug's head and the cable's run included) P.ARM_STOW_CLEAR or more;
+    6. grasp_view(pose).ok.
+    Every combination is tried. Of those that pass, the first by (M5): the fewest item points out of view,
+    sum(item_out_of_view); then the smallest max(item_hidden[1], item_hidden[2]), the worst share either depth imager
+    loses; then the smaller tilt; then port -1. If none passes, ValueError with a line per port: the tilt that got
+    furthest (the lowest of them, on a tie), the step that failed there and its numbers. Cached: up to 62 jaw
+    clearances and grasp views, about 13 minutes (mostly jaw_clearance_mm, about 11 s a pose this far from the jaws)."""
+    tries = {(port, float(tilt)): _try_pose(port, float(tilt))
+             for port in (-1, 1) for tilt in range(int(math.floor(P.CAMERA_TILT_MAX_DEG)) + 1)}
+    passing = [(sum(t.view.item_out_of_view), max(t.view.item_hidden[1:]), tilt, port, t.pose)
+               for (port, tilt), t in tries.items() if t.step == 0]
+    if passing:
+        return min(passing, key=lambda p: p[:4])[4]
+    lines = []
+    for port in (-1, 1):
+        tilt, t = max(((tilt, t) for (p, tilt), t in tries.items() if p == port), key=lambda pt: (pt[1].step, -pt[0]))
+        lines.append(f"port {port:+d}: tilt {tilt:g} got furthest, failing step {t.step}, {t.numbers}")
+    raise ValueError("camera_pose_search: no pose passes (side +1):\n" + "\n".join(lines))
 
 
 def main(argv=None) -> int:
