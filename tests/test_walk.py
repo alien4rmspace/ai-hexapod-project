@@ -123,7 +123,8 @@ def test_bumpy_terrain_has_ground_beyond_the_patch():
 
 @pytest.mark.parametrize("kwargs", [
     dict(cycle_time=0), dict(cycle_time=-1), dict(max_stride=0), dict(max_stride=-0.08),
-    dict(step_height=-0.03), dict(body_height=0.25), dict(body_height=0.05), dict(stance_reach=0.32),
+    dict(step_height=-0.03), dict(body_height=0.25), dict(body_height=0.05),
+    dict(stance_reach=0.36),     # the 210 mm tibia reaches 0.33 (R67; 0.32 was past the 180 mm one's 0.29)
 ])
 def test_bad_gait_params_rejected(kwargs):
     with pytest.raises(ValueError):
