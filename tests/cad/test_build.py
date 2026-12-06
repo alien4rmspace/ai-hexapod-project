@@ -1,24 +1,49 @@
 """Task 17: the build (python -m cad.build): checks, print STEPs, the mass file (R45), the BOM in the README."""
 import json
+import math
 from collections import Counter
 from unittest.mock import patch
 
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import arm, assembly, build, checks, finray, mass_report, so101, vendor_parts
+from cad import arm, assembly, build, checks, finray, mass_report, so101, twin_jaw, vendor_parts, wrist_camera
 from cad import params as P
 from cad.build import fastener_bom
 from cad.checks import CheckResult
 from cad.fasteners import bearing_seat
-from cad.part import BuiltPart
+from cad.part import BuiltPart, effective_density, print_bbox
 from cad.parts import PART_COUNTS, build_all
+from cad.parts import gripper_palm, wrist_cam_bracket
 from hexapod.config import JOINT_NAMES, LEG_NAMES
+
+needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 
 
 def fake_part(screws=(), nuts=0, name="femur", solid=None, print_location=None):
     return BuiltPart(name, Box(10, 10, 10) if solid is None else solid, "PETG", "link",
                      Location() if print_location is None else print_location, {}, list(screws), nuts, [])
+
+
+@pytest.fixture(scope="module")
+def all_parts():
+    """Every printed part the build makes with the official STEPs here: build_all's and the arm's STEP-built ones."""
+    return {**build_all(), **build.arm_step_parts()}
+
+
+@pytest.fixture(scope="module")
+def bom(all_parts):
+    return build.bom_markdown(all_parts)
+
+
+def _row(text, start):
+    return next(line for line in text.splitlines() if line.startswith(start))
+
+
+def _goes_in(row):
+    """A fastener row's "Goes in" cell as {part: count}."""
+    cell = row.rstrip().rstrip("|").rsplit("|", 1)[1].strip()
+    return {name: int(k) for name, k in (item.rsplit(" ", 1) for item in cell.split(", "))}
 
 
 # --- the brief's tests ---
@@ -128,6 +153,22 @@ def test_print_steps_in_their_print_pose(tmp_path):
     assert bb.size.Y == pytest.approx(30.0, abs=1e-6)              # turned onto its side by the print pose
 
 
+def test_arm_print_steps_in_their_own_folder(tmp_path):
+    """The arm's print STEPs go in step/arm, apart from the hexapod's; an old arm STEP there is removed too. The arm's
+    parts built from the official STEPs (ARM_STEP_PARTS) take their counts from there, not PART_COUNTS."""
+    part = fake_part(solid=Box(10, 20, 30), print_location=Location((0, 0, 0)))
+    (tmp_path / "arm").mkdir()
+    (tmp_path / "arm" / "arm_old_x1.step").write_text("old")
+    with patch.dict(PART_COUNTS, {"femur": 6, "arm_base": 1}, clear=True):
+        paths = build.write_part_steps({"femur": part, "arm_base": part, "gripper_palm": part}, tmp_path)
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in paths) == [
+        "arm/arm_base_x1.step", "arm/gripper_palm_x1.step", "femur_x6.step"]
+    assert sorted(p.name for p in (tmp_path / "arm").iterdir()) == ["arm_base_x1.step", "gripper_palm_x1.step"]
+    assert build.is_arm_part("gripper_palm") and build.is_arm_part("wrist_cam_bracket")
+    assert build.is_arm_part("arm_rest_pad") and build.is_arm_part("arm_base")
+    assert not build.is_arm_part("femur") and not build.is_arm_part("body_top")
+
+
 def test_assembly_step_names_every_instance(tmp_path):
     """The walk-stance STEP: each placed part an instance named by its label (LF_femur, coxa_servo_LF, ...) holding
     its part, named for it (femur, sts3215): copies placed from one solid share a product but not a name. Every solid
@@ -152,21 +193,20 @@ def test_bearing_seats_counted_from_the_solid():
     assert [build.bearing_seats(fake_part(solid=s)) for s in (block, one, two, other)] == [0, 1, 2, 0]
 
 
-def test_bom_from_the_cad():
+@needs_steps
+def test_bom_from_the_cad(all_parts, bom):
     """The BOM: screws by length and the nuts (the arm base's among them; the arm mount's named on a line of their
     own, with the collar's through-bolts), one 623 per joint, the bought parts as the robot places them (the arm's pan
     STS3215 among them, and the arm's other five servos, bought as 12 V parts) and the SO-101 arm's links, and every printed part
-    with its count, material, print settings and STEP."""
-    parts = build_all()
-    text = build.bom_markdown(parts)
+    with its count, material, print settings and STEP (the arm's in ARM_STEP_DIR)."""
+    parts, text = all_parts, bom
     screws, nuts = fastener_bom(parts)
     for n, k in screws.items():
         assert f"| M3 x {n} | {k} |" in text
     base = parts["arm_base"]
     for n in set(base.screws):                                       # the flange's 4 and the collar's 2 through-bolts
-        assert f"arm_base {base.screws.count(n)}" in next(line for line in text.splitlines()
-                                                          if line.startswith(f"| M3 x {n} |"))
-    assert f"arm_base {base.nuts} |" in next(line for line in text.splitlines() if line.startswith("| M3 hex nut |"))
+        assert _goes_in(_row(text, f"| M3 x {n} |"))["arm_base"] == base.screws.count(n)
+    assert _goes_in(_row(text, "| M3 hex nut |"))["arm_base"] == base.nuts
     arm_nuts = build.arm_mount_nuts()
     assert arm_nuts == P.ARM_MOUNT_HOLES
     assert f"| M3 hex nut | {nuts} |" in text
@@ -191,10 +231,171 @@ def test_bom_from_the_cad():
     assert "pan servo" in so101_row and "six" not in so101_row
     for name, part in parts.items():
         walls, infill = P.PRINT_SETTINGS[part.print_class]
-        assert (f"| {name} | {PART_COUNTS[name]} | {part.material} | {walls} walls, {infill:.0%} infill |"
-                in text), name
-        assert f"`{name}_x{PART_COUNTS[name]}.step`" in text
+        k = build.part_count(name)
+        assert f"| {name} | {k} | {part.material} | {walls} walls, {infill:.0%} infill |" in text, name
+        folder = f"{build.ARM_STEP_DIR}/" if build.is_arm_part(name) else ""
+        assert f"`{folder}{name}_x{k}.step`" in text
     assert "horn and case screws" in text                            # the supplied servo screws: named, not counted
+
+
+# --- Task 9a: the twin-jaw gripper, its blades, the wrist camera and the rest pad (ruling R37) ---
+
+@needs_steps
+def test_bom_finray_screws_row(all_parts, bom):
+    """The plan's M3 x 20 row word for word, its count P.FINRAY_BOLTS: the blades' screws, which the jaws list
+    (BuiltPart.screws), on their own row and not among the screws by length, so no other M3 x 20 row."""
+    row = "| M3 x 20 | 8 | Fin-Ray gripper: its finger plates into the jaws' centre ribs (no nuts) |"
+    assert row in bom.splitlines() and P.FINRAY_BOLTS == 8
+    assert sorted(n for name in build.BLADE_SCREW_PARTS for n in all_parts[name].screws) == [20] * P.FINRAY_BOLTS
+    assert [line for line in bom.splitlines() if line.startswith("| M3 x 20 |")] == [row]
+    assert 20 not in fastener_bom(all_parts)[0]
+
+
+@needs_steps
+def test_bom_blade_table_and_no_finray_jaws(bom):
+    """Only the Fin-Ray blades are printed from the designer's 3MF: one table row, 4 blade plates in TPU 95A at its
+    profile (PRINT_SETTINGS["finray"]), their mass the committed constant (ruling R4); our palm and jaws replace its
+    jaws, which appear nowhere; the gripper's total against the Fin-Ray parts it replaces."""
+    lines = bom.splitlines()
+    head = lines.index("### Fin-Ray gripper (printed from the designer's 3MF)")
+    table = [line for line in lines[head:lines.index("### Fasteners")] if line.startswith("|")]
+    walls, infill = P.PRINT_SETTINGS["finray"]
+    assert table[2:] == [f"| blade plate | 4 | TPU 95A | {walls} walls, {infill:.0%} infill | "
+                         f"{P.FINRAY_PART_MASSES_G['finray_blade']:.1f} |"]
+    assert sum(len(poses) for poses in P.TWIN_PLATE_POSES.values()) == 4
+    assert ("Print the blades from `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf` in Bambu Studio with its own "
+            "profile, in TPU 95A.") in bom
+    assert "`gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b` replace the 3MF's two jaws" in bom
+    assert "These blades are not in `cad/out/step/` (not ours to export)." in bom
+    assert "`FINRAY_PART_MASSES_G`" in bom
+    for jaw in ("Fixed Jaw", "Moving Jaw", "finray_fixed_jaw", "finray_moving_jaw"):
+        assert jaw not in bom
+    assert (f"{twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`" in bom
+            and f"{P.TWIN_MASS_TARGET_G:.1f} g" in bom and "`TWIN_MASS_TARGET_G`" in bom)
+
+
+@needs_steps
+def test_bom_gripper_and_pad_rows(all_parts, bom):
+    """The arm's STEP-built parts in the printed-parts table, one each: the palm and the two jaws in PETG at the link
+    class, their masses P.TWIN_PART_MASSES_G; the rest pad in TPU at the foot class, one print of its two pads, its mass
+    from its part, its bond named; their print STEPs in ARM_STEP_DIR. The filament totals count them and the blades."""
+    assert set(build.ARM_STEP_PARTS) == {*so101.TWIN_MESHES, "arm_rest_pad"}
+    assert set(build.ARM_STEP_PARTS) <= set(all_parts)
+    assert not set(build.ARM_STEP_PARTS) & set(PART_COUNTS)
+    for name in so101.TWIN_MESHES:
+        bb = print_bbox(all_parts[name])
+        assert (f"| {name} | 1 | PETG | 5 walls, 40% infill | {bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} | "
+                f"{P.TWIN_PART_MASSES_G[name]:.1f} | `arm/{name}_x1.step` |") in bom
+    pad = all_parts["arm_rest_pad"]
+    bb, g = print_bbox(pad), mass_report.solid_inertial(pad.solid, effective_density(pad)).mass / mass_report.KG_PER_G
+    assert (f"| arm_rest_pad | 1 | TPU | 3 walls, 15% infill | {bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} | "
+            f"{g:.1f} | `arm/arm_rest_pad_x1.step` |") in bom
+    assert len(pad.solid.solids()) == len(P.ARM_REST_PAD_AT) == 2
+    pad_line = _row(bom, "`arm_rest_pad` is one print of its 2 pads")
+    assert P.ARM_REST_PAD_BOND in pad_line and "`ARM_REST_PAD_BOND`" in pad_line
+    grams = Counter()
+    for name, part in all_parts.items():
+        each = (P.TWIN_PART_MASSES_G[name] if name in P.TWIN_PART_MASSES_G else
+                mass_report.solid_inertial(part.solid, effective_density(part)).mass / mass_report.KG_PER_G)
+        grams[part.material] += build.part_count(name) * each
+    grams["TPU"] += 4 * P.FINRAY_PART_MASSES_G["finray_blade"]
+    line = _row(bom, "Filament for one robot")
+    assert f"{grams['PETG']:.0f} g of PETG" in line and f"{grams['TPU']:.0f} g of TPU" in line
+    assert f"the 4 blade plates' {4 * P.FINRAY_PART_MASSES_G['finray_blade']:.1f} g among it" in line
+
+
+@needs_steps
+def test_bom_pin_stack_and_the_palms_boss_nuts(all_parts, bom):
+    """Jaw B's pin on rows of its own, each naming it: one M3 bolt of twin_jaw.pin_bolt_length() mm, one nyloc, two
+    washers; the palm's other nuts, the camera bosses' two (camera ruling C4), in the hex nut count; the bracket's
+    screws into them and into the camera named under the table."""
+    n = twin_jaw.pin_bolt_length()
+    rows = [_row(bom, f"| M3 x {n} (jaw B's pin) | 1 |"), _row(bom, "| M3 nyloc nut (ISO 10511) | 1 |"),
+            _row(bom, "| M3 washer (ISO 7089) | 2 |")]
+    assert all("the gripper's pin" in r and "gripper_palm" in r for r in rows)
+    assert sum("washer" in k for k in twin_jaw.pin_stack()) == 2
+    hex_row = _row(bom, "| M3 hex nut |")
+    assert _goes_in(hex_row)["gripper_palm"] == len(P.CAMERA_BOSSES) == 2
+    nuts = fastener_bom(all_parts)[1]
+    assert f"| M3 hex nut | {nuts} |" in bom and nuts == sum(_goes_in(hex_row).values())
+    assert nuts == fastener_bom(build_all())[1] + len(P.CAMERA_BOSSES)
+    boss, cam = gripper_palm.camera_boss_screw(), wrist_cam_bracket.camera_screw()
+    assert _goes_in(_row(bom, f"| M3 x {cam} |"))["wrist_cam_bracket"] == 2
+    assert _goes_in(_row(bom, f"| M3 x {boss} |"))["wrist_cam_bracket"] == 2
+    assert len(P.CAMERA_BACK_HOLES) == len(P.CAMERA_BOSSES) == 2
+    assert (f"`wrist_cam_bracket`: 2 M3 x {cam} into the camera's back holes, 2 M3 x {boss} down into the nuts in "
+            "`gripper_palm`'s bosses (2 of the hex nuts)") in bom
+
+
+@needs_steps
+def test_bom_camera_and_its_cable(bom):
+    """The wrist camera counted 1, the arm's (unplaced, like its five servos), its model Orbbec's STEP read by
+    cad.wrist_camera; and the cable's row: USB 3 A-to-C, at least the route's length in tenths of a metre up, its C end
+    right-angle (ruling P14), the head at most CAMERA_PLUG_HEAD_T_MAX thick for the +x notch (C1), or an adapter."""
+    assert build.arm_unplaced_parts() == Counter({"sts3215": 4, "sts3250": 1, "gemini_336": 1})
+    spec = P.VENDOR["gemini_336"]
+    assert (f"| gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | {spec.mass_g:g} | "
+            f"{build.vendor_status()['gemini_336']} | {spec.source} |") in bom
+    row = _row(bom, "| USB 3 A-to-C cable |")
+    mm = wrist_camera.cable_length_mm()
+    assert f"at least {math.ceil(mm / 100) / 10:g} m" in row and f"{mm:.0f} mm" in row
+    assert "right-angle" in row and "ruling P14" in row and "adapter" in row and "nothing is bought" in row
+    assert f"at most {build.CAMERA_PLUG_HEAD_T_MAX:g} mm thick" in row and "+x notch" in row
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_vendor_status_names_the_cameras_step(monkeypatch, verified):
+    """The camera's model is Orbbec's STEP, read by cad.wrist_camera (its VENDOR file is "", R1), or its fetch."""
+    monkeypatch.setattr(wrist_camera, "verified", lambda: verified)
+    text = build.vendor_status()["gemini_336"]
+    assert (text == "Orbbec STEP (`cad.wrist_camera`)") == verified
+    assert (wrist_camera.FETCH in text) == (not verified)
+
+
+def test_manifest_lists_the_cameras_step():
+    """cad/vendor/MANIFEST.md's row for the camera's STEP: its size and sha256 the ones cad.wrist_camera checks, where
+    it came from and when, its licence, and that it stays out of git."""
+    text = (build.README.parent / "vendor" / "MANIFEST.md").read_text(encoding="utf-8")
+    row = _row(text, "| `gemini_336.step` (")
+    assert row.startswith(f"| `gemini_336.step` ({wrist_camera.SIZE} B) |") and f"`{wrist_camera.SHA256}`" in row
+    assert "`Gemini336_CAD_Files_V2.0.zip`" in row and "\"Download CAD Files (Gemini 330 Series)\"" in row
+    assert "| 2026-12-03 |" in row and "| not stated; not redistributed |" in row and "present; gitignored" in row
+
+
+@needs_steps
+def test_bom_so101_row_names_what_its_mass_holds(bom):
+    """The so101 row: the gripper links rebuilt as the twin-jaw gripper with Fin-Ray blades, the wrist camera and its
+    bracket; its mass holds the printed rows and the camera's row, said plainly so no one adds them twice (camera C5
+    minor #1); the servo and pan-servo sentences kept."""
+    row = _row(bom, "| so101 |")
+    assert "Fin-Ray" in row and "twin-jaw" in row
+    assert "the gripper links rebuilt as the twin-jaw gripper with Fin-Ray blades (F5)" in row
+    assert "with the wrist camera and its bracket" in row
+    for name in (*so101.TWIN_MESHES, "wrist_cam_bracket", "arm_rest_pad", "gemini_336"):
+        assert f"`{name}`" in row, name
+    assert "blade plates" in row and "inside this mass" in row and "don't add their mass again" in row
+    assert "with their five servos" in row and "its mass counts in the STS3215 row" in row
+
+
+def test_the_readme_waits_for_the_arm_steps(monkeypatch, capsys, tmp_path):
+    """Ruling R37: the README is never written from a fresh clone's files. Without the official STEPs the build makes
+    none of the arm's STEP-built parts, the gripper's part rows fail hard (checks.gripper_part_rows), and the build
+    stops before it writes anything; bom_markdown itself refuses parts without them, naming the fetch."""
+    missing = f"the SO-101 STEPs aren't in cad/vendor/so101/step: {arm.FETCH}"
+    monkeypatch.setattr(so101, "official_steps_present", lambda: False)
+    monkeypatch.setattr(arm, "official_steps_missing", lambda: missing)
+    assert build.arm_step_parts() == {}
+    rows = checks.gripper_part_rows()
+    assert [r.name for r in rows] == list(checks.GRIPPER_PART_ROWS) and build.blocking(rows) == rows
+    monkeypatch.setattr(checks, "run_all", lambda: rows)
+    monkeypatch.setattr(build, "OUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(build, "README", tmp_path / "README.md")
+    assert build.main([]) == 1
+    assert "a hard check failed: the build stops" in capsys.readouterr().out
+    assert not (tmp_path / "out").exists() and not (tmp_path / "README.md").exists()
+    with pytest.raises(FileNotFoundError, match="gripper_palm") as err:
+        build.bom_markdown(build_all())
+    assert arm.FETCH in str(err.value)
 
 
 def test_vendor_status_follows_the_files():
@@ -226,6 +427,9 @@ def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     assert (finray.FETCH in text) == (meshes != "all" or finray.FETCH in steps)
     assert (so101.TWIN_FETCH in text) == (meshes != "all")
     assert "twin-jaw gripper" in text and "Fin-Ray gripper's in the URDF" not in text   # its meshes, or their fetch
+    # the Fin-Ray meshes' state (ruling R37): the blades' meshes present, or `python -m cad.finray` named
+    assert ("with its Fin-Ray blades" in text) == (meshes == "all")
+    assert "python -m cad.finray" in text or "with its Fin-Ray blades" in text
 
 
 def test_build_says_what_models_the_arm(monkeypatch, capsys):

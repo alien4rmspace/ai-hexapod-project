@@ -6,7 +6,9 @@ bill of materials.
                                          row writes into cad/urdf (gitignored)
 
 In order:
-1. Every printed part (cad.parts.build_all; the part modules cache their builds for what follows).
+1. Every printed part (cad.parts.build_all; the part modules cache their builds for what follows) and, with the
+   SO-101's official STEPs, the arm's parts cut from them (`arm_step_parts`: the twin-jaw gripper's three and the rest
+   pad). Without those STEPs the gripper's part rows fail hard in step 3, so the build writes nothing.
 2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box, and
    the SO-101's meshes and STEPs (`so101_status`). A missing STEP that printed parts are trimmed to
    (vendor_parts.STEP_SHAPED_PRINTS, R47) gets a loud line naming the print STEPs that differ from the validated
@@ -16,7 +18,8 @@ In order:
    that can't be built, or a check that raises, is a failing hard row too. The one hard row the build mends itself
    is the committed mass file's freshness (R5), which step 6 refreshes.
 4. A STEP per printed part in its print pose (flat face on the bed), cad/out/step/<part>_x<count>.step with its
-   count from PART_COUNTS: the files to slice. A print STEP left from an older build is removed.
+   count from PART_COUNTS (ARM_STEP_PARTS for the arm's STEP-built parts), the arm's parts in cad/out/step/arm
+   (ARM_STEP_DIR, `is_arm_part`): the files to slice. A print STEP left from an older build is removed.
 5. The robot at the walk stance, cad/out/step/hexapod_walk.step: each placed solid an instance named by its label
    (LF_femur, coxa_servo_LF) holding its part (cad.assembly.assembly_compound), the SO-101 stowed (left out, with a
    line saying so, without its STEPs).
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import math
 import time
 from collections import Counter
 from pathlib import Path
@@ -45,7 +49,7 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import arm, assembly, checks, mass_report, so101, stiffness, urdf, vendor_parts
+from cad import arm, assembly, checks, finray, mass_report, so101, stiffness, twin_jaw, urdf, vendor_parts, wrist_camera
 from cad import params as P
 from cad.checks import CheckResult
 from cad.part import BuiltPart, effective_density, print_bbox
@@ -57,24 +61,106 @@ README = Path(__file__).parent / "README.md"
 BOM_START, BOM_END = "<!-- BOM:START -->", "<!-- BOM:END -->"
 ASSEMBLY_STANCE = "walk"
 _PRINT_STEPS = "*_x[0-9]*.step"                  # the print STEPs' names, <part>_x<count>.step
+ARM_STEP_DIR = "arm"                             # the arm's print STEPs go in this subfolder of the step folder
+_ARM_PREFIXES = ("arm_", "gripper_", "wrist_cam")   # a part whose name starts so is the arm's
+ARM_STEP_PARTS: dict[str, int] = {name: 1 for name in (*so101.TWIN_MESHES, *so101.REST_MESHES)}
+"""The arm's printed parts cut from the SO-101's official STEPs, with the copies printed per robot: the twin-jaw
+gripper's palm and two jaws, and the rest pad (one print of its two pads). Out of PART_COUNTS, so build_all works on a
+fresh clone (twin-jaw plan D1); arm_step_parts builds them when the STEPs are here."""
+BLADE_SCREW_PARTS = tuple(P.TWIN_PLATE_POSES)    # the jaws that carry the Fin-Ray blades: their screws
+                                                 # (BuiltPart.screws) are the blades' M3 x 20, the BOM's Fin-Ray row
+                                                 # (P.FINRAY_BOLTS)
+PIN_PART = "gripper_palm"                        # carries jaw B's pin: its pin bolt and nyloc are the pin's own BOM
+                                                 # rows (pin_hardware); its other nuts, the camera bosses', are hex nuts
+CAMERA = "gemini_336"                            # the wrist camera's VENDOR key: cad.wrist_camera reads its STEP
+CAMERA_PLUG_HEAD_T_MAX = 5.0   # mm: measured (the wrist-camera plan's C1; spec C8, ruling P14): a right-angle USB-C
+                               # head this thick fits the camera's +x notch (a 12 x 7 mm overmould meets the housing):
+                               # the BOM's cable row names it
 _RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
 _SEAT_TOL = 1e-6     # mm: a cylinder this close to the 623 seat's radius is one (not a part dimension)
 _SPAN_TOL = 1e-3     # mm: a seat's face pieces whose axial spans meet within this are one seat (not a dimension)
 
 
+def is_arm_part(name: str) -> bool:
+    """The part belongs to the arm (its print STEP goes in ARM_STEP_DIR), not the hexapod's body or legs."""
+    return name.startswith(_ARM_PREFIXES)
+
+
+def part_count(name: str) -> int:
+    """The copies of a printed part per robot: PART_COUNTS', or ARM_STEP_PARTS' for the arm's STEP-built parts."""
+    return PART_COUNTS[name] if name in PART_COUNTS else ARM_STEP_PARTS[name]
+
+
+def print_step_name(name: str) -> str:
+    """The part's print STEP, relative to the step folder: <part>_x<count>.step, in ARM_STEP_DIR for the arm's."""
+    file = f"{name}_x{part_count(name)}.step"
+    return f"{ARM_STEP_DIR}/{file}" if is_arm_part(name) else file
+
+
+def arm_step_parts() -> dict[str, BuiltPart]:
+    """ARM_STEP_PARTS built (each module caches its build), or none without the official SO-101 STEPs they are cut
+    from (so101.official_steps_present): then the checks fail the gripper's part rows (checks.gripper_part_rows), so
+    the build writes nothing, the README's BOM included."""
+    if not so101.official_steps_present():
+        return {}
+    return {name: importlib.import_module(f"cad.parts.{name}").build() for name in ARM_STEP_PARTS}
+
+
 # --- the bill of materials ---
 
+def pin_hardware() -> dict[str, int]:
+    """Jaw B's pin's hardware (twin_jaw.pin_stack; twin-jaw ruling R9), on BOM rows of its own: one M3 bolt of
+    twin_jaw.pin_bolt_length() mm, one nyloc nut, and a washer each side of jaw B's hub."""
+    return {"bolt": 1, "nyloc": 1, "washers": sum(k.endswith("washer") for k in twin_jaw.pin_stack())}
+
+
+def plain_fasteners(name: str, part: BuiltPart) -> tuple[list[int], int]:
+    """The part's socket screws by length and hex nuts for the BOM's general rows: BuiltPart.screws and .nuts, less
+    those on rows of their own: the blades' screws (BLADE_SCREW_PARTS, the Fin-Ray row) and jaw B's pin bolt and nyloc
+    (PIN_PART, pin_hardware)."""
+    screws = list(part.screws)
+    if name in BLADE_SCREW_PARTS:
+        return [], part.nuts
+    if name == PIN_PART:
+        pin, bolt = pin_hardware(), twin_jaw.pin_bolt_length()
+        if screws.count(bolt) < pin["bolt"] or part.nuts < pin["nyloc"]:
+            raise ValueError(f"{name} lists {part.screws} and {part.nuts} nuts: no M3 x {bolt} pin bolt and nyloc")
+        for _ in range(pin["bolt"]):
+            screws.remove(bolt)
+        return screws, part.nuts - pin["nyloc"]
+    return screws, part.nuts
+
+
 def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
-    """The robot's M3 screws by length and its M3 nuts: each part's own (BuiltPart.screws, .nuts) times its
-    PART_COUNTS. The servos' supplied horn and case screws aren't in any part's list."""
+    """The robot's M3 socket screws by length and its M3 hex nuts: each part's own (plain_fasteners: BuiltPart.screws,
+    .nuts but the blades' screws and jaw B's pin, which have rows of their own) times its count (part_count). The
+    servos' supplied horn and case screws aren't in any part's list."""
     screws: Counter[int] = Counter()
     nuts = 0
     for name, part in parts.items():
-        k = PART_COUNTS[name]
-        for n in part.screws:
+        k = part_count(name)
+        own, n_nuts = plain_fasteners(name, part)
+        for n in own:
             screws[n] += k
-        nuts += part.nuts * k
+        nuts += n_nuts * k
     return screws, nuts
+
+
+def blade_screw(parts: Mapping[str, BuiltPart]) -> int:
+    """The blades' screw length: the jaws' (BLADE_SCREW_PARTS) screws, which must be P.FINRAY_BOLTS of one length,
+    so the Fin-Ray row's count (P.FINRAY_BOLTS) is what the parts hold."""
+    listed = [n for name in BLADE_SCREW_PARTS for n in parts[name].screws]
+    if len(listed) != P.FINRAY_BOLTS or len(set(listed)) != 1:
+        raise ValueError(f"the jaws list {listed}, not FINRAY_BOLTS ({P.FINRAY_BOLTS}) screws of one length")
+    return listed[0]
+
+
+def printed_mass_g(name: str, part: BuiltPart) -> float:
+    """A printed part's mass, g: the twin gripper's committed P.TWIN_PART_MASSES_G, else its solid at its printed
+    density (cad.part.effective_density)."""
+    if name in P.TWIN_PART_MASSES_G:
+        return P.TWIN_PART_MASSES_G[name]
+    return mass_report.solid_inertial(part.solid, effective_density(part)).mass / mass_report.KG_PER_G
 
 
 def arm_mount_nuts() -> int:
@@ -118,10 +204,14 @@ def bearing_seats(part: BuiltPart) -> int:
 
 def vendor_status() -> dict[str, str]:
     """Per VENDOR part, what this build models it with: its STEP from cad/vendor/, or its datasheet box (and the STEP
-    it waits for, if one is named)."""
+    it waits for, if one is named). The wrist camera (CAMERA) is Orbbec's STEP, which cad.wrist_camera reads (its
+    VENDOR file is "", R1), or what's missing and how to get it."""
     out = {}
     for name, spec in P.VENDOR.items():
-        if vendor_parts.load(name).from_step:
+        if name == CAMERA:
+            out[name] = ("Orbbec STEP (`cad.wrist_camera`)" if wrist_camera.verified() else
+                         f"cad/vendor/gemini_336.step is missing or isn't Orbbec's file: {wrist_camera.FETCH}")
+        elif vendor_parts.load(name).from_step:
             out[name] = f"STEP {spec.file}"
         elif spec.file:
             out[name] = f"datasheet box: {spec.file} isn't in cad/vendor/"
@@ -136,10 +226,12 @@ def so101_status() -> str:
     or its collision boxes in their place, and its STEPs (the arm's checks, the robot's STEP and renders, cad.arm),
     each with what is missing and how to get it: the official files from the fetch, the twin gripper's STLs from
     so101.TWIN_FETCH, the Fin-Ray STLs from the user's 3MF (cad.finray.FETCH; so101.assets_missing,
-    arm.steps_missing)."""
+    arm.steps_missing). With every mesh here it names them: the official ones, the twin-jaw gripper's with its Fin-Ray
+    blades, the wrist camera's and the rest pad's."""
     no_meshes = so101.assets_missing()
     meshes = (f"collision boxes in the URDF: {no_meshes}" if no_meshes else
-              "official meshes and the twin-jaw gripper's in the URDF")
+              "official meshes, the twin-jaw gripper's with its Fin-Ray blades, the wrist camera's and the rest pad's "
+              "in the URDF")
     missing = arm.steps_missing()
     return f"{meshes}; " + (f"STEPs: {missing}" if missing else "official STEPs in the checks, STEP and renders")
 
@@ -154,48 +246,112 @@ def arm_servo_parts() -> Counter[str]:
     return Counter({P.ARM_LIFT_SERVO: 1}) + Counter({"sts3215": 4})
 
 
+def arm_unplaced_parts() -> Counter[str]:
+    """The arm's bought parts the CAD doesn't place, by VENDOR key: its five servos but the pan (arm_servo_parts) and
+    the wrist camera (CAMERA), which the SO-101's gripper link carries on `wrist_cam_bracket`."""
+    return arm_servo_parts() + Counter({CAMERA: 1})
+
+
 def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
-    """The README's BOM block: the printed parts (count, material, print settings, print-pose size, mass each, STEP),
-    the M3 screws by length and the nuts with the parts they go in (the arm mount's nuts and the arm base's collar
-    bolts on a line of their own), the 623 bearings (bearing_seats), the bought parts as the robot places them
-    (cad.assembly.robot) plus the arm's other five servos (arm_servo_parts), which are bought as 12 V parts, and the
-    SO-101 arm's printed links (so101_status), whose mass is the links with their five servos (the official inertials,
-    the shoulder lift's STS3250 added; the official model puts the pan servo in its base, which isn't counted), so a
-    reader adding up the BOM is told not to count those five twice, and that the pan servo's mass still counts."""
+    """The README's BOM block, from parts (build_all's and arm_step_parts': without the arm's STEP-built parts it
+    raises FileNotFoundError naming them and the fetch, so the README never depends on a fresh clone's files):
+    - the printed parts (count, material, print settings, print-pose size, mass each, STEP; the twin gripper's masses
+      P.TWIN_PART_MASSES_G), the rest pad's two pads and bond on a line under them, then the Fin-Ray blades printed
+      from the designer's 3MF (P.FINRAY_PART_MASSES_G, always the committed constant: ruling R4), the gripper's total
+      against P.TWIN_MASS_TARGET_G, and the filament, the blades' included;
+    - the M3 screws by length and the hex nuts with the parts they go in (fastener_bom), the Fin-Ray blades' screws
+      (P.FINRAY_BOLTS) and jaw B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the arm base's collar
+      bolts and the camera bracket's screws on lines of their own;
+    - the 623 bearings (bearing_seats);
+    - the bought parts as the robot places them (cad.assembly.robot) plus the arm's parts it doesn't place
+      (arm_unplaced_parts: five servos, bought as 12 V parts, and the wrist camera), the camera's USB cable (an
+      estimate: the route's length, wrist_camera.cable_length_mm, the right-angle plug of ruling P14), and the SO-101
+      arm (so101_status), whose mass is the links with their five servos (the official inertials, the shoulder lift's
+      STS3250 added; the official model puts the pan servo in its base, which isn't counted), the twin gripper, the
+      camera on its bracket and the rest pad, so a reader adding up the BOM is told not to count those twice, and that
+      the pan servo's mass still counts."""
+    absent = [name for name in ARM_STEP_PARTS if name not in parts]
+    if absent:
+        raise FileNotFoundError(f"the BOM needs the arm's parts cut from the official STEPs ({', '.join(absent)}): "
+                                f"{arm.official_steps_missing() or arm.FETCH}")
     lines = ["<!-- Written by `python -m cad.build` from the CAD: edits between the BOM markers are overwritten. -->",
              "", "### Printed parts", "",
-             "Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies.", "",
+             f"Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it lies. The arm's are in "
+             f"`cad/out/step/{ARM_STEP_DIR}/`.", "",
              "| Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |",
              "|---|---|---|---|---|---|---|"]
     grams: Counter[str] = Counter()
     for name, part in parts.items():
-        k, (walls, infill) = PART_COUNTS[name], P.PRINT_SETTINGS[part.print_class]
+        k, (walls, infill) = part_count(name), P.PRINT_SETTINGS[part.print_class]
         bb = print_bbox(part)
-        g = mass_report.solid_inertial(part.solid, effective_density(part)).mass / mass_report.KG_PER_G
+        g = printed_mass_g(name, part)
         grams[part.material] += k * g
         lines.append(f"| {name} | {k} | {part.material} | {walls} walls, {infill:.0%} infill | "
-                     f"{bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} | {g:.1f} | `{name}_x{k}.step` |")
-    lines += ["", "Filament for one robot, from the mass model: " +
-              ", ".join(f"{g:.0f} g of {m}" for m, g in grams.items()) + " (add some for brims and purging).", ""]
+                     f"{bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} | {g:.1f} | `{print_step_name(name)}` |")
+    rest = so101.REST_MESHES[0]
+    lines += ["", ", ".join(f"`{n}`" for n in list(ARM_STEP_PARTS)[:-1]) + f" and `{list(ARM_STEP_PARTS)[-1]}` are "
+              f"cut from the SO-101's official STEPs ({arm.FETCH}): the build makes them, and this BOM, only with "
+              "those. The gripper's masses are `TWIN_PART_MASSES_G`.", "",
+              f"`{rest}` is one print of its {len(parts[rest].solid.solids())} pads, one per cheek of "
+              f"`{P.ARM_REST_LINK}` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, "
+              f"{P.ARM_REST_PAD_BOND}."]
+
+    walls, infill = P.PRINT_SETTINGS["finray"]
+    blades = sum(len(poses) for poses in P.TWIN_PLATE_POSES.values())
+    blade_g = P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]
+    grams["TPU"] += blades * blade_g
+    jaws = ", ".join(f"`{n}`" for n in so101.TWIN_MESHES[:-1]) + f" and `{so101.TWIN_MESHES[-1]}`"
+    lines += ["", "### Fin-Ray gripper (printed from the designer's 3MF)", "",
+              f"Print the blades from `cad/vendor/finray/{finray.THREE_MF.name}` in Bambu Studio with its own profile, "
+              f"in TPU 95A. Our {jaws} replace the 3MF's two jaws, so don't print those. These blades are not in "
+              "`cad/out/step/` (not ours to export).", "",
+              "| Part | Count | Material | Print settings | Mass each (g) |", "|---|---|---|---|---|",
+              f"| blade plate | {blades} | TPU 95A | {walls} walls, {infill:.0%} infill | {blade_g:.1f} |", "",
+              "The blade's mass is the committed `FINRAY_PART_MASSES_G` (measured from the 3MF at the designer's "
+              f"profile, `cad.finray_fit.part_masses_g`). The twin-jaw gripper comes to "
+              f"{twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the {blades} "
+              f"blades, {P.FINRAY_BOLTS} M3 x "
+              f"{blade_screw(parts)} and jaw B's pin; not its servo), against the {P.TWIN_MASS_TARGET_G:.1f} g of the "
+              "Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).", "",
+              "Filament for one robot, from the mass model: " +
+              ", ".join(f"{g:.0f} g of {m}" + (f" (the {blades} blade plates' {blades * blade_g:.1f} g among it)"
+                                               if m == "TPU" else "") for m, g in grams.items()) +
+              "; add some for brims and purging.", ""]
 
     screws, nuts = fastener_bom(parts)
     pad_nuts = arm_mount_nuts()
-    by_len = {n: {name: part.screws.count(n) * PART_COUNTS[name] for name, part in parts.items()} for n in screws}
-    nut_in = {name: part.nuts * PART_COUNTS[name] for name, part in parts.items()}
+    plain = {name: plain_fasteners(name, part) for name, part in parts.items()}
+    by_len = {n: {name: own.count(n) * part_count(name) for name, (own, _) in plain.items()} for n in screws}
+    nut_in = {name: k * part_count(name) for name, (_, k) in plain.items()}
+    pin, bolt, blade = pin_hardware(), twin_jaw.pin_bolt_length(), blade_screw(parts)
+    rows = [(n, f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |") for n in screws]
+    rows += [(blade, f"| M3 x {blade} | {P.FINRAY_BOLTS} | Fin-Ray gripper: its finger plates into the jaws' centre "
+                     "ribs (no nuts) |"),
+             (bolt, f"| M3 x {bolt} (jaw B's pin) | {pin['bolt']} | {PIN_PART}: the gripper's pin, through its two "
+                    "bosses and jaw B's hub into the nyloc |")]
+    from cad.parts import gripper_palm, wrist_cam_bracket
+    cam, boss = wrist_cam_bracket.camera_screw(), gripper_palm.camera_boss_screw()
     lines += ["### Fasteners", "",
               f"M3 only: socket head cap screws (ISO 4762, {P.M3_HEAD_D:g} mm head) and hex nuts (ISO 4032, "
-              f"{P.M3_NUT_H:g} mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.", "",
+              f"{P.M3_NUT_H:g} mm), and for the gripper's pin a nyloc nut ({P.M3_NYLOC_H:g} mm) and plain washers. "
+              "Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.", "",
               "| Item | Count | Goes in |", "|---|---|---|"]
-    lines += [f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |" for n in sorted(screws)]
-    lines += [f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |", "",
+    lines += [row for _, row in sorted(rows, key=lambda r: r[0])]
+    lines += [f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |",
+              f"| M3 nyloc nut (ISO 10511) | {pin['nyloc']} | {PIN_PART}: the gripper's pin |",
+              f"| M3 washer (ISO 7089) | {pin['washers']} | {PIN_PART}: the gripper's pin, one each side of jaw B's "
+              "hub |", "",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
               f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange. `arm_base_collar`'s "
               f"{parts['arm_base'].nuts} through-bolts go down `arm_base`'s side walls into its "
               f"{parts['arm_base'].nuts} nuts.", "",
+              f"`wrist_cam_bracket`: {len(P.CAMERA_BACK_HOLES)} M3 x {cam} into the camera's back holes, "
+              f"{len(P.CAMERA_BOSSES)} M3 x {boss} down into the nuts in `{PIN_PART}`'s bosses ({len(P.CAMERA_BOSSES)} "
+              "of the hex nuts).", "",
               "Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, "
               "wiring, medium threadlocker.", ""]
 
-    seats = {name: bearing_seats(part) * PART_COUNTS[name] for name, part in parts.items()}
+    seats = {name: bearing_seats(part) * part_count(name) for name, part in parts.items()}
     lines += ["### Bearings", "", "| Item | Count | Goes in |", "|---|---|---|",
               f"| 623 ball bearing ({P.BRG_ID:g} x {P.BRG_OD:g} x {P.BRG_W:g}) | {sum(seats.values())} | "
               f"{_used_in(seats)} |", ""]
@@ -205,28 +361,42 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     status = vendor_status()
     links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) / mass_report.KG_PER_G
 
-    unplaced = arm_servo_parts()
+    unplaced = arm_unplaced_parts()
     in_arm = {name: pan[name] + unplaced[name] for name in P.VENDOR}
-    arm_joints = {"sts3215": "shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper",
-                  P.ARM_LIFT_SERVO: "shoulder_lift"}
+    arm_use = {"sts3215": "shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper",
+               P.ARM_LIFT_SERVO: "shoulder_lift", CAMERA: "the wrist camera, on `wrist_cam_bracket`"}
 
     def count(name: str) -> str:
         k = placed[name] + unplaced[name]
         if not in_arm[name]:
             return f"{k}"
-        return f"{k} ({k - in_arm[name]} in the legs; {in_arm[name]} in the arm: {arm_joints[name]})"
+        if k == in_arm[name]:
+            return f"{k} (the arm's: {arm_use[name]})"
+        return f"{k} ({k - in_arm[name]} in the legs; {in_arm[name]} in the arm: {arm_use[name]})"
+    cable = wrist_camera.cable_length_mm()
     lines += ["### Bought parts", "",
-              "Counted as the CAD places them, plus the arm's five servos that it doesn't place (all but the pan "
-              "servo in `arm_base`). *Model* is what this build used: a vendor STEP, or the datasheet box that stands "
-              "in until it arrives (`cad/vendor/MANIFEST.md`).", "",
+              "Counted as the CAD places them, plus the arm's parts that it doesn't place: five servos (all but the "
+              "pan servo in `arm_base`) and the wrist camera. *Model* is what this build used: a vendor STEP, or the "
+              "datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).", "",
               "| Part | Count | Mass each (g) | Model | Numbers from |", "|---|---|---|---|---|"]
     lines += [f"| {name} | {count(name)} | {spec.mass_g:g} | {status[name]} | {spec.source} |"
               for name, spec in P.VENDOR.items()]
+    lines += [f"| USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a "
+              f"Jetson USB-A port: at least {math.ceil(cable / 100) / 10:g} m (its route along the arm with a slack "
+              f"loop at each joint, `wrist_camera.cable_length_mm`, is {cable:.0f} mm), its C end a right-angle plug "
+              f"(ruling P14) whose head is at most {CAMERA_PLUG_HEAD_T_MAX:g} mm thick, to fit the camera's +x notch "
+              "(C1), its "
+              "cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long "
+              "enough cable (the adapter adds the cable's straight plug to the head's length) |"]
+    printed = ", ".join(f"`{n}`" for n in (*so101.TWIN_MESHES, "wrist_cam_bracket", *so101.REST_MESHES))
     lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
-              f"the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it). "
-              f"{links_g:.0f} g is the links with their five servos (official inertials, the STS3250 added): the servo "
-              f"rows above count them for buying; don't add their mass again. The pan servo isn't in it: its mass "
-              f"counts in the STS3215 row |"]
+              f"the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper "
+              f"links rebuilt as the twin-jaw gripper with Fin-Ray blades (F5), with the wrist camera and its bracket. "
+              f"{links_g:.0f} g is the links with their five servos (official inertials, the STS3250 added), the "
+              f"gripper's printed parts, blades, screws and pin, the camera on its bracket with their screws and nuts, "
+              f"and the rest pad: the servo rows above count those servos for buying, and the printed rows {printed}, "
+              f"the blade plates and the `{CAMERA}` row are inside this mass too; don't add their mass again. The pan "
+              f"servo isn't in it: its mass counts in the STS3215 row |"]
     return "\n".join(lines) + "\n"
 
 
@@ -247,19 +417,22 @@ def write_bom(readme: Path, text: str) -> None:
 # --- the files ---
 
 def write_part_steps(parts: Mapping[str, BuiltPart], step_dir: Path) -> list[Path]:
-    """step_dir/<part>_x<count>.step per printed part, the part in its print pose; a print STEP there from an older
+    """step_dir/<part>_x<count>.step per printed part (part_count), the part in its print pose; the arm's parts
+    (is_arm_part) go in step_dir/ARM_STEP_DIR instead (print_step_name). A print STEP in either folder from an older
     build (another part or count) is removed."""
     step_dir = Path(step_dir)
+    arm_dir = step_dir / ARM_STEP_DIR
     step_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for name, part in parts.items():
         solid = part.solid.moved(part.print_location)       # a copy: the cached part keeps its own label
         solid.label = name
-        path = step_dir / f"{name}_x{PART_COUNTS[name]}.step"
+        path = step_dir.joinpath(*print_step_name(name).split("/"))
+        path.parent.mkdir(parents=True, exist_ok=True)
         if not export_step(solid, path):
             raise OSError(f"couldn't write {path}")
         paths.append(path)
-    for old in set(step_dir.glob(_PRINT_STEPS)) - set(paths):
+    for old in (set(step_dir.glob(_PRINT_STEPS)) | set(arm_dir.glob(_PRINT_STEPS))) - set(paths):
         old.unlink()
     return paths
 
@@ -400,8 +573,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     clock = _Clock()
     try:
-        parts = build_all()
+        parts = {**build_all(), **arm_step_parts()}
         clock.log(f"parts: {len(parts)} printed part types built")
+        if not set(ARM_STEP_PARTS) <= set(parts):
+            clock.log(f"parts: not the arm's {', '.join(ARM_STEP_PARTS)}: {arm.official_steps_missing()}")
     except Exception as e:                           # noqa: BLE001: the checks' part rows fail on it and say why
         parts = None
         clock.log(f"parts: building failed, {type(e).__name__}: {e}")

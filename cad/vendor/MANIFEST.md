@@ -10,6 +10,7 @@ Until a file is present, `cad.vendor_parts.load()` uses the datasheet box from
 | `jetson_orin_nano_devkit.step` | Jetson Orin Nano (Super) developer kit | NVIDIA Jetson Download Center (login needed): https://developer.nvidia.com/embedded/downloads | | | | pending: user download |
 | `ldrobot_d500.step` | LDROBOT D500 lidar | "3D Model" link on Waveshare's D500 LiDAR Kit wiki page: https://www.waveshare.com/wiki/D500_LiDAR_Kit | | | | pending: user download |
 | none | Feetech STS3250-C002 servo (femur) | no public STEP found | | | | placeholder: `STS3250_GEOM` seeded from the STS3215, unverified; awaits the STS3250-C002 spec drawing or caliper measurements |
+| `gemini_336.step` (19733052 B) | Orbbec Gemini 336 depth camera (the arm's wrist camera) | `[3D][STP]Gemini 336 Asm with FOV_V2.0_20241107.stp` from `Gemini336_CAD_Files_V2.0.zip`, Orbbec's "Download CAD Files (Gemini 330 Series)" page | 2026-12-03 | `79ee563a2917d94a829e26d27ea72f8ca9a97e1be274763777b8ba3ab02b2051` | not stated; not redistributed | present; gitignored. Read by `cad.wrist_camera` (not `cad.vendor_parts`: its `VENDOR` file is ""), which checks its size and sha256 (`wrist_camera.SIZE`, `wrist_camera.SHA256`) |
 
 When a pending file arrives:
 
