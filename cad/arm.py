@@ -14,7 +14,7 @@ solids built by cad.parts from the official STEPs and its Fin-Ray blades as soli
 The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod's own: `arm_base` on the pad and
 `arm_base_collar` round the pan servo's output end (cad.parts), with the pan STS3215 where the official model puts it
 on the base body (`pan_servo_location`). cad.assembly.torso() carries the three. `link_solids` gives the links that
-turn (shoulder to the jaw); `stock_base` places the stock base's parts for the checks that measure against them.
+turn (shoulder to jaw B); `stock_base` places the stock base's parts for the checks that measure against them.
 The base parts' crush ribs hold the pan servo (G1 of the 2026-12-02 grip and STS3250 design): `servo_fit_overlaps`
 and `rib_crush_problems` measure their fit on its STEP, `grip_stresses` and `collar_slip` their load at the worst
 pick's tipping (`pan_tipping_moments`), and `twist_stresses` at the pan servo's own stall twist (`pan_twist_couple`).
@@ -37,9 +37,9 @@ under the servo, and the lead's bend off its plug (BUS_LEAD_BEND_R) hangs on the
 so `plug_sweep` reports them (the row "arm pan servo plugs vs shoulder (BUS_PLUG estimate)", not hard). With the
 plugs fitted over the pins, ARM_PAN_RANGE_DEG (the pins' contact) is an upper bound.
 
-The whole arm (cad.checks' arm_stow_checks and arm_pick_checks). Its links' STEP solids are sweep items named
-"<link> <mesh>"; the arm's own pairs are the links that don't share a joint, as in the sim, and the shoulder isn't
-held to the base (the shoulder sweep is). Joint angles are in degrees but where a function says rad (the IK's).
+The whole arm (cad.checks' arm_stow_checks and arm_pick_checks). Its links' solids (`link_solids`) are sweep items
+named "<link> <label>"; the arm's own pairs are the links that don't share a joint, as in the sim, and the shoulder
+isn't held to the base (the shoulder sweep is). Joint angles are in degrees but where a function says rad (the IK's).
 - The stow (D5 as the 2026-12-04 fold design's rules amend it, ARM_STOW_DEG), its rules in one ordered table
   (`stow_rules`): `stow_report` (the robot's solids and keep-outs, the base, the legs over the walk gait at every coxa
   angle, itself; ARM_STOW_CLEAR) with the fold clearance (cad.arm_rest.fold_clearance), `stow_box_problems` (above the
@@ -893,14 +893,14 @@ _adjacent = shared.adjacent     # links that share a joint (or one link): their 
 @functools.cache
 def _arm_preps():
     from cad import checks
-    return tuple((link, mesh, checks._prep(s)) for link, items in link_solids().items() for mesh, s in items)
+    return tuple((link, label, checks._prep(s)) for link, items in link_solids().items() for label, s in items)
 
 
 def _arm_items(q_rad: Sequence[float]):
-    """Every turning link's STEP solids at q_rad as sweep items, named "<link> <mesh>", part the link."""
+    """Every turning link's solids (link_solids) at q_rad as sweep items, named "<link> <label>", part the link."""
     from cad import checks
     locs = link_locations(q_rad)
-    return [checks._Item(f"{link} {mesh}", prep, locs[link], "arm", link, False) for link, mesh, prep in _arm_preps()]
+    return [checks._Item(f"{link} {label}", prep, locs[link], "arm", link, False) for link, label, prep in _arm_preps()]
 
 
 def _self_pairs(items) -> list:
@@ -1013,8 +1013,8 @@ def _stow_sweep(q: tuple[float, ...], cap: float) -> SweepReport:
 
 
 def stow_report(q_deg: Sequence[float], cap: float | None = None) -> SweepReport:
-    """The arm's STEP solids at q_deg against everything of the robot: the body's solids and keep-outs, the arm base
-    and the pan lead (but the shoulder, whose sweep D2 holds), the legs over the walk gait at every coxa angle
+    """The arm's solids (link_solids) at q_deg against everything of the robot: the body's solids and keep-outs, the
+    arm base and the pan lead (but the shoulder, whose sweep D2 holds), the legs over the walk gait at every coxa angle
     (stow_leg_poses), and itself (links that don't share a joint). Measured up to cap (default CLEARANCE_CAP); D5 holds
     it to ARM_STOW_CLEAR (sweep_clears(report, ARM_STOW_CLEAR)). Needs the STEPs (FETCH)."""
     return _stow_sweep(_q_key(q_deg), P.CLEARANCE_CAP if cap is None else float(cap))
@@ -1024,8 +1024,8 @@ def stow_report(q_deg: Sequence[float], cap: float | None = None) -> SweepReport
 def _stow_extents(q: tuple[float, ...]) -> tuple[tuple[str, tuple[float, str] | None], ...]:
     _need_steps()
     locs = link_locations(np.radians(np.asarray(q, dtype=float)))
-    boxes = [(link, f"{link} {mesh}", s.moved(locs[link]).bounding_box())
-             for link, items in link_solids().items() for mesh, s in items]
+    boxes = [(link, f"{link} {label}", s.moved(locs[link]).bounding_box())
+             for link, items in link_solids().items() for label, s in items]
 
     def wide(bb) -> float:
         return max(-bb.min.Y, bb.max.Y)
@@ -1040,11 +1040,12 @@ def _stow_extents(q: tuple[float, ...]) -> tuple[tuple[str, tuple[float, str] | 
 
 
 def stow_extents(q_deg: Sequence[float]) -> dict[str, tuple[float, str] | None]:
-    """The arm's STEP solids at q_deg (their bounding boxes, torso frame), each extent with its solid ("<link>
-    <mesh>"): "min_z" the lowest z; "max_x" the largest x of the links but so101.GRIPPER_LINKS, "gripper_max_x" theirs;
-    "max_abs_y" the largest |y| of the links but so101.JAW_LINKS, "jaw_max_abs_y" theirs; "jaw_wide_min_z" the lowest
-    z of the jaw links' solids that reach past +-ARM_STOW_HALF_Y, None where none does (rule 4, F1). Cached by the pose
-    (_q_key): stow_search's failure (_no_stow) holds every screen pose to the box again. Needs the STEPs (FETCH)."""
+    """The arm's solids (link_solids) at q_deg (their bounding boxes, torso frame), each extent with its solid
+    ("<link> <label>"): "min_z" the lowest z; "max_x" the largest x of the links but so101.GRIPPER_LINKS,
+    "gripper_max_x" theirs; "max_abs_y" the largest |y| of the links but so101.JAW_LINKS, "jaw_max_abs_y" theirs;
+    "jaw_wide_min_z" the lowest z of the jaw links' solids that reach past +-ARM_STOW_HALF_Y, None where none does
+    (rule 4, F1). Cached by the pose (_q_key): stow_search's failure (_no_stow) holds every screen pose to the box
+    again. Needs the STEPs (FETCH)."""
     return dict(_stow_extents(_q_key(q_deg)))
 
 

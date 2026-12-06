@@ -295,8 +295,8 @@ def test_stow_report_is_not_blind():
 
 
 def _self_hits(report) -> list:
-    """The report's collisions between two of the arm's own STEP solids ("<link> <mesh>")."""
-    names = {f"{link} {mesh}" for link, items in arm.link_solids().items() for mesh, _ in items}
+    """The report's collisions between two of the arm's own solids ("<link> <label>", link_solids' labels)."""
+    names = {f"{link} {label}" for link, items in arm.link_solids().items() for label, _ in items}
     return [c for c in report.collisions if c.a in names and c.b in names]
 
 
@@ -854,14 +854,16 @@ def test_bearing_area_is_the_crushed_face():
 
 
 def test_grip_stresses_within_the_in_layer_yield():
-    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows: the tower's rear ribs are the
-    worst at 28.1 MPa, and the collar takes 173.9 N sideways (the worst pick's pitch at 2x over the ribs' 12.55 mm)."""
+    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows. With the twin-jaw gripper and
+    the wrist camera the tower's rear ribs are the worst at 40.8 MPa, and the collar takes 252.4 N sideways (the worst
+    pick's pitch, 1.58 N*m, at 2x over the ribs' 12.55 mm): about 1 % over its bolts' 250 N friction estimate, a
+    reported row, not a hard one."""
     s = arm.grip_stresses()
     assert set(s) == {"collar near end", "collar +y", "collar -y", "tower rear", "tower +y", "tower -y"}
-    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(28.09, rel=0.02)
+    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(40.77, rel=0.02)
     assert max(s.values()) <= P.PETG_YIELD_MPA
     f, cap = arm.collar_slip()
-    assert f == pytest.approx(173.9, rel=0.02)
+    assert f == pytest.approx(252.4, rel=0.02)
     assert cap == pytest.approx(2 * P.M3_CLAMP_N * P.PETG_FRICTION)
 
 
