@@ -149,7 +149,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 99.7 | `femur_x6.step` |
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 77.6 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.4 | `tibia_x6.step` |
-| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.1 x 95.2 x 26.1 | 23.3 | `tibia_shank_x6.step` |
+| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.3 x 125.4 x 26.1 | 29.1 | `tibia_shank_x6.step` |
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.7 | `foot_cap_x6.step` |
 | belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 4.5 | `belly_plate_x6.step` |
 | body_bottom | 1 | ASA | 3 walls, 20% infill | 249.0 x 246.5 x 8.0 | 173.7 | `body_bottom_x1.step` |
@@ -164,7 +164,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.9 | `arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 11.0 | `fuse_panel_x1.step` |
 
-Filament for one robot, from the mass model: 1497 g of PETG, 34 g of TPU, 500 g of ASA (add some for brims and purging).
+Filament for one robot, from the mass model: 1532 g of PETG, 34 g of TPU, 500 g of ASA (add some for brims and purging).
 
 ### Fasteners
 
