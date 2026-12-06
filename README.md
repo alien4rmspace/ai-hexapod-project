@@ -3,7 +3,7 @@
 A MuJoCo model of the hexapod (18 leg servos: STS3215 on coxa and tibia, STS3250 on
 femur) with tripod, ripple and wave gaits, keyboard driving, and a live readout of
 each servo's load against its sustained limit. It carries a LeRobot SO-101 arm (five
-more STS3215s and an STS3250 on its shoulder lift) stowed on its top plate, and the arm
+more STS3215s and an STS3250 on its shoulder lift) folded on its top plate, and the arm
 can pick an item off the ground.
 
 ## Install
@@ -67,7 +67,7 @@ while running, the end-of-run summary says how often.
 
 ## The arm
 
-The default robot carries the SO-101 arm stowed: 24 servos, the legs' 0–17 and the
+The default robot carries the SO-101 arm folded: 24 servos, the legs' 0–17 and the
 arm's 18–23 (`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`,
 `wrist_roll`, `gripper`), in the actuator order. `--no-arm` gives the bare robot.
 
@@ -82,9 +82,66 @@ python record.py --seconds 12 --pick 300 0 --out videos/arm_pick.mp4
 `--pick X Y` puts a 150 g box (60 × 40 × 40 mm) on the ground at X, Y mm in the body
 frame (forward, left) and plays the scripted pick: the arm reaches above the box,
 lowers its open jaws round it, closes them, lifts it 80 mm, holds it for 1 s, puts it
-back, lets go and stows. The robot stands still meanwhile. The box must be in the pick
+back, lets go and folds back onto its rest. It leaves the fold elbow-first. The robot stands still meanwhile. The box must be in the pick
 zone: x 260 to 340 mm and y −60 to 60 mm, just ahead of the front feet. The grasp is a
 weld that turns on once the jaws close on the box, not friction.
+
+### The stowed fold
+
+The arm folds with its forearm lying on a printed rest. The arm stows this way so that
+its wrist camera looks ahead and down, and so that the elbow rests on the pad instead of
+holding the forearm up.
+
+- **The pose** (`ARM_STOW_DEG` in `cad/params.py`): pan 0°, shoulder lift −70°, elbow
+  88.28°, wrist flex −18°, wrist roll −90°, gripper 96° (fully open).
+- **Where the camera looks:** 20.3° below horizontal, straight ahead. The gripper's
+  approach axis points ahead and 0.28° down. The camera sits at 20° to that axis, so
+  15° down is out of reach with this camera mount. The 20° was accepted on 2026-12-06.
+  The CAD's "no 15 deg pose" line is a permanent report, not a fault, while that
+  mount tilt is 20°.
+- **How far it reaches:** the gripper ends 28 mm past the front feet (x 261 mm, the feet
+  at 232.9 mm). Up to 80 mm is allowed. Every other part stays behind the front feet.
+- **The open jaws:** they stand out sideways to |y| 111.9 mm, past the 60 mm band that
+  the rest of the arm keeps to. This was chosen on 2026-12-06. The lowest jaw part past
+  60 mm is 153.6 mm high, above the legs' top (128.8 mm) with 3 mm to spare, so the
+  jaws ride above the legs. Keep that in mind for anything mounted beside the robot.
+- **The rest pad:** two small cheek pads, printed as one part and one set, in TPU (the
+  foot class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
+  the upper arm's two cheeks with a flexible polyurethane adhesive (the shoe-repair
+  type), `ARM_REST_PAD_BOND`. No official part is cut, drilled or reprinted. The pad
+  moves the elbow's seat from 90.72° to 88.28°.
+  - The forearm's rounded edges land on the pads' inner corners, not on their faces.
+    The load is a few newtons on TPU. The pads may take a set, and printed with their
+    outer face down, those edges are the first layer's and may flare.
+  - With the shoulder lift above 65°, a pad comes within 2 mm of the shoulder. It
+    touches the shoulder near +92°. No pick goes above 61.1°. Whether to limit the lift
+    in software is your call.
+- **The weight on the servos while stowed:** the elbow's gravity torque is 0.80 N·m. The
+  pad takes it, with a push of about 8.7 N, so the elbow servo holds nothing in the CAD's
+  statics. The wrist flex holds 0.221 N·m, 91 % of its cap of 0.243 N·m. That is the
+  thinnest margin.
+
+#### On the robot
+
+While stowed, limit each arm servo's torque. Use `stow_torque_fractions()` in
+`hexapod/arm.py`. It gives each servo's cap as a fraction of its stall torque: 0.0825 for
+the five STS3215s (0.243 N·m of 2.94) and 0.125 for the STS3250 on the shoulder lift
+(0.6125 N·m of 4.9). Write that fraction through the STS3215's torque-limit register.
+
+- Set the limits when the arm is stowed. Put them back to full before the arm unfolds.
+- Unfold the elbow first: it opens 30° off the seat, and then the other joints move. Fold
+  back in reverse, with the elbow last.
+- Command the elbow at the seat (88.28°), never past it. Past the seat the elbow
+  pushes into the pad, but with the stow limits on it never holds more than 0.243 N·m.
+- In the sim, `reset()` sets the stow limits, and the scripted pick lifts them before it
+  leaves the stow and sets them again once it is back.
+
+In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seated on the
+pad in every step after the first second, and touches nothing else. With full limits it
+stays within 0.48° of the stow; with the stow limits, within 0.69°. Both worst cases are
+the landing at the start. The wrist flex's mean torque is 0.221 N·m, 91 % of its cap.
+The elbow servo carries about 0.127 N·m (52 % of its cap) while seated, because the
+sim's contact is soft: the forearm sinks about 0.25° into the pad.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. Without them the sim draws the arm as its collision boxes and works the
