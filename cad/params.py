@@ -236,6 +236,9 @@ CAMERA_PLUG_RA = (12.0, 12.0, 25.0, 7.0)  # mm: estimate: a typical 90 deg USB-C
 CAMERA_CABLE_D = 4.5                     # mm: estimate: the USB-C cable's diameter
 CAMERA_CABLE_RUN = 30.0                  # mm: the cable's straight run past the head along -z, CAMERA_CABLE_D square
                                          # on the head's middle (ruling P14); its bend up the arm comes after (spec C8)
+CAMERA_CABLE_LOOP_R = 30.0               # mm: chosen: the radius of the cable's slack loop round a joint (cable_route's
+                                         # "loop: <joint>" legs are the joint's range in rad times this): about the STS3215's
+                                         # half-length plus the cable
 
 
 # --- Pitch joints (Task 7) ---

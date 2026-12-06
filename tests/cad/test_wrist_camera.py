@@ -849,3 +849,51 @@ def test_camera_box_covers_the_package():
     assert out.max() <= 1.0, f"the package lies {out.max():.2f} mm outside CAMERA_COLLISION"
     assert out.max() < 0.01, f"the package's vertices lie up to {out.max():.3f} mm outside CAMERA_COLLISION"   # the
     # quaternion's 7 decimals leave a few microns
+
+
+# --- the camera's check rows and its cable (spec C8, C9; Task C9) ---
+
+def test_camera_rows_fail_naming_the_missing_files(monkeypatch):
+    """Without the camera's files (wrist_camera.missing()) each of the three rows fails, hard, with that text."""
+    from cad import checks
+    monkeypatch.setattr(wrist_camera, "missing", lambda: "no camera files here")
+    rows = checks.camera_checks()
+    assert [r.name for r in rows] == [checks.CAMERA_VIEW_ROW, checks.CAMERA_JAW_ROW, checks.CAMERA_WRIST_ROW]
+    assert len({r.name for r in rows}) == 3
+    for r in rows:
+        assert r.hard and not r.ok and "no camera files here" in r.value, r
+
+
+@needs_camera
+@needs_meshes
+def test_camera_rows():
+    """The three rows are hard and pass at the stored pose; the view row reports the item depth."""
+    from cad import checks
+    rows = checks.camera_checks()
+    assert [r.name for r in rows] == [checks.CAMERA_VIEW_ROW, checks.CAMERA_JAW_ROW, checks.CAMERA_WRIST_ROW]
+    for r in rows:
+        assert r.hard and r.ok, f"{r.name}: {r.value}"
+    assert "item depth" in rows[0].value
+
+
+def test_cable_route(monkeypatch):
+    """cable_route's labels in order; each loop is the joint's range x CAMERA_CABLE_LOOP_R, each link leg 1000 x |pos|;
+    cable_length_mm is their sum, 900 to 2500 mm."""
+    route = wrist_camera.cable_route()
+    labels = [n for n, _ in route]
+    assert labels[0] == "port to the gripper"
+    assert labels[1:6] == [f"link: {n}" for n in ("gripper", "wrist", "lower_arm", "upper_arm", "shoulder")]
+    assert labels[6:] == ["base to its rear exit", "loop: wrist_roll", "loop: wrist_flex", "loop: elbow_flex",
+                          "loop: shoulder_lift", "loop: shoulder_pan", "deck to the Jetson"]
+    legs = dict(route)
+    lim = shared.joint_limits()
+    for joint in ("wrist_roll", "wrist_flex", "elbow_flex", "shoulder_lift", "shoulder_pan"):
+        lo, hi = lim[shared.ARM_JOINTS.index(joint)]
+        assert legs[f"loop: {joint}"] == approx((hi - lo) * P.CAMERA_CABLE_LOOP_R, abs=1e-6), joint
+    links = {l.name: l for l in so101.links()}
+    for name in ("gripper", "wrist", "lower_arm", "upper_arm", "shoulder"):
+        assert legs[f"link: {name}"] == approx(1000 * np.linalg.norm(links[name].pos), abs=1e-6), name
+    assert all(v > 0 for v in legs.values())
+    total = wrist_camera.cable_length_mm()
+    assert total == approx(sum(v for _, v in route), abs=1e-6)
+    assert 900 < total < 2500

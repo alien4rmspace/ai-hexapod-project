@@ -127,7 +127,7 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, assembly, body, leg, mass_report, so101, stiffness, twin_jaw, urdf, vendor_parts
+from cad import arm, assembly, body, leg, mass_report, so101, stiffness, twin_jaw, urdf, vendor_parts, wrist_camera
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
@@ -848,6 +848,9 @@ ARM_STOW_BOX_ROW = "arm stowed inside its box (D5)"
 ARM_STOW_TORQUE_ROW = "arm stow holding torque (D5)"
 ARM_STOW_SHADOW_ROW = "lidar shadow: arm stowed (D4)"
 ARM_STOW_LOOK_ROW = "arm stowed camera looks ahead (C4)"
+CAMERA_VIEW_ROW = "wrist camera grasp view (C3)"
+CAMERA_JAW_ROW = "wrist camera clears both jaws (C5)"
+CAMERA_WRIST_ROW = "wrist camera clears the wrist at every roll (C5)"
 PICK_REACH_ROW = "pick zone reachable (D6)"
 PICK_CLEAR_ROW = "pick poses clear the robot (D6)"
 PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
@@ -1558,9 +1561,44 @@ def gripper_checks() -> list[CheckResult]:
                     f"{P.FINRAY_BOLTS * P.M3X20_MASS_G:.1f}, pin stack {twin_jaw.pin_stack_g():.2f}", False)]
 
 
+def camera_checks() -> list[CheckResult]:
+    """The wrist camera's three hard rows at its stored pose (wrist_camera.stored_pose; spec C3, C5, C8):
+    - the grasp view (wrist_camera.grasp_view): the RGB lens's worst gap and item shares hidden against
+      CAMERA_RGB_HIDE_MAX, the depth imagers' shares (reported), the counts, the grip block against
+      CAMERA_GRIP_BLOCK_MAX, the palm's share, the open-frame shares (open_view_hidden) and the item's depth;
+    - the package (camera_package, "part": the camera, plug, cable, bracket and screw heads) clears both jaws over the
+      gripper's range, and the wrist over the wrist roll's, each by ARM_STOW_CLEAR (jaw_clearance_mm,
+      wrist_roll_clearance_mm).
+    Without the camera's files (wrist_camera.missing()) each fails with that text. The camera's solids are arm solids,
+    so its D5 and D6 clearances are already in the stow and pick rows."""
+    missing = wrist_camera.missing()
+    if missing:
+        return [CheckResult(n, False, missing, True) for n in (CAMERA_VIEW_ROW, CAMERA_JAW_ROW, CAMERA_WRIST_ROW)]
+    pose = wrist_camera.stored_pose()
+    v = wrist_camera.grasp_view(pose)
+    m, g, p = wrist_camera.open_view_hidden(pose), v.gap_hidden, v.item_hidden
+    lo, hi = v.item_depth_mm
+    view = CheckResult(
+        CAMERA_VIEW_ROW, v.ok,
+        f"RGB hides {g[0]:.3f} of the gap and {p[0]:.3f} of the item at worst (CAMERA_RGB_HIDE_MAX "
+        f"{P.CAMERA_RGB_HIDE_MAX:g}); depth imagers (reported) gap {g[1]:.3f} and {g[2]:.3f}, item {p[1]:.3f} and "
+        f"{p[2]:.3f}; open frame RGB {m[0]:.3f}, depth {m[1]:.3f} and {m[2]:.3f}; {v.out_of_view} gap rays out of "
+        f"view, {v.gap_blocked} gap and {v.item_blocked} item rays blocked; grip block {v.grip_block:.3f} (max "
+        f"{P.CAMERA_GRIP_BLOCK_MAX:g}), palm {v.palm_block:.3f}; item depth {lo:.1f}-{hi:.1f} mm (depth works from "
+        f"{P.CAMERA_DEPTH_MIN:g})", True)
+    package = wrist_camera.camera_package(pose, "part")
+    jaw, deg, finger = wrist_camera.jaw_clearance_mm(package)
+    roll = wrist_camera.wrist_roll_clearance_mm(package)
+    return [view,
+            CheckResult(CAMERA_JAW_ROW, jaw >= P.ARM_STOW_CLEAR,
+                        f"{jaw:.2f} mm at gripper {deg:g} deg, {finger} (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g})", True),
+            CheckResult(CAMERA_WRIST_ROW, roll >= P.ARM_STOW_CLEAR,
+                        f"{roll:.2f} mm over the wrist roll's range (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g})", True)]
+
+
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
                                                  robot_checks, arm_checks, arm_stow_checks, arm_pick_checks,
-                                                 gripper_checks,
+                                                 gripper_checks, camera_checks,
                                                  mass_checks, stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 

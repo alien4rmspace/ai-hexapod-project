@@ -1472,6 +1472,52 @@ def open_view_hidden(pose: CameraPose, step_deg: float = OPEN_VIEW_STEP_DEG) -> 
     return tuple(float(h.mean()) for h in np.split(hits, np.cumsum([len(s) for s, _ in rays])[:-1]))
 
 
+_CABLE_LOOPS = ("wrist_roll", "wrist_flex", "elbow_flex", "shoulder_lift", "shoulder_pan")   # a slack loop at each
+_CABLE_LINKS = ("gripper", "wrist", "lower_arm", "upper_arm", "shoulder")   # the links the cable runs along, tip first
+
+
+def cable_route() -> list[tuple[str, float]]:
+    """The USB cable's route from the camera's port to the Jetson (spec C9), as (label, mm) legs, in order:
+    - "port to the gripper": from the port out along the right-angle head's length to its back end, then the straight
+      run (both from _plug_boxes, ruling P14), then Manhattan from the run's end to the gripper origin, at
+      stored_pose(), gripper frame;
+    - "link: <link>" for each of gripper, wrist, lower_arm, upper_arm, shoulder: 1000 x |link.pos|;
+    - "base to its rear exit": Manhattan from the pan joint at the mount (P.ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z)
+      to (P.ARM_BASE_REAR_X, 0, BODY_TOP_Z);
+    - "loop: <joint>" for wrist_roll, wrist_flex, elbow_flex, shoulder_lift and shoulder_pan: the joint's range in rad
+      (shared.joint_limits(), the pan clipped) x P.CAMERA_CABLE_LOOP_R;
+    - "deck to the Jetson": Manhattan from the exit to the Jetson's placed bounding box's farthest top corner (cad.body
+      places it by COMPONENT_POS), which errs long."""
+    from build123d import Location  # noqa: F401  (the placed bounding box below needs build123d loaded)
+    from cad import body, vendor_parts
+    head, run = _plug_boxes()
+    port = np.array(P.CAMERA_USB_PORT)
+    head_end, run_end = head.reshape(-1, 3), run.reshape(-1, 3)
+    run_tip = np.array([run_end[:, 0].mean(), run_end[:, 1].mean(), run_end[:, 2].min()])
+    straight = float(port[2] - run_tip[2])      # the head's length, then the run, both along -z
+    origin = (np.linalg.inv(pose_matrix(stored_pose())) @ np.array([0.0, 0.0, 0.0, 1.0]))[:3]
+    first = straight + float(np.abs(run_tip - origin).sum())
+    legs = [("port to the gripper", first)]
+    links = {l.name: l for l in so101.links()}
+    legs += [(f"link: {n}", 1000.0 * float(np.linalg.norm(links[n].pos))) for n in _CABLE_LINKS]
+    pan = np.array([P.ARM_PAD_X, 0.0, P.BODY_TOP_Z + P.ARM_BASE_PAN_Z])
+    exit_ = np.array([P.ARM_BASE_REAR_X, 0.0, P.BODY_TOP_Z])
+    legs.append(("base to its rear exit", float(np.abs(pan - exit_).sum())))
+    lim = shared.joint_limits()
+    for joint in _CABLE_LOOPS:
+        lo, hi = lim[shared.ARM_JOINTS.index(joint)]
+        legs.append((f"loop: {joint}", float((hi - lo) * P.CAMERA_CABLE_LOOP_R)))
+    bb = vendor_parts.load("jetson").solid.moved(body.component_location("jetson")).bounding_box()
+    corners = [np.array([x, y, bb.max.Z]) for x in (bb.min.X, bb.max.X) for y in (bb.min.Y, bb.max.Y)]
+    legs.append(("deck to the Jetson", max(float(np.abs(c - exit_).sum()) for c in corners)))
+    return legs
+
+
+def cable_length_mm() -> float:
+    """mm: the cable's length, the sum of cable_route's legs."""
+    return float(sum(v for _, v in cable_route()))
+
+
 @dataclass(frozen=True)
 class _Tried:
     """One (port, tilt) of camera_pose_search: the pose it reached, the step that failed there (0: none, it passes)
