@@ -51,7 +51,7 @@ Read all three.
 - **Task 9:**
   - BOM: the `arm_rest_pad` printed row (TPU, one) and its bond (S2's choice).
   - The decisions doc gets:
-    - this plan's rulings (SR1–SR9);
+    - this plan's rulings (SR1–SR10);
     - every "(my call)" in the fold spec;
     - S8's numbers: the seat, the reach, the camera's pitch and the weight gap.
 - **Task 10:**
@@ -109,6 +109,16 @@ Read all three.
   - The rest must be `ARM_STOW_CLEAR` apart, so the forearm lies on the pad and on nothing else.
   - The nearest such pair today, `under_arm_so101_v1` against `upper_arm_so101_v1` by the elbow, stays 3.58–3.71 mm
     from 70° to 88°. It passes, but with little room.
+- **SR10 (2026-12-05; the camera ledger's ruling P13, the camera spec's M7).** The stowed gripper is fully open, so
+  the fingers leave the camera's view: they cover 17.9% of the colour frame closed and 1.3% fully open (96°).
+  - `cad.arm.open_gripper_deg()`: the gripper range's open end, rounded into the range to 0.1° (as
+    `closed_gripper_deg()` rounds the closed end).
+  - `cad.arm.stow_gripper_degs()` = (`open_gripper_deg()`, `closed_gripper_deg()`), in that order.
+  - The screen holds both openings, the open poses ranked first. So the search takes an open pose if any passes,
+    even one further from 15° than a passing closed pose, and falls back to closed only when every open pose breaks
+    a rule.
+  - The forward row and S8's report say which opening the stow took.
+  - The pick's approach opening, `hexapod.arm.PICK_OPEN` (25°), is unchanged.
 
 ## Global Constraints
 
@@ -143,6 +153,7 @@ Read all three.
   - `ARM_STOW_SEAT_MIN_NM = 0.05`.
   - The gripper's approach axis lies within 15° of +x in plan view and points down, at any pitch.
   - The seat is ≤ the elbow's official upper limit (96.8°).
+  - The stowed gripper is fully open, closed only if no open pose passes (rule 1, amended 2026-12-05; SR10).
   - The pad is TPU, at least `MIN_WALL` thick, and no official part is cut, drilled or reprinted.
   - Unchanged: `ARM_STOW_CLEAR` 3.0, `ARM_STOW_HALF_Y` 60, `ARM_STOW_TORQUE_FRAC` 0.25, and C4's look-ahead.
 - **The walking checks (rule 6):** the tripod gait at its top speed.
@@ -179,8 +190,12 @@ Read all three.
    Tests: S3 `test_rest_hold_needs_no_steps`, S6 `test_model_without_meshes_keeps_the_rest_pair`.
 4. **A heavier gripper later,** for instance a bigger bracket. The search must fall back to the passing pose nearest
    15° and report a weight gap above 0, not raise. Test: S5 `test_search_falls_back_and_reports_the_gap`.
-5. **The wrist rolled ±90° puts the camera beside the forearm or the pad.** The camera's box is held to both by
+5. **The camera rides raised on the gripper's +y face, up to the wrist-flex axis's height** (the camera spec's C2,
+   2026-12-05). So the wrist rolled ±90° can put it beside the forearm or the pad. The camera's box is held to both by
    `ARM_STOW_CLEAR`, since neither shares a joint with the gripper. Test: S4 `test_camera_box_counts_against_the_rest`.
+6. **The open jaws in the stow** (SR10). Fully open, the fingers stand wider across the gripper's x than closed, so
+   they may break the box or a clearance that the closed jaws keep. The search must then fall back to closed and say
+   so, not raise. Test: S5 `test_search_falls_back_to_the_closed_gripper`.
 
 ---
 
@@ -252,7 +267,8 @@ Read all three.
   - `cad/params.py`: `ARM_REST_LINK`, `ARM_REST_PAD_T`, `ARM_REST_BARE`, `ARM_REST_SEAT_DEG`, `ARM_REST_CONTACT`,
     `ARM_REST_INERTIAL`, `ARM_REST_COLLISION`, and `ARM_COLLISION[ARM_REST_LINK]` with the pad's box appended last;
   - `cad/so101.py`: `REST_MESHES`, `REST_FETCH`, `links()`, `assets_present()`, `assets_missing()`;
-  - `cad/arm.py`: `mesh_solid` and `_placements` take `REST_MESHES`.
+  - `cad/arm.py`: `mesh_solid` and `_placements` take `REST_MESHES`; `open_gripper_deg()` beside
+    `closed_gripper_deg()` **[ruling SR10]**.
 - Test:
   - `tests/cad/test_arm_rest.py` (new);
   - `tests/cad/test_so101.py`;
@@ -322,8 +338,11 @@ Read all three.
     fold_contact().seat_deg` to 0.05. The failure message names `ARM_REST_SEAT_DEG`.
   - `test_forearm_meets_the_pad_first`:
     - `fold_contact().mesh == "arm_rest_pad"`;
-    - `fold_clearance(q)` at the seat is ≥ `ARM_STOW_CLEAR`, at q = (0, −80, seat, 0, 0, closed). This is rule 1's
-      fold clearance (SR9).
+    - `fold_clearance(q)` at the seat is ≥ `ARM_STOW_CLEAR`, at q = (0, −80, seat, 0, 0, `open_gripper_deg()`). This
+      is rule 1's fold clearance (SR9). The gripper's opening doesn't bear on that pair; the stow tries open first
+      (SR10).
+  - `tests/cad/test_arm.py::test_open_gripper_deg` (no STEPs needed): `open_gripper_deg()` is the gripper joint's
+    open end (`hexapod.arm.joint_limits()`) rounded down to 0.1°, inside the range, and above `closed_gripper_deg()`.
   - `test_pad_clears_the_shoulder_over_the_lift`: `pad_lift_clearance() ≥ ARM_SWEEP_CLEAR`.
   - `test_rest_contacts_are_params`: `ARM_REST_BARE` (from `fold_contact(pad=False)`) and `ARM_REST_CONTACT` (from
     `fold_contact()`), each point to 0.1 mm and normal to 1e-3. The message names the constant.
@@ -337,7 +356,7 @@ Read all three.
   - `tests/cad/test_so101.py::test_assets_present_needs_the_rest_pad(monkeypatch, tmp_path)`: as C5's camera test,
     for `REST_MESHES` and `REST_FETCH`.
 - [ ] **Step 3: Run them.** `PYTHONPATH=. python -m pytest tests/cad/test_arm_rest.py tests/cad/test_so101.py -k "rest or pad or seat or fold or joint_pairs" -v`
-  fails.
+  and `PYTHONPATH=. python -m pytest tests/cad/test_arm.py::test_open_gripper_deg -v` fail.
 - [ ] **Step 4: Implement, then measure in this order:**
   - the pad;
   - the seat with it;
@@ -479,7 +498,9 @@ Read all three.
     5. `fold_clearance(q).mm ≥ ARM_STOW_CLEAR` (SR9);
     6. `sweep_clears(stow_report(q, ARM_STOW_CLEAR), ARM_STOW_CLEAR)`.
   - `ARM_STOW_FORWARD_ROW = "arm stowed points forward (D5)"`: hard, at `ARM_STOW_DEG`. Its value gives the
-    approach's yaw and pitch, and the camera's pitch against `ARM_STOW_LOOK_DEG`.
+    approach's yaw and pitch, the camera's pitch against `ARM_STOW_LOOK_DEG`, and the gripper's opening: "gripper
+    open" when `ARM_STOW_DEG`'s last entry is `open_gripper_deg()`, else "gripper closed (no open pose passes)"
+    **[ruling SR10]**.
   - `ARM_STOW_CLEAR_ROW`'s value adds `fold_clearance`'s closest pair, and its pass needs it.
   - `ARM_STOW_BOX_ROW`'s value adds "gripper <r> mm past the front feet (ARM_STOW_FRONT_REACH 80)".
 - Produces, in `cad/arm_screen.py`:
@@ -507,6 +528,8 @@ Read all three.
   - `test_camera_box_counts_against_the_rest` (Review Focus 5): `arm_screen.self_pairs()` holds both pairs, the
     camera's box (`ARM_COLLISION["gripper"]`'s camera index) against the pad's box, and against each `lower_arm` box.
   - `test_arm_rows`' hard list gains `ARM_STOW_FORWARD_ROW`.
+  - `test_forward_row_names_the_opening(monkeypatch)` **[SR10]**: with `ARM_STOW_DEG`'s last entry at
+    `open_gripper_deg()`, the row's value contains "gripper open"; at `closed_gripper_deg()`, "gripper closed".
 - [ ] **Step 2: Run them.** `PYTHONPATH=. python -m pytest tests/cad/test_arm.py tests/cad/test_arm_screen.py -k "gripper_links or reach or forward or approach or pitch or axes_many or each_rule or counts_against" -v`
   fails.
 - [ ] **Step 3: Implement.** Add the params, regenerate `mass_properties.json`, and add the row.
@@ -522,28 +545,34 @@ Read all three.
 
 **Files:**
 - Modify:
-  - `cad/arm.py`: `STOW_FLEX_STEP_DEG`, `ScreenPose`, `stow_grid`, `stow_screen`, `stow_search`, `stow_weight_gap`;
+  - `cad/arm.py`: `STOW_FLEX_STEP_DEG`, `ScreenPose`, `stow_grid`, `stow_gripper_degs`, `stow_screen`, `stow_search`,
+    `stow_weight_gap`;
   - `cad/checks.py`: `ARM_STOW_WEIGHT_ROW`;
   - `cad/params.py`: `ARM_STOW_DEG` (measured).
 - Test: `tests/cad/test_arm.py`
 
 **Interfaces:**
-- Consumes: `ARM_REST_SEAT_DEG` (S2), `rest_hold` and `rest_levers_many` (S3), and S4's rules and `*_many`.
+- Consumes: `ARM_REST_SEAT_DEG` and `open_gripper_deg()` (S2), `rest_hold` and `rest_levers_many` (S3), and S4's
+  rules and `*_many`.
 - Produces:
   - `STOW_FLEX_STEP_DEG = 1.0`. **[ruling SR3]**
   - `stow_grid() -> tuple[np.ndarray, np.ndarray]`: lift every `STOW_STEP_DEG`, and wrist flex every
     `STOW_FLEX_STEP_DEG`, over `joint_limits()`. The elbow is no longer gridded.
+  - `stow_gripper_degs() -> tuple[float, float]`: (`open_gripper_deg()`, `closed_gripper_deg()`), fully open first
+    **[ruling SR10]**.
   - `class ScreenPose(NamedTuple)`: `com_z: float`, `q: tuple[float, ...]`, `pitch: float`, `rest_ok: bool`.
   - `stow_screen() -> tuple[ScreenPose, ...]`. The poses are pan `STOW_PAN_DEG`, elbow `ARM_REST_SEAT_DEG`, the
-    gripper closed, the rolls `STOW_ROLLS_DEG`, and the grid. A pose is kept if:
+    gripper at each of `stow_gripper_degs()` **[SR10]**, the rolls `STOW_ROLLS_DEG`, and the grid. A pose is kept if:
     - its boxes keep the box (with the gripper's reach);
     - it passes `forward_ok` and `look_axis_ok`;
     - it clears the robot and itself as today.
 
     `rest_ok` is rule 5 vectorised (the levers and `holding_torques_many`). The poses are sorted by
-    `(|pitch − ARM_STOW_LOOK_DEG|, com_z, q)`.
+    `(the opening's index in stow_gripper_degs(), |pitch − ARM_STOW_LOOK_DEG|, com_z, q)`: every open pose before
+    every closed one **[SR10]**.
   - `stow_search() -> tuple[float, ...]`: the first screen pose with `rest_ok` whose `stow_passes` is True.
-    - The ranking itself gives the spec's fallback: the passing pose nearest 15°.
+    - The ranking itself gives the spec's fallbacks: the passing pose nearest 15°, and the closed gripper only when
+      no open pose passes (SR10).
     - If none passes, `ValueError`. Its message gives:
       - the first screen pose by the ranking, with each `stow_passes` part's verdict and numbers (`rest_hold`'s worst
         joint against its cap, the push, the box problems, the forward axis, the look counts, the clearances);
@@ -551,18 +580,21 @@ Read all three.
   - `stow_weight_gap() -> tuple[float, tuple[float, ...] | None]`: grams off at the tool point, and the pose
     **[ruling SR5]**.
     - It is 0.0 and the stow when `ARM_STOW_DEG`'s pitch is within `STOW_FLEX_STEP_DEG / 2` of 15.
-    - Otherwise, take the screen poses within that of 15 that pass every `stow_passes` part but rule 5. For each, find
-      the least m such that `rest_hold(q, item_kg=−m/1000).ok` (bisection to 0.1 g, up to 500 g), and keep the least.
+    - Otherwise, take the screen poses with `ARM_STOW_DEG`'s gripper opening, within that of 15, that pass every
+      `stow_passes` part but rule 5. For each, find the least m such that `rest_hold(q, item_kg=−m/1000).ok`
+      (bisection to 0.1 g, up to 500 g), and keep the least.
     - It is `(inf, None)` if no such pose exists.
   - `ARM_STOW_WEIGHT_ROW = "arm stow: grams off the gripper for a 15 deg camera"`. It is reported (not hard), with
     the grams, that pose, and the stow's own camera pitch.
-  - `ARM_STOW_DEG = stow_search()`, its last entry the closed gripper.
+  - `ARM_STOW_DEG = stow_search()`, its last entry the gripper: `open_gripper_deg()`, or `closed_gripper_deg()` when no
+    open pose passes **[SR10]**.
 
 - [ ] **Step 1: Write the failing tests** in `tests/cad/test_arm.py`:
   - `test_stow_grid`: two arrays, steps 5 and 1, inside `joint_limits()`.
+  - `test_stow_gripper_degs` **[SR10]**: `stow_gripper_degs() == (open_gripper_deg(), closed_gripper_deg())`.
   - `test_screen_poses_sit_on_the_rest`:
-    - every pose's elbow is `ARM_REST_SEAT_DEG`, its gripper closed and its pan `STOW_PAN_DEG`;
-    - the poses are sorted by the ranking key.
+    - every pose's elbow is `ARM_REST_SEAT_DEG`, its gripper one of `stow_gripper_degs()` and its pan `STOW_PAN_DEG`;
+    - the poses are sorted by the ranking key, every open pose before every closed one.
   - `test_screen_poses_point_forward`: every pose passes `forward_ok(approach_axis(q))` and
     `look_axis_ok(look_axis(q))`. C8's `test_screen_poses_look_ahead` moves to `ScreenPose`.
   - `test_screen_rest_ok_is_rest_hold`: 20 sampled screen poses (seed 0), `rest_ok == rest_hold(q).ok`.
@@ -575,17 +607,22 @@ Read all three.
     - `rest_hold`'s ok is False within 3° of 15 and True elsewhere, and every other rule passes;
     - the search returns the passing pose nearest 15;
     - `stow_weight_gap()[0] > 0`.
+  - `test_search_falls_back_to_the_closed_gripper(monkeypatch)` (Review Focus 6, **[SR10]**). `stow_screen` gives two
+    poses in screen order, each with `rest_ok` True: an open one at pitch 20.0, then a closed one at 15.1.
+    - Both pass: the result is the open pose, its last entry `open_gripper_deg()`.
+    - Only the closed one passes: the result is the closed pose, its last entry `closed_gripper_deg()`.
   - `test_search_names_the_closest_when_nothing_passes(monkeypatch)`: all fail, and the `ValueError` contains the
     first pose's `_q_text` and `"rule 5"`.
   - `test_weight_gap_is_zero_at_15(monkeypatch)`.
   - `@needs_steps test_stow_is_the_search_result` and `test_stow_screen_keeps_the_stow` (S0's list) now pass.
-- [ ] **Step 2: Run them.** `PYTHONPATH=. python -m pytest tests/cad/test_arm.py -k "grid or screen or search or gap" -v`
+- [ ] **Step 2: Run them.** `PYTHONPATH=. python -m pytest tests/cad/test_arm.py -k "grid or gripper_degs or screen or search or gap" -v`
   fails.
 - [ ] **Step 3: Implement, then search.**
   - `PYTHONPATH=. python -c "from cad import arm; print(arm.stow_search()); print(arm.stow_weight_gap())"`.
   - **If it raises, stop and report its message.**
   - Set `ARM_STOW_DEG`, regenerate `mass_properties.json`, and add the row.
-  - Note the pose, the camera's pitch, the reach, `rest_hold`'s numbers and the gap.
+  - Note the pose, the gripper's opening (open or closed, SR10), the camera's pitch, the reach, `rest_hold`'s numbers
+    and the gap.
 - [ ] **Step 4: Run the tests.**
   - The Step 2 command passes.
   - `PYTHONPATH=. python -m cad.build --checks-only` shows every stow row passing: clear, box, torque, forward, look.
@@ -682,12 +719,14 @@ Read all three.
   - **`PickScript._script`:**
     - It starts with `sim.set_arm_torque_limits(None)`, `_move(stow)`, then `_move(unfold_pose())`, still in phase
       "stow".
-    - Then "above" as before.
-    - It ends with "above", then `_move(<unfold_pose with the current gripper angle>)`, `_move(stow)`,
+    - Then "above" as before. On the way the jaws go from the stow's opening to `PICK_OPEN` (25°, unchanged), so
+      from an open stow they close to it (SR10). The script's comment "the jaws open on the way" says so.
+    - It ends with "above", then `_move(<unfold_pose with the current gripper angle>)`, `_move(stow)` (which opens the
+      jaws again for an open stow),
       `_wait(PICK_SETTLE)`, then `sim.set_arm_torque_limits(stow_torque_limits())`.
     - `PICK_PHASES` is unchanged.
   - `cad.arm.unfold_path(target_xy=(300.0, 0.0)) -> np.ndarray`: (n, 6) deg, the joint path stow → unfold → "above",
-    with no joint stepping more than 1° between samples.
+    with no joint stepping more than 1° between samples. The gripper starts at the stow's opening (SR10).
     - "Above" is `grasp_ik` at the target, `PICK_ABOVE` up, the jaws `PICK_OPEN`, as the script reaches.
     - Each leg is linear in joint space, as `_move`'s path is.
   - `cad.arm.unfold_path_clears() -> tuple[bool, str]`: every sample's boxes keep 0 mm (touch nothing) from these,
@@ -743,7 +782,8 @@ Read all three.
 - [ ] **Step 4: Commit** `README.md` (and `cad/README.md` if changed), as `docs(arm): the folded stow, its rest pad
   and the stowed torque limits`.
 - [ ] **Step 5: Report** to the controller:
-  - `ARM_STOW_DEG`, the camera's pitch and yaw, the approach axis, and the reach past the feet;
+  - `ARM_STOW_DEG`, the gripper's opening (open, or closed because no open pose passes; SR10), the camera's pitch and
+    yaw, the approach axis, and the reach past the feet;
   - the pad: its link, thickness, seat and bond;
   - `rest_hold`: each joint against its cap, the push and the F range;
   - the weight gap and its pose;

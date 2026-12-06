@@ -178,14 +178,22 @@ If the hold fails, stop and report: the fixes (approach 3, or a stronger gripper
 
 ## The wrist camera (changes to its design)
 
-The camera's spot still works: both jaws swing in the same x–z band the moving jaw covers today (|y| ≤ 24.1), so a
-camera beside the gripper at |y| > 28 stays out of both jaws' way. Changes to `2026-12-03-arm-wrist-camera-design.md`:
+Both jaws swing in the same x–z band the moving jaw covers today (|y| ≤ 24.1). So a camera on the gripper's +y face,
+raised toward the wrist with its inner face 55 mm off the roll axis (the camera spec's C2, amended 2026-12-05), stays
+out of both jaws' way. Changes to `2026-12-03-arm-wrist-camera-design.md`:
 
-- **C2:** the camera sits beside the jaws (not "beside the fixed jaw"), with its RGB lens over the mirror plane. The
-  bracket bolts to the palm's two M3 bosses on that side; the attachment list (the +y wall's holes, the plate bolts, a
-  clamp) goes, because the palm is our part now.
-- **C3:** both jaws are moving jaws: neither blocks a ray to the gap wherever the fingers are apart, nor to the item at
-  angles where the item fits; at the grip, the two fingers together block at most ¼ of the item rays.
+- **C2 (amended 2026-12-05, the SO-101-style raised mount):**
+  - the camera sits on the gripper's +y face, away from the gear band, raised toward the wrist (the package's top at
+    the wrist-flex axis's height);
+  - its two depth imagers are centred on the mirror plane, so the RGB lens is 11 mm off it;
+  - it is tilted down toward the fingertips by a measured angle, 0–30°;
+  - the bracket is raised on a web to the palm's two M3 bosses on its +y face. The attachment list (the +y wall's
+    holes, the plate bolts, a clamp) goes, because the palm is our part now.
+- **C3 (amended 2026-12-05):** both jaws are moving jaws.
+  - Wherever the fingers are apart, they hide at most ¼ of the colour lens's rays to the gap.
+  - For each pick, at the angles where its item fits, they hide at most ¼ of the colour lens's rays to the item.
+  - At the grip, the two fingers together block at most ¼ of the item rays.
+  - The depth imagers' hidden shares are reported, not pass/fail.
 - **C5:** the ≥ 3 mm clearance at every degree holds for both jaws.
 - The non-goal "changing the Fin-Ray parts" no longer holds: this spec replaces the jaws; the blades stay unchanged.
 

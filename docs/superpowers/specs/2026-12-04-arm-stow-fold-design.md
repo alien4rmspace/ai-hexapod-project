@@ -96,15 +96,27 @@ The stowed pose must meet all of these.
      `stow_leg_poses` pose, and the lidar mast.
    - The mast stays an obstacle until the separate lidar-removal branch merges. The search runs again after that
      merge **(my call: the safe side)**.
-   - The gripper is closed.
+   - The gripper is fully open **(my call, 2026-12-05, answering the user: the camera plan's ruling P13)**.
+     - The user asked whether the wrist could move the gripper out of the camera's way while it isn't grabbing. The
+       camera rides on the gripper, so the wrist can't, but opening the jaws does: the fingers cover 17.9% of the
+       colour frame closed and 1.3% fully open (96°).
+     - The search tries the gripper fully open first. It falls back to closed only if the open jaws break a stow
+       rule, and the report says which it took.
+     - The scripted pick's approach opening (`PICK_OPEN`, 25°) is unchanged.
 2. **Point forward.**
    - The gripper's approach axis lies within 15° of +x in plan view and points down, at any pitch.
    - The 15° target is on the camera's optical axis (C8's `look_axis`): `ARM_STOW_LOOK_DEG` = 15 down, the user's
      choice (see the ranking) **(my call to measure it on the camera, from the user's reason "so the camera sees
      farther")**.
-   - The camera sits beside the jaws, tilted 0–30° toward their gap (C3 measures the tilt). With the wrist rolled
-     ±90°, that tilt points the camera up or down. So a gripper tipped 30–35° down may carry a camera looking 15°
-     down. The search tries every roll.
+   - The camera sits on the gripper's +y face, raised toward the wrist (the camera spec's C2, amended 2026-12-05).
+     It looks along the jaws, tilted toward them about the gripper's x by C3's measured tilt (0–30°, expected about
+     20°).
+     - With the wrist rolled +y up, its axis sits the tilt below the gripper's approach axis. Since the approach
+       axis points down, the camera then looks at least the tilt down.
+     - With +y down, the axis sits the tilt above the approach axis, so a gripper tipped the tilt plus 15° down
+       carries a camera looking 15° down.
+     - At rolls in between, part of the tilt turns sideways.
+     - The search still tries every roll.
 3. **The camera looks ahead.** C4 holds unchanged as a hard rule: the ground from 0.5 to 2.0 m past the front feet
    line, within ±0.3 m, lies in the RGB view and is unblocked. The legs count in `stow_leg_poses`.
 4. **The box.**
@@ -141,7 +153,8 @@ The stowed pose must meet all of these.
   The separate lidar-removal session keeps `LIDAR_SCAN_Z`, `LIDAR_XY` and `LIDAR_SHADOW_SLAB` for this code. Once
   this branch drops the code, those three are free to go.
 - **The poses searched:**
-  - pan 0 and the gripper closed;
+  - pan 0, and the gripper fully open, then closed only if no open pose passes (rule 1). The ranking below runs
+    among the poses of the opening taken, so an open pose beats a closed one nearer 15°;
   - the elbow at the seat: the angle where the folding forearm meets the pad;
   - lift, wrist flex and wrist roll over a grid.
 - **Ranking (my call):** among the poses that pass every rule, the one whose camera axis pitch is closest to 15°

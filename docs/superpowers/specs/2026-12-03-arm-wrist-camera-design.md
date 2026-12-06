@@ -6,6 +6,10 @@ the gripper body is our part (the palm), and the bracket bolts to the palm. Wher
 Amended by `2026-12-04-arm-stow-fold-design.md`:
 - C4's ranking: the camera's pitch nearest 15° down, then the CoM. There is no lidar shadow.
 - C6's remedies: the arm folds onto a rest pad, and the gripper gets lighter later.
+
+Amended 2026-12-05 (see "Decisions, 2026-12-05" under Design): the camera moves to an SO-101-style raised mount on
+the gripper's +y face (C2), the grasp view becomes the colour lens's quarter rule (C3), and the stow opens the jaws
+(C4). The twin-jaw section was changed to match, so the two agree on these.
 Builds on: `2026-12-02-arm-finray-gripper-design.md` (the Fin-Ray gripper, branch `arm-finray`). That spec also
 lists "the arm camera" as a non-goal; this spec takes it on.
 
@@ -109,45 +113,82 @@ Nothing on any branch mounts the camera today: the body top has only the arm pad
 
 ### C2. Position and the bracket
 
-- **Side:** beside the fixed jaw, on the side whose bracket clears the moving jaw (C5); the camera's 90 mm length along
-  the closing axis (x), its 25 mm across (y), its lens facing along the fingers (−z), tilted toward the gap by a measured
-  angle, 0–30°.
-- **Height:** as far toward the wrist (+z) as clearing the wrist link at every wrist-roll angle allows (the full
-  official roll range is kept; no joint limit changes) **(my call)**. The item will likely sit under the 0.10 m depth
-  minimum at the grasp (an estimate puts it at 75–80 mm); the user accepted that the arm finishes the last stretch on the
-  colour image. The check reports the distance.
+- **Side (the user's, 2026-12-05):** on the gripper's +y face, the side away from the gear band (on −y), like the
+  LeRobot SO-101's wrist-camera mount. It rolls with the gripper.
+  - The camera's 90 mm length runs across the jaws (along the closing axis, x), its 25 mm across (y).
+  - Its two depth imagers are centred on the jaws' mirror plane; the colour (RGB) lens is then 11 mm off it.
+  - Its lens looks along the fingers (−z), tilted down toward the fingertips (about the gripper's x) by a measured
+    angle, 0–30° (expected about 20°).
+- **Height (my call):** raised toward the wrist. The package's top (the camera, its plug and the plug's cable bend, and
+  the bracket) sits at the wrist-flex axis's height in the gripper frame, measured from the model (61.1 mm).
+  - Above that, the forearm swings past as the wrist flexes, and C5's roll clearance doesn't check it.
+  - The search lowers the package from there until it clears the wrist link at every wrist-roll angle in the joint's
+    range (−92° to 97° since the twin jaw).
+- **Stand-off (my call):** the camera's inner face 55 mm from the wrist-roll axis, along the gripper's y. This is the
+  spot the user was shown and approved.
+  - It clears the wrist's roll by 16.5 mm, room for the bracket's screws and the cable.
+  - Closer stand-offs clear the roll too (45 mm: 6.5 mm), but the fingers hide more of the item from the depth imagers.
+- The item at the grasp is expected about 105 mm from the lens (measured 104–108 mm at a 20° tilt), past the 0.10 m
+  depth minimum. The check reports the distance.
 - The camera, its USB-C plug and the plug's cable bend stay within D5's |y| ≤ 60 mm in the stow, like the rest of the
   arm.
 - **Which end the port faces:** the camera may be turned 180° about its optical axis so its USB-C end points toward
   the cable's route up the arm (the image is then upside down, which software rotates) **(my call)**.
-- **The bracket** (PETG, the standard print class): a printed part that fixes to the fixed jaw's existing features
-  and takes the camera by its two back M3 holes (preferred) or its 1/4-20.
-  - The M3 screws into the camera are the bracket's wall plus at most 3 mm long, so they never bottom out in its
-    3 mm threads.
-  - Preferred: the two Ø3.2 mm holes in the +y side wall, with longer screws, if they are through-holes the bracket can
-    use; else the plate bolts' heads, with longer M3 bolts from the parts sheet's assortment (6–25 mm); else a clamp
-    round the jaw body.
-  - No drilling, cutting or reprinting of the Fin-Ray parts.
-  - Screws and nuts from the parts sheet; the BOM lists them.
+- **The bracket** (PETG, the standard print class) **(my call, 2026-12-05)**: a printed part, built in the gripper
+  link's frame. It has:
+  - a plate on the camera's back face (the face toward the wrist), screwed into the camera's two back M3 holes. The M3
+    screws are the plate plus at most 3 mm long, so they never bottom out in the camera's 3 mm threads;
+  - a raised web or arm from the plate down to two M3 bosses on the palm's +y face, with the nuts in the bosses (the
+    twin-jaw spec's G3).
+
+  Its rules:
+  - nothing above the package's top (the height above);
+  - it hides no ray from any lens to the gap or the item (C3's rays);
+  - it clears both jaws by 3 mm at every degree, and the wrist at every roll (C5);
+  - strength: under the camera's and its own weight at 5 g in any direction, the bending stress at the web's root stays
+    within half of PETG's printed yield. The half covers loading across the layers, since the print orientation is the
+    builder's.
+
+  Screws and nuts from the parts sheet; the BOM lists them.
 
 ### C3. The grasp view (hard)
 
 Rays are cast from the RGB lens and from both depth imagers (their centres, from C1). The item is the `ARM_ITEM_SIZE`
 box at the grasp point, posed relative to the gripper as at each of the 25 pick poses **(my call)**.
 
-- **The gap:** at every whole degree of the gripper's range (−16.5° to 100°) where the finger faces are apart, the
-  moving jaw blocks no ray to the gap between them, from the tool point to 30 mm past the fingertips.
-- **The item:** at every whole degree from the opening where the moving finger first touches the item box up to fully
-  open (the angles at which the item fits between the jaws), the moving jaw blocks no ray to the item **(my call)**.
-- The fixed jaw blocks at most a quarter of the rays to the item **(my call on the quarter)**.
+The rules (the user's, 2026-12-05; they replace "blocks no ray"). No raised pose hides zero rays from any lens:
+looking down along the fingers, they always hide a sliver.
 
-The camera's pose (side, height, tilt) is the measured result that passes. The check reports the item's distance from
-the lens at the grasp (expected near the 0.10 m minimum; reported, not a pass/fail rule).
+- **The gap:** at every whole degree of the gripper's range where the fingers are apart (their faces at least 4 mm
+  apart, one ray-grid step), the fingers hide at most a quarter of the colour lens's rays to the gap between them, from
+  the tool point to 30 mm past the fingertips.
+- **The item:** for each pick, at every whole degree from the opening where its item first fits between the jaws up to
+  fully open, the fingers hide at most a quarter of the colour lens's rays to the item **(my call: each pick on its
+  own, not pooled)**.
+- **The grip:** unchanged. At the grip, the two fingers together block at most a quarter of the item rays **(my call
+  on the quarter)**.
+- **In view:** every gap point is inside every lens's field of view, at the degrees where the fingers are apart.
+- **Reported, not pass/fail:** the depth imagers' hidden shares (gap and item, the worst degree and over all degrees),
+  and each lens's item points outside its view.
+
+The camera's pose (its tilt and port, and a lower height if the roll clearance needs it) is the measured result that
+passes. Among the poses that pass, the search takes, in order **(my call)**:
+1. the fewest item points out of view, summed over the three lenses, at the picks;
+2. then the smallest worst per-degree item share hidden from either depth imager;
+3. then the smaller tilt;
+4. then the port toward −x.
+
+The check reports the item's distance from the lens at the grasp (expected about 105 mm, past the 0.10 m minimum;
+reported, not a pass/fail rule).
 
 ### C4. The look-ahead view (hard, a new stow rule)
 
 In the stowed pose:
 
+- the gripper is fully open **(my call, 2026-12-05, answering the user)**. The camera rides on the gripper, so the
+  wrist can't move the fingers out of its view, but opening the jaws does: the fingers cover 17.9% of the colour frame
+  closed and 1.3% fully open (96°). The stow search tries the open gripper first and falls back to closed only if the
+  open jaws break a stow rule; it reports which it took. The pick's approach opening (25°) is unchanged;
 - the camera looks forward: its optical axis within 15° of the body's +x in plan view, pointing down;
 - the ground ahead, from 0.5 m to 2.0 m past the front feet line and within ±0.3 m of the centreline, lies inside the RGB
   view and no part of the robot blocks a ray to it (the fingers may show elsewhere in the frame) **(my call on these
@@ -203,6 +244,75 @@ shadow, then the lowest CoM.
 - Measured constants get re-measure tests whose failure messages name the constant.
 - BOM: the bracket, its screws, the cable. The README's arm section: the camera, its view rules and the cable.
 - The decisions doc records the calls marked here as mine.
+
+### Decisions, 2026-12-05 (the raised mount)
+
+**Why.** The pose search's first measurements found that the camera "beside the jaws" can't pass C3:
+- one depth imager sits 36 mm off the jaws' mirror plane and looks across a finger;
+- the item at the grasp is 20–42 mm from the lens, so no lens's view holds it.
+
+**The user's words:**
+- "it should be placed back of the wrist and elevated and slightly angled like lerobot so-101 camera mount";
+- shown the measured options, they chose the two depth lenses centred over the colour lens centred ("your pick"), with
+  the quarter rule below;
+- then: "can't the wrist it retract its gripper so that it doesn't get in the way of the camera while it's not
+  grabbing items?". The camera rides on the gripper, so the wrist can't move the fingers out of its frame, but opening
+  the jaws does. That became the open stow (M7).
+
+**The decisions.** They are labelled M1–M7 so they don't clash with the SO-101 arm spec's D1–D10.
+- **M1 (the user's):** the +y face, raised, the depth pair centred, tilted toward the fingertips, rolling with the
+  gripper (C2).
+- **M2 (my call):** the package's top at the wrist-flex axis's height, lowered only if the roll clearance needs it
+  (C2).
+- **M3 (my call):** the inner face 55 mm from the roll axis (C2).
+- **M4 (the user's):** the colour lens's quarter rule, each pick on its own; the depth imagers reported (C3).
+- **M5 (my call):** the search's ranking among the passing poses (C3).
+- **M6 (my call):** the bracket, its plate, web, bosses and rules, the 5 g strength rule included (C2).
+- **M7 (my call, answering the user):** the stow opens the jaws, closed only as a fallback (C4).
+
+**Measured** (the controller's spikes on the real meshes). The pose is side +y (the gear band is on −y) and the port
+toward −x. The camera's origin, the depth imagers' midpoint, is on the tool point's x. The inner face is 55 mm off the
+roll axis, and the package's top is at the wrist-flex axis (61.1 mm):
+- Roll clearance 16.5 mm (at a 45 mm stand-off: 6.5; at 50: 11.5). Jaw clearance 41–44 mm.
+- Tilt 20°: the whole item lies in all three lenses' views at the grasp, 104–108 mm from the lens. At tilt 10° part of
+  it is out of view, about 95 mm away.
+- The share of rays the fingers hide at tilt 20°, the worst degree (picks pooled):
+  - colour lens: gap 11.6%, item 12.0%;
+  - depth imagers: gap 36% and 26%, item 15% and 15%.
+- Over all degrees: colour item 0.55%; depth 4.5% and 1.4%.
+- Each pick on its own, the worst degree:
+
+  | tilt | colour item | depth items | where |
+  |---|---|---|---|
+  | 15° | 10.7% | 15.3%, 14.7% | pick 2 at its fit, 16° |
+  | 20° | 12.0% | 15.3%, 14.7% | pick 2 at its fit, 16° |
+  | 25° | 12.0% | 16.7%, 15.3% | pick 2 at its fit, 16° |
+
+  The worst gap shares are 11.6% (colour), 36.2% and 26.1% (depth) at all three tilts. The colour share stays under a
+  quarter for each pick, so M4 reads each pick on its own.
+- The colour lens centred instead (the option not taken): colour gap 6.5% and item 10%; depth items 24% and 11%; the
+  far imager's 9.3% over all degrees.
+- Side −y is bad: the gear band blocks rays to the item from a high camera.
+- No raised pose hides zero rays from any lens: looking down along the fingers, they always hide a sliver.
+- The fingers' share of each lens's whole frame (1° grid, 2 m rays):
+  - colour lens: closed 17.9%, 20° open 15.3%, 45° 12.3%, 70° 6.6%, fully open (96°) 1.3% (3.4% with the palm);
+  - depth imagers: 17–18% closed, 3.6–5.9% fully open.
+
+**What changed from "beside the jaws":**
+- The side is fixed at +y; it was the search's pick of the two.
+- The height was "as far toward the wrist as the roll allows", searched down from the gripper link's top. It is now
+  the package's top at the wrist-flex axis.
+- The stand-off was a 4 mm gap off the widest gripper part. It is now 55 mm from the roll axis.
+- The depth pair is on the mirror plane, not the colour lens.
+- The rule that no finger blocks any ray to the gap or the item is now the colour lens's quarter. The depth imagers'
+  shares are reported.
+- The item was expected under the depth minimum (75–80 mm). It is now about 105 mm away, past it.
+- The bracket is raised on a web to the palm's bosses, and has a strength rule.
+- The stow opens the jaws.
+- Approaches, "Where on the wrist": approach 1 ("beside the fixed jaw") is no longer the choice; M1's raised mount on
+  the +y face replaces it. That section stays as it was written.
+- "Left to the builder": the camera's side and the height rule are now fixed (M1, M2). The search measures the tilt,
+  the port, and a lower height only if the roll needs it.
 
 ## Left to the builder
 
