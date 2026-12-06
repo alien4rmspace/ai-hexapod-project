@@ -98,8 +98,9 @@ The stowed pose must meet all of these.
      merge **(my call: the safe side)**.
    - The gripper is fully open **(my call, 2026-12-05, answering the user: the camera plan's ruling P13)**.
      - The user asked whether the wrist could move the gripper out of the camera's way while it isn't grabbing. The
-       camera rides on the gripper, so the wrist can't, but opening the jaws does: the fingers cover 17.9% of the
-       colour frame closed and 1.3% fully open (96°).
+       camera rides on the gripper, so the wrist can't, but opening the jaws does: at the camera's first 55 mm
+       stand-off the fingers covered 17.9% of the colour frame closed and 1.3% fully open (96°). At 65 mm (the camera
+       plan's ruling P17, the camera spec's M8), fully open, nothing of the gripper or the wrist shows in it.
      - The search tries the gripper fully open first. It falls back to closed only if the open jaws break a stow
        rule, and the report says which it took.
      - The scripted pick's approach opening (`PICK_OPEN`, 25°) is unchanged.
@@ -123,7 +124,8 @@ The stowed pose must meet all of these.
    - Every arm part stays above the top plate and within |y| ≤ 60 mm (unchanged).
    - The camera keeps inside that band only with its right-angle USB-C plug (the camera plan's ruling P14) and the
      wrist rolled near ±90°, which puts the camera above or below the gripper.
-     - Measured at the fold: 48.3 mm and 48.7 mm at rolls of +90° and −90°, 44.9 mm at best (−87.5°).
+     - Measured at the fold: 48.3 mm and 48.7 mm at rolls of +90° and −90°, 44.9 mm at best (−87.5°). That was at
+       the camera's 55 mm stand-off; at 65 mm (ruling P17) the best is 44.9 mm too.
      - At roll 0 the camera sits out past the band on the gripper's +y face.
      - The search's rolls include ±90° (`STOW_ROLLS_DEG`).
    - Behind the front feet line (x ≤ `stow_front_x()`) for every part except the gripper link and what rides on it:

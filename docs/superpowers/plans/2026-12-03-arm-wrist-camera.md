@@ -26,8 +26,8 @@ so that Fin-Ray Task 8's stow search runs with the camera on.
 **Spec:** `docs/superpowers/specs/2026-12-03-arm-wrist-camera-design.md` (C1–C9), as changed by
 `docs/superpowers/specs/2026-12-03-arm-twin-jaw-gripper-design.md`, section "The wrist camera". Where they differ, the
 twin-jaw section wins. Read both, plus `docs/superpowers/specs/2026-12-02-arm-finray-gripper-design.md` F5, F6 and F8.
-Both specs were amended on 2026-12-05 for the raised mount (the camera spec's "Decisions, 2026-12-05", M1–M7), and
-they agree on it.
+Both specs were amended on 2026-12-05 for the raised mount (the camera spec's "Decisions, 2026-12-05", M1–M8; ruling
+P17 revised M3 to 65 mm and added M8), and they agree on it.
 
 **Order of work on `arm-finray`:**
 1. The twin-jaw plan's tasks (G1…).
@@ -75,9 +75,9 @@ leaves. The lidar shadows are retired.
     `CAMERA_COLLISION`).
 
 **Decisions and rulings.** The controller's decisions are marked **[decision]** where they apply. This plan's own calls
-are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's decisions are the camera spec's M1–M7
-("Decisions, 2026-12-05"), marked **[M1]**…**[M7]** where they apply. The controller's ledger
-(`.superpowers/sdd/2026-12-03-arm-wrist-camera/progress.md`) holds rulings P1–P14, which bind these tasks too.
+are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's decisions are the camera spec's M1–M8
+("Decisions, 2026-12-05"), marked **[M1]**…**[M8]** where they apply. The controller's ledger
+(`.superpowers/sdd/2026-12-03-arm-wrist-camera/progress.md`) holds rulings P1–P17, which bind these tasks too.
 - R1. `VENDOR["gemini_336"]` has `file=""`. `vendor_parts` would otherwise fuse all 20 of the STEP's solids, FOV
   cones included, and spend about a minute on every mass report. `cad.wrist_camera` owns the STEP.
 - R2. The camera's CAD solid is the convex hull of its STL (one clean shell, conservative). Its inertial comes from the
@@ -103,8 +103,8 @@ are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's de
   the ranking's last tiebreak.*
 - R9. The camera's inner face stands `CAMERA_SIDE_GAP` off the widest gripper part on its side. The search models the
   bracket as a slab over the camera's back. The built bracket is held to C5 afterwards (Task C4). *Superseded in part
-  by **[M3]** (2026-12-05): the inner face stands `CAMERA_STANDOFF_Y` (55 mm) from the roll axis, and Task C3 deletes
-  `CAMERA_SIDE_GAP`. The slab and Task C4's C5 checks stand.*
+  by **[M3]** (2026-12-05): the inner face stands `CAMERA_STANDOFF_Y` (65 mm since P17; 55 mm before) from the roll
+  axis, and Task C3 deletes `CAMERA_SIDE_GAP`. The slab and Task C4's C5 checks stand.*
 - R10. The bracket's print class is the palm's: `PRINT_SETTINGS["link"]` **[decision]** (the G plan's D1).
 - R11. **[decision]** The pose search doesn't hold the camera within `ARM_STOW_HALF_Y` at wrist roll 0. Spec C2 puts
   the |y| ≤ 60 rule in the stow, and D5 checks it there: Fin-Ray Task 8's stow search, through the camera's collision
@@ -167,6 +167,10 @@ are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's de
 6. **The view rule's reading** **[M4]**. Only the RGB lens's shares pass or fail, each pick on its own. A depth imager
    that loses every ray must still pass; the RGB lens losing more than a quarter at one degree must fail. Tests: C3
    `test_grasp_view_rgb_hide_rule`, `test_grasp_view_depth_shares_never_fail`.
+7. **Clear when open** **[M8]** (P17). With the jaws fully open, a finger, the palm, the wrist or the bracket in the
+   RGB lens's frame must fail; the depth imagers' frames are reported only. Tests: C3
+   `test_open_view_counts_a_finger`, `test_search_needs_a_clear_open_view`, `test_stored_pose_clear_when_open`; C4
+   `test_bracket_keeps_the_colour_frame_clear`.
 
 ---
 
@@ -413,7 +417,12 @@ optical axis, to grid points.
 
 ---
 
-### Task C3: The camera's pose (spec C2, C3: the raised mount, [M1]–[M5]; the right-angle plug, P14)
+### Task C3: The camera's pose (spec C2, C3: the raised mount, [M1]–[M5], [M8]; the right-angle plug, P14; P17)
+
+> **Amended by ruling P17 (2026-12-05), after C3's first commit (8942e43).** The user chose a 65 mm stand-off and the
+> rule that the colour frame is clear with the jaws open **[M8]**. The changes: `CAMERA_STANDOFF_Y` 65.0, the
+> `OPEN_VIEW_*` constants, `open_view_hidden`, the search's step 6, its tests, and the report's open-frame shares.
+> `grasp_view`'s `ok` and the **[M5]** ranking are unchanged.
 
 **Files:**
 - Modify: `cad/wrist_camera.py`, `cad/params.py`; Test: `tests/cad/test_wrist_camera.py`
@@ -422,10 +431,13 @@ optical axis, to grid points.
 **Interfaces:**
 - Consumes: Task C2's functions as built (rulings P8–P12): `make_pose`, `lens_points`, `camera_package`, `hull_tris`,
   `finger_tris`, `jaw_clearance_mm`, `wrist_roll_clearance_mm` (over the joint's range, P2; a strict lower bound,
-  P11), `_apart`, `_gap_points` and `grasp_view`.
+  P11), `_apart`, `_gap_points` and `grasp_view`. For **[M8]**: `gripper_tris`, `wrist_tris`, `gripper_degrees`,
+  `roll_window_deg`, `in_view` and `segments_hit`.
 - Produces, in `cad/params.py`:
-  - `CAMERA_STANDOFF_Y = 55.0` **[M3]**: chosen, not measured. It is mm from the wrist-roll axis to the hull's inner
-    face, along the gripper's y: the spot the user was shown and approved (2026-12-05). It replaces
+  - `CAMERA_STANDOFF_Y = 65.0` **[M3]** (P17): chosen by the user, not measured. It is mm from the wrist-roll axis to
+    the hull's inner face, along the gripper's y. There, with the jaws open, the colour frame is clear of the gripper
+    and the wrist **[M8]**, and the grasp view is better than at 55 mm; it costs about 1 N·cm more on the wrist roll.
+    Its comment keeps the record: 55.0 first, the spot the user was first shown and approved (2026-12-05). It replaces
     `CAMERA_SIDE_GAP`: delete that constant and its mention in the section's header comment.
   - `CAMERA_RGB_HIDE_MAX = 0.25` **[M4]**: the user's quarter (2026-12-05). It is the most of the RGB lens's rays the
     fingers may hide: to the gap, at a degree where they are apart, or to a pick's item, at a degree where it fits.
@@ -443,7 +455,9 @@ optical axis, to grid points.
     - `CAMERA_SIDE` (+1 **[M1]**) and `CAMERA_PORT` (±1);
     - `CAMERA_TILT_DEG` (whole degrees);
     - `CAMERA_POSE = ((x, y, z), (w, qx, qy, qz))` (mm, gripper frame; position to 0.01, quaternion to 1e-6).
-- Produces, in `cad/wrist_camera.py`: module constants `Z_STEP = 0.5` and `Z_SCAN = 60.0` (mm), and:
+- Produces, in `cad/wrist_camera.py`: module constants `Z_STEP = 0.5` and `Z_SCAN = 60.0` (mm); for **[M8]** (P17),
+  `OPEN_VIEW_STEP = 1.0` (deg, the frame grid's step), `OPEN_VIEW_RAY = 2000.0` (mm, how far from the lens the rays
+  run) and `OPEN_VIEW_ROLL_STEP = 10.0` (deg, the wrist's roll sampling); and:
   - `flex_axis_z_mm() -> float` **[M2]**: the wrist_flex joint's axis's height in the gripper frame, mm.
     - It is the `wrist` link's origin through `inv(T_gripper) @ T_wrist` at q = 0 (`hexapod.arm.link_transforms`).
     - The axis lies level in that frame (its direction's z is 0), so the height is the same at every roll and all
@@ -460,8 +474,9 @@ optical axis, to grid points.
   - **`grasp_view(pose).ok`** **[M4]** needs all of:
     - `out_of_view == 0` (P10: every gap point is in every lens's view, at the apart degrees);
     - `gap_hidden[0] <= CAMERA_RGB_HIDE_MAX`;
-    - `item_hidden[0] <= CAMERA_RGB_HIDE_MAX`, each pick on its own. Spike 6 measured the worst at 12.0% at tilt 20°
-      (pick 2 at its fit, 16°). A pick that never fits fails here;
+    - `item_hidden[0] <= CAMERA_RGB_HIDE_MAX`, each pick on its own. At 65 mm and tilt 19° spike 8 measured the worst
+      at 0.093 (P17); at 55 mm and tilt 20°, spike 6 measured 12.0% (pick 2 at its fit, 16°). A pick that never fits
+      fails here;
     - `grip_block <= CAMERA_GRIP_BLOCK_MAX` (unchanged, R5).
 
     The depth imagers' shares never bear on `ok`. `worst` names the RGB lens's worst gap degree and worst (pick,
@@ -477,7 +492,21 @@ optical axis, to grid points.
     - It is taken at the stow spec's fold, q = (`STOW_PAN_DEG`, −80, 90.8, 4, roll, closed gripper).
     - At pan 0 the lift, elbow and flex turn about axes along the torso's y, so they don't change it.
     - Measured for P14 (2026-12-05), with the head and the cable's run at the approved pose: 44.9 mm at −87.5°, and
-      48.7 and 48.3 mm at −90° and +90°.
+      48.7 and 48.3 mm at −90° and +90°. That was at 55 mm; at 65 mm spike 8 measured 44.9 mm (P17).
+  - `open_view_hidden(pose) -> tuple[float, float, float]` **[M8]** (P17): per lens, in `item_out_of_view`'s order (the
+    RGB lens, then the depth imagers at camera −x and +x), the share of that lens's frame grid that the open gripper or
+    the wrist covers.
+    - The open end is `gripper_degrees()[-1]`, the gripper joint's top end (96.0°). The stow plan's S2 later adds
+      `cad.arm.open_gripper_deg()`, the same end rounded into the range to 0.1°.
+    - The grid, in camera axes: the directions (tan a_x, tan a_y, 1) at every whole multiple of `OPEN_VIEW_STEP` with
+      |a_x| ≤ fov_x/2 and |a_y| ≤ fov_y/2, the angles `in_view` reads. The RGB lens takes `CAMERA_RGB_FOV_DEG`, the
+      depth imagers `CAMERA_DEPTH_FOV_DEG`.
+    - Each ray starts `RAY_START` out along the optical axis, as `grasp_view`'s do, and ends `OPEN_VIEW_RAY` from the
+      lens along its direction.
+    - The meshes: `gripper_tris()`, both fingers' `finger_tris` at the open end, and `wrist_tris()` posed at each roll
+      (inv(T_gripper) @ T_wrist at that roll, through `hexapod.arm.link_transforms`). The rolls are every whole
+      multiple of `OPEN_VIEW_ROLL_STEP` inside `roll_window_deg()`, plus both its ends.
+    - A ray counts once, whatever it meets. The share is the rays hit over the lens's grid.
   - `camera_pose_search() -> CameraPose` (cached).
 
 **The search** **[M1]–[M5]**. It is deterministic.
@@ -495,7 +524,9 @@ Side is +1 only **[M1]**. For port in (−1, +1) and tilt in 0, 1, …, `CAMERA_
    - if it still fails `Z_SCAN` down, this combination fails.
 5. **Cheap check:** `jaw_clearance_mm(package)[0] >= ARM_STOW_CLEAR`. This is the plug check, since the package
    includes the plug's head and the cable's run. The roll clearance (step 4) is taken with them too.
-6. **The full check:** `grasp_view(pose).ok`.
+6. **Clear when open** **[M8]** (P17, hard): `open_view_hidden(pose)[0] == 0`. The depth imagers' entries are
+   reported only.
+7. **The full check:** `grasp_view(pose).ok` (unchanged).
 
 Every combination is tried: at most 62 grasp views, at C2's measured 2.5–4 s each. Among those that pass, the search
 takes the first by **[M5]**:
@@ -505,7 +536,8 @@ takes the first by **[M5]**:
 4. then port −1.
 
 If nothing passes, it raises `ValueError` with one line per port: the tilt that got furthest, which step failed there,
-and that step's numbers. For step 6 those are the RGB lens's shares, the grip block and the out-of-view count.
+and that step's numbers. For step 6 those are the three open-frame shares; for step 7, the RGB lens's shares, the
+grip block and the out-of-view count.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_depth_pair_over_the_mirror_plane` (params only; it replaces `test_lens_over_the_mirror_plane`): the mean x of
@@ -540,6 +572,20 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
     - `jaw_clearance_mm(camera_package(pose))[0] >= ARM_STOW_CLEAR`;
     - `wrist_roll_clearance_mm(camera_package(pose)) >= ARM_STOW_CLEAR`;
     - `0 <= CAMERA_TILT_DEG <= 30`.
+  - `test_open_view_counts_a_finger(monkeypatch)` **[M8]** (P17). Start from C2's no-fingers set-up (`gripper_tris`
+    empty, the pose straight down with the RGB lens 200 mm above the tool point), with `wrist_tris` empty too.
+    - `finger_tris` gives `"jaw_a"` the square of `test_grasp_view_rgb_hide_rule` below, under the RGB lens, at the
+      open end. Then `open_view_hidden(pose)` is (1.0, 0.0, 0.0).
+    - With both fingers empty, it is (0.0, 0.0, 0.0).
+  - `@needs_camera test_search_needs_a_clear_open_view(monkeypatch)` **[M8]** (P17):
+    - clear the search's cache before and after;
+    - monkeypatch `wrist_roll_clearance_mm` and `jaw_clearance_mm` to pass, and `grasp_view` to a passing stub that
+      counts its calls;
+    - `gripper_tris` and `wrist_tris` give empty arrays. `finger_tris` gives `"jaw_a"` a 4 m square (two triangles)
+      level at gripper z −200 mm, centred under the gripper, so it fills part of every pose's frame;
+    - `pytest.raises(ValueError)`, the message names the open view (step 6), and the stub was never called.
+  - `@needs_camera test_stored_pose_clear_when_open` **[M8]** (P17): `open_view_hidden(stored_pose())[0] == 0`. The
+    failure message gives all three shares.
   - `test_grasp_view_rgb_hide_rule(monkeypatch)` **[M4]**. Start from C2's no-fingers set-up: `gripper_tris` empty,
     and the pose straight down (side 1, port 1, tilt 0) with the RGB lens 200 mm above the tool point.
     - `finger_tris` gives `"jaw_b"` (the −x finger, so the gap's rows stay open) a square under the RGB lens. The
@@ -554,32 +600,41 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
     grasp-view tests stand unchanged.
   - `@needs_camera test_search_ranks(monkeypatch)` **[M5]**:
     - clear the search's cache before and after;
-    - monkeypatch `wrist_roll_clearance_mm` and `jaw_clearance_mm` to pass;
+    - monkeypatch `wrist_roll_clearance_mm` and `jaw_clearance_mm` to pass, and `open_view_hidden` to (0.0, 0.0, 0.0)
+      (P17);
     - monkeypatch `grasp_view` to a stub keyed on (port, tilt). It passes at tilts 18 to 22 with either port, and fails
       elsewhere. It gives 3 item points out of view at tilt 18 and none at 19 to 22. Its depth item shares are 0.15
       at tilts 20 and 21, and 0.16 at 19 and 22;
     - the result is tilt 20, port −1.
   - `@needs_camera test_search_raises_with_the_numbers(monkeypatch)`:
     - clear the search's cache before and after;
-    - monkeypatch `grasp_view` to return a failing `GraspView`;
+    - monkeypatch `open_view_hidden` to (0.0, 0.0, 0.0) (P17), and `grasp_view` to return a failing `GraspView`;
     - `pytest.raises(ValueError)`, and the message contains "port" and "tilt".
 - [ ] **Step 2: Run them.** `python -m pytest tests/cad/test_wrist_camera.py -v` fails on these.
 - [ ] **Step 3: Implement and measure.**
   - Delete `CAMERA_SIDE_GAP`, `CAMERA_PLUG` and `CAMERA_CABLE_BEND_R`. Add `CAMERA_STANDOFF_Y`,
     `CAMERA_RGB_HIDE_MAX`, `CAMERA_PLUG_RA` and `CAMERA_CABLE_RUN`, and change `camera_package` (P14).
+  - P17: set `CAMERA_STANDOFF_Y` to 65.0, and add the `OPEN_VIEW_*` constants, `open_view_hidden` and the search's
+    step 6.
   - Run `camera_pose_search()` and write the four constants. Their comments give the C3 report:
     - the item's distance from the lens (min, max), and whether the min reaches `CAMERA_DEPTH_MIN`;
     - the RGB lens's `gap_hidden` and `item_hidden`; the depth imagers' shares, gap and item, worst and pooled;
       `item_out_of_view`;
     - `palm_block` and `grip_block`;
     - the clearances, and `stow_half_width_mm` **[R11]**;
-    - `stow_band_mm` and its roll (P14), against `ARM_STOW_HALF_Y`. Over it, say so: the stow can't pass then.
-  - In the report, put the controller's spike figures beside the search's. At port −1 and tilt 20° they were:
-    - RGB gap 11.6%, item 12.0%; depth gap 36% and 26%, item 15% and 15%;
-    - roll clearance 16.5 mm, jaw clearance 41–44 mm;
-    - the item 104–108 mm from the lens.
-    - With the right-angle head in place of the straight plug and its bend (P14), the camera sat 1.7 mm higher. The
-      roll clearance was 16.5 mm, the jaw clearance 42.5 mm, and the stow band 44.9 mm at −87.5°.
+    - `stow_band_mm` and its roll (P14), against `ARM_STOW_HALF_Y`. Over it, say so: the stow can't pass then;
+    - `open_view_hidden(stored_pose())`, the three lenses' open-frame shares **[M8]** (P17); the depth imagers' are
+      reported only.
+  - In the report, put the controller's spike figures beside the search's. At 65 mm and tilt 19° (spikes 7 and 8, P17)
+    they were:
+    - the open frame (jaws at 96°, a 1° grid, 2 m rays), fingers / gripper body: RGB 0 / 0; depth 0.6% / 0.8% and
+      0.4% / 1.1%. The wrist is in no lens's view at any roll;
+    - the grasp view: RGB gap hidden 0.087, item 0.093; depth item 0.113 and 0.157; grip block 0.120; 272 of 3750 RGB
+      item points out of view, none for the depth imagers;
+    - the item 112 mm from the lens; roll clearance 26.5 mm; stow band 44.9 mm.
+    - Record, at 55 mm (the first spikes, port −1, tilt 20°): RGB gap 11.6%, item 12.0%; depth gap 36% and 26%, item
+      15% and 15%; roll clearance 16.5 mm; jaw clearance 41–44 mm (42.5 mm with the right-angle head, P14); the item
+      104–108 mm from the lens; the stow band 44.9 mm at −87.5°.
 
     They don't change the rules.
   - Regenerate `mass_properties.json`.
@@ -604,12 +659,12 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
       and `TWIN_COLLISION["gripper"]` if the bosses reach past the palm's box;
     - ruling P3's ripples: the "129.44" comment, and G12's `GRIPPER_MASS_ROW` figures and any test string pinned to
       them;
-  - `cad/wrist_camera.py`: `grasp_rays`, `camera_package(..., "part")`, and `write_assets` writing
-    `wrist_cam_bracket.stl`.
+  - `cad/wrist_camera.py`: `grasp_rays`, `open_view_rays` (P17), `camera_package(..., "part")`, and `write_assets`
+    writing `wrist_cam_bracket.stl`.
 
 **Interfaces:**
 - Consumes:
-  - `stored_pose()`, `flex_axis_z_mm()` (C3);
+  - `stored_pose()`, `flex_axis_z_mm()`, `open_view_hidden` (C3);
   - `segments_hit`, `gap_points`, `jaw_clearance_mm`, `wrist_roll_clearance_mm` (C2);
   - `CAMERA_BACK_HOLES`, `CAMERA_HOLE_THREAD`, `cad.fasteners.screw_length`, `nut_pocket`/`nut_slot`;
   - `printed_density`, `cad.stiffness.GRAVITY`, `PETG_YIELD_MPA`.
@@ -626,12 +681,16 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
   - Its shape is the builder's, within these rules **[M6]**:
     - a plate `CAMERA_BRACKET_T` thick on the camera's back face (the face toward the wrist), screwed into the
       camera's two back holes;
-    - a raised web or arm from the plate down to the palm's two bosses;
+    - a raised web or arm from the plate down to the palm's two bosses. Since P17 the camera's inner face stands
+      `CAMERA_STANDOFF_Y` = 65 mm off the roll axis, not 55, so the web reaches 10 mm further out from the palm
+      **[M3]**;
     - nothing above the package's top: no higher than the search's slab model (the max z of
       `camera_package(stored_pose(), cable=False)`, itself at most `flex_axis_z_mm()`);
     - it leaves the right-angle plug its room (P14). It doesn't meet the head's or the cable run's envelope, which
       lies over the back face's +x end;
     - it hides no ray from any lens to the gap or the item: none of `grasp_rays(stored_pose())` crosses it;
+    - it stays out of the RGB lens's frame with the jaws open **[M8]** (P17): none of `open_view_rays(stored_pose())[0]`
+      crosses it;
     - it clears both jaws by `ARM_STOW_CLEAR` at every degree, and the wrist at every roll in the joint's range (P2);
     - strength: `root_stress_mpa() <= PETG_YIELD_MPA / 2`. The half covers loading across the layers, since the print
       orientation is the builder's.
@@ -652,6 +711,8 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
   - `wrist_camera.grasp_rays(pose) -> tuple[np.ndarray, np.ndarray]`: (starts, ends), every ray `grasp_view` casts:
     each lens's rays to `gap_points(deg)` at every degree where the fingers are apart, and to every pick's item
     targets. `grasp_view` may use it.
+  - `wrist_camera.open_view_rays(pose) -> tuple[tuple[np.ndarray, np.ndarray], ...]` **[M8]** (P17): per lens, RGB
+    first, the (starts, ends) of the frame grid `open_view_hidden` casts. `open_view_hidden` may use it.
   - `CAMERA_BOSSES` (params): two axis points on the palm's +y face, axes along +y. The builder picks them where the
     palm's wall is solid, as a "chosen" constant, not a measured one.
   - `CAMERA_BOSS_H` (params): the bosses' height out of the face, holding an M3 nut with `M3_NUT_WALL` round it.
@@ -683,6 +744,8 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
   - `@needs_camera test_bracket_hides_no_ray` **[M6]**: `segments_hit(*grasp_rays(stored_pose()), tris)` is all
     False, where `tris` is the bracket's solid tessellated in the gripper frame. The failure message gives the count
     per lens.
+  - `@needs_camera test_bracket_keeps_the_colour_frame_clear` **[M8]** (P17): `segments_hit(*open_view_rays(
+    stored_pose())[0], tris)` is all False, with the same `tris`. The failure message gives the count.
   - `test_section_stress_by_hand` **[M6]**. Take a 10 × 4 mm rectangle and a 1 N load 20 mm out along its normal from
     its centroid. `worst_stress_mpa` equals √(0.025² + 0.75² + 0.3²) ≈ 0.8082 MPa to 1e-9: the axial 1/40, and the
     bending 6·20/(10·4²) and 6·20/(4·10²).
@@ -694,8 +757,10 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
     1e-5 m. The failure message says to run `python -m cad.wrist_camera`.
 - [ ] **Step 2: Run them.** `python -m pytest tests/cad/test_wrist_cam_bracket.py -v` fails.
 - [ ] **Step 3: Implement.**
-  - Build the bracket, add the bosses to the palm, add `grasp_rays`, and extend `write_assets`. Run
-    `python -m cad.wrist_camera`.
+  - Build the bracket, add the bosses to the palm, add `grasp_rays` and `open_view_rays`, and extend `write_assets`.
+    Run `python -m cad.wrist_camera`.
+  - Report the bracket's share of each depth imager's open frame (`open_view_rays(stored_pose())[1:]`), reported only
+    **[M8]**.
   - The bosses add mass to the palm. Run `python -m cad.twin_jaw` (the palm's STL), then `twin_jaw.part_masses_g()`,
     `link_inertials()` and `fit_collision()`, and update `TWIN_PART_MASSES_G`, `TWIN_INERTIALS` and `TWIN_COLLISION`,
     with ruling P3's ripples.
@@ -773,7 +838,9 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
 - [ ] **Step 2: Run them.** `python -m pytest tests/cad/test_so101.py tests/cad/test_wrist_camera.py tests/cad/test_arm.py -k "camera or combine" -v`
   fails.
 - [ ] **Step 3: Implement and measure.** Write `CAMERA_INERTIAL`, and regenerate `mass_properties.json`. Note the
-  gripper link's new mass, and the arm total from `cad.build`'s `so101` row.
+  gripper link's new mass, and the arm total from `cad.build`'s `so101` row. Since P17 the camera sits 65 mm off the
+  roll axis, not 55 (about 1 N·cm more on the wrist roll): note the gripper link's CoM distance from the roll axis
+  too.
 - [ ] **Step 4: Run the tests.**
   - The command from Step 2 passes.
   - `python -m pytest tests/cad/test_so101.py tests/test_arm_kinematics.py tests/test_arm_model.py tests/cad/test_urdf.py -q`
@@ -1015,7 +1082,7 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
 - [ ] **Step 3: Report** to the controller. Fin-Ray Task 8 then runs `stow_search()` with the camera on. The report
   gives:
   - the pose (side, port, tilt, position) and the C3 numbers: item depth, each lens's hidden shares, palm share, grip
-    block;
+    block, and each lens's open-frame share **[M8]**;
   - the clearances to the jaws and the wrist;
   - `CAMERA_INERTIAL`'s mass and the gripper link's new mass;
   - the collision box (one or two);

@@ -179,8 +179,8 @@ If the hold fails, stop and report: the fixes (approach 3, or a stronger gripper
 ## The wrist camera (changes to its design)
 
 Both jaws swing in the same x–z band the moving jaw covers today (|y| ≤ 24.1). So a camera on the gripper's +y face,
-raised toward the wrist with its inner face 55 mm off the roll axis (the camera spec's C2, amended 2026-12-05), stays
-out of both jaws' way. Changes to `2026-12-03-arm-wrist-camera-design.md`:
+raised toward the wrist with its inner face 65 mm off the roll axis (the camera spec's C2, amended 2026-12-05; 55 mm
+until ruling P17), stays out of both jaws' way. Changes to `2026-12-03-arm-wrist-camera-design.md`:
 
 - **C2 (amended 2026-12-05, the SO-101-style raised mount):**
   - the camera sits on the gripper's +y face, away from the gear band, raised toward the wrist (the package's top at
@@ -194,6 +194,8 @@ out of both jaws' way. Changes to `2026-12-03-arm-wrist-camera-design.md`:
   - For each pick, at the angles where its item fits, they hide at most ¼ of the colour lens's rays to the item.
   - At the grip, the two fingers together block at most ¼ of the item rays.
   - The depth imagers' hidden shares are reported, not pass/fail.
+  - With both jaws fully open, neither finger, the palm nor the wrist shows in the colour lens's frame (M8, ruling
+    P17, the user's). The depth imagers' frame shares are reported.
 - **C5:** the ≥ 3 mm clearance at every degree holds for both jaws.
 - The non-goal "changing the Fin-Ray parts" no longer holds: this spec replaces the jaws; the blades stay unchanged.
 

@@ -112,7 +112,9 @@ Read all three.
   - The nearest such pair today, `under_arm_so101_v1` against `upper_arm_so101_v1` by the elbow, stays 3.58–3.71 mm
     from 70° to 88°. It passes, but with little room.
 - **SR10 (2026-12-05; the camera ledger's ruling P13, the camera spec's M7).** The stowed gripper is fully open, so
-  the fingers leave the camera's view: they cover 17.9% of the colour frame closed and 1.3% fully open (96°).
+  the fingers leave the camera's view: at the camera's first 55 mm stand-off they covered 17.9% of the colour frame
+  closed and 1.3% fully open (96°). At 65 mm (ruling P17, the camera spec's M8), fully open, the colour frame is clear
+  of the gripper and the wrist.
   - `cad.arm.open_gripper_deg()`: the gripper range's open end, rounded into the range to 0.1° (as
     `closed_gripper_deg()` rounds the closed end).
   - `cad.arm.stow_gripper_degs()` = (`open_gripper_deg()`, `closed_gripper_deg()`), in that order.
@@ -159,7 +161,8 @@ Read all three.
   - The pad is TPU, at least `MIN_WALL` thick, and no official part is cut, drilled or reprinted.
   - Unchanged: `ARM_STOW_CLEAR` 3.0, `ARM_STOW_HALF_Y` 60, `ARM_STOW_TORQUE_FRAC` 0.25, and C4's look-ahead.
   - The camera keeps within `ARM_STOW_HALF_Y` only with its right-angle plug (ruling P14) and the wrist rolled near
-    ±90°. Measured at the fold, it reaches 48.3–48.7 mm at ±90°; at roll 0 it lies past the band.
+    ±90°. Measured at the fold, it reaches 48.3–48.7 mm at ±90°; at roll 0 it lies past the band. That was at the
+    camera's 55 mm stand-off; at 65 mm (ruling P17) the best is 44.9 mm too.
 - **The walking checks (rule 6):** the tripod gait at its top speed.
   - The demand run uses full limits: every arm joint within 5° of the stow; contacts only on the pad; seated in ≥ 95 %
     of control steps after the first 1 s; each arm servo's mean |torque| ≤ its stow cap.

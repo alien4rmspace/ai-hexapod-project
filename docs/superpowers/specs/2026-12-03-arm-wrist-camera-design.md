@@ -9,7 +9,8 @@ Amended by `2026-12-04-arm-stow-fold-design.md`:
 
 Amended 2026-12-05 (see "Decisions, 2026-12-05" under Design): the camera moves to an SO-101-style raised mount on
 the gripper's +y face (C2), the grasp view becomes the colour lens's quarter rule (C3), and the stow opens the jaws
-(C4). The twin-jaw section was changed to match, so the two agree on these.
+(C4). Later that day the user moved the camera out to 65 mm and asked for a colour frame clear of the gripper with the
+jaws open (M3, M8; ruling P17). The twin-jaw section was changed to match, so the two agree on these.
 Builds on: `2026-12-02-arm-finray-gripper-design.md` (the Fin-Ray gripper, branch `arm-finray`). That spec also
 lists "the arm camera" as a non-goal; this spec takes it on.
 
@@ -128,17 +129,23 @@ Nothing on any branch mounts the camera today: the body top has only the arm pad
     its bending **(my call, 2026-12-05)**.
   - The search lowers the package from there until it clears the wrist link at every wrist-roll angle in the joint's
     range (−92° to 97° since the twin jaw).
-- **Stand-off (my call):** the camera's inner face 55 mm from the wrist-roll axis, along the gripper's y. This is the
-  spot the user was shown and approved.
-  - It clears the wrist's roll by 16.5 mm, room for the bracket's screws and the cable.
+- **Stand-off (the user's, 2026-12-05, ruling P17):** the camera's inner face 65 mm from the wrist-roll axis, along
+  the gripper's y (`CAMERA_STANDOFF_Y`).
+  - Why: there, with the jaws fully open, nothing of the gripper or the wrist shows in the colour lens's frame (M8,
+    C3), the clear view the user asked for. The grasp view is also better than at 55 mm (Decisions, P17).
+  - The cost: about 1 N·cm more on the wrist roll, from the camera sitting 10 mm further out.
+  - It clears the wrist's roll by 26.5 mm, room for the bracket's screws and the cable.
+  - Record: it was 55 mm first (my call), the spot the user was first shown and approved, clearing the roll by
+    16.5 mm. There the open fingers and the gripper body still covered 1.2% and 2.1% of the colour frame.
   - Closer stand-offs clear the roll too (45 mm: 6.5 mm), but the fingers hide more of the item from the depth imagers.
-- The item at the grasp is expected about 105 mm from the lens (measured 104–108 mm at a 20° tilt), past the 0.10 m
-  depth minimum. The check reports the distance.
+- The item at the grasp is expected about 112 mm from the lens (measured at 65 mm and a 19° tilt; it was 104–108 mm at
+  55 mm and 20°), past the 0.10 m depth minimum. The check reports the distance.
 - The camera, its USB-C plug and the plug's cable stay within D5's |y| ≤ 60 mm in the stow, like the rest of the arm.
   The right-angle plug (C8) is what makes that possible, with the wrist rolled near ±90° in the stow (the camera above
   or below the gripper).
   - Measured at the stow's fold, the camera, the plug's head and the cable's first run reach a torso |y| of 48.3 and
-    48.7 mm at rolls of +90° and −90°, and 44.9 mm at best (−87.5°).
+    48.7 mm at rolls of +90° and −90°, and 44.9 mm at best (−87.5°). That was at the 55 mm stand-off; at 65 mm (P17)
+    the best is 44.9 mm too.
   - With a straight plug and its bend they reached 66.5 mm at best, over every roll.
   - At pan 0 the lift, elbow and wrist flex don't change this: they all turn about axes along the body's y.
 - **Which end the port faces:** the camera may be turned 180° about its optical axis so its USB-C end points toward
@@ -153,6 +160,8 @@ Nothing on any branch mounts the camera today: the body top has only the arm pad
   Its rules:
   - nothing above the package's top (the height above);
   - it hides no ray from any lens to the gap or the item (C3's rays);
+  - it stays out of the colour lens's frame with the jaws fully open (M8, C3). Since P17 it reaches 65 mm out from the
+    roll axis to the camera, not 55;
   - it clears both jaws by 3 mm at every degree, and the wrist at every roll (C5);
   - strength: under the camera's and its own weight at 5 g in any direction, the bending stress at the web's root stays
     within half of PETG's printed yield. The half covers loading across the layers, since the print orientation is the
@@ -179,6 +188,15 @@ looking down along the fingers, they always hide a sliver.
 - **In view:** every gap point is inside every lens's field of view, at the degrees where the fingers are apart.
 - **Reported, not pass/fail:** the depth imagers' hidden shares (gap and item, the worst degree and over all degrees),
   and each lens's item points outside its view.
+- **Clear when open (the user's, 2026-12-05, M8; ruling P17):** with the jaws at the open end of the gripper's range
+  (fully open, 96°; the stow's `open_gripper_deg()`), no ray from the colour lens meets:
+  - the gripper body (the palm);
+  - either finger, at the open end;
+  - the wrist link, at any roll of the wrist's range (−92° to 97°), sampled every 10° and at both ends.
+
+  The rays are a 1° grid over the colour lens's field of view (86° × 55°), each from just in front of the lens (C3's
+  ray start) out to 2 m. The depth imagers' shares of their own frames are reported, not pass/fail. The search checks
+  this after the clearances and before the grasp view, and the built bracket is held to it too (C2).
 
 The camera's pose (its tilt and port, and a lower height if the roll clearance needs it) is the measured result that
 passes. Among the poses that pass, the search takes, in order **(my call)**:
@@ -187,17 +205,18 @@ passes. Among the poses that pass, the search takes, in order **(my call)**:
 3. then the smaller tilt;
 4. then the port toward −x.
 
-The check reports the item's distance from the lens at the grasp (expected about 105 mm, past the 0.10 m minimum;
-reported, not a pass/fail rule).
+The check reports the item's distance from the lens at the grasp (expected about 112 mm at 65 mm, past the 0.10 m
+minimum; reported, not a pass/fail rule).
 
 ### C4. The look-ahead view (hard, a new stow rule)
 
 In the stowed pose:
 
 - the gripper is fully open **(my call, 2026-12-05, answering the user)**. The camera rides on the gripper, so the
-  wrist can't move the fingers out of its view, but opening the jaws does: the fingers cover 17.9% of the colour frame
-  closed and 1.3% fully open (96°). The stow search tries the open gripper first and falls back to closed only if the
-  open jaws break a stow rule; it reports which it took. The pick's approach opening (25°) is unchanged;
+  wrist can't move the fingers out of its view, but opening the jaws does: at the first 55 mm stand-off the fingers
+  covered 17.9% of the colour frame closed and 1.3% fully open (96°). At 65 mm, fully open, nothing of the gripper
+  shows in the colour frame (M8, C3). The stow search tries the open gripper first and falls back to closed only if
+  the open jaws break a stow rule; it reports which it took. The pick's approach opening (25°) is unchanged;
 - the camera looks forward: its optical axis within 15° of the body's +x in plan view, pointing down;
 - the ground ahead, from 0.5 m to 2.0 m past the front feet line and within ±0.3 m of the centreline, lies inside the RGB
   view and no part of the robot blocks a ray to it (the fingers may show elsewhere in the frame) **(my call on these
@@ -221,6 +240,8 @@ shadow, then the lowest CoM.
   as in the Fin-Ray spec's F5.
 - All D5 and D6 torque checks re-run with it. Picking is expected to pass (about 57 % of the sustained limit at the
   worst point, against 47 % without the camera; static estimate).
+- Since P17 the camera sits 10 mm further out from the roll axis (65 mm, not 55): about 1 N·cm more on the wrist roll.
+  The torque checks above measure it.
 - The stow is the risk: at today's stow the elbow would need about 0.37 N·m against its 0.243 cap. If `stow_search`
   finds no pose that meets every rule, the work stops and the user gets the numbers and the options:
   - lighter PETG jaws (fewer walls; the Fin-Ray spec's F5 remedy);
@@ -275,18 +296,22 @@ shadow, then the lowest CoM.
   grabbing items?". The camera rides on the gripper, so the wrist can't move the fingers out of its frame, but opening
   the jaws does. That became the open stow (M7).
 
-**The decisions.** They are labelled M1–M7 so they don't clash with the SO-101 arm spec's D1–D10.
+**The decisions.** They are labelled M1–M8 so they don't clash with the SO-101 arm spec's D1–D10.
 - **M1 (the user's):** the +y face, raised, the depth pair centred, tilted toward the fingertips, rolling with the
   gripper (C2).
 - **M2 (my call):** the package's top at the wrist-flex axis's height, lowered only if the roll clearance needs it
   (C2).
-- **M3 (my call):** the inner face 55 mm from the roll axis (C2).
+- **M3 (the user's, ruling P17):** the inner face 65 mm from the roll axis (C2). It was 55 mm (my call) until the
+  user chose 65 later the same day.
 - **M4 (the user's):** the colour lens's quarter rule, each pick on its own; the depth imagers reported (C3).
 - **M5 (my call):** the search's ranking among the passing poses (C3).
 - **M6 (my call):** the bracket, its plate, web, bosses and rules, the 5 g strength rule included (C2).
 - **M7 (my call, answering the user):** the stow opens the jaws, closed only as a fallback (C4).
+- **M8 (the user's, ruling P17):** clear when open. With the jaws fully open, the gripper body, the fingers and the
+  wrist stay out of the colour lens's frame (C3).
 
-**Measured** (the controller's spikes on the real meshes). The pose is side +y (the gear band is on −y) and the port
+**Measured** (the controller's spikes on the real meshes, at the first 55 mm stand-off; a record, see P17 below for
+65 mm). The pose is side +y (the gear band is on −y) and the port
 toward −x. The camera's origin, the depth imagers' midpoint, is on the tool point's x. The inner face is 55 mm off the
 roll axis, and the package's top is at the wrist-flex axis (61.1 mm):
 - Roll clearance 16.5 mm (at a 45 mm stand-off: 6.5; at 50: 11.5). Jaw clearance 41–44 mm.
@@ -318,13 +343,14 @@ roll axis, and the package's top is at the wrist-flex axis (61.1 mm):
 - The side is fixed at +y; it was the search's pick of the two.
 - The height was "as far toward the wrist as the roll allows", searched down from the gripper link's top. It is now
   the package's top at the wrist-flex axis.
-- The stand-off was a 4 mm gap off the widest gripper part. It is now 55 mm from the roll axis.
+- The stand-off was a 4 mm gap off the widest gripper part. It is now 65 mm from the roll axis (55 mm until P17).
 - The depth pair is on the mirror plane, not the colour lens.
 - The rule that no finger blocks any ray to the gap or the item is now the colour lens's quarter. The depth imagers'
   shares are reported.
-- The item was expected under the depth minimum (75–80 mm). It is now about 105 mm away, past it.
+- The item was expected under the depth minimum (75–80 mm). It is now about 112 mm away, past it (105 mm at 55).
 - The bracket is raised on a web to the palm's bosses, and has a strength rule.
 - The stow opens the jaws.
+- With the jaws open, the colour frame must be clear of the gripper and the wrist (M8).
 - Approaches, "Where on the wrist": approach 1 ("beside the fixed jaw") is no longer the choice; M1's raised mount on
   the +y face replaces it. That section stays as it was written.
 - "Left to the builder": the camera's side and the height rule are now fixed (M1, M2). The search measures the tilt,
@@ -338,6 +364,27 @@ the cable along the camera's back. The camera, the head and the cable's first ru
 - The head and the cable's first run keep the roll clearance at 16.5 mm and the jaw clearance at 42.5 mm.
 - M2's top leaves the cable's run out (C2). Counted in, its 30 mm would put the camera 25.2 mm lower, the item about
   84 mm from the lens and partly out of every lens's view.
+
+**Later still: 65 mm and a clear frame when open (ruling P17).** The user asked: "is there a spot we can put the
+camera where it won't see the wrist or jaw when retracted? So that the camera gets a clear view when it needs to
+unobstructed". The controller measured each lens's whole frame with the jaws fully open (96°), on a 1° grid with 2 m
+rays. The shares covered, fingers / gripper body:
+- The wrist link is in no lens's view at any spot or roll.
+- At 55 mm and tilt 19°: colour 1.2% / 2.1%; depth 5.9% / 5.5% and 3.7% / 6.1%.
+- At 65 mm and tilt 19°: colour 0 / 0; depth 0.6% / 0.8% and 0.4% / 1.1%. All three lenses are clear up to tilt 16°.
+  At tilt 24° the colour frame is 1.2% / 2.2%.
+- At 75 mm all three lenses are clear up to tilt 19°.
+
+The grasp view under C3's rules:
+- 65 mm, tilt 19° passes:
+  - colour gap hidden 0.087, item 0.093; depth item 0.113 and 0.157; grip 0.120;
+  - 272 of 3750 colour item points out of view, none for the depth imagers;
+  - the item 112 mm from the lens; roll clearance 26.5 mm; stow band 44.9 mm.
+- 75 mm, tilt 19° passes: colour item 0.080, grip 0.085, 772 colour item points out of view.
+- Staying at 55 mm with a tilt of 8° or less clears the frame, but the item is then 94 mm away and 1430 colour item
+  points are out of view. Rejected.
+
+The user chose 65 mm ("Yes, 65 mm") and the rule (M3, M8). It costs about 1 N·cm more on the wrist roll.
 
 ## Left to the builder
 
