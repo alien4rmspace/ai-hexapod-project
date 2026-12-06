@@ -1131,3 +1131,51 @@ tests' pins and a rebuild. If a 17.3 mm bridge prints clean for you, `SHANK_CHOR
 0.55 g a shank. Approach B (a wider shank, to bring the sideways sag under 2 mm) makes heavier tibias, retunes the
 lattice's bridges, and may not get there, since part of the bending is in the yoke. Approach C (keeping the 94 mm
 low stance by reworking the femur and the belly plate) is a big redesign for 16 mm of crouch.
+
+## 9. The mass model against the slicer (R68)
+
+### 9.1 Your call: printed masses as the slicer lays them, the body at 4 walls (R68)
+
+**Why:** you sliced the bottom plate in OrcaSlicer (ASA at 1.13 g/cm³, 4 walls, 20 % infill, 5 top and 3 bottom
+layers of 0.2 mm) and got 162 g, where the build's BOM said 176 g at 3 walls, and its rule would have said 218 g at
+4. The rule (`cad.part.effective_density`) laid a skin of the print class's walls (× 0.42 mm) over every face, the
+big flat top and bottom faces included, where a slicer lays a few thin layers: a plate 4–7 mm thick came out 84 %
+solid skin.
+
+**What changed** (your answers of 2026-12-05):
+- The skin is laid in the part's print pose: faces within 45° of flat (`PRINT_SKIN_FLAT_DEG`) take
+  `PRINT_TOP_LAYERS` (5) or `PRINT_BOTTOM_LAYERS` (3) of `PRINT_LAYER_H` (0.2 mm), the rest the walls. The bottom
+  plate reads 156.9 g against the slicer's 162 (3 % light). Your slice of the top plate (2026-12-06, the same profile)
+  gave 178.0 g, which the model reads 195.5 g (10 % heavy): its 42 mm hanging walls are about 3 mm thick, and each
+  side takes 4 lines (1.68 mm), more than the wall holds, while the skin is capped only for the part as a whole.
+  Together the plates read 352.4 g against 340 (3.6 % heavy). `test_plate_masses_match_the_slicer` holds each plate
+  within 10 % (`SLICED_BODY_BOTTOM_G`, `SLICED_BODY_TOP_G`, `SLICED_MASS_TOL`) and the pair within 5 %
+  (`SLICED_TOTAL_TOL`). Your density stays Polymaker's 1.13.
+- The frame (the body's ASA parts) prints at 4 walls (`PRINT_SETTINGS`), as you print it. The body's shell model
+  counts that skin too (4 × 0.42 mm), so the body reads stiffer.
+- The body's baselines were measured again, because the shell model's own rule is that changing it means measuring
+  the old body again: b2d4da5's PETG body, on an export of fcb2684 (the commit that first measured it) with only the
+  4 walls and the new skin patched in. Twist 10.10 N·m/deg (was 8.00), structure 361.6 g (was 407.6).
+
+**What it moved:**
+- The robot: 4790.7 g with the arm (was 4876.5), 4194 g without (4281); each leg 373.6 g (384.5). The sim reads
+  these from `cad/out/mass_properties.json`.
+- The body against its baseline: twist 36.47 N·m/deg, 3.61 × (was 3.64 ×: the goal holds like for like); every hip,
+  pad and floor row still at or under its baseline. The structure is 372.5 g, 3.0 % heavier than the baseline body,
+  where the old rule read a 4.4 % cut: it weighed the old body's big flat plates the heaviest. The mass row was
+  already a reported FAIL (twist over mass, 2026-12-04); it now fails by more.
+- All 149 hard rows pass. The README's fresh-clone pair (without `STS3215_03a.step`) reads 370.4 g and
+  36.43 N·m/deg, measured as BR47's were.
+
+**Left open:**
+- Two slicer figures back the rule: the two plates. The legs (PETG, 5 walls, 40 %) are thicker parts, where the old
+  and new rules differ less, but no leg has been weighed against a slice.
+- A thin wall's skin isn't capped at its thickness, which reads the top plate 10 % heavy. Capping it per wall would
+  need each face's local thickness; the plates' sum is close enough for the sim.
+- The shell model's skin is still the walls on every face. A flat-printed plate's bending skins are really its top and
+  bottom layers (1.0 and 0.6 mm, against 1.68), so its absolute stiffness reads high; its ratios to the baseline,
+  measured the same way, hold.
+- Infill was taken as the class's 20 %: your slice's infill wasn't recorded.
+
+**Cost if wrong:** `PRINT_SETTINGS` back to 3 frame walls, the old `effective_density`, the baselines back to their
+2026-12-03 values, and a rebuild.

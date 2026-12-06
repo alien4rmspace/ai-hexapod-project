@@ -100,8 +100,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (4.88 kg
-from the CAD with the arm, 4.28 kg without, so `--payload 1.0` makes a 5.88 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.79 kg
+from the CAD with the arm, 4.19 kg without, so `--payload 1.0` makes a 5.79 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the Jetson's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
@@ -141,7 +141,7 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.28 kg without the arm). The arm adds its printed base, from the
+and bought parts (4.19 kg without the arm). The arm adds its printed base, from the
 same file, and the SO-101's links, from its official model with the STS3250's extra
 19.5 g on the shoulder (596 g in all). After changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of

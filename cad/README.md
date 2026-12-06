@@ -94,8 +94,9 @@ ignored for the box; the build warns, naming the file.
   and the shell model has one E for every direction; X-Y reads 2379), tensile strength 30 MPa (`ASA_STRENGTH_MPA`,
   Z 32 ± 1.8 at its low end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none).
 - **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
-  below: the legs 5 walls and 40 % infill, the frame parts 3 walls and 20 %, the feet 3 walls and 15 %. The mass
-  model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
+  below: the legs 5 walls and 40 % infill, the frame parts 4 walls and 20 % (3 until 2026-12-05), the feet 3 walls and
+  15 %, each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`, `PRINT_BOTTOM_LAYERS`). The mass model
+  assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
 - **Print the legs with their 5 walls.** The strength checks count only the walls' skin (5 × 0.42 mm), and every
   figure here, the masses included, is for 5 walls. With bar A (R64) the strength rows also pass at 4 walls, with
   less margin (the femur's LC2 peak 11.5 MPa of 15.7, the tibia's LC3 5.1 of 9.3; at 3 walls 12.2 and 6.2), but the
@@ -146,25 +147,25 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 | Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |
 |---|---|---|---|---|---|---|
-| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 99.7 | `femur_x6.step` |
-| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 77.6 | `coxa_bracket_x6.step` |
-| tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.4 | `tibia_x6.step` |
+| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 94.0 | `femur_x6.step` |
+| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 73.8 | `coxa_bracket_x6.step` |
+| tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.1 | `tibia_x6.step` |
 | tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.3 x 125.4 x 26.1 | 29.1 | `tibia_shank_x6.step` |
-| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.7 | `foot_cap_x6.step` |
-| belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 4.5 | `belly_plate_x6.step` |
-| body_bottom | 1 | ASA | 3 walls, 20% infill | 249.0 x 246.5 x 8.0 | 176.0 | `body_bottom_x1.step` |
-| body_top | 1 | ASA | 3 walls, 20% infill | 237.6 x 246.5 x 42.0 | 192.9 | `body_top_x1.step` |
-| body_servo_pad | 6 | ASA | 3 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.7 | `body_servo_pad_x6.step` |
-| battery_rail | 1 | ASA | 3 walls, 20% infill | 75.0 x 100.0 x 19.0 | 18.5 | `battery_rail_x1.step` |
-| battery_latch | 1 | ASA | 3 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
-| battery_cap | 2 | ASA | 3 walls, 20% infill | 7.6 x 109.6 x 55.6 | 15.6 | `battery_cap_x2.step` |
-| deck | 1 | ASA | 3 walls, 20% infill | 180.0 x 180.0 x 32.0 | 48.1 | `deck_x1.step` |
-| kill_cradle | 1 | ASA | 3 walls, 20% infill | 73.0 x 44.0 x 18.0 | 15.1 | `kill_cradle_x1.step` |
-| arm_base | 1 | PETG | 3 walls, 20% infill | 66.0 x 52.0 x 28.2 | 23.2 | `arm_base_x1.step` |
-| arm_base_collar | 1 | PETG | 3 walls, 20% infill | 53.7 x 44.6 x 18.0 | 12.9 | `arm_base_collar_x1.step` |
-| fuse_panel | 1 | ASA | 3 walls, 20% infill | 49.0 x 39.6 x 13.0 | 11.0 | `fuse_panel_x1.step` |
+| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.1 | `foot_cap_x6.step` |
+| belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 3.9 | `belly_plate_x6.step` |
+| body_bottom | 1 | ASA | 4 walls, 20% infill | 249.0 x 246.5 x 8.0 | 156.9 | `body_bottom_x1.step` |
+| body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 195.5 | `body_top_x1.step` |
+| body_servo_pad | 6 | ASA | 4 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.6 | `body_servo_pad_x6.step` |
+| battery_rail | 1 | ASA | 4 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.2 | `battery_rail_x1.step` |
+| battery_latch | 1 | ASA | 4 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
+| battery_cap | 2 | ASA | 4 walls, 20% infill | 7.6 x 109.6 x 55.6 | 15.6 | `battery_cap_x2.step` |
+| deck | 1 | ASA | 4 walls, 20% infill | 180.0 x 180.0 x 32.0 | 43.5 | `deck_x1.step` |
+| kill_cradle | 1 | ASA | 4 walls, 20% infill | 73.0 x 44.0 x 18.0 | 14.1 | `kill_cradle_x1.step` |
+| arm_base | 1 | PETG | 4 walls, 20% infill | 66.0 x 52.0 x 28.2 | 22.3 | `arm_base_x1.step` |
+| arm_base_collar | 1 | PETG | 4 walls, 20% infill | 53.7 x 44.6 x 18.0 | 14.5 | `arm_base_collar_x1.step` |
+| fuse_panel | 1 | ASA | 4 walls, 20% infill | 49.0 x 39.6 x 13.0 | 10.4 | `fuse_panel_x1.step` |
 
-Filament for one robot, from the mass model: 1532 g of PETG, 34 g of TPU, 504 g of ASA (add some for brims and purging).
+Filament for one robot, from the mass model: 1471 g of PETG, 31 g of TPU, 483 g of ASA (add some for brims and purging).
 
 ### Fasteners
 
@@ -637,14 +638,16 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   mass against `BODY_STRUCTURE_BASELINE_G`.
 - **Which material each check uses:** the body's shell model, ASA (`ASA_E` 1965 MPa, the Z direction's);
   the baselines, today's PETG body; the legs' beam check (R42), PETG.
-- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 29.16 N*m/deg,
-  3.64 x the baseline 8.00 (goal 3 x); the worst hip 0.43 of its baseline (RM walk), the arm pad 0.15 (pick) and the
+- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 36.47 N*m/deg,
+  3.61 x the baseline 10.10 (goal 3 x); the worst hip 0.42 of its baseline (RM walk), the arm pad 0.16 (pick) and the
   battery floor 0.53 (worst tripod LF LR RM), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
-  rows: the build fails if any is softer than its goal. The peak stress is 7.5 MPa (body_top, hip LR walk) against
-  `ASA_STRENGTH_MPA` 30. The structure is 389.8 g in ASA against the goal of at most 346.5 g (15 % under the PETG
-  baseline of 407.6 g), so the mass row reads FAIL and stays reported. The 389.8 g and the 29.16 N*m/deg need the
-  STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads are trimmed to it
-  (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 387.5 g and 29.13. Without the arm's STEPs the arm pad
+  rows: the build fails if any is softer than its goal. The peak stress is 6.1 MPa (body_top, hip RM walk) against
+  `ASA_STRENGTH_MPA` 30. The structure is 372.5 g in ASA against the goal of at most 307.4 g (15 % under the PETG
+  baseline of 361.6 g), so the mass row reads FAIL and stays reported: 3.0 % over the baseline, not under it. The
+  baselines were measured again at the frame's 4 walls with the slicer skin (R68: was 8.00 N*m/deg and 407.6 g, the
+  structure then reading 389.8 g, a 4.4 % cut; the old rule weighed the baseline's big flat plates the heaviest). The
+  372.5 g and the 36.47 N*m/deg need the STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads
+  are trimmed to it (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 370.4 g and 36.43. Without the arm's STEPs the arm pad
   isn't measured, and its row reads "skipped" and is reported. Twist and mass could not both be met, and the user
   chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
   Polymaker ASA.
@@ -659,7 +662,8 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   - The tie rule moves the twist ratio (BR28). Strict ties (a wall node ties only where it lies over plate
     material; the slack fallback only for a wall with no such node): 29.09 N*m/deg, 3.63 x the baseline 8.00. Slack ties
     on every wall: 29.34 N*m/deg, 2.78 x the baseline's slack-tie 10.55. (Both measured before the fan came off,
-    2026-12-04; strict ties now read 29.16, 3.64 x, with the plug windows' tabs.) The baseline gains more from slack ties than
+    2026-12-04; strict ties now read 36.47, 3.61 x, against the baseline measured again at 4 walls, R68; the slack-tie pair wasn't
+    measured again.) The baseline gains more from slack ties than
     this body, so the gain over the baseline reads 3.63 x or 2.78 x by the rule, and the 3 x goal is judged on the
     strict one (the user kept it on 2026-12-04, seeing both).
   - The main box is no longer a closed cell after the wall trim. W1 stops at x 25, so W3's ends join no wall, and a
@@ -699,10 +703,15 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 
 ## Assumptions
 
-- **Masses:** a printed part is a solid skin of its print class's walls (0.42 mm lines) round infill at the class's
-  fraction, at PETG 1.27, ASA 1.13 or TPU 1.21 g/cm³ (the body ASA, the legs PETG, the feet TPU). Bought parts weigh
-  their `VENDOR` mass, spread through their STEP or box. The SO-101's links weigh what its official model says (their
-  inertials, servos included), with the STS3250's extra 19.5 g on the shoulder; its base is ours.
+- **Masses:** a printed part is a solid skin round infill at its print class's fraction, the skin laid as a slicer
+  lays it in the part's print pose: its print class's walls (0.42 mm lines) on its sides, 5 top and 3 bottom layers of
+  0.2 mm on its faces within 45° of flat (`cad.part.effective_density`; until 2026-12-05 every face took the walls,
+  which read the bottom plate 35 % heavy). Checked against OrcaSlicer: the bottom plate 156.9 g against its 162
+  (`SLICED_BODY_BOTTOM_G`), the top plate 195.5 g against its 178.0 (`SLICED_BODY_TOP_G`: its thin hanging walls read
+  heavy), the pair 3.6 % heavy. Densities: PETG 1.27, ASA 1.13 and TPU 1.21 g/cm³ (the body ASA, the legs PETG, the feet
+  TPU). Bought parts weigh their `VENDOR` mass, spread through their STEP or box. The SO-101's links weigh what its
+  official model says (their inertials, servos included), with the STS3250's extra 19.5 g on the shoulder; its base is
+  ours.
 - **Fasteners, bearings and wiring** aren't modelled as parts; `MASS_WIRING_ALLOWANCE_G` (150 g) covers them,
   spread over the body.
 - **The foot** is a sphere of `FOOT_R` (12 mm) centred on the tibia's axis `TIBIA_LEN − FOOT_R` from the knee; it
@@ -756,7 +765,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   meshes (`ARM_COLLISION`), as in the sim. It is drawn with its official meshes, copied into `cad/urdf/meshes/`, when
   they are in `cad/vendor/so101/assets/`, and with those boxes when they aren't.
 - **The URDF row** checks that both models have the 24 joints, no actuators and the CAD's mass with the arm
-  (4876.5 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
+  (4790.7 g), and that the MJCF has no contact at qpos 0 and the three stances, the arm at 0 and stowed.
 
 ## Changing params.py
 

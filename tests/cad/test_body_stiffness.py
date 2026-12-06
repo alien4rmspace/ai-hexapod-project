@@ -574,9 +574,11 @@ def test_switching_the_body_material_moves_the_twist_by_es_ratio(monkeypatch):
 
 
 def test_the_baselines_are_todays_petg_body_unchanged():
-    assert P.BODY_BASELINE_TWIST_NM_PER_DEG == pytest.approx(8.00, abs=0.005)
-    assert P.BODY_STRUCTURE_BASELINE_G == 407.6
-    assert P.BODY_BASELINE_FLOOR_MM_PER_N["LF LR RM"] == 0.0022562020286119064
+    """b2d4da5's PETG body, measured again 2026-12-05 at the frame's 4 walls and the slicer skin (R68): only the print
+    settings and the mass rule moved, never the body's material or geometry."""
+    assert P.BODY_BASELINE_TWIST_NM_PER_DEG == pytest.approx(10.10, abs=0.005)
+    assert P.BODY_STRUCTURE_BASELINE_G == 361.6
+    assert P.BODY_BASELINE_FLOOR_MM_PER_N["LF LR RM"] == 0.001776931337729475
 
 
 def test_the_peak_stress_row_reads_the_body_materials_strength(monkeypatch):

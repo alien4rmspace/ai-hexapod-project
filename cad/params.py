@@ -45,26 +45,29 @@ FEMUR_LOAD_NM = 1.65       # femur joint torque
 TIBIA_LOAD_NM = 0.3        # knee joint torque
 SHOCK_FACTOR = 2.0         # dynamic load multiplier
 DEFLECTION_MAX = 1.0       # allowed foot deflection under the governing load, mm (cad.stiffness)
-# The body's stiffness baseline: the two-plate body with its spacer walls, measured 2026-12-03 on b2d4da5,
-# by python -m cad.body_stiffness --baseline. Per unit load, so the rows' ratios don't depend on the loads
-BODY_BASELINE_TWIST_NM_PER_DEG = 8.004753773007057   # N*m/deg, the twist case
+# The body's stiffness baseline: the two-plate body with its spacer walls, b2d4da5's body as fcb2684 measured it,
+# measured again 2026-12-05 by python -m cad.body_stiffness --baseline on an export of fcb2684 with only the frame's
+# 4 walls and cad.part.effective_density's slicer skin patched in (R68; was 8.00 N*m/deg at 3 walls).
+# Per unit load, so the rows' ratios don't depend on the loads
+BODY_BASELINE_TWIST_NM_PER_DEG = 10.097786783305578   # N*m/deg, the twist case
 BODY_BASELINE_HIP_MM_PER_N = {
-    "LF walk": 0.15338668294876553, "LF low": 0.17192356903808678,
-    "LM walk": 0.04306131758766878, "LM low": 0.05049715987059863,
-    "LR walk": 0.13791575220794594, "LR low": 0.15515544645097007,
-    "RF walk": 0.15325253441173076, "RF low": 0.17177175464930525,
-    "RM walk": 0.04320817954111222, "RM low": 0.05067157718025995,
-    "RR walk": 0.13810631180269584, "RR low": 0.15537386275622492,
+    "LF walk": 0.12118825209797406, "LF low": 0.13583447579282937,
+    "LM walk": 0.03485848985601517, "LM low": 0.04090028911762834,
+    "LR walk": 0.10914511072769018, "LR low": 0.12279231121049218,
+    "RF walk": 0.1210878594769234, "RF low": 0.1357208395665799,
+    "RM walk": 0.03496585363152025, "RM low": 0.04102784342047706,
+    "RR walk": 0.10929122300156562, "RR low": 0.12295975992331688,
 }
 BODY_BASELINE_PAD_DEG_PER_NM = {
-    "stowed": 0.772657590752465, "pick": 0.39054845210933453,
+    "stowed": 0.5786079822529833, "pick": 0.3033717373512114,
 }
 BODY_BASELINE_FLOOR_MM_PER_N = {
-    "LF LR RM": 0.0022562020286119064, "LM RF RR": 0.0022594966286070433,
+    "LF LR RM": 0.001776931337729475, "LM RF RR": 0.0017795496783969981,
 }
 
-BODY_STRUCTURE_BASELINE_G = 407.6   # the structure's mass today, g (mass_report.structure_mass_g), measured 2026-12-03
-                                    # on b2d4da5
+BODY_STRUCTURE_BASELINE_G = 361.6   # the baseline body's structure mass, g (mass_report.structure_mass_g): b2d4da5's
+                                    # body, measured again 2026-12-05 as the stiffness baseline above (361.63; was
+                                    # 407.6 with every face at the walls and 3 of them)
 BODY_TWIST_GAIN_MIN = 3.0           # the redesign's goal: the twist stiffness at least this many times the baseline
 BODY_MASS_CUT_MIN = 0.15            # the redesign's goal: the structure's mass cut by at least this fraction
 PETG_E = 1800.0            # PETG Young's modulus, MPa
@@ -133,7 +136,22 @@ MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                     
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
 MATERIAL_STRENGTH_MPA = {"PETG": PETG_STRENGTH_MPA, "ASA": ASA_STRENGTH_MPA}
 PRINT_LINE_W = 0.42           # extrusion line width
-PRINT_SETTINGS = {"link": (5, 0.40), "frame": (3, 0.20), "foot": (3, 0.15)}  # (walls, infill)
+PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15)}  # (walls, infill); the frame (the body's
+                              # ASA parts) at 4 walls since 2026-12-05, as the user prints it (was 3)
+PRINT_TOP_LAYERS, PRINT_BOTTOM_LAYERS = 5, 3  # solid layers (of PRINT_LAYER_H) on a print's up- and down-facing
+                              # surfaces: the user's OrcaSlicer profile (2026-12-05). cad.part.effective_density counts
+                              # them on the faces within PRINT_SKIN_FLAT_DEG of flat, walls on the rest
+PRINT_SKIN_FLAT_DEG = 45.0    # a face whose normal is within this of vertical (print pose) is a top or bottom skin
+SLICED_BODY_BOTTOM_G = 162.0  # measured (OrcaSlicer, 2026-12-05, the user's slice of body_bottom in ASA at 1.13 g/cm^3,
+                              # 4 walls, 20 % infill, 5 top / 3 bottom layers of 0.2; before or after the plug windows'
+                              # tabs, 2.3 g apart: not recorded): the mass model's calibration point
+                              # (test_body_bottom_mass_matches_the_slicer)
+SLICED_BODY_TOP_G = 178.0     # measured (OrcaSlicer, 2026-12-06, the user's slice of body_top at 558e724, the same
+                              # profile; 177.98 g of model filament): the second calibration point. The model reads it
+                              # 10 % heavy: its thin hanging walls take 4 lines a side, more than they hold, and the
+                              # skin is capped only part-wide
+SLICED_MASS_TOL = 0.10        # each sliced plate's model mass stays within this share of the slicer's
+SLICED_TOTAL_TOL = 0.05       # and both plates together within this share of the two slices' sum
 
 # --- Servo masses, g ---
 STS3215_MASS_G = 55.0      # datasheet
@@ -1259,7 +1277,8 @@ CABLE_SWEEP_STEP_DEG = (5.0, 4.0)  # the bus keep-out sweeps step this far over 
 BATT_RAIL_TRAVEL_TARGET = 60.0  # the spec's first battery travel target (>= 60), reported against the travel the
                                 # structure allows (BATT_RAIL_TRAVEL, R29)
 # Print checks shared by every part (cad.part, lifted from the part tests)
-PRINT_LAYER_H = 0.2           # the first layer the print-pose checks slice at the bed
+PRINT_LAYER_H = 0.2           # layer height: the first layer the print-pose checks slice at the bed, and the mass
+                              # model's top and bottom skins (PRINT_TOP_LAYERS, PRINT_BOTTOM_LAYERS)
 PRINT_FIRST_LAYER_MIN = 100.0  # mm^2: run_all's least first-layer area for a part to stand on a flat face (the part
                                # tests ask more of the big parts)
 PRINT_OVERHANG_SLACK_DEG = 1.0  # the overhang scan's slack over PRINT_OVERHANG_DEG for tessellation

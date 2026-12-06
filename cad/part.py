@@ -31,10 +31,21 @@ class BuiltPart:
 
 
 def effective_density(part: BuiltPart) -> float:
-    """Printed-part bulk density in kg/m^3 (shell walls solid, interior at infill)."""
+    """Printed-part bulk density in kg/m^3 (its skin solid, interior at infill), its skin laid as a slicer lays it in
+    the print pose: a face within PRINT_SKIN_FLAT_DEG of flat facing up is PRINT_TOP_LAYERS of PRINT_LAYER_H thick,
+    facing down PRINT_BOTTOM_LAYERS, and every other face the print class's walls of PRINT_LINE_W (each face's normal
+    taken at its centre). A face's skin is its area times that thickness, the whole skin at most the part's volume.
+    Until 2026-12-05 every face took the walls, which read thin flat parts far too heavy (the bottom plate 218 g
+    against the slicer's 162)."""
     walls, infill = params.PRINT_SETTINGS[part.print_class]
     rho = params.MATERIAL_DENSITY[part.material] * 1000.0
-    f = min(1.0, part.solid.area * walls * params.PRINT_LINE_W / part.solid.volume)
+    flat = math.cos(math.radians(params.PRINT_SKIN_FLAT_DEG))
+    top, bottom = params.PRINT_TOP_LAYERS * params.PRINT_LAYER_H, params.PRINT_BOTTOM_LAYERS * params.PRINT_LAYER_H
+    skin = 0.0
+    for face in part.solid.moved(part.print_location).faces():
+        nz = face.normal_at(face.center()).Z
+        skin += face.area * (top if nz >= flat else bottom if nz <= -flat else walls * params.PRINT_LINE_W)
+    f = min(1.0, skin / part.solid.volume)
     return rho * (f + (1.0 - f) * infill)
 
 
