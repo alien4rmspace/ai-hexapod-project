@@ -883,6 +883,17 @@ CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6
     0.11182832,
     (6.3031743e-06, 0.077840117, 0.0259570145),
     (2.91342403e-05, 7.94022543e-05, 7.83223331e-05, 1.58431357e-06, 1.07204489e-06, -7.4232129e-06))
+CAMERA_COLLISION = (("box", (44.8, 21.5, 37.4), (-0.5, 65.9, 13.9), (0.0, 0.0, 0.9848078, -0.1736482)),
+                    ("box", (6.0, 6.1, 29.3), (-39.0, 92.1, 59.7), (0.0, 0.0, 0.9848078, -0.1736482)))
+                           # measured (cad.wrist_camera.fit_collision_box; spec C7 of the 2026-12-03 wrist-camera design,
+                           # ruling P24): the wrist camera's two collision boxes, ARM_COLLISION's form, mm in the gripper
+                           # frame: A the hull with the built bracket and its screws' heads, B the right-angle plug's head
+                           # with the cable's straight run. Each is fitted over its parts of camera_package(CAMERA_POSE,
+                           # "part") in the camera's own axes: its centre to the nearest 0.1 and its half sizes up to the
+                           # 0.1 that still covers. Two, not one: the one box over all of it has an empty corner at the
+                           # camera's -x end that met the lower arm's box at pick xy2 (phase "above", 0.6 mm), while the
+                           # real parts stand 24+ mm clear of it. test_camera_box_is_params re-measures; ARM_COLLISION
+                           # appends both to the gripper's entries
 ARM_COLLISION = {          # the SO-101 links' collision shapes for the sim (spec D1), mm in each link's frame, ("box",
                            # (hx, hy, hz), (x, y, z), (w, x, y, z)) or ("capsule", r, (x0, y0, z0), (x1, y1, z1)). The
                            # four arm links' are measured (fit from the official collision meshes, group 3): each mesh's
@@ -913,6 +924,8 @@ ARM_COLLISION = {          # the SO-101 links' collision shapes for the sim (spe
     ),
     **TWIN_COLLISION,
 }
+ARM_COLLISION["gripper"] = (*TWIN_COLLISION["gripper"], *CAMERA_COLLISION)   # the camera's two boxes last (spec C7): code
+                           # that wants the twin gripper's own boxes takes TWIN_COLLISION's, not a position here
 ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
                            # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
 

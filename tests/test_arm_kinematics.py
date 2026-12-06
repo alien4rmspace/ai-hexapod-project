@@ -279,8 +279,8 @@ def test_collision_primitives_per_link():
     shoulder to the moving jaw, and jaw B, not the stock base (the hexapod's own base replaces it)."""
     want = {l.name for l in so101.links() if any(m.collision for m in l.meshes)}
     assert set(P.ARM_COLLISION) == want and "base" not in want
-    for prims in P.ARM_COLLISION.values():
-        assert 1 <= len(prims) <= 3
+    for link, prims in P.ARM_COLLISION.items():
+        assert 1 <= len(prims) <= (4 if link == "gripper" else 3)   # the gripper's two camera boxes on top
         for p in prims:
             assert (p[0], len(p)) in {("box", 4), ("capsule", 4)}
 

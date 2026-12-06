@@ -819,3 +819,33 @@ def test_camera_inertial_is_params():
     screws = sum(wrist_cam_bracket.build().screws) * P.M3_SCREW_G_PER_MM
     total = P.VENDOR["gemini_336"].mass_g + wrist_cam_bracket.mass_g() + screws + 2 * P.M3_NUT_MASS_G
     assert got.mass * 1000 == approx(total, abs=1e-6), msg
+
+
+@needs_camera
+def test_camera_box_is_params():
+    """P.CAMERA_COLLISION is the camera package's two boxes (wrist_camera.fit_collision_box), to 0.1 mm."""
+    got, want = wrist_camera.fit_collision_box(), P.CAMERA_COLLISION
+    msg = f"CAMERA_COLLISION in params.py is stale: it is {want}, fit_collision_box() measures {got}"
+    assert len(got) == len(want) == 2, msg
+    for g, w in zip(got, want):
+        assert g[0] == w[0] == "box", msg
+        for a, b in zip(g[1:], w[1:]):
+            assert a == approx(b, abs=0.1), msg
+
+
+def test_gripper_collision_ends_with_the_camera_box():
+    """The camera's boxes are appended last to the gripper's collision shapes, after the twin gripper's."""
+    assert P.ARM_COLLISION["gripper"][-len(P.CAMERA_COLLISION):] == P.CAMERA_COLLISION
+    assert P.ARM_COLLISION["gripper"][:-len(P.CAMERA_COLLISION)] == P.TWIN_COLLISION["gripper"]
+
+
+@needs_camera
+def test_camera_box_covers_the_package():
+    """Every vertex of the camera, its plug, cable, bracket and screw heads lies inside one of P.CAMERA_COLLISION's
+    boxes (within 1 mm, and in fact all inside)."""
+    from tests.arm_meshes import primitive_distance
+    package = wrist_camera.camera_package(wrist_camera.stored_pose(), "part").reshape(-1, 3)
+    out = np.min([primitive_distance(b, package) for b in P.CAMERA_COLLISION], axis=0)
+    assert out.max() <= 1.0, f"the package lies {out.max():.2f} mm outside CAMERA_COLLISION"
+    assert out.max() < 0.01, f"the package's vertices lie up to {out.max():.3f} mm outside CAMERA_COLLISION"   # the
+    # quaternion's 7 decimals leave a few microns

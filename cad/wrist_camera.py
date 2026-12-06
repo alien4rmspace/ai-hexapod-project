@@ -528,6 +528,21 @@ def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) 
     return np.concatenate([_moved(np.concatenate(parts), pose_matrix(pose)), bracket_tris(pose)])
 
 
+def fit_collision_box() -> tuple:
+    """The camera package's collision boxes (P.CAMERA_COLLISION; spec C7), two ARM_COLLISION entries ("box", half
+    sizes, centre, quaternion) in the gripper frame, mm: (the hull with the bracket and its screws' heads, the plug's
+    head with the cable's run). Each is cad.finray_fit's fit (`_box`) over its vertices of
+    camera_package(stored_pose(), "part"), in the camera's axes: the centre to the nearest 0.1, the half sizes up to
+    the 0.1 that still covers. One box over all of it has empty corners that the forearm meets in the pick."""
+    from cad.finray_fit import _box
+    pose = stored_pose()
+    axes = pose_matrix(pose)[:3, :3]
+    head, run = _plug_boxes()
+    body = np.concatenate([_moved(hull_tris(), pose_matrix(pose)).reshape(-1, 3), bracket_tris(pose).reshape(-1, 3)])
+    plug = np.concatenate([_moved(head, pose_matrix(pose)).reshape(-1, 3), _moved(run, pose_matrix(pose)).reshape(-1, 3)])
+    return _box(body, axes), _box(plug, axes)
+
+
 @functools.cache
 def _link_tris(link: str) -> np.ndarray:
     """A link's visual meshes (so101.links()' collision=False entries) but CAMERA_MESHES, each distinct (name, pos,

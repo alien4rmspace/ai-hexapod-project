@@ -882,7 +882,9 @@ def test_twin_collision_has_arm_collisions_form():
         assert 1 <= len(prims) <= 3
         assert all(p[0] == "box" and len(p) == 4 and len(p[1]) == len(p[2]) == 3 and len(p[3]) == 4 for p in prims)
     assert P.TWIN_COLLISION["gripper"][0] == ("box", (22.8, 19.9, 12.5), (7.7, 0.5, -23.4), (1.0, 0.0, 0.0, 0.0))
-    assert {link: P.ARM_COLLISION[link] for link in P.TWIN_COLLISION} == P.TWIN_COLLISION
+    assert {link: P.ARM_COLLISION[link] for link in P.TWIN_COLLISION if link != "gripper"} == {
+        link: prims for link, prims in P.TWIN_COLLISION.items() if link != "gripper"}
+    assert P.ARM_COLLISION["gripper"][:len(P.TWIN_COLLISION["gripper"])] == P.TWIN_COLLISION["gripper"]   # the camera's box follows
     assert list(P.ARM_COLLISION) == ["shoulder", "upper_arm", "lower_arm", "wrist", *P.TWIN_COLLISION]
 
 

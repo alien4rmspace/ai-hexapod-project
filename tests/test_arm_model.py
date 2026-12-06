@@ -356,7 +356,7 @@ def test_model_builds_without_gripper_meshes(tmp_path, monkeypatch):
     links = ("gripper", "moving_jaw_so101_v1", "jaw_b")
     gripper = {m.body(f"arm_{link}").id for link in links}
     boxes = [g for g in range(m.ngeom) if m.geom_bodyid[g] in gripper]
-    assert len(boxes) == sum(len(P.ARM_COLLISION[link]) for link in links) == 6
+    assert len(boxes) == sum(len(P.ARM_COLLISION[link]) for link in links) == 8   # 4 on the gripper, with the camera's two boxes
     assert all(m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX and m.geom_group[g] == 0 for g in boxes)
 
 
