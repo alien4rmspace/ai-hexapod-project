@@ -469,3 +469,16 @@ def test_fetch_is_a_no_op_when_everything_verifies(capsys, monkeypatch):
                         lambda *a, **k: pytest.fail("downloaded although every file verifies"))
     assert vendor_fetch.main(["so101"]) == 0
     assert "downloaded 0" in capsys.readouterr().out
+
+
+def test_wrist_cam_is_the_rgb_lens():
+    """so101.wrist_cam (spec C7): on the gripper link, at the RGB lens (CAMERA_RGB_LENS, in the camera frame) put
+    through CAMERA_POSE, in m, with CAMERA_POSE's quaternion (the camera's axes: z the view, x right, y down)."""
+    body, pos, quat = so101.wrist_cam()
+    assert body == "gripper"
+    at, q = P.CAMERA_POSE
+    turned = so101._qrot(q, tuple(P.CAMERA_RGB_LENS))
+    want = tuple((a + b) / 1000 for a, b in zip(turned, at))
+    assert pos == pytest.approx(want, abs=1e-9)
+    assert quat == pytest.approx(q, abs=1e-12)
+

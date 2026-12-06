@@ -279,6 +279,15 @@ def links() -> tuple[Link, ...]:
     return (*out, jaw_b_link(moving, Inertial(*P.TWIN_INERTIALS[JAW_B]), twin[JAW_B]))
 
 
+def wrist_cam() -> tuple[str, tuple[float, float, float], tuple[float, float, float, float]]:
+    """(body, pos m, quat) of the wrist camera's RGB lens frame (spec C7), in the gripper link's frame: the lens
+    (P.CAMERA_RGB_LENS, in the camera's frame) put through P.CAMERA_POSE. The quaternion is CAMERA_POSE's, so the frame's
+    axes are the camera's: z along the view, x right, y down (ROS optical). Read when called."""
+    pos, quat = P.CAMERA_POSE
+    turned = _qrot(quat, tuple(P.CAMERA_RGB_LENS))
+    return "gripper", tuple((a + b) / 1000 for a, b in zip(turned, pos)), tuple(quat)
+
+
 def jaw_b_pose() -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
     """(pos m, quat) of the twin-jaw gripper's JAW_B link in the gripper's frame, at joint angle 0 (spec G1 of the
     2026-12-03 twin-jaw design): jaw B turns on a pin 2 P.TWIN_PITCH_R along -x from the gripper joint's shaft, so its

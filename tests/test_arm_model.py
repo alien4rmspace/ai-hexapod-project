@@ -557,3 +557,59 @@ def test_plot_log_bare_robot(tmp_path, monkeypatch, panel_counts):
     monkeypatch.setattr(sys, "argv", ["plot_log.py", str(path)])
     plot_log.main()
     assert path.with_suffix(".png").exists() and panel_counts == [3]
+
+
+def _quat_matrix(q):
+    m = np.zeros(9)
+    mujoco.mju_quat2Mat(m, np.divide(q, np.linalg.norm(q)))
+    return m.reshape(3, 3)
+
+
+def test_wrist_cam_axes_are_the_lens():
+    """arm_wrist_cam (spec C7) looks where the lens does: MuJoCo's camera looks along its -z with +y up, the lens frame's
+    (CAMERA_POSE's) z the view, x right, y down. So -C's z is G's z, C's x is G's x and C's y is -G's y, G being the
+    gripper's frame turned by CAMERA_POSE."""
+    m = load_model()
+    d = _stand(m)
+    mujoco.mj_forward(m, d)
+    cam = m.camera("arm_wrist_cam").id
+    C = d.cam_xmat[cam].reshape(3, 3)
+    G = d.xmat[m.body("arm_gripper").id].reshape(3, 3) @ _quat_matrix(P.CAMERA_POSE[1])
+    assert m.cam_bodyid[cam] == m.body("arm_gripper").id
+    assert -C[:, 2] == pytest.approx(G[:, 2], abs=1e-9)
+    assert C[:, 0] == pytest.approx(G[:, 0], abs=1e-9)
+    assert C[:, 1] == pytest.approx(-G[:, 1], abs=1e-9)
+    want = np.add(_quat_matrix(P.CAMERA_POSE[1]) @ np.array(P.CAMERA_RGB_LENS), P.CAMERA_POSE[0]) / 1000
+    assert m.cam_pos[cam] == pytest.approx(want, abs=1e-9)
+
+
+def test_wrist_camera_renders():
+    """The wrist camera's fovy is the RGB imager's vertical field of view (55 degrees), and a 16:9 frame (86 across)
+    renders a picture with something in it."""
+    m = load_model()
+    d = _stand(m)
+    mujoco.mj_forward(m, d)
+    cam = m.camera("arm_wrist_cam").id
+    assert m.cam_fovy[cam] == 55
+    with mujoco.Renderer(m, 180, 320) as renderer:
+        renderer.update_scene(d, camera="arm_wrist_cam")
+        image = renderer.render()
+    assert image.shape == (180, 320, 3)
+    assert image.std() > 0
+
+
+def test_model_builds_without_camera_meshes(tmp_path, monkeypatch):
+    """With the camera's STLs missing the model still builds, with no meshes (so101.assets_present needs them), the
+    gripper drawn as its ARM_COLLISION boxes, and the camera still there (it needs no mesh)."""
+    for stl in so101.ASSETS_DIR.glob("*.stl"):
+        if stl.stem not in so101.CAMERA_MESHES:
+            shutil.copyfile(stl, tmp_path / stl.name)
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    assert not so101.assets_present()
+    m = mujoco.MjModel.from_xml_string(build_mjcf(RobotConfig(arm=True), GaitParams()))
+    assert m.nmesh == 0
+    gripper = m.body("arm_gripper").id
+    boxes = [g for g in range(m.ngeom) if m.geom_bodyid[g] == gripper and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX]
+    assert len(boxes) == len(P.ARM_COLLISION["gripper"])
+    assert m.camera("arm_wrist_cam").id >= 0
+

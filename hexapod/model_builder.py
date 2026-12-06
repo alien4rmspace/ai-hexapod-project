@@ -270,6 +270,14 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
     ET.SubElement(gripper, "site", name="arm_grasp", pos=_fmt(*grasp), quat=_fmt(*quat), size="0.004",
                   rgba="1 0 1 1")
 
+    # The wrist camera (so101.wrist_cam: the Gemini 336's RGB lens): MuJoCo's camera looks along its -z with +y up, the
+    # lens frame's z the view and y down, so the lens quaternion is turned 180 degrees about its own x.
+    link_name, pos, quat = so101.wrist_cam()
+    flip = np.zeros(4)
+    mujoco.mju_mulQuat(flip, np.divide(quat, np.linalg.norm(quat)), np.array([0.0, 1.0, 0.0, 0.0]))
+    ET.SubElement(bodies[f"arm_{link_name}"], "camera", name="arm_wrist_cam", pos=_fmt(*pos), quat=_fmt(*flip),
+                  fovy=_fmt(P.CAMERA_RGB_FOV_DEG[1]))
+
 
 def _equality(root: ET.Element) -> ET.Element:
     """The model's one <equality> (made on first use): the arm's mimic joints and the item's grasp weld share it."""

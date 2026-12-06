@@ -95,6 +95,7 @@ COLLISION_TOL = (2.0, 0.5)    # mm and rad: the collision meshes' (not a part di
 STL_FACES_MAX = 200_000       # MuJoCo's STL reader takes at most this many triangles
 FOOT_LABEL = "foot_cap"       # the tibia link's solid the foot link carries
 ARM_BASE_PIECE = "arm_base"   # base_link's collision piece for the arm base
+WRIST_CAM = "wrist_cam"       # the wrist camera's frame link, at the RGB lens, so101.wrist_cam() (no mass: R3)
 ARM_TOOL = "arm_tool"         # the tool frame link, at the tool point, so101.site("gripperframe") (the sim's arm_tool)
 _PLATES = ("body_bottom", "body_top")
 _ARC_CHORD = 2.0     # mm: the plate outline's arcs (the noses, convex) as chords this long, 0.02 mm in (not a part dim)
@@ -409,6 +410,9 @@ def _arm(robot: ET.Element, cfg: RobotConfig, meshes: bool) -> None:
     body_name, pos, quat = so101.site(harm.TOOL_SITE)
     _joint(robot, ARM_TOOL, "fixed", arm_body(body_name), ARM_TOOL, pos, quat_rpy(quat))
     ET.SubElement(robot, "link", name=ARM_TOOL)
+    body_name, pos, quat = so101.wrist_cam()      # the camera's mass is in the gripper link: this frame has none
+    _joint(robot, WRIST_CAM, "fixed", arm_body(body_name), WRIST_CAM, pos, quat_rpy(quat))
+    ET.SubElement(robot, "link", name=WRIST_CAM)
 
 
 def urdf_text() -> str:

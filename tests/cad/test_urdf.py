@@ -606,3 +606,21 @@ def test_urdf_row_in_run_all(monkeypatch, tmp_path):
     assert f"{_want_mass() * 1000:.1f} g" in row.value
     assert f"in {len(urdf.base_collision_pieces())} pieces" in row.value
     assert (tmp_path / "hexapod.urdf").exists() and (tmp_path / "hexapod_cad.xml").exists()
+
+
+def test_wrist_cam_frame(urdf_path):
+    """The camera's frame (spec C7, ruling R3): a fixed joint wrist_cam from the gripper to the link wrist_cam, at
+    so101.wrist_cam()'s place and turn, and the link with no <inertial> (the camera's mass is in the gripper link)."""
+    root = ET.parse(urdf_path).getroot()
+    (joint,) = [j for j in root.findall("joint") if j.get("name") == urdf.WRIST_CAM]
+    body, pos, quat = so101.wrist_cam()
+    assert urdf.WRIST_CAM == "wrist_cam"
+    assert joint.get("type") == "fixed"
+    assert joint.find("parent").get("link") == urdf.arm_body(body) == "arm_gripper"
+    assert joint.find("child").get("link") == urdf.WRIST_CAM
+    origin = joint.find("origin")
+    assert np.array(origin.get("xyz").split(), float) == pytest.approx(pos, abs=1e-9)
+    assert np.array(origin.get("rpy").split(), float) == pytest.approx(urdf.quat_rpy(quat), abs=1e-9)
+    (link,) = [l for l in root.findall("link") if l.get("name") == urdf.WRIST_CAM]
+    assert link.find("inertial") is None
+
