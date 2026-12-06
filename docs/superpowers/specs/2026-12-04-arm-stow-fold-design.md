@@ -121,6 +121,11 @@ The stowed pose must meet all of these.
    line, within ±0.3 m, lies in the RGB view and is unblocked. The legs count in `stow_leg_poses`.
 4. **The box.**
    - Every arm part stays above the top plate and within |y| ≤ 60 mm (unchanged).
+   - The camera keeps inside that band only with its right-angle USB-C plug (the camera plan's ruling P14) and the
+     wrist rolled near ±90°, which puts the camera above or below the gripper.
+     - Measured at the fold: 48.3 mm and 48.7 mm at rolls of +90° and −90°, 44.9 mm at best (−87.5°).
+     - At roll 0 the camera sits out past the band on the gripper's +y face.
+     - The search's rolls include ±90° (`STOW_ROLLS_DEG`).
    - Behind the front feet line (x ≤ `stow_front_x()`) for every part except the gripper link and what rides on it:
      the jaws, blades, camera and bracket.
    - Those may reach up to `ARM_STOW_FRONT_REACH` = 80 mm past the line **(my call: the measured 75 mm, plus 5 mm

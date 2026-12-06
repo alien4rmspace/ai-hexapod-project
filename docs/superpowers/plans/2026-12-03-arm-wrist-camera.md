@@ -55,8 +55,15 @@ leaves. The lidar shadows are retired.
     - the `so101` row's note that its mass includes the camera and its bracket;
     - the bracket's printed row and its screws, which `fastener_bom` counts from `BuiltPart.screws`;
     - the USB cable: `wrist_camera.cable_length_mm()` against the boxed cable. If that is shorter, name a longer USB 3
-      A-to-C cable (an estimate; nothing is bought). Suggest a right-angle USB-C plug.
-  - README's arm section: the camera, its view rules (C3, C4), the cable's route and its loops.
+      A-to-C cable (an estimate; nothing is bought).
+    - The right-angle plug is required (ruling P14): a right-angle USB-C (USB 3) cable or adapter, its cable turned
+      toward the camera's back.
+      - Its head must fit the +x end's notch. C1 measured that a 12 × 7 mm overmould meets the housing by 2.2 mm³,
+        and a 5 mm thick one clears.
+      - An adapter adds the boxed cable's straight plug to the head's length. `CAMERA_PLUG_RA` is re-measured from
+        the bought part.
+  - README's arm section: the camera, its view rules (C3, C4), the right-angle plug (P14), the cable's route and its
+    loops.
   - `cad/vendor/MANIFEST.md`: the row for `gemini_336.step` (19733052 B, sha256 `wrist_camera.SHA256`, from
     `Gemini336_CAD_Files_V2.0.zip`, Orbbec's "Download CAD Files (Gemini 330 Series)" page, downloaded 2026-12-03). Its
     License cell says what Orbbec's page states, or "not stated; not redistributed".
@@ -70,7 +77,7 @@ leaves. The lidar shadows are retired.
 **Decisions and rulings.** The controller's decisions are marked **[decision]** where they apply. This plan's own calls
 are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's decisions are the camera spec's M1–M7
 ("Decisions, 2026-12-05"), marked **[M1]**…**[M7]** where they apply. The controller's ledger
-(`.superpowers/sdd/2026-12-03-arm-wrist-camera/progress.md`) holds rulings P1–P13, which bind these tasks too.
+(`.superpowers/sdd/2026-12-03-arm-wrist-camera/progress.md`) holds rulings P1–P14, which bind these tasks too.
 - R1. `VENDOR["gemini_336"]` has `file=""`. `vendor_parts` would otherwise fuse all 20 of the STEP's solids, FOV
   cones included, and spend about a minute on every mass report. `cad.wrist_camera` owns the STEP.
 - R2. The camera's CAD solid is the convex hull of its STL (one clean shell, conservative). Its inertial comes from the
@@ -101,7 +108,9 @@ are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's de
 - R10. The bracket's print class is the palm's: `PRINT_SETTINGS["link"]` **[decision]** (the G plan's D1).
 - R11. **[decision]** The pose search doesn't hold the camera within `ARM_STOW_HALF_Y` at wrist roll 0. Spec C2 puts
   the |y| ≤ 60 rule in the stow, and D5 checks it there: Fin-Ray Task 8's stow search, through the camera's collision
-  box (Task C6). `stow_half_width_mm` is reported only.
+  box (Task C6). `stow_half_width_mm` is reported only. *Since P14, Task C3 also reports `stow_band_mm`: the
+  package's least torso |y| over the roll range at the stow's fold, and the roll where it occurs. The right-angle plug
+  keeps that within the band near ±90°.*
 
 ## Global Constraints
 
@@ -204,7 +213,8 @@ are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's de
   - from the datasheet and drawing: `CAMERA_HOLE_THREAD = 3.0`, `CAMERA_RGB_FOV_DEG = (86.0, 55.0)` and
     `CAMERA_DEPTH_FOV_DEG = (90.0, 65.0)` (each along camera x, then y), `CAMERA_DEPTH_MIN = 100.0`;
   - estimates: `CAMERA_PLUG = (25.0, 12.0, 7.0)` (the USB-C plug's overmould: length out of the end face, width,
-    thickness), `CAMERA_CABLE_D = 4.5`, `CAMERA_CABLE_BEND_R = 25.0`.
+    thickness), `CAMERA_CABLE_D = 4.5`, `CAMERA_CABLE_BEND_R = 25.0`. Task C3 replaces `CAMERA_PLUG` and
+    `CAMERA_CABLE_BEND_R` with the right-angle plug's `CAMERA_PLUG_RA` and `CAMERA_CABLE_RUN` (ruling P14).
 - Produces, in `cad/so101.py` (stdlib):
   - `CAMERA_MESHES = ("gemini_336", "wrist_cam_bracket")`;
   - `camera_present() -> bool` (both STLs are in `ASSETS_DIR`);
@@ -311,7 +321,8 @@ are **[ruling]**, and Fin-Ray Task 9 records them. The 2026-12-05 amendment's de
     - the hull;
     - the plug: a `CAMERA_PLUG` box out of the port, along port·x;
     - the bend: a box `CAMERA_CABLE_BEND_R + CAMERA_CABLE_D` on along x past the plug and the same up +z_g,
-      `CAMERA_CABLE_D` wide;
+      `CAMERA_CABLE_D` wide (Task C3 replaces the plug and the bend with the right-angle head and the cable's run,
+      ruling P14);
     - with `"slab"`, the bracket as one slab over the camera's back face, `CAMERA_BRACKET_T + M3_HEAD_H` thick
       (plate and screw heads) **[ruling R9]**. Task C4 adds `"part"`.
   - `gripper_tris() -> np.ndarray`: the `gripper` link's meshes but `CAMERA_MESHES`, each distinct (name, pos, quat)
@@ -402,10 +413,11 @@ optical axis, to grid points.
 
 ---
 
-### Task C3: The camera's pose (spec C2, C3: the raised mount, [M1]–[M5])
+### Task C3: The camera's pose (spec C2, C3: the raised mount, [M1]–[M5]; the right-angle plug, P14)
 
 **Files:**
 - Modify: `cad/wrist_camera.py`, `cad/params.py`; Test: `tests/cad/test_wrist_camera.py`
+  (`test_plug_runs_along_port_x` becomes `test_plug_turns_along_the_back`)
 
 **Interfaces:**
 - Consumes: Task C2's functions as built (rulings P8–P12): `make_pose`, `lens_points`, `camera_package`, `hull_tris`,
@@ -417,6 +429,16 @@ optical axis, to grid points.
     `CAMERA_SIDE_GAP`: delete that constant and its mention in the section's header comment.
   - `CAMERA_RGB_HIDE_MAX = 0.25` **[M4]**: the user's quarter (2026-12-05). It is the most of the RGB lens's rays the
     fingers may hide: to the gap, at a degree where they are apart, or to a pick's item, at a degree where it fits.
+  - The right-angle plug (ruling P14), in place of `CAMERA_PLUG`. Delete `CAMERA_PLUG` and `CAMERA_CABLE_BEND_R`
+    (grep first: nothing else reads them; C9's loops use `CAMERA_CABLE_LOOP_R`). The new constants:
+    - `CAMERA_PLUG_RA = (12.0, 12.0, 25.0, 7.0)`, in mm: (reach, width, length, thickness). "Estimate: a typical 90°
+      USB-C head; re-measure from the bought part." It is the head's envelope in the camera frame:
+      - reach: out of the receptacle's mouth (`CAMERA_USB_PORT`) along camera +x (the gripper's port x);
+      - width: along camera y, centred on the port;
+      - length: from the port's axis along −z_cam (the camera's back, up toward the wrist);
+      - thickness: the plug's own, centred on the port's axis, so the head also reaches half of it along +z_cam.
+    - `CAMERA_CABLE_RUN = 30.0` (P14): the cable's straight run past the head along −z_cam, `CAMERA_CABLE_D` square,
+      centred on the head's middle in x and y. Its bend up the arm comes after this, along C9's route.
   - measured by `camera_pose_search()`:
     - `CAMERA_SIDE` (+1 **[M1]**) and `CAMERA_PORT` (±1);
     - `CAMERA_TILT_DEG` (whole degrees);
@@ -445,8 +467,17 @@ optical axis, to grid points.
     The depth imagers' shares never bear on `ok`. `worst` names the RGB lens's worst gap degree and worst (pick,
     degree), and gives the depth imagers' shares.
   - `stored_pose() -> CameraPose`, from those params (`make_pose`);
+  - `camera_package(pose, bracket="slab", cable: bool = True)` (P14): the hull, the head (`CAMERA_PLUG_RA`), the
+    cable's run (`CAMERA_CABLE_RUN`, left out with `cable=False`) and the slab. The straight plug and its bend go. The
+    head stays within the hull's x extent: the mouth is at camera x 32.5, and the hull ends at about 44.7.
   - `stow_half_width_mm(pose) -> float`: the package's largest |y|, torso frame, at
     q = (`STOW_PAN_DEG`, 0, 0, 0, 0, closed gripper). Reported, not a search rule **[R11]**;
+  - `stow_band_mm(pose) -> tuple[float, float]` (P14; reported, **[R11]**): (mm, roll deg), the least over the wrist
+    roll's range (`roll_window_deg()`, every 0.5°, ends included) of the package's largest torso |y|.
+    - It is taken at the stow spec's fold, q = (`STOW_PAN_DEG`, −80, 90.8, 4, roll, closed gripper).
+    - At pan 0 the lift, elbow and flex turn about axes along the torso's y, so they don't change it.
+    - Measured for P14 (2026-12-05), with the head and the cable's run at the approved pose: 44.9 mm at −87.5°, and
+      48.7 and 48.3 mm at −90° and +90°.
   - `camera_pose_search() -> CameraPose` (cached).
 
 **The search** **[M1]–[M5]**. It is deterministic.
@@ -457,12 +488,13 @@ Side is +1 only **[M1]**. For port in (−1, +1) and tilt in 0, 1, …, `CAMERA_
    plane **[M1]**. The RGB lens is then 11 mm off it.
 3. **y:** put the hull's least y (its inner face, at this tilt) at `CAMERA_STANDOFF_Y` **[M3]**.
 4. **z** **[M2]**:
-   - start with the package's top (the max z of `camera_package(pose)`: the hull, plug, bend and slab) at
-     `flex_axis_z_mm()`;
+   - start with the package's top (the max z of `camera_package(pose, cable=False)`: the hull, the plug's head and
+     the slab) at `flex_axis_z_mm()`. The cable's run goes on up past it toward the wrist, as the cable must; the
+     clearances below hold it (P14; the spec's C2);
    - lower it by `Z_STEP` until `wrist_roll_clearance_mm(package) >= ARM_STOW_CLEAR`;
    - if it still fails `Z_SCAN` down, this combination fails.
 5. **Cheap check:** `jaw_clearance_mm(package)[0] >= ARM_STOW_CLEAR`. This is the plug check, since the package
-   includes the plug and its bend.
+   includes the plug's head and the cable's run. The roll clearance (step 4) is taken with them too.
 6. **The full check:** `grasp_view(pose).ok`.
 
 Every combination is tried: at most 62 grasp views, at C2's measured 2.5–4 s each. Among those that pass, the search
@@ -483,8 +515,19 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
     - at 5 random arm poses (seed 0), the `wrist` link's origin in the gripper frame has z `flex_axis_z_mm()`, to
       1e-9 mm, and the wrist_flex axis's direction there has z 0, to 1e-9;
     - the value is 61.1 ± 0.1 (the controller's measure). The failure message says the arm model moved.
-  - `@needs_camera test_package_top_under_the_flex_axis`: the max z of `camera_package(stored_pose())` is at most
-    `flex_axis_z_mm()` + 1e-6.
+  - `@needs_camera test_package_top_under_the_flex_axis`: the max z of `camera_package(stored_pose(), cable=False)` is
+    at most `flex_axis_z_mm()` + 1e-6.
+  - `test_plug_turns_along_the_back(monkeypatch)` (P14; it replaces `test_plug_runs_along_port_x`). Use the same
+    12-triangle stand-in hull, tilt 20 and pose, for either port:
+    - the head (the next 12 triangles) runs, relative to the mouth, `CAMERA_PLUG_RA[0]` along the gripper's port x
+      (0 to 12), ±6 along camera y, and from +3.5 to −25 along camera z;
+    - the cable's run (the 12 after it) is `CAMERA_CABLE_D` square, centred 6 along port x and 0 along camera y, from
+      −25 to −55 along camera z;
+    - nothing lies off those three axes;
+    - with `cable=False`, those 12 cable triangles are gone and nothing else changes.
+  - `@needs_camera test_stow_band(monkeypatch)` (P14): `stow_band_mm(stored_pose())`'s roll is inside
+    `roll_window_deg()`. Its mm equals the package's largest torso |y| at that roll (posed with
+    `hexapod.arm.link_transforms`), to 1e-6, and no whole-degree roll in the range gives less.
   - `@needs_camera test_camera_pose_is_params`. `camera_pose_search()` equals `stored_pose()`:
     - side, port and tilt exactly;
     - position to 0.01 mm;
@@ -522,17 +565,21 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
     - `pytest.raises(ValueError)`, and the message contains "port" and "tilt".
 - [ ] **Step 2: Run them.** `python -m pytest tests/cad/test_wrist_camera.py -v` fails on these.
 - [ ] **Step 3: Implement and measure.**
-  - Delete `CAMERA_SIDE_GAP`, and add `CAMERA_STANDOFF_Y` and `CAMERA_RGB_HIDE_MAX`.
+  - Delete `CAMERA_SIDE_GAP`, `CAMERA_PLUG` and `CAMERA_CABLE_BEND_R`. Add `CAMERA_STANDOFF_Y`,
+    `CAMERA_RGB_HIDE_MAX`, `CAMERA_PLUG_RA` and `CAMERA_CABLE_RUN`, and change `camera_package` (P14).
   - Run `camera_pose_search()` and write the four constants. Their comments give the C3 report:
     - the item's distance from the lens (min, max), and whether the min reaches `CAMERA_DEPTH_MIN`;
     - the RGB lens's `gap_hidden` and `item_hidden`; the depth imagers' shares, gap and item, worst and pooled;
       `item_out_of_view`;
     - `palm_block` and `grip_block`;
-    - the clearances, and `stow_half_width_mm` **[R11]**.
+    - the clearances, and `stow_half_width_mm` **[R11]**;
+    - `stow_band_mm` and its roll (P14), against `ARM_STOW_HALF_Y`. Over it, say so: the stow can't pass then.
   - In the report, put the controller's spike figures beside the search's. At port −1 and tilt 20° they were:
     - RGB gap 11.6%, item 12.0%; depth gap 36% and 26%, item 15% and 15%;
     - roll clearance 16.5 mm, jaw clearance 41–44 mm;
     - the item 104–108 mm from the lens.
+    - With the right-angle head in place of the straight plug and its bend (P14), the camera sat 1.7 mm higher. The
+      roll clearance was 16.5 mm, the jaw clearance 42.5 mm, and the stow band 44.9 mm at −87.5°.
 
     They don't change the rules.
   - Regenerate `mass_properties.json`.
@@ -581,7 +628,9 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
       camera's two back holes;
     - a raised web or arm from the plate down to the palm's two bosses;
     - nothing above the package's top: no higher than the search's slab model (the max z of
-      `camera_package(stored_pose())`, itself at most `flex_axis_z_mm()`);
+      `camera_package(stored_pose(), cable=False)`, itself at most `flex_axis_z_mm()`);
+    - it leaves the right-angle plug its room (P14). It doesn't meet the head's or the cable run's envelope, which
+      lies over the back face's +x end;
     - it hides no ray from any lens to the gap or the item: none of `grasp_rays(stored_pose())` crosses it;
     - it clears both jaws by `ARM_STOW_CLEAR` at every degree, and the wrist at every roll in the joint's range (P2);
     - strength: `root_stress_mpa() <= PETG_YIELD_MPA / 2`. The half covers loading across the layers, since the print
@@ -606,9 +655,9 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
   - `CAMERA_BOSSES` (params): two axis points on the palm's +y face, axes along +y. The builder picks them where the
     palm's wall is solid, as a "chosen" constant, not a measured one.
   - `CAMERA_BOSS_H` (params): the bosses' height out of the face, holding an M3 nut with `M3_NUT_WALL` round it.
-  - `camera_package(pose, "part")`: the hull, the plug and the bend, plus the built bracket and the two camera
-    screws' heads (`M3_HEAD_D` square × `M3_HEAD_H`). The bracket is built for the stored pose, so `"part"` raises
-    `ValueError` for any other pose.
+  - `camera_package(pose, "part", cable=True)`: the hull, the plug's head and the cable's run (P14), plus the built
+    bracket and the two camera screws' heads (`M3_HEAD_D` square × `M3_HEAD_H`). The bracket is built for the stored
+    pose, so `"part"` raises `ValueError` for any other pose.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_bracket_is_a_printed_part`: `PART_COUNTS["wrist_cam_bracket"] == 1`, and the material is "PETG".
@@ -627,8 +676,10 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
     ARM_STOW_CLEAR`, over `gripper_degrees()`, ends included.
   - `@needs_camera test_camera_clears_the_wrist_at_every_roll`:
     `wrist_roll_clearance_mm(camera_package(stored_pose(), "part")) >= ARM_STOW_CLEAR`, over the joint's range (P2).
-  - `@needs_camera test_bracket_under_the_package_top` **[M6]**: the max z of `camera_package(stored_pose(), "part")`
-    is at most that of `camera_package(stored_pose())`, + 1e-6.
+  - `@needs_camera test_bracket_under_the_package_top` **[M6]**: the max z of `camera_package(stored_pose(), "part",
+    cable=False)` is at most that of `camera_package(stored_pose(), cable=False)`, + 1e-6.
+  - `@needs_camera test_bracket_leaves_the_plug_room` (P14): `finray_fit.mesh_distance` from the bracket's
+    triangles to the head's and the cable run's boxes, at the stored pose, is > 0.
   - `@needs_camera test_bracket_hides_no_ray` **[M6]**: `segments_hit(*grasp_rays(stored_pose()), tris)` is all
     False, where `tris` is the bracket's solid tessellated in the gripper frame. The failure message gives the count
     per lens.
@@ -767,8 +818,9 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
   fails.
 - [ ] **Step 3: Implement and measure.**
   - Write `CAMERA_COLLISION`, append it, and regenerate `mass_properties.json`.
-  - If `test_collision_primitives_cover_the_meshes`' 2.5× volume rule fails (it is over the whole arm), split the plug
-    and bend into a second box (`CAMERA_COLLISION` becomes a tuple of two) and report the ratio. Don't change the 2.5.
+  - If `test_collision_primitives_cover_the_meshes`' 2.5× volume rule fails (it is over the whole arm), split the
+    plug's head and the cable's run into a second box (`CAMERA_COLLISION` becomes a tuple of two) and report the
+    ratio. Don't change the 2.5.
 - [ ] **Step 4: Run the tests.** The command from Step 2 passes. Then
   `python -m pytest tests/cad/test_arm_screen.py tests/cad/test_urdf.py tests/test_arm_model.py -q` passes.
 - [ ] **Step 5: Commit** `cad/params.py`, `cad/out/mass_properties.json`, `cad/wrist_camera.py` and the tests, as
@@ -923,7 +975,8 @@ and that step's numbers. For step 6 those are the RGB lens's shares, the grip bl
 
     The camera's D5 and D6 clearances are already inside the stow and pick rows, because its solids are arm solids.
   - `wrist_camera.cable_route() -> list[tuple[str, float]]` **[decision]** gives mm legs, in this order:
-    - `"port to the gripper"`: the plug's end, then Manhattan to the gripper origin, gripper frame;
+    - `"port to the gripper"`: the cable's run, from the port to its end past the right-angle head (P14), then
+      Manhattan to the gripper origin, gripper frame;
     - one leg per link from `gripper` back to `shoulder`, each `|link.pos|`, in mm;
     - `"base to its rear exit"`: Manhattan from the pan joint at the mount to (`ARM_BASE_REAR_X`, 0, `BODY_TOP_Z`);
     - `"loop: <joint>"` for `wrist_roll`, `wrist_flex`, `elbow_flex`, `shoulder_lift` and `shoulder_pan`: the range in

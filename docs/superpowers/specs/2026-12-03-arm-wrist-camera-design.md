@@ -106,7 +106,8 @@ Nothing on any branch mounts the camera today: the body top has only the arm pad
     - the two depth imagers sit at x ±25 (50 mm baseline), the RGB camera at x ≈ +11, all on y 0;
     - the back's two M3 holes are 45 mm apart and **take only 3 mm of thread** (the drawing's max insertion depth);
     - the bottom's 1/4-20 takes 5 mm; two M2 holes beside the USB-C port are for a cable-lock clip;
-    - **the USB-C port is on the +x end**, so the plug and its cable leave along the camera's 90 mm length.
+    - **the USB-C port is on the +x end**, so the plug and its cable leave along the camera's 90 mm length. Since
+      2026-12-05 a right-angle plug turns the cable at the plug, along the camera's back (C8, ruling P14).
   - The loader keeps the camera's solids and drops anything that is only a field-of-view marker, if the STEP's FOV
     geometry loads as solids or faces.
 - `CAMERA_*` constants in `params.py` for its pose on the gripper (C2) and the view rules' numbers (C3, C4).
@@ -119,9 +120,12 @@ Nothing on any branch mounts the camera today: the body top has only the arm pad
   - Its two depth imagers are centred on the jaws' mirror plane; the colour (RGB) lens is then 11 mm off it.
   - Its lens looks along the fingers (−z), tilted down toward the fingertips (about the gripper's x) by a measured
     angle, 0–30° (expected about 20°).
-- **Height (my call):** raised toward the wrist. The package's top (the camera, its plug and the plug's cable bend, and
-  the bracket) sits at the wrist-flex axis's height in the gripper frame, measured from the model (61.1 mm).
+- **Height (my call):** raised toward the wrist. The package's top (the camera, its plug's right-angle head and the
+  bracket) sits at the wrist-flex axis's height in the gripper frame, measured from the model (61.1 mm).
   - Above that, the forearm swings past as the wrist flexes, and C5's roll clearance doesn't check it.
+  - The cable leaves the head along the camera's back and runs on up past that height toward the wrist, as it must to
+    reach the arm. Its first straight run is held by the clearances (C5), and C8's slack loop at the wrist flex covers
+    its bending **(my call, 2026-12-05)**.
   - The search lowers the package from there until it clears the wrist link at every wrist-roll angle in the joint's
     range (−92° to 97° since the twin jaw).
 - **Stand-off (my call):** the camera's inner face 55 mm from the wrist-roll axis, along the gripper's y. This is the
@@ -130,8 +134,13 @@ Nothing on any branch mounts the camera today: the body top has only the arm pad
   - Closer stand-offs clear the roll too (45 mm: 6.5 mm), but the fingers hide more of the item from the depth imagers.
 - The item at the grasp is expected about 105 mm from the lens (measured 104–108 mm at a 20° tilt), past the 0.10 m
   depth minimum. The check reports the distance.
-- The camera, its USB-C plug and the plug's cable bend stay within D5's |y| ≤ 60 mm in the stow, like the rest of the
-  arm.
+- The camera, its USB-C plug and the plug's cable stay within D5's |y| ≤ 60 mm in the stow, like the rest of the arm.
+  The right-angle plug (C8) is what makes that possible, with the wrist rolled near ±90° in the stow (the camera above
+  or below the gripper).
+  - Measured at the stow's fold, the camera, the plug's head and the cable's first run reach a torso |y| of 48.3 and
+    48.7 mm at rolls of +90° and −90°, and 44.9 mm at best (−87.5°).
+  - With a straight plug and its bend they reached 66.5 mm at best, over every roll.
+  - At pan 0 the lift, elbow and wrist flex don't change this: they all turn about axes along the body's y.
 - **Which end the port faces:** the camera may be turned 180° about its optical axis so its USB-C end points toward
   the cable's route up the arm (the image is then upside down, which software rotates) **(my call)**.
 - **The bracket** (PETG, the standard print class) **(my call, 2026-12-05)**: a printed part, built in the gripper
@@ -233,9 +242,16 @@ shadow, then the lowest CoM.
   arm base's flange on this branch, and the Jetson sits on the deck right behind the base.
 - The BOM states the length needed, measured along that path plus the loops. If the boxed cable is too short, the BOM
   names a longer USB 3 A-to-C cable (an estimate to check; nothing is bought).
-- The plug leaves along the camera's length (C1), so the check models the plug and a bend at the USB-C end as part of
-  the camera's collision shape. The BOM suggests a right-angle USB-C plug, which keeps that reach short (an option, not
-  required).
+- **The camera takes a right-angle (90°) USB-C plug** (ruling P14) **(my call, 2026-12-05)**.
+  - Its head sits in the +x end's notch and turns the cable along the camera's back (away from the lens, up toward
+    the wrist). USB-C is reversible, so either 90° variant can be turned to face that way.
+  - It is required, not an option. A straight plug and its bend reached 87.5 mm along the gripper's x, which put the
+    camera outside D5's |y| ≤ 60 mm at every wrist roll in the stow (C2).
+  - The check models the head and the cable's first straight run as part of the camera's collision shape. The cable
+    bends up the arm above the camera, where the slack loops above cover it.
+  - The BOM names a right-angle USB-C (USB 3) cable or adapter, its cable turned toward the camera's back. Its head
+    must fit the +x end's notch: C1 measured that a 12 × 7 mm overmould meets the housing slightly, and a 5 mm thick
+    one clears.
 
 ### C9. Checks and docs
 
@@ -313,6 +329,15 @@ roll axis, and the package's top is at the wrist-flex axis (61.1 mm):
   the +y face replaces it. That section stays as it was written.
 - "Left to the builder": the camera's side and the height rule are now fixed (M1, M2). The search measures the tilt,
   the port, and a lower height only if the roll needs it.
+
+**Later the same day: the right-angle plug (ruling P14).** At the 55 mm stand-off, the straight plug and its bend
+kept the camera outside D5's |y| ≤ 60 mm at every wrist roll in the stow (66.5 mm at best). A right-angle plug turns
+the cable along the camera's back. The camera, the head and the cable's first run then reach 44.9 mm at best, and
+48.3–48.7 mm at rolls of ±90° (C2, C8).
+- With the head in place of the straight plug and its bend, the height rule (M2) puts the camera 1.7 mm higher.
+- The head and the cable's first run keep the roll clearance at 16.5 mm and the jaw clearance at 42.5 mm.
+- M2's top leaves the cable's run out (C2). Counted in, its 30 mm would put the camera 25.2 mm lower, the item about
+  84 mm from the lens and partly out of every lens's view.
 
 ## Left to the builder
 

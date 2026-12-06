@@ -76,6 +76,8 @@ Read all three.
   in the `"foot"` class, the TPU foot caps'.
 - **SR3.** The search's wrist flex steps 1° (`STOW_FLEX_STEP_DEG`), so the camera's pitch can land within 0.5° of
   15°. The lift keeps `STOW_STEP_DEG` (5°) and the rolls keep `STOW_ROLLS_DEG`. The elbow is the seat.
+  - `STOW_ROLLS_DEG` is (−90, 0, 90), so it holds ±90°: the rolls at which the camera, with its right-angle plug,
+    keeps D5's |y| band (the camera plan's ruling P14). It must keep them.
 - **SR4.** Rule 5's "some F" is a 1-D interval: for each joint, the forces that keep it within its cap.
   - The pose passes if the intersection with F ≥ 0 is not empty, and the elbow's gravity pushes into the rest by
     `ARM_STOW_SEAT_MIN_NM` or more.
@@ -156,6 +158,8 @@ Read all three.
   - The stowed gripper is fully open, closed only if no open pose passes (rule 1, amended 2026-12-05; SR10).
   - The pad is TPU, at least `MIN_WALL` thick, and no official part is cut, drilled or reprinted.
   - Unchanged: `ARM_STOW_CLEAR` 3.0, `ARM_STOW_HALF_Y` 60, `ARM_STOW_TORQUE_FRAC` 0.25, and C4's look-ahead.
+  - The camera keeps within `ARM_STOW_HALF_Y` only with its right-angle plug (ruling P14) and the wrist rolled near
+    ±90°. Measured at the fold, it reaches 48.3–48.7 mm at ±90°; at roll 0 it lies past the band.
 - **The walking checks (rule 6):** the tripod gait at its top speed.
   - The demand run uses full limits: every arm joint within 5° of the stow; contacts only on the pad; seated in ≥ 95 %
     of control steps after the first 1 s; each arm servo's mean |torque| ≤ its stow cap.
@@ -590,7 +594,8 @@ Read all three.
     open pose passes **[SR10]**.
 
 - [ ] **Step 1: Write the failing tests** in `tests/cad/test_arm.py`:
-  - `test_stow_grid`: two arrays, steps 5 and 1, inside `joint_limits()`.
+  - `test_stow_grid`: two arrays, steps 5 and 1, inside `joint_limits()`, and `STOW_ROLLS_DEG` holds −90 and 90
+    (P14). The message says the camera keeps D5's |y| band only near ±90°.
   - `test_stow_gripper_degs` **[SR10]**: `stow_gripper_degs() == (open_gripper_deg(), closed_gripper_deg())`.
   - `test_screen_poses_sit_on_the_rest`:
     - every pose's elbow is `ARM_REST_SEAT_DEG`, its gripper one of `stow_gripper_degs()` and its pan `STOW_PAN_DEG`;
