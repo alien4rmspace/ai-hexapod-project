@@ -16,7 +16,8 @@ def add_sim_args(parser: argparse.ArgumentParser) -> None:
     d = GaitParams()
     g = parser.add_argument_group("gait")
     g.add_argument("--gait", choices=list(GAITS), default="tripod")
-    g.add_argument("--cycle", type=float, default=d.cycle_time, help="seconds per gait cycle")
+    g.add_argument("--swing", type=float, default=d.swing_time,
+                   help="seconds each leg's swing takes, in every gait (cycle: tripod 2x, ripple 3x, wave 6x)")
     g.add_argument("--step-height", type=float, default=d.step_height, help="foot lift, m")
     g.add_argument("--stride", type=float, default=d.max_stride, help="max foot travel per step, m")
     g.add_argument("--height", type=float, default=d.body_height, help="hip height above ground, m")
@@ -41,7 +42,7 @@ def sim_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace,
                   log_path: str | Path | None) -> Simulation:
     """Build the simulation (with --pick, the item on the ground there); bad settings exit with a usage message
     instead of a traceback."""
-    params = GaitParams(cycle_time=args.cycle, step_height=args.step_height, max_stride=args.stride,
+    params = GaitParams(swing_time=args.swing, step_height=args.step_height, max_stride=args.stride,
                         body_height=args.height, stance_reach=args.reach)
     item = None
     try:

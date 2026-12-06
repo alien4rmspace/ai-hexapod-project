@@ -33,24 +33,25 @@ Click the viewer window, then:
 
 The driving keys sit on the arrow/navigation block because MuJoCo's viewer already
 uses letters, digits and F-keys for its own display toggles. Speed stops rising once
-the gait's stride limit is reached (0.16 m/s forward in tripod at the defaults).
+the gait's stride limit is reached: at the defaults 0.16 m/s forward in tripod, 0.08 in
+ripple and 0.032 in wave.
 
 The top-left panel shows the gait and command. The top-right panel shows each servo's
 load as a percentage of stall: the **1 s RMS / recent peak** (the peak fades over
-a few seconds). `!` marks a servo whose RMS is over its sustained limit: 50% for
+a few seconds). `!` marks a servo whose RMS is over its sustained limit: 40% for
 the STS3250 femurs, 33% for the STS3215s. The terminal also prints a line when a servo
 crosses its limit. Every run is logged to `logs/run_<date>_<time>.csv`.
 
 Options for `view.py` and `record.py`:
 
 ```powershell
-python view.py --gait wave --cycle 1.5 --step-height 0.04 --height 0.12 --terrain bumpy
+python view.py --gait wave --swing 0.4 --step-height 0.04 --height 0.12 --terrain bumpy
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--gait` | tripod | tripod, ripple or wave |
-| `--cycle` | 1.0 | seconds per full gait cycle |
+| `--swing` | 0.5 | seconds each leg's swing takes, in every gait; the cycle is 2× this in tripod, 3× in ripple, 6× in wave |
 | `--step-height` | 0.03 | foot lift, m |
 | `--stride` | 0.08 | longest foot travel per step, m (caps speed) |
 | `--height` | 0.13 | hip height above ground, m (0.08–0.17) |
@@ -177,7 +178,10 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Gaits.** Foot targets move with the ground while lifting off and setting down,
   so the feet don't skid even when speeding up or turning. A few mm/s of slow creep
   remains from MuJoCo's soft contacts. The command is scaled down if a stride would
-  exceed `--stride`.
+  exceed `--stride`. Every gait swings a leg in the same time (`--swing`, 0.5 s), so
+  the gaits with more feet down have longer cycles: tripod 1 s, ripple 1.5 s, wave 3 s.
+  They are slower, and gentler on the servos: their feet share the weight and their
+  swings are no faster than the tripod's.
 
 ## Known limits
 
@@ -204,12 +208,12 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Gait switching.** A switch waits for the end of the cycle, but no gait has all
   six feet down at that moment. One or two feet jump between the ground and
   mid-swing, and those servos briefly spike. The robot stays upright.
-- **Fast swings.** At a 1 s cycle, wave and ripple swing each leg in 0.17 s and
-  0.33 s. At full speed, servo peaks briefly reach about 100% of stall in ripple and
-  140% in wave. A servo being pushed backwards can momentarily exceed its stall
-  torque. The knee servos' 1 s RMS also runs close to or just over their sustained
-  limit at full speed (97% in tripod, 101% in ripple, 104% in wave). A longer `--cycle`
-  eases this.
+- **Tripod at full speed.** At its top speed the tripod's knee servos run close to
+  or over their sustained limit: a 1 s RMS of 97% walking forward, 113% sideways.
+  Ripple and wave stay well inside every limit at theirs (knees 71% and 56% forward).
+  A longer `--swing` eases the tripod but lowers every gait's top speed. No servo's
+  peak reaches stall at any gait's top speed, forward or sideways (87% at most). A
+  servo being pushed backwards can momentarily exceed its stall torque.
 - **Not included yet:** carrying an item while walking (the pick puts it back), driving
   the arm from the keyboard, RL training and real-robot code.
 

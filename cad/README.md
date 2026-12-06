@@ -453,9 +453,9 @@ must hold, the others report. The sim's are from `hexapod/` (`python view.py --p
   at the walk stance with all six feet down.
   - All 25 points of a 5 × 5 grid over it are reachable, the tool point 20 mm over the ground and the gripper
     leaning at most 20° from straight down (30 allowed).
-  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 2.45 (0.897 in the sim).
-    The heaviest item it can hold at the zone's far corners is 705 g, limited by `elbow_flex` at its STS3215's
-    sustained 0.970.
+  - A 150 g item needs 0.918 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 1.96 (0.897 in the sim).
+    The heaviest item it can hold at the zone's far corners is 619 g, limited by `shoulder_lift` at its STS3250's
+    sustained 1.96.
   - The CoM stays 208 mm inside the six feet while picking (50 required), and the arm keeps 8 mm from the robot
     (2 required; only the jaws may touch the ground).
   - In the sim, the scripted pick lifts the item 79.6 mm; the body drifts 0.88 mm at most and tilts less than 0.1°

@@ -55,9 +55,9 @@ def test_plot_moving_rms_of_square_wave():
 
 
 def test_bad_flag_gives_message_not_traceback(tmp_path):
-    res = run_script("record.py", "--cycle", "0", "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
+    res = run_script("record.py", "--swing", "0", "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
     assert res.returncode == 2
-    assert "cycle" in res.stderr and "Traceback" not in res.stderr
+    assert "swing time must be positive" in res.stderr and "Traceback" not in res.stderr
 
 
 def test_record_with_payload_flags(tmp_path):

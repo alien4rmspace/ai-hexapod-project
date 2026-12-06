@@ -14,8 +14,8 @@ from .kinematics import body_to_leg, leg_ik
 
 def check_gait_params(cfg: RobotConfig, params: GaitParams) -> None:
     """Raise ValueError with a readable message if the gait settings can't work on this robot."""
-    if params.cycle_time <= 0:
-        raise ValueError(f"cycle time must be positive (got {params.cycle_time} s)")
+    if params.swing_time <= 0:
+        raise ValueError(f"swing time must be positive (got {params.swing_time} s)")
     if params.max_stride <= 0:
         raise ValueError(f"stride must be positive (got {params.max_stride} m)")
     if params.step_height < 0:

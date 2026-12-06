@@ -51,7 +51,7 @@ IK_LEAN_DEG = 20.0         # solve_ik(down=True) aims the approach axis this far
                            # the pan axis (toward the target): within ARM_PICK_TILT_MAX_DEG, and it brings the wrist
                            # nearer the shoulder. Chosen when the shoulder lift was an STS3215: its 150 g holding
                            # torque at the pick zone's far edge dropped from 1.04 N*m pointing straight down to 0.94,
-                           # under that servo's sustained 0.97. With the STS3250 (2.45 sustained) straight down would
+                           # under that servo's sustained 0.97. With the STS3250 (1.96 sustained) straight down would
                            # pass; the lean stays so the pick's poses and its script don't change (spec S1)
 IK_DOWN_WEIGHT = 0.05      # m per unit of the approach axis' error from that aim: about 50 mm per radian
 IK_ROLL_WEIGHT = 0.01      # m per rad of the wrist roll from its start: the roll only swings the tool point's 7.9 mm

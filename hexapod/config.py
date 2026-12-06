@@ -32,8 +32,8 @@ class ServoSpec:
 # Speeds and masses are datasheet estimates; correct them if you measure better values.
 # STS3215 12 V: 30 kg*cm stall, ~0.222 s/60 deg, ~55 g.
 STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, P.STS3215_MASS_G / 1000)
-# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g.
-STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.50, P.STS3250_MASS_G / 1000)
+# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g; it holds 40 % of stall continuously (1.96 N*m).
+STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.40, P.STS3250_MASS_G / 1000)
 SERVO_SPECS = {"sts3215": STS3215, "sts3250": STS3250}  # by cad.params.VENDOR key
 
 
@@ -181,7 +181,7 @@ class RobotConfig:
 
 @dataclass
 class GaitParams:
-    cycle_time: float = 1.0  # s per full gait cycle
+    swing_time: float = 0.5  # s each leg's swing takes, in every gait: a gait's cycle is swing_time / (1 - duty)
     step_height: float = 0.03  # foot lift, m
     max_stride: float = 0.08  # longest foot travel per stance, m
     body_height: float = P.WALK_HEIGHT / 1000  # hip-joint height above ground, m

@@ -15,7 +15,7 @@ def test_servo_assignment():
     coxa, femur, tibia = cfg.servos()
     assert (coxa.name, femur.name, tibia.name) == ("STS3215", "STS3250", "STS3215")
     assert femur.stall_torque == 4.90 and tibia.stall_torque == 2.94
-    assert femur.sustained_fraction == 0.50 and tibia.sustained_fraction == 0.33
+    assert femur.sustained_fraction == 0.40 and tibia.sustained_fraction == 0.33
 
 
 def test_servo_rotor_inertia_is_bams_sts3215_fit():

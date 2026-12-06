@@ -19,7 +19,7 @@ def test_stands_still():
     assert sim.monitor.over_limit() == []
 
 
-@pytest.mark.parametrize("gait,vx", [("tripod", 0.10), ("ripple", 0.07), ("wave", 0.05)])
+@pytest.mark.parametrize("gait,vx", [("tripod", 0.10), ("ripple", 0.07), ("wave", 0.03)])
 def test_walks_forward(gait, vx):
     sim = Simulation(gait=gait)
     sim.controller.set_command(vx, 0, 0)
@@ -99,7 +99,7 @@ def test_sim_logs_rows(tmp_path):
     assert len(path.read_text().splitlines()) == 1 + 10
 
 
-@pytest.mark.parametrize("gait,vx", [("tripod", 0.10), ("ripple", 0.07), ("wave", 0.05)])
+@pytest.mark.parametrize("gait,vx", [("tripod", 0.10), ("ripple", 0.07), ("wave", 0.03)])
 def test_walk_speed_tracks_command(gait, vx):
     sim = Simulation(gait=gait)
     sim.controller.set_command(vx, 0, 0)
@@ -122,7 +122,7 @@ def test_bumpy_terrain_has_ground_beyond_the_patch():
 
 
 @pytest.mark.parametrize("kwargs", [
-    dict(cycle_time=0), dict(cycle_time=-1), dict(max_stride=0), dict(max_stride=-0.08),
+    dict(swing_time=0), dict(swing_time=-1), dict(max_stride=0), dict(max_stride=-0.08),
     dict(step_height=-0.03), dict(body_height=0.25), dict(body_height=0.05), dict(stance_reach=0.32),
 ])
 def test_bad_gait_params_rejected(kwargs):

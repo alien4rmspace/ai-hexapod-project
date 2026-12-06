@@ -62,6 +62,6 @@ def test_no_key_windup_past_achievable_speed(controls):
     for _ in range(15):
         controls.handle(KEY["UP"])
     top = controls.controller.target_command[0]
-    assert top == pytest.approx(0.16)  # tripod: max_stride 0.08 / (duty 0.5 * cycle 1 s)
+    assert top == pytest.approx(0.16)  # tripod: max_stride 0.08 / (duty 0.5 * cycle 1 s: its 0.5 s swing / (1 - duty))
     controls.handle(KEY["DOWN"])
     assert controls.controller.target_command[0] == pytest.approx(0.14)
