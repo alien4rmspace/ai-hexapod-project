@@ -1196,6 +1196,10 @@ TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MAS
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
                            # screws), what cad.twin_jaw.gripper_mass_g (132.54: palm 45.7, jaws 20.4 and 19.7, four blades
                            # 31.6, eight bolts 12.8, pin stack 2.34) is read against. Over it is not a stop (G7): G13 notes it
+TWIN_FINRAY_SLICER_G = 120.9  # measured (twin_jaw._built at effective_density, the blades, the eight M3x20 and the pin stack;
+                           # spec K6 of the 2026-12-06 claw design): g, 120.944 unrounded, rounded down to 0.1. The Fin-Ray twin
+                           # gripper (palm, two jaws, four blades, eight M3x20, pin stack), measured before the claws replace the
+                           # blades; a later task freezes it as a recorded figure and the claw gripper is read against it
 TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): the twin gripper's three links' inertials from
                            # their parts, {link: (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz
                            # Iyz))}, in the link's body frame: SI, the units cad.so101 uses, unlike the rest of this

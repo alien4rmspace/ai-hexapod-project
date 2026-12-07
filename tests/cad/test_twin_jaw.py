@@ -1039,6 +1039,16 @@ def test_mass_target_is_what_it_replaces():
     assert P.TWIN_MASS_TARGET_G == approx(114.6, abs=0.05)
 
 
+def test_finray_slicer_baseline_is_measured():
+    """K6: the Fin-Ray twin gripper on R68's rule, recorded before the blades go (rounded down: the stricter)."""
+    from cad.part import effective_density
+    printed = sum(effective_density(p) * p.solid.volume * 1e-6 for p in twin_jaw._built().values())
+    total = (printed + P.FINRAY_BLADES * P.FINRAY_PART_MASSES_G["finray_blade"]
+             + P.FINRAY_BOLTS * P.M3X20_MASS_G + twin_jaw.pin_stack_g())
+    assert P.TWIN_FINRAY_SLICER_G == math.floor(total * 10) / 10
+    assert 110.0 < P.TWIN_FINRAY_SLICER_G < 125.0          # the design's "about 120.8"
+
+
 def test_link_masses_add_up():
     """The three links hold the three parts, four blades, the bolts and the pin stack, and the STS3215. The params
     round each part to 0.1 g, so the sums can differ by about 0.35 g; a missing bolt set (6.4 g) or the pin stack
