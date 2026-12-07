@@ -16,19 +16,30 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 their own design, plan and build log, and use those logs' labels. Section 11, added on `arm-claws` on 2026-12-07, does
 the same.
 
-**Status today (branch `arm-claws`, 2026-12-07, after the claw gripper, §11):**
+**Status today (branch `arm-claws`, 2026-12-07, after the claw gripper, §11, and the final review's fixes):**
 - The twin jaws now carry two TPU claws drawn in code (§11), in place of the four Fin-Ray blades (§6, §7). The wrist
   camera (§8), the folded stow (§9) and the merge of `main` (§10) stand, re-measured on the claws. `arm-claws`
   branched from `main` at `bb23879` (the claw design). `main` has 11 commits since then that this branch hasn't
   merged: the Apache-2.0 licence, the commit-hash map, the deck's R69 work and the camera bracket's 46 mm holes
-  (`540d709`).
-- `python -m cad.build`: all 170 hard checks pass, and 37 of 42 reported rows. The five reported rows that read FAIL
-  are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (90 of 100 mm), the pan plug
-  estimate, the 15° camera's grams row (no 15° pose; the camera sits at 20.3°, §9) and the body's structure mass
-  (372.5 g: you chose twist over mass on 2026-12-04). The collar's slip (243 N against 250) and the gripper's mass
-  (106.9 g against the 114.6 g of the Fin-Ray gripper) read FAIL before the claws and pass now.
-- `python -m pytest`: 1450 passed, 2 skipped at `8d50296` (the claws' re-measure, Task 7). The commits after it change
-  tests' cases, docstrings and docs only; their own test files pass (§11).
+  (`540d709`). Merging them is pending, and it is your decision. The build and suite figures below are this branch's,
+  without them.
+- `python -m cad.build` at `43e29a1`: all 170 hard checks pass, and 37 of 42 reported rows. The five reported rows
+  that read FAIL are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (90 of 100 mm), the
+  pan plug estimate, the 15° camera's grams row (no 15° pose; the camera sits at 20.3°, §9) and the body's structure
+  mass (372.5 g: you chose twist over mass on 2026-12-04). The collar's slip (243 N against 250) and the gripper's
+  mass (106.9 g against the 114.6 g of the Fin-Ray gripper) read FAIL before the claws and pass now.
+- `python -m pytest` at `43e29a1`: 1451 passed, 2 skipped (the whole suite, on the branch's code as it stands). It was
+  1450 passed, 2 skipped at `8d50296`, the claws' re-measure (Task 7). The commits since then:
+  - `b33b0f4` changed one test's cases (`test_screen_rest_ok_is_rest_hold`);
+  - `88ec65f` changed the docs, params comments, `cad/twin_jaw.py`'s docstring, the text of `cad/checks.py`'s two
+    body-stiffness pad rows ("1.00 or less is the goal") and tests' docstrings, and added an assertion on those rows
+    (`test_the_pad_rows`);
+  - `c2f2c80` regenerated `cad/out/mass_properties.json` (its params hash);
+  - `43e29a1`, the final review's fixes: the BOM lists the claw once (`cad/build.py` drops the claw gripper's second
+    table, and the build rewrote the BOM block), the lighter row's wording (`cad/checks.py`) and a test line that pins
+    it, docstrings and params comments, the picks' highest lift (61.4°, §1 item 4), the zone-sag item (§11, "Left
+    open"), `test_quat_of_known_turns` restored in `tests/cad/test_mesh_geom.py` (the one test added), and the mass
+    file regenerated.
 - Nothing is pushed.
 
 **Status after the merge of `main` (branch `arm-finray`, 2026-12-06, §10; the record):**
