@@ -337,6 +337,7 @@ python -m pytest
 | `view.py`, `record.py`, `plot_log.py`, `build_model.py` | the scripts |
 | `cad/` | the build123d CAD: parts, checks, STEP files, the mass file ([cad/README.md](cad/README.md)) |
 | `docs/superpowers/` | design and implementation plan |
+| `docs/commit-hash-map.md` | old commit hashes (cited in docs, comments and STEP names) to the current ones |
 
 ## License
 
