@@ -165,13 +165,16 @@ def test_part_registry():
 
 
 def test_the_torso_prints_in_the_body_material_and_the_rest_keeps_its_own():
-    """Every printed part of the torso takes BODY_MATERIAL (ASA); the legs, the arm's base and the TPU feet keep theirs."""
+    """Every printed part of the torso takes BODY_MATERIAL (ASA); the legs, the arm's base and the TPU feet keep theirs.
+    Outside the torso, only the wrist camera's bracket is ASA too (the user's print, 2026-12-07)."""
     from cad import parts
     assert P.BODY_MATERIAL == "ASA"
     built = parts.build_all()
     assert set(P.BODY_PART_NAMES) <= set(built)
+    assert built["wrist_cam_bracket"].material == "ASA"
     for name, part in built.items():
-        assert (part.material == P.BODY_MATERIAL) == (name in P.BODY_PART_NAMES), name
+        if name != "wrist_cam_bracket":
+            assert (part.material == P.BODY_MATERIAL) == (name in P.BODY_PART_NAMES), name
     for name in ("coxa_bracket", "femur", "tibia", "arm_base", "arm_base_collar"):
         assert built[name].material == "PETG"
     assert built["foot_cap"].material == "TPU"

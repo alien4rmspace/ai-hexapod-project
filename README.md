@@ -131,7 +131,7 @@ holding the forearm up.
     in software is your call.
 - **The weight on the servos while stowed:** the elbow's gravity torque is 0.75 N·m. The
   pad takes it, with a push of about 8.1 N, so the elbow servo holds nothing in the CAD's
-  statics. The wrist flex holds 0.200 N·m, 82 % of its cap of 0.243 N·m. That is the
+  statics. The wrist flex holds 0.199 N·m, 82 % of its cap of 0.243 N·m. That is the
   thinnest margin.
 
 #### On the robot
@@ -153,7 +153,7 @@ In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seate
 pad in every step after the first second, and touches nothing else. With full limits it
 stays within 0.38° of the stow; with the stow limits, within 0.43°. Both worst cases are
 the wrist flex, at the landing at the start. The wrist flex's mean torque is 0.201 N·m,
-83 % of its cap. The elbow servo carries about 0.115 N·m (47 % of its cap) while seated,
+83 % of its cap. The elbow servo carries about 0.116 N·m (48 % of its cap) while seated,
 because the sim's contact is soft: the forearm sinks a little into the pad.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
@@ -173,8 +173,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (4.97 kg
-from the CAD with the arm, 4.19 kg without, so `--payload 1.0` makes a 5.97 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.86 kg
+from the CAD with the arm, 4.09 kg without, so `--payload 1.0` makes a 5.86 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the Jetson's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
@@ -214,8 +214,8 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.19 kg without the arm). The arm adds 773 g: its base with the pan
-servo (92 g), from the same file, and 681 g on the pan. That is the SO-101's links from
+and bought parts (4.09 kg without the arm). The arm adds 774 g: its base with the pan
+servo (92 g), from the same file, and 682 g on the pan. That is the SO-101's links from
 its official model, with the STS3250's extra 19.5 g on the shoulder, plus the gripper,
 the camera on its bracket and the rest pad, from their measured masses in
 `cad/params.py`. After changing `cad/params.py`, rebuild it with
@@ -338,3 +338,13 @@ python -m pytest
 | `view.py`, `record.py`, `plot_log.py`, `build_model.py` | the scripts |
 | `cad/` | the build123d CAD: parts, checks, STEP files, the mass file ([cad/README.md](cad/README.md)) |
 | `docs/superpowers/` | design and implementation plan |
+| `docs/commit-hash-map.md` | old commit hashes (cited in docs, comments and STEP names) to the current ones |
+
+## License
+
+Apache License 2.0: see [LICENSE](LICENSE). Copyright 2026 Alien4rmSpace.
+
+The SO-101 arm model in `cad/vendor/so101/` (and the meshes and STEPs that
+`python -m cad.vendor_fetch so101` downloads) comes from TheRobotStudio's
+[SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100), also Apache-2.0; its own
+copy of the license sits beside it.

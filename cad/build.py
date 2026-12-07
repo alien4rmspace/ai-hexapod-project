@@ -118,20 +118,21 @@ def pin_hardware() -> dict[str, int]:
 
 
 def plain_fasteners(name: str, part: BuiltPart) -> tuple[list[int], int]:
-    """The part's socket screws by length and hex nuts for the BOM's general rows: BuiltPart.screws and .nuts, less
-    those on rows of their own: the claws' screws (CLAW_SCREW_PARTS) and jaw B's pin bolt and nyloc (PIN_PART,
-    pin_hardware)."""
+    """The part's socket screws by length and hex nuts for the BOM's general rows: BuiltPart.screws, and .nuts with
+    .loose_nuts, less those on rows of their own: the claws' screws (CLAW_SCREW_PARTS) and jaw B's pin bolt and nyloc
+    (PIN_PART, pin_hardware)."""
     screws = list(part.screws)
+    nuts = part.nuts + part.loose_nuts
     if name in CLAW_SCREW_PARTS:
-        return [], part.nuts
+        return [], nuts
     if name == PIN_PART:
         pin, bolt = pin_hardware(), twin_jaw.pin_bolt_length()
         if screws.count(bolt) < pin["bolt"] or part.nuts < pin["nyloc"]:
             raise ValueError(f"{name} lists {part.screws} and {part.nuts} nuts: no M3 x {bolt} pin bolt and nyloc")
         for _ in range(pin["bolt"]):
             screws.remove(bolt)
-        return screws, part.nuts - pin["nyloc"]
-    return screws, part.nuts
+        return screws, nuts - pin["nyloc"]
+    return screws, nuts
 
 
 def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:

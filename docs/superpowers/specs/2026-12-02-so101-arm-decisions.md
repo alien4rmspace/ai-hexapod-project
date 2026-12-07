@@ -14,33 +14,28 @@ This page is that summary. Each entry gives what I decided and why, what I'd oth
 recommended, and what switching would cost. Ruling labels (R-A…) match the build log in
 `.superpowers/sdd/2026-12-02-so101-arm/progress.md`. Sections 6–9, added on `arm-finray` on 2026-12-06, each name
 their own design, plan and build log, and use those logs' labels. Section 11, added on `arm-claws` on 2026-12-07, does
-the same.
+the same, and §12 records its merge with `main`.
 
-**Status today (branch `arm-claws`, 2026-12-07, after the claw gripper, §11, and the final review's fixes):**
+**Status today (`main`, 2026-12-07: the claw gripper, §11, merged with `main`, §12):**
 - The twin jaws now carry two TPU claws drawn in code (§11), in place of the four Fin-Ray blades (§6, §7). The wrist
-  camera (§8), the folded stow (§9) and the merge of `main` (§10) stand, re-measured on the claws. `arm-claws`
-  branched from `main` at `bb23879` (the claw design). `main` has 11 commits since then that this branch hasn't
-  merged: the Apache-2.0 licence, the commit-hash map, the deck's R69 work and the camera bracket's 46 mm holes
-  (`540d709`). Merging them is pending, and it is your decision. The build and suite figures below are this branch's,
-  without them.
-- `python -m cad.build` at `43e29a1`: all 170 hard checks pass, and 37 of 42 reported rows. The five reported rows
-  that read FAIL are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (90 of 100 mm), the
-  pan plug estimate, the 15° camera's grams row (no 15° pose; the camera sits at 20.3°, §9) and the body's structure
-  mass (372.5 g: you chose twist over mass on 2026-12-04). The collar's slip (243 N against 250) and the gripper's
-  mass (106.9 g against the 114.6 g of the Fin-Ray gripper) read FAIL before the claws and pass now.
-- `python -m pytest` at `43e29a1`: 1451 passed, 2 skipped (the whole suite, on the branch's code as it stands). It was
-  1450 passed, 2 skipped at `8d50296`, the claws' re-measure (Task 7). The commits since then:
-  - `b33b0f4` changed one test's cases (`test_screen_rest_ok_is_rest_hold`);
-  - `88ec65f` changed the docs, params comments, `cad/twin_jaw.py`'s docstring, the text of `cad/checks.py`'s two
-    body-stiffness pad rows ("1.00 or less is the goal") and tests' docstrings, and added an assertion on those rows
-    (`test_the_pad_rows`);
-  - `c2f2c80` regenerated `cad/out/mass_properties.json` (its params hash);
-  - `43e29a1`, the final review's fixes: the BOM lists the claw once (`cad/build.py` drops the claw gripper's second
-    table, and the build rewrote the BOM block), the lighter row's wording (`cad/checks.py`) and a test line that pins
-    it, docstrings and params comments, the picks' highest lift (61.4°, §1 item 4), the zone-sag item (§11, "Left
-    open"), `test_quat_of_known_turns` restored in `tests/cad/test_mesh_geom.py` (the one test added), and the mass
-    file regenerated.
+  camera (§8), the folded stow (§9) and the merge of `main` (§10) stand, re-measured on the claws. On your "Merge
+  locally", `main` (`fc9c7d0`: the Apache-2.0 licence, the commit-hash map, the deck's R69 work and the camera
+  bracket's 46 mm holes, 5 mm plate and ASA) was merged into `arm-claws`, and `main` was fast-forwarded to the merge
+  (§12).
+- `python -m cad.build` on the merge: all 168 hard checks pass, and 37 of 42 reported rows (170 hard on `arm-claws`
+  before it: `main`'s deck drops five rows and adds three, §12). The five reported rows that read FAIL are known: the
+  battery's travel (34 of 60 mm), ground clearance at the low stance (90 of 100 mm), the pan plug estimate, the 15°
+  camera's grams row (no 15° pose; the camera sits at 20.3°, §9) and the body's structure mass (372.5 g: you chose
+  twist over mass on 2026-12-04).
+- `python -m pytest` on the merge: 1456 passed, 2 skipped (1451 on `arm-claws` before it; the five more are `main`'s).
 - Nothing is pushed.
+
+**Status on `arm-claws` before the merge of `main` (2026-12-07; the record):**
+- `python -m cad.build` at `43e29a1`: 170 of 170 hard checks, 37 of 42 reported rows, the same five FAILs. The
+  collar's slip (243 N against 250) and the gripper's mass (106.9 g against the 114.6 g of the Fin-Ray gripper) read
+  FAIL before the claws and pass with them.
+- `python -m pytest` at `43e29a1`: 1451 passed, 2 skipped (1450 passed, 2 skipped at `8d50296`, the claws'
+  re-measure, Task 7). `d5c8d4a`, after it, changed only this page.
 
 **Status after the merge of `main` (branch `arm-finray`, 2026-12-06, §10; the record):**
 - `python -m cad.build`: 167 hard checks pass, 35 of 42 reported rows; seven reported FAILs, the collar's slip
@@ -65,7 +60,8 @@ the same.
    - check that the pan turns to ±104° by hand with its lead plugged in;
    - dress the pan lead rearward into the base's slot;
    - rock the pan servo in the printed base and collar; its crush ribs should hold it (§5). If the servo still rocks, reprint with `FIT_CRUSH` + 0.1 mm (this replaces shimming it). If instead the collar shifts on the tower, more crush won't help: the fix is a locating step between them.
-   The second Waveshare servo adapter for the arm's bus is not in the BOM yet.
+   The second Waveshare servo adapter for the arm's bus is not in the BOM yet. *Update (§12):* the arm's bus adapter
+   is now the second URT-2, on the deck's adapter frame, in the BOM's *urt2* row.
 4. **Added on `arm-finray` (2026-12-06): what needs your hand.**
    - **The collar's slip.** At twice the worst pick's tipping, the collar takes 252 N sideways. Its two bolts'
      friction is about 250 N, from two estimates (`M3_CLAMP_N`, `PETG_FRICTION`), so it is about 1 % over, on a
@@ -97,11 +93,11 @@ the same.
 5. **Added on `arm-claws` (2026-12-07): the claw gripper (§11).**
    - **Before printing the pair:** print one claw first and squeeze-test it on a 150 g item before printing the
      pair; the claw's bend isn't modelled.
-   - **Item 4's figures, re-measured on the claws:** the collar's slip is 243 N against its bolts' 250 N, so it now
-     passes, just. The stowed wrist flex holds 0.200 N·m, 82 % of its stow cap (83 % in the sim). The stowed elbow
-     carries 0.115 N·m in the sim, 47 %. The robot's CoM with the arm stowed is at x +14.8 mm, the tripod's margin
-     108.8 mm, and the battery would have to sit at x −154.4 mm to re-centre it. The heaviest item at the far corners
-     is 438 g. The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
+   - **Item 4's figures, re-measured on the claws and the merge of `main` (§12):** the collar's slip is 244 N
+     against its bolts' 250 N, so it now passes, just. The stowed wrist flex holds 0.199 N·m, 82 % of its stow cap
+     (83 % in the sim). The stowed elbow carries 0.116 N·m in the sim, 48 %. The robot's CoM with the arm stowed is
+     at x +16.3 mm, the tripod's margin 107.7 mm, and the battery would have to sit at x −161.8 mm to re-centre it.
+     The heaviest item at the far corners is 437 g. The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
 
 ---
 
@@ -487,6 +483,44 @@ An Orbbec Gemini 336 (99 g) on a printed bracket on the gripper. Its STEP was do
 - 111.83 g with the bracket, four screws and two nuts, the plug and cable left out; the gripper link 214.87 g;
 - the cable's route 1570 mm, in 13 legs, so a cable of at least 1.6 m (Fin-Ray R39).
 
+**The user's camera and a stronger plate (2026-12-07).** The user test-printed the bracket's plate on its own:
+- **The holes 46 mm apart.** On the user's camera the back holes sit farther apart than Orbbec's STEP and drawing
+  give (45.0). A test plate at 46 mm fitted ("the 46mm apart worked"), so `CAMERA_HOLE_SPACING` is 46.0 and
+  `CAMERA_BACK_HOLES` keeps the STEP's y and z, 46 apart about the STEP's holes' middle. `test_features_are_params`
+  still reads 45 off the STEP and checks the params against it.
+- **The plate 5 mm.** The user asked for a thicker plate so the web joins it on more and the bracket doesn't break
+  there. Of three ways, they chose `CAMERA_PLATE_T` 5.0 with the camera screws' heads sunk `CAMERA_HEAD_SINK` (2.0)
+  into counterbores (`cad.fasteners.counterbore`). Plate and heads stand 6 mm off the back face as before, so the
+  search's slab and `CAMERA_POSE` don't change. Not chosen: a plain 5 mm plate (the camera 2 mm lower, its pose and
+  all that follows re-measured), or one thicker only at the web (its 3 mm ends 2 mm off the bed in the print). The
+  foot stays `CAMERA_BRACKET_T` (3.0), and the camera screws M3 × 6 (3 mm under each head, 3 into the thread).
+- **My call:** the plate reaches 5.9 mm past each hole's axis (`_PLATE_HALF`, 4.7 before), so MIN_WALL rings each
+  counterbore: it is 57.8 × 18.9 × 5 mm (54.4 × 17.7 × 3). Its section where the web joins it bends about 3 times
+  less (w t² 18.9 × 25 against 17.7 × 9). *Otherwise:* keep 4.7 and name a thin-wall exception, a 1.8 mm wall
+  round each counterbore at the plate's end.
+- **What changed with it:** the bracket 12.46 g (9.99), the camera with its bracket, screws and nuts 114.30 g
+  (111.83, `CAMERA_INERTIAL` re-measured), the gripper link 217.34 g (214.87), the arm on the pan 709 g (707). At
+  5 g the root takes 4.30 MPa (4.18; 23.5 allowed). The clearances (the wrist 3.75 mm, the jaws 12.10 mm), the rays
+  and `CAMERA_COLLISION` are unchanged. On the pan, at 2× the worst pick's tipping, the tower's rear ribs take
+  40.9 MPa (40.8; 47 hard) and the collar 253 N (252, its reported row still about 1 % over its 250). The
+  sim's stowed numbers in §10 were not re-run for the 2.5 g. The build: 167 of 167 hard checks pass.
+
+**The bracket in ASA (2026-12-07).** The user printed the 46 mm bracket with its 5 mm plate in ASA, 8 g out of their
+slicer, and asked for the CAD to say ASA. `wrist_cam_bracket` is now ASA at the palm's print class (5 walls, 40 %):
+11.09 g by the mass model (12.46 in PETG). Their 8 g print used lighter settings than the class; the model keeps the
+class's, so it reads about 3 g heavy, the safe side for the arm's servos. The geometry is unchanged.
+- **My call: the root's limit.** The check was `PETG_YIELD_MPA / 2`, 23.5 MPa: PETG's in-layer yield, halved for
+  loading across the layers. The params have no in-layer figure for ASA; `ASA_STRENGTH_MPA` (30) is already its
+  across-the-layers (Z) strength at the low end. I hold the root to `ASA_STRENGTH_MPA / 2`, 15 MPa, keeping the half
+  as margin on a part the camera hangs from. At 5 g the root takes 4.26 MPa (4.30 in PETG). *Otherwise:*
+  `ASA_STRENGTH_MPA` itself, 30 MPa, the like-for-like rule.
+- **What changed with it:** the camera with its bracket, screws and nuts 112.93 g (114.30, `CAMERA_INERTIAL`
+  re-measured), the gripper link 215.97 g (217.34), the arm on the pan 708 g (709). On the pan, at 2× the worst
+  pick's tipping, the tower's rear ribs take 40.8 MPa (40.9) and the collar's near end 27.1 (27.2); the collar's
+  253 N is unchanged. The filament: PETG 1557 g (1569), ASA 479 g (468, with the parts sheet's deck). The pose, the
+  clearances, the rays and `CAMERA_COLLISION` are untouched. The sim's stowed numbers in §10 were not re-run. The
+  build: 165 of 165 hard checks pass.
+
 ---
 
 ## 9. The folded stow (2026-12-04 to 2026-12-06)
@@ -869,3 +903,68 @@ than the Fin-Ray twin gripper on the same rule, and it builds on a fresh clone: 
   scanned), so `test_screen_rest_ok_is_rest_hold` lowers `ARM_STOW_TORQUE_FRAC` to 0.2 inside the test only, to keep
   its cap-failing cases (`b33b0f4`). The cap itself is unchanged.
 - **No torque cap on the gripper servo** was added: you were offered one and passed it over.
+
+---
+
+## 12. Merged with `main` (2026-12-07)
+
+On your "Merge locally", `main` (`fc9c7d0`) was merged into `arm-claws`, a merge, not a rebase, so the commits the
+earlier sections cite keep their IDs. Then `main` was fast-forwarded to the merge. It brought 13 commits: the
+Apache-2.0 licence, the commit-hash map (`docs/commit-hash-map.md`), the deck as the parts sheet buys it (R69: the
+PDB, the Jetson's diode and two stacked URT-2s on a printed adapter frame; no ESP32, bucks, kill switch or kill
+cradle), and the camera bracket's 46 mm holes, its 5 mm plate and its ASA (§8, "The user's camera and a stronger
+plate" and "The bracket in ASA"). I first merged `0a15e99`; `main` moved on to `fc9c7d0` (the ASA bracket, from
+another session) while the suite ran, so the merge was redone on `fc9c7d0` and measured again. Build and suite logs:
+`.superpowers/sdd/2026-12-06-arm-claw-gripper/merge-build.txt`, `merge-suite.txt`, with the probes' `merge-walk.txt`
+and `merge-picks.txt`.
+
+**The conflicts and how they were settled:**
+- `cad/build.py`, `plain_fasteners`: `main`'s loose nuts (`BuiltPart.loose_nuts`, the URT-2s' bolts) with the
+  claws' screw rows (`CLAW_SCREW_PARTS`, where `main` still had the blades').
+- `cad/README.md`: the claws' text where the two sides differed on the gripper; `main`'s text for the bracket (ASA,
+  its sunk heads) and its note that the arm's URT-2 is in the *urt2* row. The figures below were re-measured; the
+  build rewrote the BOM.
+- `tests/cad/test_so101.py`: the arm's mass on the pan, 0.682158 kg (the claws' links with the 112.93 g camera), and
+  the gripper link's with that camera.
+- `cad/out/mass_properties.json`: rewritten by the build.
+
+The figures in §8's two 2026-12-07 paragraphs (the gripper link 217.34 and 215.97 g, the arm 709 and 708 g on the
+pan, the tower's ribs 40.9 and 40.8 MPa, the collar 253 N) are `main`'s, measured with the Fin-Ray blades. With the
+claws they are these.
+
+**The numbers** (the claws at `43e29a1` → the merge):
+- **The camera** with its ASA bracket, screws and nuts 111.83 → 112.93 g (`CAMERA_INERTIAL`, `main`'s); its pose,
+  its clearances (the wrist 3.75 mm, the jaws 12.10 mm) and its views (the grip block 0.073, the item 0.033)
+  unchanged.
+- **The arm:** 681.1 → 682.2 g on the pan, 772.9 → 774.3 g with its base. The robot 4967.3 → 4862.2 g with the arm,
+  4194 → 4088 g without it (the deck).
+- **The gripper:** unchanged: 106.9 g against 120.9 (`TWIN_FINRAY_SLICER_G`), the hold margin 22.1.
+- **The stow, rule 5:** the shoulder lift 0.231 of its 0.490 N·m cap (47 %), the wrist flex 0.200 → 0.199 of 0.243
+  (82 %), the elbow 0; the pad 8.11 → 8.12 N (5.5 to 10.8 keep every servo inside its cap), the elbow's push 0.745 →
+  0.746 N·m. The clearances and the box are as before.
+- **The stowed walk** (0.16 m/s): within 0.38° of the stow on full limits and 0.43° on the stow caps; the wrist
+  flex's mean 0.201 N·m (83 %) and the shoulder lift's 0.234 (48 %), all as before; the elbow's 0.115 → 0.116 N·m
+  (47 → 48 %). Seated after the first second; it touches nothing.
+- **The pick:** 150 g needs 1.320 → 1.323 N·m at the shoulder lift (67 % of its 1.96 sustained), 0.567 → 0.569 at
+  the elbow. The heaviest item at the far corners 438 → 437 g, the shoulder lift at (340, −60). The pick's CoM margin
+  194.1 → 192.2 mm; the pick poses clear by 3.11 mm, and no pick goes above a lift of 61.4°, as before.
+- **The sim's picks** at (300, 0), (340, 60) and (260, −60): unchanged, the item lifted 79.8–79.9 mm, the body
+  drifting 0.73 mm at most and tilting 0.080° at most.
+- **The robot:** the CoM with the arm stowed (14.83, 0.25, 51.94) → (16.25, −0.12, 51.40) mm; the tripod's margin
+  108.8 → 107.7 mm (113.7 → 114.7 without the arm); with the battery rearmost, the CoM at x 9.9 → 11.2 mm and the
+  margin 113.2 → 112.1 mm; the battery would have to sit at x −154.4 → −161.8 mm to centre it.
+- **The pan grip** at twice the worst pick's tipping (1.53 N·m pitch, 0.38 roll): the tower's rear ribs 39.3 → 39.4
+  MPa (47 hard); the collar's slip 243 → 244 N against its bolts' 250 N, so its reported row still passes, just.
+- **Filament** for one robot: PETG 1552 → 1542 g, TPU 55 g, ASA 483 → 479 g.
+
+**Build and suite:**
+- `python -m cad.build` on the merge: 168 of 168 hard checks, 37 of 42 reported rows, with the same five reported
+  FAILs as before (Status today). The hard rows went 170 → 168 because `main`'s deck drops the ESP32's, the kill
+  switch's two and the kill cradle's two rows, and adds the adapter frame's two and the deck posts' screw order.
+- `python -m cad.wrist_camera` after it, to rewrite the git-ignored `wrist_cam_bracket.stl`
+  (`test_bracket_stl_is_current` reads it; the build doesn't write it).
+- `python -m pytest` on the merge: 1456 passed, 2 skipped (1451 on `arm-claws` before it; the five more are `main`'s).
+
+**Left open:**
+- **`stow-lift-83`** (your stow with the shoulder lift at −83°) forked from `4ef731f`, before the claws and before
+  the deck. Merging it re-measures the stow on the claws: rule 5's torques, the walk and the clearances.

@@ -95,8 +95,11 @@ def test_features_are_params():
     assert lens[1][0] == approx(-25.0, abs=1.5) and lens[2][0] == approx(25.0, abs=1.5), "P.CAMERA_DEPTH_LENSES x"
     assert all(c[1] == approx(0.0, abs=0.5) for c in lens), "a lens centre's y"
     holes = wrist_camera.back_holes()
-    assert _flat(holes) == approx(_flat(P.CAMERA_BACK_HOLES), abs=0.05), "P.CAMERA_BACK_HOLES"
-    assert abs(holes[1][0] - holes[0][0]) == approx(45.0, abs=0.2), "P.CAMERA_BACK_HOLES spacing"
+    assert abs(holes[1][0] - holes[0][0]) == approx(45.0, abs=0.2), "Orbbec's STEP: its back holes 45 mm apart"
+    mid = (holes[0][0] + holes[1][0]) / 2
+    want = [(mid + side * P.CAMERA_HOLE_SPACING / 2, y, z) for side, (_, y, z) in zip((-1, 1), holes)]
+    assert _flat(P.CAMERA_BACK_HOLES) == approx(_flat(want), abs=0.05), \
+        "P.CAMERA_BACK_HOLES: the STEP's holes' y and z, CAMERA_HOLE_SPACING apart about their middle"
     port = wrist_camera.usb_port()
     assert port == approx(P.CAMERA_USB_PORT, abs=0.05), "P.CAMERA_USB_PORT"
     assert port[1] == approx(0.0, abs=0.5), "P.CAMERA_USB_PORT y"
