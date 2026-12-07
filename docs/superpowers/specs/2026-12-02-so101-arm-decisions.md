@@ -13,19 +13,28 @@ You asked for three things:
 This page is that summary. Each entry gives what I decided and why, what I'd otherwise have
 recommended, and what switching would cost. Ruling labels (R-A…) match the build log in
 `.superpowers/sdd/2026-12-02-so101-arm/progress.md`. Sections 6–9, added on `arm-finray` on 2026-12-06, each name
-their own design, plan and build log, and use those logs' labels.
+their own design, plan and build log, and use those logs' labels. Section 11, added on `arm-claws` on 2026-12-07, does
+the same.
 
-**Status today (branch `arm-finray`, 2026-12-06, after the merge of `main`, §10):**
-- The arm now has the twin-jaw gripper with Fin-Ray blades (§6, §7), the wrist camera (§8) and the folded stow
-  (§9). `main` (`ad1f00b`: the leg redesign with the 210 mm tibia, the closed ASA box, no lidar, the slicer-like mass
-  model, the sim on the current design) is merged in, and the arm re-measured on it (§10).
-- `python -m cad.build`: all 167 hard checks pass, and 35 of 42 reported rows. The seven reported rows that read FAIL
+**Status today (branch `arm-claws`, 2026-12-07, after the claw gripper, §11):**
+- The twin jaws now carry two TPU claws drawn in code (§11), in place of the four Fin-Ray blades (§6, §7). The wrist
+  camera (§8), the folded stow (§9) and the merge of `main` (§10) stand, re-measured on the claws. `arm-claws`
+  branched from `main` at `bb23879` (the claw design). `main` has 11 commits since then that this branch hasn't
+  merged: the Apache-2.0 licence, the commit-hash map, the deck's R69 work and the camera bracket's 46 mm holes
+  (`540d709`).
+- `python -m cad.build`: all 170 hard checks pass, and 37 of 42 reported rows. The five reported rows that read FAIL
   are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (90 of 100 mm), the pan plug
-  estimate, the collar's slip (252 N against 250, §1), the 15° camera's grams row (no 15° pose; the camera sits at
-  20.3°, §9), the gripper's mass (132.5 g against the 114.6 g it replaced, §7) and the body's structure mass
-  (372.5 g: you chose twist over mass on 2026-12-04).
+  estimate, the 15° camera's grams row (no 15° pose; the camera sits at 20.3°, §9) and the body's structure mass
+  (372.5 g: you chose twist over mass on 2026-12-04). The collar's slip (243 N against 250) and the gripper's mass
+  (106.9 g against the 114.6 g of the Fin-Ray gripper) read FAIL before the claws and pass now.
+- `python -m pytest`: 1450 passed, 2 skipped at `8d50296` (the claws' re-measure, Task 7). The commits after it change
+  tests' cases, docstrings and docs only; their own test files pass (§11).
+- Nothing is pushed.
+
+**Status after the merge of `main` (branch `arm-finray`, 2026-12-06, §10; the record):**
+- `python -m cad.build`: 167 hard checks pass, 35 of 42 reported rows; seven reported FAILs, the collar's slip
+  (252 N against 250) and the gripper's mass (132.5 g against 114.6) among them.
 - `python -m pytest`: 1446 passed, 2 skipped at `f718081` (1104 passed, 3 skipped at `fb58d60`, before the merge).
-- Nothing is pushed, and `main` is unchanged: it was merged into `arm-finray`, not the other way.
 
 **Status when `arm` was built (the record):**
 - All 7 planned steps are built. Each passed an independent review, and a final review of the whole branch passed after one round of fixes.
@@ -74,6 +83,14 @@ their own design, plan and build log, and use those logs' labels.
      holds, at 70 % of the shoulder lift's sustained torque. Two calls of mine there are yours to overturn: the
      gripper's palm and jaws keep the old mass rule, and one sim-only contact at a pose the robot doesn't use is
      pinned in a test (§10).
+5. **Added on `arm-claws` (2026-12-07): the claw gripper (§11).**
+   - **Before printing the pair:** print one claw first and squeeze-test it on a 150 g item before printing the
+     pair; the claw's bend isn't modelled.
+   - **Item 4's figures, re-measured on the claws:** the collar's slip is 243 N against its bolts' 250 N, so it now
+     passes, just. The stowed wrist flex holds 0.200 N·m, 82 % of its stow cap (83 % in the sim). The stowed elbow
+     carries 0.115 N·m in the sim, 47 %. The robot's CoM with the arm stowed is at x +14.8 mm, the tripod's margin
+     108.8 mm, and the battery would have to sit at x −154.4 mm to re-centre it. The heaviest item at the far corners
+     is 438 g. The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
 
 ---
 
@@ -246,7 +263,8 @@ after the fact, from the build log; nothing here is merged or pushed.
 
 Design: `2026-12-02-arm-finray-gripper-design.md`. Build log: `.superpowers/sdd/2026-12-03-arm-finray-gripper/progress.md`
 (rulings R1–R40, labelled "Ruling R…"; its task reports beside it). **The twin-jaw gripper (§7) replaced its two jaws
-(ruling R29): only its four TPU blades remain.** The figures below are the record of the Fin-Ray jaws.
+(ruling R29): only its four TPU blades remain.** The figures below are the record of the Fin-Ray jaws. *Update:* the
+claws (§11) replaced the blades on `arm-claws`, and the Fin-Ray code is retired.
 
 - **What changed.** You asked for a gripper that closes evenly, and chose GauravMM's "SO101 Robot Arm Fin-Ray
   Gripper" from MakerWorld. Its Fixed Jaw and Moving Jaw (the stock gripper body and moving jaw, cut short) took the
@@ -294,6 +312,7 @@ R1–R15). Build log: `.superpowers/sdd/2026-12-03-arm-twin-jaw-gripper/progress
 
 You showed a gear-coupled claw on 2026-12-03 and said "just dive in", so every design call here is mine. It replaces
 the Fin-Ray jaws and keeps the blades (Fin-Ray ruling R29). It was built before the camera and the stow (R30).
+*Update:* the gear pair, the pin and the palm stand; the jaws now carry the claws (§11).
 
 **The spec's calls (all mine):**
 - **Approach 1, the photo's gear pair with pivoting jaws.** Jaw A on the servo horn, jaw B on a pin, a 1:1 pair of
@@ -630,3 +649,208 @@ looks in MuJoCo). Build log: `.superpowers/sdd/2026-12-03-arm-finray-gripper/tas
   (`BOX_ONLY_TOUCHES`), and a test checks that the meshes clear it. *Otherwise:* refit jaw B's box, or drop the arm
   at 0 from those leg poses. *Cost:* a new box changes the sim's gripper; dropping the poses checks less.
 - **The lidar's constants** (`LIDAR_SCAN_Z`, `LIDAR_XY`) went with the merge: nothing reads them now.
+
+---
+
+## 11. Claw gripper (2026-12-06)
+
+Design: `2026-12-06-arm-claw-gripper-design.md` (K1–K10). Plan: `../plans/2026-12-06-arm-claw-gripper.md` (P1–P6).
+Build log: `.superpowers/sdd/2026-12-06-arm-claw-gripper/progress.md` (pre-flight rulings R1–R3, then unnumbered
+"Ruling:" lines); its task reports beside it. Branch `arm-claws`, from `main` at `bb23879` (the design); the plan
+`8fd437b`, the build `07237db` to `b33b0f4`.
+
+One TPU claw on each twin jaw, drawn in code from params, in place of the four Fin-Ray blades. The gear pair, the pin,
+the palm, the camera mount and the gripper servo are as §7 and §8 built them. The gripper is 106.9 g, 14.0 g lighter
+than the Fin-Ray twin gripper on the same rule, and it builds on a fresh clone: no build or check reads the designer's
+3MF now.
+
+**Your choices:**
+- **The ask (2026-12-06):** "also after merging, lets implement a lighter gripper. Instead of having two pairs of
+  finray claws, why don't we use the original so-101 grippers, but make them open and close from both sides instead
+  of just one side of the mandible moving". The twin jaws already opened from both sides, so the new part is what
+  holds the item: one claw per jaw.
+- **The claws:** "TPU pads", then "use SO-ARM101 Pro Flexible Gripper", then **"Draw our own claws"**: our own curved
+  TPU claws in the style of Seeed Studio's SO-ARM101 Pro Flexible Gripper, a shell with ribs inside, in the SO-101
+  jaw's outline, so they bend round what they hold. Both jaws keep moving through the gear pair. You said "Looks
+  right" to the design's playback.
+- **The gears stay spur (2026-12-07).** You asked "lets use herringbone". You were shown the project's Lewis check
+  (`cad.twin_jaw.tooth_stress_mpa`, on the normal module, with virtual teeth z/cos³β and no credit for load sharing)
+  against the spur's 45.9 MPa at full stall (PETG 47), with the 6 mm face:
+
+  | Helix angle β | Stress at full stall | Teeth of overlap |
+  |---|---|---|
+  | 15° | 46.7 MPa | 0.26 |
+  | 20° | 46.9 MPa | 0.35 |
+  | 25° | 47.1 MPa | 0.45 |
+  | 30° | 47.6 MPa | 0.55 |
+  | 35° | 47.9 MPa | 0.67 |
+
+  You replied "if it's not stronger at this size then no". The sectors stay spur, as §7 built them.
+
+**The design's calls (mine, marked "my call" in the spec):**
+- **K1, the claw's shape** (your choices above; the rest mine). The side outline follows the stock SO-101 moving jaw's
+  finger, its back curve and its taper, stretched along its length so the tip lands where the blade tips were. Its
+  points are taken once from `Moving_Jaw_SO101.step` and recorded in params (`CLAW_STOCK_OUTLINE`), so the claw builds
+  without the STEPs. A gripping wall and a back wall joined at the tip, with ribs across between them. Fine ridges on
+  the gripping face, no separate pads. The claws meet tip to tip, as the stock jaws pinch at their tips. 20 mm wide
+  along the hinge (the blade pair: 27 mm), centred where the blades' middle was. TPU 95A, printed on its side, every
+  wall and rib at least two extrusion lines.
+- **K2, the mount.** A root block seats in one slot of the jaw's carrier, which had two. Two M3 screws per claw, four
+  in all against the blades' eight. They run along the hinge from the near ear through the root into a tapped hole in
+  the far ear, no nuts, on the blades' bore lines (mesh x ±6, y −25.5). The far ear threads at least 6 mm, the blades'
+  tapped engagement.
+- **K3, the tips.** At gripper 0 the claws' lowest point within 2 mm of the blades' z −113.375, and their farthest
+  point from the hinge within 2 mm of the blades' 90.4 mm, so the reach, the camera's view and the stow band stay near.
+- **K4, closing.** The claws meet on the mirror plane between −4.9° and −4.1°, so the travel's closed end, the meeting
+  rounded down to a whole degree, stays −5° and the gear sectors, the servo keep-out and the palm's swing room stay as
+  built.
+- **K6, the masses.** Every printed part of the gripper on R68's slicer rule. The hard row: lighter than the Fin-Ray
+  twin gripper on that same rule, recorded before the blades went.
+- **K8, retiring the Fin-Ray code.** `cad/finray.py`, `cad/finray_fit.py`, their tests and the params measured from the
+  3MF that nothing reads went (`d71aad3`); the general mesh geometry moved unchanged to `cad/mesh_geom.py` first
+  (`6d33ff7`). The READMEs ask for no 3MF (`8252d11`). `FINRAY_PART_MASSES_G` stays as a recorded figure for the
+  114.6 g row.
+
+**The plan's decisions (mine, P1–P6):**
+- **P1, one part printed twice.** The claw is symmetric about its mid-width (mesh z 0), so jaw B carries the same part
+  turned a half turn about its mesh y axis, quaternion (0, 0, 1, 0), which equals the mirror. One STL, ×2 in the BOM.
+- **P2, the screws from the −z side.** The heads sit on the near ear, away from the gear band (mesh z 18 to 24); the
+  far ear's face stays at z 21.0, so it fuses with the band arm as the blade carriers did. No screw head stands in
+  the band.
+- **P3, points from the tessellation** (0.05 mm), not the B-rep vertices, which miss the extremes of curved faces.
+- **P4, the finger box** takes its axes from the best-fit plane through the ridge crests; the crests lie within
+  `CLAW_CREST_FLAT` (1.0 mm) of it.
+- **P5, the mass rule switched in Task 5, not Task 4,** so the geometry change was reviewed alone. After Task 6
+  nothing called `cad.part.printed_density`, and it went.
+- **P6, a known red window.** Through Tasks 4–6 the arm-level pins downstream of the gripper (the camera, the stow, the
+  pick, the sim's percentages, the R52 touch, `mass_properties.json`) could read red. Task 7 re-measured them and
+  ended with the full build and suite green (`8d50296`).
+
+**The builder's calls** (within K1, K2 and the spec's "left to the builder"; `a90e8e7`, `cf7dfbb`):
+- the walls 1.68 mm (4 lines, `CLAW_WALL`), the ribs 1.26 mm (3 lines), five ribs 9.3 mm apart, square to the claw's
+  length; a ridge every 4 mm, 0.8 mm high;
+- a 5 mm near ear, so an M3 × 35 threads 9.0 mm into the far ear (6 needed) and stops 1.5 mm short of its face (1.0
+  needed). From a 3 mm ear an M3 × 30 would thread exactly 6.0;
+- the print class `"claw"`, 4 walls and 25 % infill;
+- the neutral module's name, `cad.mesh_geom`.
+
+**The build log's rulings that changed a built thing:**
+- **The face angle (`a16fb92`).** The first drawing (`a90e8e7`) took K1's "grows 8 to 12 mm" at its floor,
+  `CLAW_GROW` 8.0 (above about 9.5 the root reaches the mirror plane before the tips). At the 40 mm hold (gripper
+  23.5°) each gripping face then stood 26.2° off the mirror plane, 52° between them, opening toward the tips, and the
+  item touched near the palm. When the tips met, the faces opened 3.5° toward the palm. Holding an item in that V
+  needs friction above tan 26.2° = 0.49 before any squeeze counts, which K5's margin (parallel faces) doesn't model.
+  Counted that way its hold margin would have been 22.1 × (cos 26.2° − sin 26.2°) = 10.1, worked out for this record,
+  not measured then. The ruling: the faces as near parallel at the 40 mm hold as the jaw allows. K1's 8–12 was an
+  estimate of the reach that K4 now pins, so the bound was dropped and `CLAW_GROW` is reported. Parallel can't be
+  had: the face line would pass within 0.7 mm of the hinge and break through the front screw's bore. The face now runs
+  from the tip corner tangent to the wall round that bore:
+  - the face at the 40 mm hold 26.2° → 15.3° (`CLAW_HOLD_FACE_DEG`; 15.276 at the hold, gripper 19.1°), the face's top
+    touching first;
+  - the faces' V when the tips meet 3.5° → 16.8°, wider than K1's "slight V";
+  - `CLAW_GROW` 8.0 → 1.40 mm, against the spec's 8–12;
+  - the claw 12.16 → 11.25 g on the rule of the time (11.2 g on the slicer rule).
+
+  The wall round the bore stays 4 lines: 3 lines would give 14.0°, 2 lines 12.7°. That wall takes the face's push
+  into the screw, and 1.3–2.6° buys little against a squeeze test. *Otherwise:* the first shape. *Cost to switch:* a
+  few params, then the claw's tests and the re-measures again.
+- **The hold, V counted (R4 for Task 4).** K5's margin μτ/(L m g) assumes parallel faces. With the 15.3° V, each face
+  holds by μ cos θ − sin θ in place of μ. The margin is 22.1 on K5's model (the lever 90.4 mm, as the blades') and 15.49
+  V-counted, a reported figure; the least allowed is 2.0.
+- **The carrier (R3 for Task 4, corrected in Task 4's report).** Does jaw A's carrier stand past the claw's face line
+  where the item would meet it first? My ruling's slope (0.3466, tan 19.1°) was wrong. The face line fitted through the
+  crests is x = −7.653 + 0.0680 y in jaw A's mesh frame. Over the carrier's span (y −30.2 to −15) the carrier stands
+  0.99–2.03 mm past it, but the scripted item's top meets the face at y −48.5 to −62.3, 18.3 mm or more below the
+  carrier. No cut: the answer is the same on either line. Re-measured after the meeting moved (`6a10f9a`): x = −7.678
+  + 0.0671 y, the item's top at y −48.74 to −62.48, 18.5 mm below. *Cost if a taller item is ever scripted:* a chamfer
+  on the carrier.
+- **Where the claws meet (`6a10f9a`).** At first (`cf7dfbb`) the tip corner sat on the mirror plane at exactly −4.5°,
+  a point of the range's 0.1° grid, so the range's closed end held on a gap of 3.2e-7 mm, under the frames' mirror
+  error (about 1e-5 mm). The review's fix puts it at `CLAW_MEET_AT_DEG` −4.54°, inside K4's window and off the grid.
+  The claws meet at −4.5396°; the range stays (−4.5, 96.0)°, with the tips 0.1229 mm apart at −4.5°. The travel stays
+  (−5, 100)°, the wrist roll (−92, 97)°.
+- **The grip depth (`cf7dfbb` → `6a10f9a`), a ruling revised.** The first ruling kept `CLAW_GRIP_DEPTH` 11.0 mm,
+  rounded to the nearest 0.1: the lower fingertip then cleared the ground by 4.956 mm, 0.044 under `ARM_TIP_CLEAR`'s
+  5.0. The revised ruling rounds down to the 0.1 that keeps the clearance at or above 5.0, a floor. Newton steps find
+  10.876 mm; 10.9 leaves 4.98 mm; 10.8 gives 5.073 mm (the finger boxes lowest; the claws 6.43). `TWIN_TOOL_POS` z
+  −102.68 → −101.96 mm. The blades' `FINRAY_GRIP_DEPTH` was 10.7.
+- **`PICK_OPEN` 25° → 22° (`cf7dfbb`).** It needs 60.8 mm up the item's side; at 22° the claws are at least 62.5 mm
+  apart there, at 21° 60.5.
+- **The finger boxes (`cf7dfbb`, `6a10f9a`, P4).** Re-fitted over the claws: half-sizes (34.3, 13.5, 14.4) →
+  (34.5, 10.0, 10.2) mm. The mirror test cuts jaw B's placed claw against jaw A's mirrored with a 1e-3 mm fuzzy
+  tolerance (accepted: the frames mirror to about 1e-5 mm, and the exact cut of near-coincident faces returns the whole
+  solid).
+- **The pre-flight's R1–R3** are bookkeeping: R1, once the claws were on, the Fin-Ray slicer figure became a recorded
+  literal (`test_finray_slicer_baseline_is_recorded`); R2, the arm's mass literal in `tests/cad/test_so101.py` is
+  re-measured by whichever task moves it; R3, no co-author line in any commit.
+
+**The numbers** (with the blades, §10 → with the claws, at `8d50296` and `b33b0f4`):
+- **The gripper's mass:** 106.9 g on the slicer rule: the palm 38.3, jaw A 17.8, jaw B 14.9, the two claws 11.2 each,
+  their four M3 × 35 11.2, the pin with its nut and washers 2.34. Against `TWIN_FINRAY_SLICER_G` 120.9 g, the Fin-Ray
+  twin gripper on the same rule (hard; the spec's estimate was about 120.8, Task 1 measured 120.944), and the 114.6 g
+  of the one-sided Fin-Ray gripper (reported; it now passes). The spec put the claw gripper at about 103–106 g. On
+  the old walls-everywhere rule the claw gripper read 117.9 g at Task 4 (`cf7dfbb`), against 132.5.
+- **The arm:** 681.1 g on the pan (707), 772.9 g with its base (799), the base 91.8 g. The robot 4993.0 → 4967.3 g
+  (4194 g without the arm).
+- **The grip:** the hold margin 22.1, V-counted 15.49; the range (−4.8, 96.0)° → (−4.5, 96.0)°, jaw B's claw carrier
+  meeting the palm's top plate by 97° as before; at gripper 0 the claws' lowest point at z −112.761 mm (0.61 mm off
+  K3's −113.375) and their lever 90.400 mm; the tool point (−0.5, −0.1, −102.68) → (−0.5, −0.1, −101.96) mm.
+- **The camera:** the pose unchanged (port −x, tilt 20°); the jaws 12.10 mm and the wrist 3.75 mm from it, unchanged;
+  the grip block 0.120 → 0.073 (0.25 allowed); the colour lens's gap hidden 0.087 → 0.000, the item 0.097 → 0.033; the
+  depth imagers' gap 0.275 and 0.188 → 0.250 and 0.250, the item 0.113 and 0.157 → 0.067 and 0.093; the open frame's
+  depth share 0.031 → 0.027 and 0.026 (the colour frame 0); the item 112.9 → 112.2 mm from the colour lens, 149 → 172
+  item points out of its view; the stowed band 44.9 mm, unchanged.
+- **The stow:** `ARM_STOW_DEG` (0, −70, 88.28, −18, −90, 96)° kept; every rule passes, and the search still returns it.
+  Rule 5: the shoulder lift 0.260 → 0.231 of its 0.490 N·m cap (53 → 47 %), the wrist flex 0.221 → 0.200 of 0.243
+  (91 → 82 %), the elbow 0; the pad 8.7 → 8.1 N, the elbow's push 0.745 N·m. The open jaws to |y| 111.9 → 111.7 mm,
+  their lowest point past 60 mm 153.6 → 157.1 mm (the legs' top 136.0 + 3). The clearance 3.73 mm, the fold 3.58 mm
+  and the gripper 28.1 mm past the front feet are as before.
+- **The stowed walk** (0.16 m/s): within 0.42° → 0.38° of the stow on full limits and 0.58° → 0.43° on the stow caps,
+  worst at the wrist flex at the landing; the wrist flex's mean 0.223 → 0.201 N·m (92 → 83 % of its cap); the
+  elbow's 0.120 → 0.115 N·m (49 → 47 %); the shoulder lift's 0.264 → 0.234 N·m (54 → 48 %). Seated after the first
+  second; it touches nothing.
+- **The pick:** 25 of 25 points. 150 g needs 1.371 → 1.320 N·m at the shoulder lift (70 → 67 % of its 1.96
+  sustained), 0.592 → 0.567 at the elbow. The heaviest item at the far corners 415 → 438 g, limited by the shoulder
+  lift at (340, −60). The pick's CoM margin 192.7 → 194.1 mm; the pick poses clear by 3.11 mm, as before. At (260, 60)
+  jaw B's box touches the LF knee lead's keep-out by 0.47 mm at the "above" pose (1.51), and the exact solids clear it
+  by 3.11 mm.
+- **The sim's picks** at (300, 0), (340, 60) and (260, −60): the item lifted 79.8–79.9 mm (79.6–79.8), the body
+  drifting 0.73 mm at most (0.89) and tilting 0.080° at most.
+- **The wedge (spec F8)** at the 5 pick points: in "down" nothing touches the item (jaw A's box grazed its top edge,
+  0.01 mm, at (260, −60)). In "close" only the two finger boxes meet it, within 0.11 mm of its top face (0.4), 1.99–2.04
+  mm deep (1.77–1.93), with side normals: they still pinch its top edges, evenly from both jaws. Closing slides it
+  0.29 mm at the centre and 1.0–1.1 mm at the corners (0.88 and 2.5–3.0). The gripper servo peaks at 51–53 % of
+  stall while closing (47–49), holds at 8 % (4–5) and lifts at 11.5–12 % (10–11); 33 % is sustained. Every pick ends
+  done. Recorded, no box change, as in §6 and §10.
+- **The robot:** the CoM with the arm stowed (15.97, 0.28, 52.57) → (14.83, 0.25, 51.94) mm; the tripod's margin
+  107.8 → 108.8 mm (113.7 without the arm); the battery would have to sit at x −163 → −154.4 mm to centre it.
+- **The pan grip** at twice the worst pick's tipping (1.63 → 1.573 N·m): the tower's rear ribs 40.77 → 39.29 MPa; the
+  collar's slip 252.4 → 243.3 N against its bolts' 250 N, so that reported row now passes (§1 item 4).
+- **The R52 touch:** the RF foot 0.28 → 0.31 mm into jaw B's box at the low stance (coxa 42, knee 160, the arm at 0);
+  jaw B's meshes, its claw among them, clear it by 3.72 mm (3.7), the mirror by 3.91 mm (1.84). The pin stays.
+
+**Build and suite:**
+- `python -m cad.build` at `8d50296` (Task 7): 170 of 170 hard checks, 37 of 42 reported rows, 1390 s. The five
+  reported FAILs: the battery's travel, ground clearance at the low stance, the pan plug estimate, the 15° camera's
+  grams row and the body's structure mass (Status today). On this section's tree: the same, 170 of 170 and 37 of 42
+  with the same five FAILs, 911 s; the BOM unchanged.
+- `python -m pytest` at `8d50296`: 1450 passed, 2 skipped. After it, `b33b0f4` changed one test's cases
+  (`tests/cad/test_arm.py`: 69 passed), and this section's commit changes docs, comments, docstrings and one checks
+  row's wording. On its tree, after the build: `tests/test_arm_kinematics.py` with `tests/cad/test_body_stiffness.py`
+  56 passed; `tests/cad/test_arm.py`, `test_twin_jaw.py`, `test_gripper_parts.py` and `test_so101.py` 225 passed; the
+  params, mass-file, BOM-marker and README-command tests 34 passed.
+
+**Left open:**
+- **The claw's bend isn't modelled.** The sim's fingers are rigid boxes over the claws, and the CAD's checks treat the
+  claw as rigid. Print one claw first and squeeze-test it on a 150 g item before printing the pair; the claw's bend
+  isn't modelled.
+- **The zone hold's sag rose, though the gripper is lighter.** Holding 150 g over the zone, the arm sags 2.4–2.7 mm at
+  x 260 and up to 7.1 mm at x 340, against the 1.8 and 5.7 recorded before. The finger boxes' clear air over the ground
+  at x 260 fell from about 1.4 mm to 0.93–1.30 mm. Measured, and unexplained (the old figures may predate `main`'s
+  servo model; that wasn't checked). No limit or test depends on it: `ARM_TIP_CLEAR` still covers it, and the hold test
+  passes.
+- **The gripper servo's hold share in the sim** rose from 4–5 % to 8 % of stall, under the 33 % sustained limit.
+- **One test bends a cap.** With the claws, no seated pose fails rule 5 on the stow caps alone (about 1.9 million
+  scanned), so `test_screen_rest_ok_is_rest_hold` lowers `ARM_STOW_TORQUE_FRAC` to 0.2 inside the test only, to keep
+  its cap-failing cases (`b33b0f4`). The cap itself is unchanged.
+- **No torque cap on the gripper servo** was added: you were offered one and passed it over.

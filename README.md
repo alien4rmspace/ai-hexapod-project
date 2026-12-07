@@ -76,7 +76,7 @@ The arm has three parts of our own:
 - **A twin-jaw gripper** in place of the stock one. The gripper servo turns one jaw,
   and a pair of printed gears turns the other jaw the same amount the other way, so
   the two close evenly from both sides. Each jaw holds a soft TPU claw,
-  which bends round what it holds. It opens from −4.8° (closed) to 96° (fully open).
+  which bends round what it holds. It opens from −4.5° (closed) to 96° (fully open).
   In the sim the second jaw follows the first through a joint equality, not a servo.
 - **A wrist camera,** an Orbbec Gemini 336 depth camera, on a printed bracket on the
   gripper's side. It looks down past the fingers at what it grips, and ahead when the
@@ -114,9 +114,9 @@ holding the forearm up.
   mount tilt is 20°.
 - **How far it reaches:** the gripper ends 28 mm past the front feet (x 261 mm, the feet
   at 232.9 mm). Up to 80 mm is allowed. Every other part stays behind the front feet.
-- **The open jaws:** they stand out sideways to |y| 111.9 mm, past the 60 mm band that
+- **The open jaws:** they stand out sideways to |y| 111.7 mm, past the 60 mm band that
   the rest of the arm keeps to. This was chosen on 2026-12-06. The lowest jaw part past
-  60 mm is 153.6 mm high, above the legs' top (136.0 mm) and its 3 mm clearance, so the
+  60 mm is 157.1 mm high, above the legs' top (136.0 mm) and its 3 mm clearance, so the
   jaws ride above the legs. Keep that in mind for anything mounted beside the robot.
 - **The rest pad:** two small cheek pads, printed as one part and one set, in TPU (the
   foot class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
@@ -129,9 +129,9 @@ holding the forearm up.
   - With the shoulder lift above 65°, a pad comes within 2 mm of the shoulder. It
     touches the shoulder from 91°. No pick goes above 61.1°. Whether to limit the lift
     in software is your call.
-- **The weight on the servos while stowed:** the elbow's gravity torque is 0.80 N·m. The
-  pad takes it, with a push of about 8.7 N, so the elbow servo holds nothing in the CAD's
-  statics. The wrist flex holds 0.221 N·m, 91 % of its cap of 0.243 N·m. That is the
+- **The weight on the servos while stowed:** the elbow's gravity torque is 0.75 N·m. The
+  pad takes it, with a push of about 8.1 N, so the elbow servo holds nothing in the CAD's
+  statics. The wrist flex holds 0.200 N·m, 82 % of its cap of 0.243 N·m. That is the
   thinnest margin.
 
 #### On the robot
@@ -151,10 +151,10 @@ the five STS3215s (0.243 N·m of 2.94) and 0.1 for the STS3250 on the shoulder l
 
 In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seated on the
 pad in every step after the first second, and touches nothing else. With full limits it
-stays within 0.42° of the stow; with the stow limits, within 0.58°. Both worst cases are
-the landing at the start. The wrist flex's mean torque is 0.223 N·m, 92 % of its cap.
-The elbow servo carries about 0.120 N·m (49 % of its cap) while seated, because the
-sim's contact is soft: the forearm sinks about 0.25° into the pad.
+stays within 0.38° of the stow; with the stow limits, within 0.43°. Both worst cases are
+the wrist flex, at the landing at the start. The wrist flex's mean torque is 0.201 N·m,
+83 % of its cap. The elbow servo carries about 0.115 N·m (47 % of its cap) while seated,
+because the sim's contact is soft: the forearm sinks a little into the pad.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. The gripper's, the camera's and the rest pad's meshes are made on your
@@ -173,8 +173,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (4.99 kg
-from the CAD with the arm, 4.19 kg without, so `--payload 1.0` makes a 5.99 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.97 kg
+from the CAD with the arm, 4.19 kg without, so `--payload 1.0` makes a 5.97 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the Jetson's top. It is a notional mass, so the stowed arm passes
 through it without touching it.
@@ -214,8 +214,8 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.19 kg without the arm). The arm adds 799 g: its base with the pan
-servo (92 g), from the same file, and 707 g on the pan. That is the SO-101's links from
+and bought parts (4.19 kg without the arm). The arm adds 773 g: its base with the pan
+servo (92 g), from the same file, and 681 g on the pan. That is the SO-101's links from
 its official model, with the STS3250's extra 19.5 g on the shoulder, plus the gripper,
 the camera on its bracket and the rest pad, from their measured masses in
 `cad/params.py`. After changing `cad/params.py`, rebuild it with

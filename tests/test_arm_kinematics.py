@@ -259,8 +259,9 @@ def test_ik_result_reports_what_it_reached():
 
 def test_150g_within_sustained_over_the_zone():
     """ARM_ITEM_MASS_G held at every pick target: each of the five servoed joints within its own servo's sustained
-    torque (hexapod.config.arm_servo, ruling P25), the shoulder lift's STS3250 at 2.45 N*m and the others' STS3215 at
-    0.970 N*m. The map is pinned, so a joint can't silently get another servo's cap."""
+    torque (hexapod.config.arm_servo, ruling P25), the shoulder lift's STS3250 at 1.96 N*m (40 % of its 4.90 stall)
+    and the others' STS3215 at 0.970 N*m (33 % of 2.94). The map is pinned, so a joint can't silently get another
+    servo's cap."""
     joints = arm.ARM_JOINTS[:5]
     assert {j: arm_servo(j) for j in joints} == {"shoulder_pan": STS3215, "shoulder_lift": STS3250,
                                                  "elbow_flex": STS3215, "wrist_flex": STS3215, "wrist_roll": STS3215}

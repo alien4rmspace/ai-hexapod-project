@@ -80,9 +80,10 @@ hinge, runs along y through `hinge_a()` (20.2, ., -23.4), and the stock gripper 
 stock moving jaw's: its hinge is that frame's z axis through (0, 0). Quaternions are (w, x, y, z). Distances between
 build123d shapes are Shape.distance_to's.
 
-cad.arm, cad.urdf, cad.parts and hexapod.model_builder are imported inside the functions that use them, as in
-the fit code before it (cad.finray_fit, retired): cad.parts imports this module, and later tasks make cad.mass_report import it (ruling S16). cad.claw
-imports this module and the claw's part only inside its functions, so it is imported here at the top.
+cad.arm, cad.urdf, cad.parts, cad.mass_report and hexapod.model_builder are imported inside the functions that use
+them, as in the fit code before it (cad.finray_fit, retired): cad.parts and cad.mass_report import this module
+(ruling S16). cad.claw imports this module and the claw's part only inside its functions, so it is imported here at
+the top.
 """
 from __future__ import annotations
 

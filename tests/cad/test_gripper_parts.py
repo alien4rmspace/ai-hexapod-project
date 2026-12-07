@@ -213,7 +213,7 @@ def test_claw_sits_in_the_jaw(name):
         for z in np.linspace(ear + 0.1, far - 0.1, 9):                 # the screw's whole length runs in bores
             assert not claw.is_inside(Vector(x, y, z)) and not jaw.is_inside(Vector(x, y, z)), (name, x, z)
         assert claw.is_inside(Vector(x + P.CLAW_CLEAR_R + 0.5, y, 0.0)), (name, x)   # the root round its bore
-        assert jaw.is_inside(Vector(x + P.CLAW_TAP_R + 0.5, y, (hi + far) / 2)), (name, x)  # the far ear round its
+        assert jaw.is_inside(Vector(x + P.CLAW_TAP_R + 0.5, y, (hi + far) / 2)), (name, x)  # the far ear round its bore
 
 
 # --- the servo (R14, S19, S22, S23) ---

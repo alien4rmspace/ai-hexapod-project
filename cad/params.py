@@ -1094,7 +1094,7 @@ TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7, spec K5 o
                            # at CLAW_LEVER_TARGET), 90.400 rounded up to 0.1 (the longer the lever, the smaller the
                            # margin; the blades' was 90.33). The hold margin (cad.twin_jaw.hold_margin) is then 1.0 x
                            # 2.94 N m / (0.0904 m x 0.150 kg x 9.81) = 22.1: the sim's friction and gripper torque cap
-                           # (15.5 with the faces' V counted: mu cos 15.3 - sin 15.3 in place of mu, CLAW_HOLD_FACE_DEG).
+                           # (15.49 with the faces' V counted: mu cos 15.3 - sin 15.3 for mu, CLAW_HOLD_FACE_DEG).
                            # test_hold_lever_is_measured re-measures, test_hold_margin_at_least_two checks
 TWIN_HUB_CUT_Y = -15.0     # mm, in jaw A's mesh frame (my call; spec G4): jaw A keeps the stock moving jaw from this y
                            # up (its horn seat and back pivot, the U's two side plates) and builds its blade carrier
@@ -1481,7 +1481,7 @@ CLAW_STOCK_OUTLINE = (     # measured (cad.claw.stock_finger_outline; spec K1): 
     (-10.24, -82.0),
     (-6.32, -80.0), (-1.43, -70.0), (3.45, -60.0), (4.76, -50.0), (5.82, -40.0), (6.88, -30.0))
 CLAW_TIP_Z_TARGET = -113.375  # mm, gripper frame (spec K3): at gripper 0 the claws' lowest point lands within
-                           # CLAW_TARGET_TOL of today's blade tips' (cad.twin_jaw.tip_z_mm on the Fin-Ray blades)
+                           # CLAW_TARGET_TOL of the Fin-Ray blade tips' (cad.twin_jaw.tip_z_mm on the blades)
 CLAW_LEVER_TARGET = 90.4   # mm (spec K3): and the claw's farthest point from its hinge within CLAW_TARGET_TOL of the
                            # blades' (TWIN_HOLD_LEVER on them). cad.claw puts the tip corner this far out
 CLAW_TARGET_TOL = 2.0      # mm (spec K3)
@@ -1497,19 +1497,20 @@ CLAW_WIDTH = 20.0          # mm (spec K1): the claw along the hinge, centred on 
 CLAW_SLOT_CLEAR = 0.5      # mm: the root clears each wall of the jaw's slot by this along z
 CLAW_CREST_FLAT = 1.0      # mm (plan P4): the ridge crests lie within this of their best-fit plane, the finger box's
                            # cover tolerance
-CLAW_THREAD_MIN = 6.0      # mm (spec K2): the far ear's tapped thread at least today's tapped engagement (the centre
-                           # rib's in the Fin-Ray mount the claws replaced, -3 to 3)
+CLAW_THREAD_MIN = 6.0      # mm (spec K2): the far ear's tapped thread at least the Fin-Ray mount's tapped engagement
+                           # (its centre rib's, -3 to 3)
 CLAW_THREAD_FLOOR = 1.0    # mm: each screw's tip stops at least this short of the far ear's outer face
-CLAW_TAP_R = 1.2645        # mm: the far ear's M3 tapped bore radius, today's centre rib's (the Fin-Ray mount's)
-CLAW_CLEAR_R = 1.7         # mm: the M3 clearance bore radius through the near ear and the claw's root, today's ears'
+CLAW_TAP_R = 1.2645        # mm: the far ear's M3 tapped bore radius, the Fin-Ray mount's centre rib's
+CLAW_CLEAR_R = 1.7         # mm: the M3 clearance bore radius through the near ear and the claw's root, the Fin-Ray
+                           # mount's ears'
 CLAW_MOUNT = {             # mm, jaw A's mesh frame (spec K2): where the claw's root seats in the jaw's carrier
     "slot": (-(CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR), CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR),   # the slot along z
-    "roof": -22.0,         # the slot's inner end in y, where the root seats: today's slots' (the Fin-Ray mount's)
+    "roof": -22.0,         # the slot's inner end in y, where the root seats: the Fin-Ray mount's slots'
     "ears": (-15.5, 21.0),  # the carrier's outer z faces: the near ear's under the screws' heads (my call: 5.0 thick,
                            # so an M3x35 threads 9.0 into the far ear, 6 needed, and stops 1.5 short of its face, 1.0
-                           # needed; at -13.5, 3.0 thick, an M3x30 would thread exactly 6.0), the far ear's today's 21,
-                           # where it fuses with the band arm (plan P2)
-    "lines": ((-6.0, -25.5), (6.0, -25.5)),   # the two screws' (x, y), along z: today's bore lines
+                           # needed; at -13.5, 3.0 thick, an M3x30 would thread exactly 6.0), the far ear's 21, as in
+                           # the Fin-Ray mount, where it fuses with the band arm (plan P2)
+    "lines": ((-6.0, -25.5), (6.0, -25.5)),   # the two screws' (x, y), along z: the Fin-Ray mount's bore lines
 }
 TWIN_CLAW_POSES = {        # the claw's pose on each twin jaw, ((x, y, z) mm, (w, x, y, z)) in its mesh frame, one each
                            # (plan P1): jaw A's as built (cad.parts.gripper_claw is drawn in jaw A's mesh frame), jaw B's

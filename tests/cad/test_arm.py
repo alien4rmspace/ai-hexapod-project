@@ -660,11 +660,12 @@ def test_grams_off_finds_the_least_that_passes():
     """Ruling S5-4: rule 5's pass set over the grams taken off the tool point is bounded above (too much off lifts the
     forearm off the rest and turns the wrist past its cap the other way), so _grams_off scans up from 0 before it
     bisects. At a seated closed-jaw pose (roll -90, the lift -15, the wrist flex 75: the approach 31.7 deg down,
-    pointing back) rule 5 fails as built (the elbow pushes into the rest 0.043 N*m, under ARM_STOW_SEAT_MIN_NM) and
-    passes with a few grams off (7.75), though not with WEIGHT_GAP_MAX_G off (the wrist and the lift past their caps
-    the other way): the grams found pass, and WEIGHT_GAP_TOL_G twice under them doesn't. The blades' case (the lift
-    -80, the approach 23.3 deg down, where their wrist went over its cap) passes as built with the claws. Statics
-    alone: no STEPs."""
+    pointing back, because with the claws no forward-pointing pose fails rule 5 the way this test needs: those that
+    fail it, the lift 25 and up, fail it more with grams off) rule 5 fails as built (the elbow pushes into the rest
+    0.043 N*m, under ARM_STOW_SEAT_MIN_NM) and passes with a few grams off (7.75), though not with WEIGHT_GAP_MAX_G off
+    (the wrist and the lift past their caps the other way): the grams found pass, and WEIGHT_GAP_TOL_G twice under them
+    doesn't. The blades' case (the lift -80, the approach 23.3 deg down, where their wrist went over its cap) passes as
+    built with the claws. Statics alone: no STEPs."""
     from cad import arm_rest
     q = (0.0, -15.0, P.ARM_REST_SEAT_DEG, 75.0, -90.0, arm.closed_gripper_deg())
 
@@ -808,8 +809,10 @@ def test_unfold_path_clears_the_robot():
 def test_unfold_path_clears_over_the_zone():
     """Final review I2: the path out of the stow and "above" the item is held at the pick zone's centre and its four
     corners (params' ARM_PICK_X by ARM_PICK_Y, never hard-coded), by either model: the ARM_COLLISION boxes, or where
-    they touch, the exact solids. The (260, +60) corner's "above" pose touches the boxes (the reviewer measured -2.09 mm,
-    jaw B to the front-left knee lead) and clears on the exact solids."""
+    they touch, the exact solids. The (260, +60) corner's "above" pose touches the boxes (jaw B to the front-left knee
+    lead: -0.47 mm with the claws, where the reviewer measured -2.09 mm with the blades) and clears on the exact solids.
+    So `mm <= 0.0` below has 0.47 mm of headroom: should the boxes clear there, this corner stops exercising the
+    exact-solid fallback and the check fails."""
     targets = arm.unfold_targets()
     (x0, x1), (y0, y1) = P.ARM_PICK_X, P.ARM_PICK_Y
     assert targets[0] == ((x0 + x1) / 2, (y0 + y1) / 2)

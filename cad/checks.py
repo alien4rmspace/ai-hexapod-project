@@ -1875,12 +1875,12 @@ def body_stiffness_checks() -> list[CheckResult]:
         pick = pads["pick"]
         pad_ok = not bs.softer({"pick": pick}, P.BODY_BASELINE_PAD_DEG_PER_NM)
         pad_text = (f"pick {pick:.4f} deg/(N*m), {pick / P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.2f} of its baseline "
-                    f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f}")
+                    f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f} (1.00 or less is the goal)")
         stowed = pads["stowed"]
         stowed_ok = not bs.softer({"stowed": stowed}, P.BODY_BASELINE_PAD_DEG_PER_NM)
         stowed_text = (f"reported only: mesh-sensitive (BR14): {stowed:.4f} deg/(N*m), "
                        f"{stowed / P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.2f} of its baseline "
-                       f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f}")
+                       f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f} (1.00 or less is the goal)")
     else:
         pad_ok = stowed_ok = True
         pad_text = stowed_text = skipped
