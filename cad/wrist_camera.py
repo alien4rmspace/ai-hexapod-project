@@ -229,7 +229,7 @@ def camera_inertial() -> Inertial:
       volume), at the stored pose;
     - the bracket (cad.parts.wrist_cam_bracket) at its printed density (cad.part.effective_density);
     - its four screws, P.M3_SCREW_G_PER_MM per mm of length, each a point mass at its mid-length: the camera screws'
-      heads on the plate's outer face (P.CAMERA_BRACKET_T out from each back hole's datum), running into the camera;
+      heads on their counterbores' floors (P.CAMERA_BRACKET_T out from each back hole's datum), running into the camera;
       the boss screws' heads on the foot's outer face (P.CAMERA_BOSS_H + P.CAMERA_BRACKET_T out from each boss's
       datum), running -y into the boss;
     - two P.M3_NUT_MASS_G nuts, each at the middle of its boss's slot (cad.parts.gripper_palm.camera_slots).
@@ -541,13 +541,14 @@ def _bracket_tris() -> np.ndarray:
 def bracket_tris(pose: CameraPose) -> np.ndarray:
     """The built bracket (cad.parts.wrist_cam_bracket) and its four screws' heads, triangles (n, 3, 3) in the gripper
     frame, mm, in this order: the bracket; the two camera screws' heads, each M3_HEAD_D square and M3_HEAD_H tall on
-    the plate's outer face over its back hole (P.CAMERA_BACK_HOLES); the two boss screws' heads (ruling P19), each the
+    its counterbore's floor over its back hole (P.CAMERA_BACK_HOLES; P.CAMERA_BRACKET_T off the back face, sunk
+    P.CAMERA_HEAD_SINK into the plate); the two boss screws' heads (ruling P19), each the
     same on the foot's outer face (the bosses' tops, P.CAMERA_BOSSES' y + P.CAMERA_BOSS_H, + P.CAMERA_BRACKET_T) on its
     boss's axis. The bracket is built for the stored pose (stored_pose): any other is a ValueError."""
     if pose != stored_pose():
         raise ValueError(f"the built bracket fits the stored pose only (P.CAMERA_POSE), not {pose}")
     r, h = P.M3_HEAD_D / 2, P.M3_HEAD_H
-    top = P.CAMERA_BACK_HOLES[0][2] - P.CAMERA_BRACKET_T                     # camera z: the plate's outer face
+    top = P.CAMERA_BACK_HOLES[0][2] - P.CAMERA_BRACKET_T                     # camera z: the counterbores' floors
     camera = [_box_tris((x - r, y - r, top - h), (x + r, y + r, top)) for x, y, _ in P.CAMERA_BACK_HOLES]
     foot = P.CAMERA_BOSSES[0][1] + P.CAMERA_BOSS_H + P.CAMERA_BRACKET_T      # gripper y: the foot's outer face
     boss = [_box_tris((x - r, foot, z - r), (x + r, foot + h, z + r)) for x, _, z in P.CAMERA_BOSSES]
@@ -560,7 +561,8 @@ def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) 
     - the right-angle plug's head (ruling P14; _plug_boxes);
     - with cable, the cable's straight run (_plug_boxes);
     - with bracket "slab", the bracket as one slab over the camera's back face (the hull's footprint),
-      P.CAMERA_BRACKET_T + P.M3_HEAD_H thick (the plate and the screws' heads; ruling R9);
+      P.CAMERA_BRACKET_T + P.M3_HEAD_H thick (the plate and the screws' heads, sunk P.CAMERA_HEAD_SINK into its
+      P.CAMERA_PLATE_T; ruling R9);
     - with bracket "part", the built bracket and its four screws' heads (bracket_tris: the camera screws' and the boss
       screws'). The bracket is built for the stored pose (stored_pose): "part" at any other pose is a ValueError.
     ValueError for any other bracket."""

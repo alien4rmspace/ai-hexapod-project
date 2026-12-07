@@ -4,9 +4,11 @@ screwed to the palm's two bosses (cad.parts.gripper_palm.camera_bosses, P.CAMERA
 link's frame, mm, so its mesh pose is the identity; PETG at the palm's print class (ruling R10).
 
 The solid, three pieces in one:
-- the plate, P.CAMERA_BRACKET_T thick on the camera's back face (the face toward the wrist), over the two back holes
-  (P.CAMERA_BACK_HOLES) with M3_CLEAR + 2 MIN_WALL round each, and in from the housing's -y_cam side (toward the
-  palm) by SIDE_GAP. Two M3 x 6 into the camera's threads (P.CAMERA_HOLE_THREAD), their heads on the plate;
+- the plate, P.CAMERA_PLATE_T thick on the camera's back face (the face toward the wrist), over the two back holes
+  (P.CAMERA_BACK_HOLES) with MIN_WALL round each hole's counterbore (_PLATE_HALF), and in from the housing's -y_cam
+  side (toward the palm) by SIDE_GAP. Two M3 x 6 into the camera's threads (P.CAMERA_HOLE_THREAD), their heads sunk
+  P.CAMERA_HEAD_SINK into it, on counterbores' floors P.CAMERA_BRACKET_T off the back face: the plate and the heads
+  stand no taller than the pose search's slab;
 - the foot, P.CAMERA_BRACKET_T thick on the bosses' tops, M3_CLEAR + 2 MIN_WALL round each boss's screw (an M3 down
   into its nut, gripper_palm.camera_boss_screw);
 - the web between them, one side profile in the camera's y-z plane (the gripper's y-z plane: the camera's x is the
@@ -26,7 +28,7 @@ PETG_YIELD_MPA / 2 at P.CAMERA_BRACKET_G_LOAD (root_stress_mpa).
 
 Print pose: on the plate's top face, the camera's -z down (up is the camera's +z): the web rises from the bed beside
 the housing, its lower edge 32.5 deg off vertical, its top edge 5 deg; the foot's wings either side of the web overhang
-and print on supports.
+and print on supports. The counterbores open on the bed: their floors bridge P.CAMERA_HEAD_SINK up.
 """
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ from build123d import Axis, Box, GeomType, Location, Part, Plane, Polyline, Vect
 
 from cad import params as P
 from cad import twin_jaw, wrist_camera
+from cad.fasteners import counterbore
 from cad.part import BuiltPart, Probe, effective_density, ring
 from cad.parts import gripper_palm
 
@@ -54,7 +57,10 @@ OVER = 1.0                # mm: a hole runs this far past the faces it opens thr
 EDGE_SAMPLES = 64         # worst_stress_mpa samples a curved edge of the section at this many points
 _PROBE_IN = 0.25          # mm: wall probes sit this far inside the wall they check (not a part dimension)
 
-_FOOT_HALF = P.M3_CLEAR / 2 + P.MIN_WALL             # the foot's and the plate's reach past a hole's axis
+_FOOT_HALF = P.M3_CLEAR / 2 + P.MIN_WALL             # the foot's reach past a hole's axis
+_CBORE_R = (P.M3_HEAD_D + P.FIT_SLIP) / 2            # the camera screws' counterbores (cad.fasteners.counterbore)
+_PLATE_HALF = max(_FOOT_HALF, _CBORE_R + P.MIN_WALL)  # the plate's reach past a hole's axis: MIN_WALL round the
+                                                     # counterbore
 _TOP = P.CAMERA_BOSSES[0][1] + P.CAMERA_BOSS_H       # gripper y: the bosses' tops, the foot's seat
 _WEB_X = (min(x for x, _, _ in P.CAMERA_BOSSES) + P.M3_HEAD_D / 2 + HEAD_ROOM,
           max(x for x, _, _ in P.CAMERA_BOSSES) - P.M3_HEAD_D / 2 - HEAD_ROOM)
@@ -65,8 +71,9 @@ widens). The bosses lie on its -normal side, the camera's holes on its +normal s
 
 
 def camera_screw() -> int:
-    """The camera screws' length (M3): the longest stocked that is no longer than the plate and the camera's thread
-    (P.CAMERA_HOLE_THREAD), so it never bottoms out in the camera."""
+    """The camera screws' length (M3): the longest stocked that is no longer than the plate under the head
+    (P.CAMERA_BRACKET_T, the counterbore's floor) and the camera's thread (P.CAMERA_HOLE_THREAD), so it never bottoms
+    out in the camera."""
     return max(n for n in P.M3_LENGTHS if n <= P.CAMERA_BRACKET_T + P.CAMERA_HOLE_THREAD)
 
 
@@ -101,7 +108,7 @@ def profile() -> list[tuple[float, float]]:
     out_y = _TOP + P.CAMERA_BRACKET_T
     back = P.CAMERA_BACK_HOLES[0][2]
     side = -P.CAMERA_HOUSING[1] / 2 - SIDE_GAP           # camera y: the outer face, off the housing's -y_cam side
-    far = P.CAMERA_BACK_HOLES[0][1] + _FOOT_HALF          # camera y: the plate's far end
+    far = P.CAMERA_BACK_HOLES[0][1] + _PLATE_HALF         # camera y: the plate's far end
     # the widest frame's -y_cam edge, FRAME_CLEAR out: camera (y, z) from the lenses' ray start
     lens = np.array([P.CAMERA_RGB_LENS, *P.CAMERA_DEPTH_LENSES])
     if np.ptp(lens[:, 1]) > 1e-9 or np.ptp(lens[:, 2]) > 1e-9:
@@ -118,8 +125,8 @@ def profile() -> list[tuple[float, float]]:
                          f"inside its outer face at {out_y:.2f}")
     turn = _meet(p0, d, _to_gripper(m, side, back), m[1:3, 1:3] @ (0.0, 1.0))
     pts = [(_TOP, zt), (_TOP, zb), tuple(bottom), tuple(turn), tuple(_to_gripper(m, side, back)),
-           tuple(_to_gripper(m, far, back)), tuple(_to_gripper(m, far, back - P.CAMERA_BRACKET_T)),
-           tuple(_to_gripper(m, side - COLUMN_W, back - P.CAMERA_BRACKET_T)), (out_y + SHOULDER, zt)]
+           tuple(_to_gripper(m, far, back)), tuple(_to_gripper(m, far, back - P.CAMERA_PLATE_T)),
+           tuple(_to_gripper(m, side - COLUMN_W, back - P.CAMERA_PLATE_T)), (out_y + SHOULDER, zt)]
     return [(float(y), float(z)) for y, z in pts]
 
 
@@ -150,14 +157,19 @@ def build() -> BuiltPart:
     xs = [x for x, _, _ in P.CAMERA_BOSSES]
     foot = twin_jaw.box(min(xs) - _FOOT_HALF, max(xs) + _FOOT_HALF, _TOP, _TOP + t, zc - _FOOT_HALF, zc + _FOOT_HALF)
     foot_holes = [twin_jaw.along_y(P.M3_CLEAR / 2, x, z, _TOP - OVER, _TOP + t + OVER) for x, _, z in P.CAMERA_BOSSES]
-    # the plate on the back face, in the camera frame
+    # the plate on the back face, in the camera frame; each hole's counterbore from its outer face down to
+    # CAMERA_BRACKET_T off the back face
+    pt = P.CAMERA_PLATE_T
     side = -P.CAMERA_HOUSING[1] / 2 - SIDE_GAP
-    far = P.CAMERA_BACK_HOLES[0][1] + _FOOT_HALF
-    reach = max(abs(h[0]) for h in P.CAMERA_BACK_HOLES) + _FOOT_HALF
-    plate = Box(2 * reach, far - side, t).moved(_camera_location(m, (0.0, (far + side) / 2, back - t / 2)))
-    plate_holes = [twin_jaw.along_y(P.M3_CLEAR / 2, 0.0, 0.0, -t / 2 - OVER, t / 2 + OVER).moved(
-        _camera_location(m, (h[0], h[1], back - t / 2)) * Location((0, 0, 0), (90, 0, 0))) for h in P.CAMERA_BACK_HOLES]
-    solid = Part(((web + foot + plate) - twin_jaw._union(foot_holes + plate_holes)).wrapped)
+    far = P.CAMERA_BACK_HOLES[0][1] + _PLATE_HALF
+    reach = max(abs(h[0]) for h in P.CAMERA_BACK_HOLES) + _PLATE_HALF
+    plate = Box(2 * reach, far - side, pt).moved(_camera_location(m, (0.0, (far + side) / 2, back - pt / 2)))
+    plate_holes = [twin_jaw.along_y(P.M3_CLEAR / 2, 0.0, 0.0, -pt / 2 - OVER, pt / 2 + OVER).moved(
+        _camera_location(m, (h[0], h[1], back - pt / 2)) * Location((0, 0, 0), (90, 0, 0)))
+        for h in P.CAMERA_BACK_HOLES]
+    sinks = [counterbore(P.CAMERA_HEAD_SINK + OVER).moved(_camera_location(m, (h[0], h[1], back - pt - OVER)))
+             for h in P.CAMERA_BACK_HOLES]
+    solid = Part(((web + foot + plate) - twin_jaw._union(foot_holes + plate_holes + sinks)).wrapped)
     # print pose: the camera frame's -z down, the plate's top face on the bed
     turn = _camera_location(m).inverse()
     bb = solid.moved(turn).bounding_box()
@@ -173,7 +185,8 @@ def build() -> BuiltPart:
 
 def wall_probes() -> list[Probe]:
     """MIN_WALL round the four holes (material probes MIN_WALL less _PROBE_IN out from each axis, at the middle of the
-    plate or the foot), each hole open on its axis there."""
+    plate under the camera screws' heads or of the foot), each hole open on its axis there; and round each camera
+    screw's counterbore (MIN_WALL less _PROBE_IN out from its wall, halfway down it), open on its axis there."""
     m = _pose()
     t = P.CAMERA_BRACKET_T
     r = P.M3_CLEAR / 2 + P.MIN_WALL - _PROBE_IN
@@ -182,6 +195,10 @@ def wall_probes() -> list[Probe]:
         c = Location(Plane(origin=tuple(p - t / 2 * m[:3, 2]), x_dir=tuple(m[:3, 0]), z_dir=tuple(m[:3, 2])))
         out += ring(f"camera hole {k}", c, r)
         out.append(Probe(f"camera hole {k} open", c.position, False))
+        mid = t + P.CAMERA_HEAD_SINK / 2
+        c = Location(Plane(origin=tuple(p - mid * m[:3, 2]), x_dir=tuple(m[:3, 0]), z_dir=tuple(m[:3, 2])))
+        out += ring(f"camera counterbore {k}", c, _CBORE_R + P.MIN_WALL - _PROBE_IN)
+        out.append(Probe(f"camera counterbore {k} open", c.position, False))
     for k, (x, _, z) in enumerate(P.CAMERA_BOSSES):
         c = Location(Plane(origin=(x, _TOP + t / 2, z), x_dir=(1, 0, 0), z_dir=(0, 1, 0)))
         out += ring(f"boss screw {k}", c, r)

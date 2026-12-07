@@ -296,7 +296,12 @@ VENDOR: dict[str, VendorSpec] = {
 CAMERA_HOUSING = (89.46, 25.02, 30.65)   # measured: the kept solids' bounding-box size (Orbbec's drawing: 89.5 x 25 x 30.7)
 CAMERA_RGB_LENS = (11.0, 0.0, 12.0)      # measured: the RGB lens's centre on the front window (z 12.0; edge radius 5.2)
 CAMERA_DEPTH_LENSES = ((-25.0, 0.0, 12.0), (25.0, 0.0, 12.0))   # measured: the depth imagers' centres, -x first (radius 7.0)
-CAMERA_BACK_HOLES = ((-22.5, 0.0, -18.65), (22.5, 0.0, -18.65))  # measured: the two mounting holes' axes on the back face (45.0 apart, radius 1.32)
+CAMERA_HOLE_SPACING = 46.0               # mm: the back holes' centres apart on the user's camera: their test plate
+                                         # fitted at 46 on 2026-12-07 (45 was too close). Orbbec's STEP and drawing
+                                         # say 45.0
+CAMERA_BACK_HOLES = ((-CAMERA_HOLE_SPACING / 2, 0.0, -18.65), (CAMERA_HOLE_SPACING / 2, 0.0, -18.65))  # the two
+                                         # mounting holes' axes on the back face: y and z measured (the STEP's, radius
+                                         # 1.32), x CAMERA_HOLE_SPACING apart about the STEP's holes' middle
 CAMERA_HOLE_THREAD = 3.0                 # mm: the back holes' thread (M3; Orbbec's drawing)
 CAMERA_USB_PORT = (32.5, 0.0, -13.54)    # measured: the USB-C receptacle's mouth, facing +x; recessed in the +x end's notch
 CAMERA_RGB_FOV_DEG = (86.0, 55.0)        # datasheet: the RGB imager's field of view along camera x, then y
@@ -840,8 +845,13 @@ CAMERA_RGB_HIDE_MAX = 0.25  # the most of the RGB lens's rays the fingers may hi
                            # are apart, or to a pick's item, at a degree where it fits, each pick on its own (the user's
                            # quarter, 2026-12-05: spec C3, M4). The depth imagers' shares are reported only
 CAMERA_TILT_MAX_DEG = 30.0  # deg: the camera's optical axis leans toward the gap by 0 to this (spec C2)
-CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's plate on the camera's back face (spec C2; the pose search's slab adds
-                           # M3_HEAD_H for the screws' heads: ruling R9)
+CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's foot, and its plate under the camera screws' heads (spec C2; the pose
+                           # search's slab adds M3_HEAD_H for the screws' heads: ruling R9)
+CAMERA_PLATE_T = 5.0       # mm: the bracket's plate on the camera's back face, the user's call (2026-12-07): thicker
+                           # than CAMERA_BRACKET_T so the web joins it on more
+CAMERA_HEAD_SINK = CAMERA_PLATE_T - CAMERA_BRACKET_T  # = 2.0 mm: the camera screws' heads sit this deep in
+                           # counterbores (cad.fasteners.counterbore's width), so the plate and the heads stand
+                           # no taller than the slab (CAMERA_BRACKET_T + M3_HEAD_H) and the camera keeps its pose
 CAMERA_BOSSES = ((-0.5, 24.0, -10.25), (13.5, 24.0, -10.25))  # mm: chosen, not measured: the camera bracket's two
                            # M3 bosses on the palm's +y face (cad.parts.gripper_palm.camera_bosses; spec C2, C5, [M6]),
                            # each an axis point on that face (gripper y 24.0) with its axis along +y. 14 mm apart, so
@@ -1228,9 +1238,9 @@ CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6
                            # (M3_NUT_MASS_G, at their slots' middles). The palm's bosses are in TWIN_INERTIALS' palm, not
                            # here. cad.so101.links() adds it to `gripper`'s TWIN_INERTIALS (so101._combine).
                            # test_camera_inertial_is_params re-measures it
-    0.11182832,
-    (6.3031743e-06, 0.077840117, 0.0259570145),
-    (2.91342403e-05, 7.94022543e-05, 7.83223331e-05, 1.58431357e-06, 1.07204489e-06, -7.4232129e-06))
+    0.114298843,
+    (-1.93186121e-05, 0.0780445424, 0.0264779842),
+    (2.98970751e-05, 8.10873879e-05, 7.90967174e-05, 1.54099326e-06, 1.04326935e-06, -7.46372323e-06))
 CAMERA_COLLISION = (("box", (44.8, 21.5, 37.4), (-0.5, 65.9, 13.9), (0.0, 0.0, 0.9848078, -0.1736482)),
                     ("box", (6.0, 6.1, 29.3), (-39.0, 92.1, 59.7), (0.0, 0.0, 0.9848078, -0.1736482)))
                            # measured (cad.wrist_camera.fit_collision_box; spec C7 of the 2026-12-03 wrist-camera design,
