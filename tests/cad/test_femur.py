@@ -1,13 +1,25 @@
+import copy
+import dataclasses
 import math
+from collections import Counter
 
+import numpy as np
 import pytest
-from build123d import Location, Vector
+from build123d import Location, Vector, export_stl
 
+from cad import checks, mass_report, stiffness, vendor_parts
 from cad import params as P
 from cad.fasteners import nut_wall_violations, screw_length
-from cad.part import first_layer_area, fits_bed, probe_misses
+from cad.part import first_layer_area, fits_bed, overhangs, probe_misses
 from cad.parts import coxa_bracket as bracket_mod
+from cad.parts import crush_rib
 from cad.parts import femur as femur_mod
+from cad.parts.femur import _beam_faces
+from cad.paths import hits
+
+WEB_Y = min(_beam_faces()) + P.MIN_WALL / 2               # the -y web's mid-plane
+needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
+                                      reason="cad/vendor/STS3215_03a.step isn't here")
 
 
 def _at(loc, x, y, z):
@@ -227,11 +239,37 @@ def test_knee_lead_groove():
     assert femur_mod.knee_groove_problems() == []
 
 
+def test_plug_window_is_closed_below_by_the_bar(femur):
+    """Bar A (the owner's choice, 2026-12-04, from the neck study): the knee's bus-plug window is cut at its nominal
+    BUS_PLUG_WINDOW, 9 x 24 mm about the plug (z +-12), open to both faces of the arm, and a FEMUR_PLUG_BAR_T bar closes
+    it below, the arm's full thickness from the window's one side to the other, so the neck has a bottom chord. Reopen
+    the window below and this fails."""
+    seat = femur_mod.belly_seat()
+    x0, x1 = seat.stops[1], seat.stops[1] + P.BUS_PLUG_WINDOW[0]
+    z_bar = seat.z_under + P.FEMUR_PLUG_BAR_T
+    assert P.FEMUR_PLUG_BAR_T == pytest.approx(3.5) and z_bar == pytest.approx(-P.BUS_PLUG_WINDOW[1] / 2)
+    assert (x0, x1) == pytest.approx((101.45, 110.45)) and (seat.arm_y, seat.out_y) == pytest.approx((17.5, 24.5))
+
+    def solid(*box):
+        common = femur.solid & femur_mod._box(*box)
+        return 0.0 if common is None else common.volume
+    bar = (x1 - x0) * (seat.out_y - seat.arm_y) * P.FEMUR_PLUG_BAR_T
+    assert solid(x0, x1, seat.arm_y, seat.out_y, seat.z_under, z_bar) == pytest.approx(bar, rel=1e-6)   # the bar
+    assert solid(x0, x1, seat.arm_y - 0.5, seat.out_y + 0.5, z_bar, -z_bar) == pytest.approx(0.0, abs=1e-6)  # window
+    for x in (x0 + 0.1, (x0 + x1) / 2, x1 - 0.1):
+        for y in (seat.arm_y + 0.1, seat.out_y - 0.1):
+            assert femur.solid.is_inside(Vector(x, y, z_bar - 0.1))
+            assert not femur.solid.is_inside(Vector(x, y, z_bar + 0.1))
+            assert not femur.solid.is_inside(Vector(x, y, -z_bar - 0.1))
+    for x in (x0 - 0.1, x1 + 0.1):                     # the window's ends, the arm beside them (above the lead groove)
+        assert femur.solid.is_inside(Vector(x, (seat.arm_y + seat.out_y) / 2, -z_bar - 1.0))
+
+
 def test_bus_lead_tie_slots_through_the_top_flange(femur):
     """R28: the knee lead runs along the femur's top face, tied through FEMUR_TIE_SLOT pairs in the
-    top flange at FEMUR_TIE_SLOTS (into the channel's bays, clear of the ribs); the web is whole."""
+    top flange at FEMUR_TIE_SLOTS (into the channel's bays, clear of the ribs). The web has no cable hole: its truss
+    windows (the leg redesign's Task 4) are lightening, the lead passes none of them."""
     slot_w, slot_h, off = P.FEMUR_TIE_SLOT
-    y_lo, _ = femur_mod._beam_faces()
     ribs = [(x, x + P.MIN_WALL) for x in P.FEMUR_RIBS]
     for x in P.FEMUR_TIE_SLOTS:
         assert P.FEMUR_HIP_BOX_END <= x - slot_w / 2 and all(x + slot_w / 2 <= r0 or x - slot_w / 2 >= r1
@@ -240,7 +278,6 @@ def test_bus_lead_tie_slots_through_the_top_flange(femur):
             for z in (P.FEMUR_HALF_H - 0.2, P.FEMUR_HALF_H - P.MIN_WALL + 0.2):
                 assert not femur.solid.is_inside(Vector(x, s * off, z)), (x, s, z)
             assert femur.solid.is_inside(Vector(x + slot_w / 2 + 0.3, s * off, P.FEMUR_HALF_H - 1.0)), (x, s)
-            assert femur.solid.is_inside(Vector(x, y_lo + P.MIN_WALL / 2, s * off)), (x, s)   # web whole
 
 
 def test_knee_cavity_open_below(femur):
@@ -248,3 +285,156 @@ def test_knee_cavity_open_below(femur):
     assert probe_misses(femur, femur_mod.knee_cavity_probes()) == []
 
 
+# --- the leg redesign's Task 4: truss web, ring ribs and frames, rounded and chamfered edges ---
+
+def test_web_is_a_warren_truss(femur):
+    for (x0, z0), (x1, z1) in femur_mod.web_diagonals():
+        assert abs(math.degrees(math.atan2(abs(z1 - z0), abs(x1 - x0))) - 60.0) < 1.0
+        for t in (0.25, 0.5, 0.75):
+            assert femur.solid.is_inside(Vector(x0 + t * (x1 - x0), WEB_Y, z0 + t * (z1 - z0)))
+    nodes = {round(x) for d in femur_mod.web_diagonals() for x, _ in d}
+    assert {41, 57, 73} <= nodes
+
+
+def test_windows_are_open(femur):
+    pts = femur_mod.window_points()
+    assert len(pts["web"]) >= 3 and len(pts["ribs"]) == len(P.FEMUR_RIBS)
+    assert len(pts["hip_walls"]) == 2 and len(pts["hip_sides"]) == 2
+    assert not [p for group in pts.values() for p in group if femur.solid.is_inside(p)]
+    assert all(abs(p.Y - WEB_Y) < P.MIN_WALL / 2 for p in pts["web"])
+
+
+def test_tie_slots_clear_of_the_nodes():
+    reach = P.FEMUR_TIE_SLOT[0] / 2 + P.FEMUR_WEB_DIAG_W / (2 * math.sin(math.radians(60)))  # slot + diagonal's foot
+    for x in P.FEMUR_TIE_SLOTS:
+        assert min(abs(x - n) for n in P.FEMUR_WEB_NODES_TOP) >= reach
+
+
+def test_ribs_are_rings_that_reach_the_flange(femur):
+    y_mid = sum(_beam_faces()) / 2
+    for x in P.FEMUR_RIBS:                               # a frame round the window, fused to the bottom flange
+        assert femur.solid.is_inside(Vector(x + P.MIN_WALL / 2, y_mid, P.FEMUR_HALF_H - P.MIN_WALL - 1.0))
+        assert femur.solid.is_inside(Vector(x + 0.2, y_mid, femur_mod.underside_z(x + 0.2) + P.MIN_WALL + 0.05))
+
+
+def test_web_shear_stiffness_in_the_tables():
+    x0, x1, ga = femur_mod.web_ga()
+    k = math.sin(math.radians(60)) ** 2 * math.cos(math.radians(60))
+    assert ga == pytest.approx(P.PETG_E * P.FEMUR_WEB_DIAG_W * P.MIN_WALL * k)
+    rows = stiffness.link_tables()["femur"]
+    assert all((r.ga == ga) == (x0 <= r.s < x1) for r in rows)
+
+
+def test_edges_rounded_and_chamfered(femur):
+    x = 60.0
+    zb = femur_mod.underside_z(x)
+    for y, inward in ((min(_beam_faces()), 1.0), (max(_beam_faces()), -1.0)):
+        assert not femur.solid.is_inside(Vector(x, y + inward * 0.4, zb + 0.4))           # R FEMUR_EDGE_R
+        assert femur.solid.is_inside(Vector(x, y + inward * (P.FEMUR_EDGE_R + 0.5), zb + 0.4))
+        assert not femur.solid.is_inside(Vector(x, y + inward * 0.3, P.FEMUR_HALF_H - 0.3))  # bed-side chamfer
+
+
+def test_prints_without_supports_or_long_bridges(femur):
+    assert overhangs(femur, bridge=P.PRINT_BRIDGE_MAX) == []
+
+
+def _stl_edges(solid, tolerance: float, path) -> Counter:
+    """How many triangles share each edge of the solid's (binary) STL at `tolerance`, its vertices merged at 1e-4 mm
+    (the final review's rv_manifold)."""
+    export_stl(solid, str(path), tolerance=tolerance)
+    data = path.read_bytes()
+    n = int(np.frombuffer(data[80:84], np.uint32)[0])
+    record = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+    keys = np.round(np.frombuffer(data[84:84 + 50 * n], dtype=record)["v"].astype(float) / 1e-4).astype(np.int64)
+    edges: Counter = Counter()
+    for a, b, c in (tuple(map(tuple, t)) for t in keys):
+        edges.update(tuple(sorted(e)) for e in ((a, b), (b, c), (c, a)))
+    return edges
+
+
+@pytest.mark.parametrize("tolerance", (0.1, 0.01))
+def test_no_knife_edges(femur, tolerance, tmp_path):
+    """The final review (F2): every edge of the femur's tessellation is shared by exactly two triangles. A knife edge,
+    two bodies of the solid meeting on a line (shared by four), reads as non-manifold in a slicer: the hip cheeks'
+    side windows ended on the bridge wall's hollow face (x 24), so the cheek past each window met the wall on a line;
+    they end FEMUR_SIDE_WINDOW_GAP short of it. A copy is meshed: the cached solid keeps the meshes other tests leave
+    on it (the overhang scan's), which a coarser export only adds to, cracked (cad.arm's shadow meshes do the same).
+    The build writes STEP, which a slicer meshes afresh."""
+    edges = _stl_edges(copy.deepcopy(femur.solid), tolerance, tmp_path / "femur.stl")
+    assert {e: n for e, n in edges.items() if n != 2} == {}
+    assert len(edges) > 10000
+
+
+def test_femur_is_lighter():
+    assert mass_report.part_mass_g("femur") <= 100.0                   # spec 7.1: 110.6 g -> about 97 g
+
+
+def test_lc_rows_still_pass_with_the_windows():
+    rows = {r.name: r for r in checks.stiffness_checks()}
+    assert rows[checks.LC2_STRENGTH_ROW].ok and rows[checks.LC3_STRENGTH_ROW].ok
+
+
+
+
+# --- the leg redesign's Task 7 (spec s7.1, R48): crush ribs on the knee servo ---
+
+@needs_servo_step
+def test_knee_ribs_grip_the_servo():
+    assert femur_mod.rib_problems() == []
+    ribs = femur_mod.knee_ribs()
+    assert len(ribs) == len(P.KNEE_RIB_X) + len(P.KNEE_ARM_RIB_X)     # the top flange's now; the plate's in Task 10
+    assert all(r.plane.origin.X < 107.5 for r in ribs)                # none at the output end: the hub slot on (7.1)
+
+
+def test_knee_ribs_fused_on_and_left_out_of_the_fits(femur):
+    """Each rib runs from its lead-in at the +x end (the servo enters from +x), its plane SERVO_CLEAR off the STS3215
+    STEP's housing face (0.05 into the top flange), and is fused on; without_ribs is the femur before that fuse, which
+    fuses on the belly plate ear's ribs too (femur.belly_ribs, test_belly_plate.py)."""
+    bare, extra = femur_mod.without_ribs(), 0.0
+    for r in femur_mod.knee_ribs():
+        rib = crush_rib.solid(r)
+        assert tuple(r.plane.x_dir) == pytest.approx((-1, 0, 0)) and tuple(r.plane.z_dir) == pytest.approx((0, 0, -1))
+        assert r.plane.origin.Z == pytest.approx(P.ARM_PAN_HOUSING[1] + P.SERVO_CLEAR)
+        assert r.length == P.KNEE_RIB_L and r.plane.origin.X - r.length / 2 in P.KNEE_RIB_X
+        assert hits(femur.solid, rib) == pytest.approx(rib.volume, rel=1e-3)
+        assert 0 < hits(bare, rib) < 0.5 * rib.volume                  # its root in the flange, not floating
+        extra += rib.volume - hits(bare, rib)
+    assert extra > 0
+    for r in femur_mod.belly_ribs():
+        rib = crush_rib.solid(r)
+        assert hits(femur.solid, rib) == pytest.approx(rib.volume, rel=1e-3)
+        extra += rib.volume - hits(bare, rib)
+    assert femur.solid.volume - bare.volume == pytest.approx(extra, rel=1e-3)
+
+
+def test_no_arm_side_ribs(monkeypatch):
+    """KNEE_ARM_RIB_X is empty (its comment): a y rib on the arm's face would print lying down, over
+    PRINT_OVERHANG_DEG, and the far-end case-screw pads already hold the housing's back."""
+    assert P.KNEE_ARM_RIB_X == ()
+    monkeypatch.setattr(P, "KNEE_ARM_RIB_X", (96.0,))
+    with pytest.raises(ValueError, match="KNEE_ARM_RIB_X"):
+        femur_mod.knee_ribs()
+
+
+@needs_servo_step
+def test_knee_rib_row(monkeypatch):
+    row = checks.knee_rib_row()
+    assert row.name == checks.KNEE_RIB_ROW and row.hard and row.ok
+    monkeypatch.setattr(femur_mod, "rib_problems", lambda: ["femur top x 90: 0.000 mm^3 in the servo"])
+    row = checks.knee_rib_row()
+    assert not row.ok and "femur top x 90" in row.value
+
+
+def test_knee_rib_row_names_a_missing_step(monkeypatch):
+    """The ribs are set against the STS3215 STEP's measured housing (femur.knee_ribs): without it, the datasheet box
+    standing in, the row fails naming the file (as arm_fit_rows does), not the ribs."""
+    load = vendor_parts.load
+    monkeypatch.setattr(vendor_parts, "load", lambda name: dataclasses.replace(load(name), from_step=False))
+    row = checks.knee_rib_row()
+    assert row.name == checks.KNEE_RIB_ROW and row.hard and not row.ok
+    assert "cad/vendor/STS3215_03a.step" in row.value and "femur top" not in row.value
+
+
+def test_housing_zone_is_the_knee_box():
+    """The knee servo's housing counts in the femur's torsion from the far-end wall's servo-side face to the knee."""
+    assert femur_mod.housing_zone() == (pytest.approx(84.5), P.FEMUR_LEN)

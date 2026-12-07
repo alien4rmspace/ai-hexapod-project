@@ -65,7 +65,7 @@ def test_arm_actuators_after_the_legs():
 
 
 def test_bare_robot_is_the_old_model():
-    m = load_model(RobotConfig(arm=False))
+    m = load_model(RobotConfig(arm=False, cad_visuals=None))    # the CAD's visuals add meshes (test_cad_visuals)
     assert m.nu == 18 and m.body_mass.sum() == pytest.approx(RobotConfig(arm=False).mass_with_payload(), abs=1e-6)
     assert _arm_bodies(m) == [] and m.nbody == 2 + 18 and m.nq == 7 + 18
     assert m.neq == 0 and m.nexclude == 0 and m.nmesh == 0 and m.nsite == 1 + 6
@@ -391,9 +391,10 @@ def test_grasp_site_is_the_held_items_centre():
 
 
 def test_model_builds_without_meshes(monkeypatch):
-    with_meshes = load_model()
+    cfg = RobotConfig(cad_visuals=None)                          # the arm's meshes only (test_cad_visuals: the CAD's)
+    with_meshes = load_model(cfg)
     monkeypatch.setattr(so101, "assets_present", lambda: False)
-    m = load_model()
+    m = load_model(cfg)
     assert m.nmesh == 0
     assert m.body_mass == pytest.approx(with_meshes.body_mass, abs=1e-12)
     arm = {m.body(f"arm_{l}").id for l in P.ARM_COLLISION}
@@ -444,7 +445,7 @@ def test_pick_open_clears_the_item():
 
 @needs_meshes
 def test_meshes_are_the_arms_visuals():
-    m = load_model()
+    m = load_model(RobotConfig(cad_visuals=None))               # the arm's meshes only (test_cad_visuals: the CAD's)
     arm = {m.body(f"arm_{l}").id for l in P.ARM_COLLISION}
     geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] in arm and m.geom(g).name not in REST_GEOMS]
     meshes = [g for g in geoms if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH]

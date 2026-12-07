@@ -38,7 +38,7 @@ from build123d import Axis, Box, GeomType, Location, Part, Plane, Polyline, Vect
 
 from cad import params as P
 from cad import twin_jaw, wrist_camera
-from cad.part import BuiltPart, Probe, printed_density, ring
+from cad.part import BuiltPart, Probe, effective_density, ring
 from cad.parts import gripper_palm
 
 NAME = "wrist_cam_bracket"
@@ -190,9 +190,9 @@ def wall_probes() -> list[Probe]:
 
 
 def mass_g() -> float:
-    """g: the bracket at its printed density (cad.part.printed_density)."""
+    """g: the bracket at its printed density (cad.part.effective_density, as wrist_camera.camera_inertial takes it)."""
     part = build()
-    return printed_density(part.solid, part.material, part.print_class) * part.solid.volume * 1e-6
+    return effective_density(part) * part.solid.volume * 1e-6
 
 
 def root_section():

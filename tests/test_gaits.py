@@ -61,6 +61,30 @@ def test_command_clamped_to_max_stride():
     assert (vy, wz) == (0, 0)
 
 
+@pytest.mark.parametrize("gait", ["tripod", "ripple", "wave"])
+def test_every_gait_swings_a_leg_in_the_swing_time(gait):
+    """Each leg's swing lasts GaitParams.swing_time in every gait: the slower gaits stretch their cycle, not shorten
+    their swings."""
+    g, dt = make(gait), 0.002
+    stance = np.array([g.update(dt, 0.03, 0, 0)[1] for _ in range(round(2 * 3.0 / dt))])
+    swings = []
+    for leg in range(6):
+        edges = np.flatnonzero(np.diff(stance[:, leg].astype(int)))   # lift-offs and touch-downs, alternately
+        swings += [(b - a) * dt for a, b in zip(edges, edges[1:]) if stance[a, leg] and not stance[a + 1, leg]]
+    assert swings and np.allclose(swings, GaitParams().swing_time, atol=2 * dt)
+
+
+@pytest.mark.parametrize("gait,cycle", [("tripod", 1.0), ("ripple", 1.5), ("wave", 3.0)])
+def test_cycle_time_stretches_with_the_duty_factor(gait, cycle):
+    assert make(gait).cycle_time == pytest.approx(cycle)        # swing 0.5 s / (1 - duty)
+
+
+@pytest.mark.parametrize("gait,top", [("tripod", 0.16), ("ripple", 0.08), ("wave", 0.032)])
+def test_top_speed_per_gait(gait, top):
+    """max_stride 0.08 m over each gait's stance time, duty x cycle: 0.5, 1.0 and 2.5 s."""
+    assert make(gait).clamp_command(5.0, 0, 0)[0] == pytest.approx(top)
+
+
 def test_gait_switch_waits_for_cycle_wrap():
     g = make("tripod")
     g.update(0.3, 0.05, 0, 0)
@@ -82,12 +106,12 @@ def test_foot_velocity_continuous_at_touchdown_and_liftoff(gait):
     """Feet must land and lift off at ground speed (no skid) and with no vertical jolt."""
     g = make(gait)
     dt = 0.0005  # fine enough that normal swing acceleration stays well under the jump threshold
-    for _ in range(2400):  # let every leg finish its first (start-up) swing
-        g.update(dt, 0.05, 0, 0)
-    prev, _ = g.update(dt, 0.05, 0, 0)
+    for _ in range(round(1.2 * g.cycle_time / dt)):  # let every leg finish its first (start-up) swing
+        g.update(dt, 0.03, 0, 0)
+    prev, _ = g.update(dt, 0.03, 0, 0)
     prev_v = None
-    for _ in range(4000):
-        f, _ = g.update(dt, 0.05, 0, 0)
+    for _ in range(round(g.cycle_time / dt)):  # a whole cycle: every leg lifts off and lands once
+        f, _ = g.update(dt, 0.03, 0, 0)
         v = (f - prev) / dt
         if prev_v is not None:
             assert np.abs(v - prev_v).max() < 0.03

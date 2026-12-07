@@ -150,8 +150,8 @@ def test_holding_150g_every_zone_point():
         worst.append(held / limit)
         over = [(sim.monitor.names[i], round(held[i], 3), round(limit[i], 3)) for i in np.flatnonzero(held > limit)]
         assert not over, (centre * 1000, over)
-    # The held item loads the arm, so the check isn't vacuous: the STS3250 shoulder lift carries about 0.36 of its
-    # 2.45 N*m sustained at the worst point, and an unloaded arm would read near 0.
+    # The held item loads the arm, so the check isn't vacuous: the STS3250 shoulder lift carries about 0.68 of its
+    # 1.96 N*m sustained at the worst point (1.33 N*m at x 340, y -60), and an unloaded arm would read near 0.
     assert np.max(worst) > 0.3
 
 

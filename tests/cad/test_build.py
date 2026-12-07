@@ -7,7 +7,8 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import arm, assembly, build, checks, finray, mass_report, so101, twin_jaw, vendor_parts, wrist_camera
+from cad import (arm, assembly, build, checks, finray, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
+                 wrist_camera)
 from cad import params as P
 from cad.build import fastener_bom
 from cad.checks import CheckResult
@@ -236,6 +237,20 @@ def test_bom_from_the_cad(all_parts, bom):
         folder = f"{build.ARM_STEP_DIR}/" if build.is_arm_part(name) else ""
         assert f"`{folder}{name}_x{k}.step`" in text
     assert "horn and case screws" in text                            # the supplied servo screws: named, not counted
+    assert f"| M3 washer | {build.washer_count(parts)} | tibia 12 |" in text
+
+
+def test_washers_under_the_tibia_joint_bolts():
+    """ISO 7089 M3 washers: one under each of the yoke's two joint bolt heads, six legs."""
+    assert build.washer_count(build_all()) == 12
+
+
+@needs_steps
+def test_no_washer_row_without_washers(all_parts):
+    """The general washer row goes when no part lists a washer; jaw B's pin's two keep their own row (pin_hardware).
+    The BOM needs the arm's STEP-built parts (bom_markdown refuses parts without them)."""
+    text = build.bom_markdown({**all_parts, "tibia": fake_part(name="tibia")}).split("### Bearings")[0]
+    assert "| M3 washer |" not in text and "| M3 washer (ISO 7089) | 2 |" in text
 
 
 # --- Task 9a: the twin-jaw gripper, its blades, the wrist camera and the rest pad (ruling R37) ---
@@ -432,6 +447,23 @@ def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     assert "python -m cad.finray" in text or "with its Fin-Ray blades" in text
 
 
+def test_the_build_writes_the_sim_visuals(monkeypatch, tmp_path):
+    """Step 9: the sim's CAD visuals (cad.sim_visuals) go into OUT_DIR/sim_visuals with the renders, mujoco or not."""
+    written = []
+    monkeypatch.setattr(build, "OUT_DIR", tmp_path / "out")
+    for name, value in {"write_part_steps": [], "write_renders": [], "write_mass_report": "m", "_mass_text": "m",
+                        "_stiffness_text": "s", "bom_markdown": ""}.items():
+        monkeypatch.setattr(build, name, lambda *a, _v=value, **k: _v)
+    monkeypatch.setattr(build, "write_assembly_step", lambda path: path)
+    monkeypatch.setattr(build, "_size", lambda path: "x")
+    monkeypatch.setattr(build, "write_bom", lambda readme, text: None)
+    monkeypatch.setattr(assembly, "arm_note", lambda: "")
+    monkeypatch.setattr(checks, "mass_checks", lambda: [])
+    monkeypatch.setattr(sim_visuals, "write", lambda out_dir: written.append(out_dir) or out_dir / "visuals.json")
+    build._write_all({}, [], build._Clock())
+    assert written == [tmp_path / "out" / "sim_visuals"]
+
+
 def test_build_says_what_models_the_arm(monkeypatch, capsys):
     """The build's first lines give the SO-101's vendor status with the bought parts'."""
     monkeypatch.setattr(checks, "run_all", lambda: [CheckResult("fine", True, "ok", True)])
@@ -461,7 +493,7 @@ def test_readme_has_the_bom_markers():
 # --- error containment (Minor 3) and the STEP-trimmed prints (R47) ---
 
 def _boom():
-    raise ValueError("the lidar mast is 3.00 mm tall, too short")
+    raise ValueError("the femur is 3.00 mm thick, too thin")
 
 
 def _fine():
@@ -475,7 +507,7 @@ def test_a_gatherer_that_raises_is_a_failing_hard_row(monkeypatch, capsys):
     rows = checks.run_all()
     assert [r.name for r in rows] == ["fine", "checks ran: _boom", "fine"]
     bad = rows[1]
-    assert bad.hard and not bad.ok and bad.value == "raised ValueError: the lidar mast is 3.00 mm tall, too short"
+    assert bad.hard and not bad.ok and bad.value == "raised ValueError: the femur is 3.00 mm thick, too thin"
     assert checks.main() == 1
     out = capsys.readouterr().out
     assert "FAIL  hard  checks ran: _boom" in out and "PASS  hard  fine" in out
@@ -487,14 +519,14 @@ def test_a_part_that_cannot_be_built_fails_the_build(monkeypatch, capsys, tmp_pa
     """build_all raising (a parameter no part can be built with) is logged, the checks still run and print, and the
     build exits 1 and writes nothing."""
     def no_parts():
-        raise ValueError("the lidar mast is too short")
+        raise ValueError("the femur is too thin")
     monkeypatch.setattr(build, "build_all", no_parts)
     monkeypatch.setattr(checks, "CHECKS", [_fine])
     monkeypatch.setattr(build, "OUT_DIR", tmp_path / "out")
     monkeypatch.setattr(build, "README", tmp_path / "README.md")
     assert build.main([]) == 1
     out = capsys.readouterr().out
-    assert "parts: building failed, ValueError: the lidar mast is too short" in out and "PASS  hard  fine" in out
+    assert "parts: building failed, ValueError: the femur is too thin" in out and "PASS  hard  fine" in out
     assert not (tmp_path / "out").exists() and not (tmp_path / "README.md").exists()
 
 

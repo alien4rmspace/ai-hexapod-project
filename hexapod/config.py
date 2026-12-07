@@ -15,6 +15,7 @@ from cad import params as P
 from cad import so101
 
 from .cad_props import CadMassProperties, load_mass_properties
+from .cad_visuals import CadVisuals, load_visuals
 
 LEG_NAMES = ("LF", "LM", "LR", "RF", "RM", "RR")
 JOINT_NAMES = ("coxa", "femur", "tibia")
@@ -32,8 +33,8 @@ class ServoSpec:
 # Speeds and masses are datasheet estimates; correct them if you measure better values.
 # STS3215 12 V: 30 kg*cm stall, ~0.222 s/60 deg, ~55 g.
 STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, P.STS3215_MASS_G / 1000)
-# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g.
-STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.50, P.STS3250_MASS_G / 1000)
+# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g; it holds 40 % of stall continuously (1.96 N*m).
+STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.40, P.STS3250_MASS_G / 1000)
 SERVO_SPECS = {"sts3215": STS3215, "sts3250": STS3250}  # by cad.params.VENDOR key
 
 
@@ -71,7 +72,7 @@ class RobotConfig:
     # Estimate mode only (mass_props None, as with RobotConfig(mass_props=None) or no
     # cad/out/mass_properties.json): the robot's total mass, 4.2 kg, and the link masses are the
     # original estimate. With the CAD's mass file (the default) its masses, CoMs and inertias are
-    # used instead (about 4.52 kg) and these are ignored.
+    # used instead (about 4.24 kg) and these are ignored.
     total_mass: float = 4.2
     coxa_link_mass: float = 0.030
     femur_link_mass: float = 0.050
@@ -81,6 +82,9 @@ class RobotConfig:
     # and the estimated masses above are used.
     mass_props: CadMassProperties | None = field(default_factory=load_mass_properties,
                                                  compare=False, repr=False)
+    # The CAD's parts for the sim to draw (looks only), from cad/out/sim_visuals when it's there; None, or out of date
+    # with params.py, draws the sim's own shapes.
+    cad_visuals: CadVisuals | None = field(default_factory=load_visuals, compare=False, repr=False)
 
     # Extra payload carried on top of total_mass, shown as a block on the body.
     payload_mass: float = 0.0  # kg
@@ -105,7 +109,13 @@ class RobotConfig:
     femur_servo: ServoSpec = STS3250
     tibia_servo: ServoSpec = STS3215
     servo_stall_error_deg: float = 5.0  # position error at which a servo reaches stall
-    servo_armature: float = 0.01  # reflected rotor inertia, kg*m^2
+    # Reflected rotor inertia (MuJoCo armature), kg*m^2: the STS3215's as Rhoban's BAM fitted it on a pendulum bench
+    # (the 7.4 V version, its Coulomb-viscous model m1: 0.02608; github.com/Rhoban/bam,
+    # bam/params/feetech_sts3215_7_4V/m1.json). BAM's fits that add load-dependent friction give 0.022-0.023, but this
+    # sim models no such friction, so m1's is the matching value. The SO-101 MJCF's 0.028 (cad/vendor/so101, its
+    # sts3215 default class) is 7 % over it. Our 12 V C018 (1:345 gearing) and the STS3250 are taken to match until
+    # they're measured.
+    servo_armature: float = 0.0261
     # Servo derivative (D) term as a damping ratio, on top of the motor's own back-EMF damping.
     # 0.6 makes the total roughly critically damped. Unknown for the real STS servos until
     # measured: tune it so a commanded step in sim matches a step recorded on the hardware.
@@ -177,7 +187,7 @@ class RobotConfig:
 
 @dataclass
 class GaitParams:
-    cycle_time: float = 1.0  # s per full gait cycle
+    swing_time: float = 0.5  # s each leg's swing takes, in every gait: a gait's cycle is swing_time / (1 - duty)
     step_height: float = 0.03  # foot lift, m
     max_stride: float = 0.08  # longest foot travel per stance, m
     body_height: float = P.WALK_HEIGHT / 1000  # hip-joint height above ground, m

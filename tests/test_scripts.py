@@ -27,6 +27,28 @@ def test_record_and_plot(tmp_path):
     assert log.with_suffix(".png").exists()
 
 
+README_COMMANDS = [line.split()[1:] for line in (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+                   if line.startswith(("python view.py", "python record.py"))]
+
+
+@pytest.mark.parametrize("argv", README_COMMANDS, ids=[" ".join(a) for a in README_COMMANDS])
+def test_readme_commands_fit_the_leg(argv):
+    """Each `python view.py` / `record.py` example in the README sets gait options the leg can reach at every body
+    height the keys allow (R67: the 210 mm tibia's low stance turned away the 4 cm step the wave example used)."""
+    import argparse
+
+    from hexapod.cli import add_sim_args
+    from hexapod.config import GaitParams, RobotConfig
+    from hexapod.controller import check_gait_params
+
+    parser = argparse.ArgumentParser()
+    add_sim_args(parser)
+    args, _ = parser.parse_known_args(argv[1:])          # the script's own flags (--seconds, --vx, ...) aside
+    check_gait_params(RobotConfig(), GaitParams(swing_time=args.swing, step_height=args.step_height,
+                                                max_stride=args.stride, body_height=args.height,
+                                                stance_reach=args.reach))
+
+
 def test_view_runs_for_a_moment(tmp_path):
     log = tmp_path / "view.csv"
     res = run_script("view.py", "--duration", "2", "--log", str(log))
@@ -55,9 +77,9 @@ def test_plot_moving_rms_of_square_wave():
 
 
 def test_bad_flag_gives_message_not_traceback(tmp_path):
-    res = run_script("record.py", "--cycle", "0", "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
+    res = run_script("record.py", "--swing", "0", "--seconds", "0.1", "--out", str(tmp_path / "x.mp4"))
     assert res.returncode == 2
-    assert "cycle" in res.stderr and "Traceback" not in res.stderr
+    assert "swing time must be positive" in res.stderr and "Traceback" not in res.stderr
 
 
 def test_record_with_payload_flags(tmp_path):

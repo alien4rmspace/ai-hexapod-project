@@ -10,10 +10,17 @@ The arm (cfg.arm, spec D9): the SO-101's base fixed on the torso at the mount, t
 (links, joints, inertials, the gripperframe site), its joints on the same servo model (arm_servo, one per joint). Its
 actuators and sensors follow the legs' (actuators 18-23). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns
 on a joint with no servo: a joint equality holds it at its multiplier times the joint it follows, and that servo's
-armature is shared by the two (R8). Its collision shapes are the ARM_COLLISION primitives, and the official meshes are
-its visuals when they're present. The stowed forearm's rest is two contact-only geoms and their explicit pair, which
-meet at the seat (ruling SR8; _add_arm_rest). cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the
-start, that Simulation.set_grasp turns on.
+armature is shared by the two (R8). Its collision shapes are the ARM_COLLISION primitives, and its links' meshes
+(so101.links(): the official ones, the twin jaws with their blades, the camera and the rest pad) are its visuals when
+they're present. The stowed forearm's rest is two contact-only geoms and their explicit pair, which meet at the seat
+(ruling SR8; _add_arm_rest). cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the start, that
+Simulation.set_grasp turns on.
+
+The CAD's parts (cfg.cad_visuals, hexapod.cad_visuals): when they're there and current, the torso, the arm base and each
+leg link draw them (the arm's links above it keep their own meshes), in group 2 without contact or mass, and the
+primitives they stand for (the torso box, the arm base box, the legs' capsules, servo boxes and feet) move to group 3,
+which MuJoCo doesn't draw by default. The primitives still collide and, in estimate mode, carry the mass, so the physics
+is the same with or without them.
 """
 
 from __future__ import annotations
@@ -30,6 +37,8 @@ from cad import params as P
 from cad import so101
 
 from . import arm as harm
+from .cad_visuals import LINKS as CAD_LINKS
+from .cad_visuals import MESH_SCALE, CadVisuals
 from .config import JOINT_NAMES, GaitParams, RobotConfig, ServoSpec, arm_servo, leg_mounts
 from .kinematics import leg_ik
 
@@ -93,7 +102,7 @@ def _terrain_elevation(seed: int, n: int, half_size: float) -> np.ndarray:
     return height / height.max()
 
 
-def _add_assets(root: ET.Element, cfg: RobotConfig, terrain: str, seed: int) -> None:
+def _add_assets(root: ET.Element, cfg: RobotConfig, terrain: str, seed: int, visuals: CadVisuals | None) -> None:
     asset = ET.SubElement(root, "asset")
     ET.SubElement(asset, "texture", name="skybox", type="skybox", builtin="gradient",
                   rgb1="0.35 0.55 0.75", rgb2="0 0 0", width="512", height="3072")
@@ -111,6 +120,33 @@ def _add_assets(root: ET.Element, cfg: RobotConfig, terrain: str, seed: int) -> 
     if cfg.arm and so101.assets_present():
         for name in sorted({mesh.name for _, mesh in _arm_visuals()}):
             ET.SubElement(asset, "mesh", name=f"arm_{name}", file=(so101.ASSETS_DIR / f"{name}.stl").as_posix())
+    if visuals is not None:
+        for link in _cad_links(cfg):
+            for i, mesh in enumerate(visuals.links[link]):
+                ET.SubElement(asset, "mesh", name=f"cad_{link}_{i}", file=mesh.path.as_posix(),
+                              scale=_fmt(*[MESH_SCALE] * 3))
+
+
+def _cad_links(cfg: RobotConfig) -> tuple[str, ...]:
+    """The CAD visuals' links the model draws: the arm base's only with the arm."""
+    return tuple(link for link in CAD_LINKS if cfg.arm or link != "arm_base")
+
+
+def _usable_visuals(cfg: RobotConfig) -> CadVisuals | None:
+    """cfg.cad_visuals, or None when there are none or they're out of date with params.py (with a warning)."""
+    visuals = cfg.cad_visuals
+    if visuals is not None and visuals.is_stale():
+        warnings.warn("cad/out/sim_visuals is out of date: rebuild the CAD (python -m cad.build); the sim draws its "
+                      "own shapes meanwhile", UserWarning, stacklevel=3)
+        return None
+    return visuals
+
+
+def _add_cad_visuals(body: ET.Element, visuals: CadVisuals, link: str, prefix: str = "") -> None:
+    """The CAD link's meshes on body (in its frame), drawn only: group 2, no contact, no mass."""
+    for i, mesh in enumerate(visuals.links[link]):
+        ET.SubElement(body, "geom", name=f"{prefix}cad_{link}_{i}", type="mesh", mesh=f"cad_{link}_{i}", group="2",
+                      density="0", rgba=_fmt(*mesh.rgba), **_NO_COLLISION)
 
 
 def _inertial(body: ET.Element, inertial) -> None:
@@ -133,11 +169,16 @@ def _add_servo(actuator: ET.Element, sensor: ET.Element, name: str, servo: Servo
     ET.SubElement(sensor, "actuatorfrc", name=f"{name}_load", actuator=name)
 
 
-def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
+def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int, visuals: CadVisuals | None) -> None:
     rgba = _LEFT_RGBA if mount.name.startswith("L") else _RIGHT_RGBA
     c, f, t = cfg.coxa_length, cfg.femur_length, cfg.tibia_length
     ranges = cfg.joint_ranges_deg()
     servos = cfg.servos()
+    hide = {"group": "3"} if visuals is not None else {}  # the CAD's parts are drawn in their place
+
+    def draw(body: ET.Element, link: str) -> None:
+        if visuals is not None:
+            _add_cad_visuals(body, visuals, link, prefix=f"{mount.name}_")
 
     def joint(body: ET.Element, j: int, axis: str) -> None:
         servo = servos[j]
@@ -151,7 +192,7 @@ def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
     ET.SubElement(torso, "geom", name=f"{mount.name}_coxa_servo", type="box",
                   pos=_fmt(mount.hip_xy[0], mount.hip_xy[1], 0), euler=_fmt(0, 0, mount.yaw),
                   size=_fmt(0.020, 0.012, 0.018), mass=_fmt(cfg.coxa_servo.mass),
-                  rgba=_SERVO_RGBA, **_NO_COLLISION)
+                  rgba=_SERVO_RGBA, **hide, **_NO_COLLISION)
 
     coxa = ET.SubElement(torso, "body", name=f"{mount.name}_coxa",
                          pos=_fmt(mount.hip_xy[0], mount.hip_xy[1], 0), euler=_fmt(0, 0, mount.yaw))
@@ -159,28 +200,31 @@ def _add_leg(torso: ET.Element, cfg: RobotConfig, mount, index: int) -> None:
     if cfg.mass_props is not None:
         _inertial(coxa, cfg.mass_props.coxa)
     ET.SubElement(coxa, "geom", type="capsule", fromto=_fmt(0, 0, 0, c, 0, 0), size="0.012",
-                  mass=_fmt(cfg.coxa_link_mass), rgba=rgba, **_ROBOT_COLLISION)
+                  mass=_fmt(cfg.coxa_link_mass), rgba=rgba, **hide, **_ROBOT_COLLISION)
     ET.SubElement(coxa, "geom", type="box", pos=_fmt(c, 0, 0), size=_fmt(0.018, 0.020, 0.012),
-                  mass=_fmt(cfg.femur_servo.mass), rgba=_SERVO_RGBA, **_NO_COLLISION)
+                  mass=_fmt(cfg.femur_servo.mass), rgba=_SERVO_RGBA, **hide, **_NO_COLLISION)
+    draw(coxa, "coxa")
 
     femur = ET.SubElement(coxa, "body", name=f"{mount.name}_femur", pos=_fmt(c, 0, 0))
     joint(femur, 1, "0 -1 0")
     if cfg.mass_props is not None:
         _inertial(femur, cfg.mass_props.femur)
     ET.SubElement(femur, "geom", type="capsule", fromto=_fmt(0, 0, 0, f, 0, 0), size="0.012",
-                  mass=_fmt(cfg.femur_link_mass), rgba=rgba, **_ROBOT_COLLISION)
+                  mass=_fmt(cfg.femur_link_mass), rgba=rgba, **hide, **_ROBOT_COLLISION)
     ET.SubElement(femur, "geom", type="box", pos=_fmt(f, 0, 0), size=_fmt(0.018, 0.020, 0.012),
-                  mass=_fmt(cfg.tibia_servo.mass), rgba=_SERVO_RGBA, **_NO_COLLISION)
+                  mass=_fmt(cfg.tibia_servo.mass), rgba=_SERVO_RGBA, **hide, **_NO_COLLISION)
+    draw(femur, "femur")
 
     tibia = ET.SubElement(femur, "body", name=f"{mount.name}_tibia", pos=_fmt(f, 0, 0))
     joint(tibia, 2, "0 -1 0")
     if cfg.mass_props is not None:
         _inertial(tibia, cfg.mass_props.tibia)
     ET.SubElement(tibia, "geom", type="capsule", fromto=_fmt(0, 0, 0, 0, 0, -t), size="0.010",
-                  mass=_fmt(cfg.tibia_link_mass), rgba=rgba, **_ROBOT_COLLISION)
+                  mass=_fmt(cfg.tibia_link_mass), rgba=rgba, **hide, **_ROBOT_COLLISION)
     ET.SubElement(tibia, "geom", name=f"{mount.name}_foot", type="sphere", pos=_fmt(0, 0, -t),
                   size=_fmt(cfg.foot_radius), density="0", friction="1.0 0.02 0.001",
-                  rgba=_FOOT_RGBA, **_ROBOT_COLLISION)
+                  rgba=_FOOT_RGBA, **hide, **_ROBOT_COLLISION)
+    draw(tibia, "tibia")
     ET.SubElement(tibia, "site", name=f"{mount.name}_foot", pos=_fmt(0, 0, -t), size="0.005")
 
 
@@ -243,7 +287,7 @@ def _add_arm_rest(bodies: dict[str, ET.Element]) -> None:
                   **_NO_COLLISION)
 
 
-def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
+def _add_arm(torso: ET.Element, cfg: RobotConfig, visuals: CadVisuals | None) -> None:
     """The arm base, a fixed child of the torso at the mount (its frame the official `base` frame), then the SO-101's
     links with their joints, inertials, collision primitives, the rest's two contact geoms (_add_arm_rest) and mesh
     visuals (when present), and the arm_tool and arm_grasp sites."""
@@ -257,7 +301,7 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig) -> None:
     else:  # estimate mode: the box carries ARM_BASE_EST_G
         mass = {"mass": _fmt(P.ARM_BASE_EST_G / 1000)}
     ET.SubElement(base, "geom", name="arm_base", type="box", size=_fmt(*half), pos=_fmt(*(centre - mount)),
-                  rgba=_BODY_RGBA, **mass, **_ARM_COLLISION)
+                  rgba=_BODY_RGBA, **({"group": "3"} if visuals is not None else {}), **mass, **_ARM_COLLISION)
 
     meshes = so101.assets_present()
     limits = dict(zip(harm.ARM_JOINTS, harm.joint_limits()))  # the pan clipped to ARM_PAN_RANGE_DEG
@@ -365,6 +409,8 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
     if cfg.mass_props is not None and cfg.mass_props.is_stale():
         warnings.warn("cad/out/mass_properties.json is out of date: rebuild the CAD "
                       "(python -m cad.build)", UserWarning, stacklevel=2)
+    visuals = _usable_visuals(cfg)
+    hide = {"group": "3"} if visuals is not None else {}  # the CAD's body is drawn in the torso box's place
 
     root = ET.Element("mujoco", model="hexapod")
     ET.SubElement(root, "compiler", angle="radian", autolimits="true")
@@ -374,7 +420,7 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
                   specular="0.1 0.1 0.1")
     ET.SubElement(visual, "global", offwidth="1920", offheight="1080", azimuth="135", elevation="-25")
     ET.SubElement(visual, "quality", shadowsize="4096")
-    _add_assets(root, cfg, terrain, seed)
+    _add_assets(root, cfg, terrain, seed, visuals)
 
     world = ET.SubElement(root, "worldbody")
     ET.SubElement(world, "light", pos="0 0 3", dir="0 0 -1", directional="true")
@@ -396,11 +442,11 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
         # The CAD export supplies the torso mass, CoM and inertia; the box is collision only.
         _inertial(torso, mp.torso)
         ET.SubElement(torso, "geom", name="torso", type="box", size=_fmt(*mp.torso_box_half),
-                      pos=_fmt(*mp.torso_box_center), density="0", rgba=_BODY_RGBA, **_ROBOT_COLLISION)
+                      pos=_fmt(*mp.torso_box_center), density="0", rgba=_BODY_RGBA, **hide, **_ROBOT_COLLISION)
     else:
         half = (cfg.body_length / 2, cfg.body_width / 2, cfg.body_thickness / 2)
         ET.SubElement(torso, "geom", name="torso", type="box", size=_fmt(*half), density="0",
-                      rgba=_BODY_RGBA, **_ROBOT_COLLISION)
+                      rgba=_BODY_RGBA, **hide, **_ROBOT_COLLISION)
         # Body core mass (frame, battery, electronics, payload) at the configured CoM.
         ET.SubElement(torso, "geom", name="torso_mass", type="box", size=_fmt(*half),
                       pos=_fmt(cfg.com_forward, -cfg.com_sideways, 0), mass=_fmt(cfg.body_core_mass()),
@@ -415,10 +461,14 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
     ET.SubElement(torso, "site", name="imu", size="0.01", rgba="0 1 0 1")
     track = tuple(v * _TRACK_ARM_ZOOM for v in _TRACK_POS) if cfg.arm else _TRACK_POS
     ET.SubElement(torso, "camera", name="track", mode="trackcom", pos=_fmt(*track), xyaxes="1 -1 0 0.4 0.4 1.2")
+    if visuals is not None:  # the body and the arm base (fixed, in the torso's frame)
+        for link in _cad_links(cfg):
+            if link in ("base_link", "arm_base"):
+                _add_cad_visuals(torso, visuals, link)
     for i, mount in enumerate(leg_mounts(cfg)):
-        _add_leg(torso, cfg, mount, i)
+        _add_leg(torso, cfg, mount, i, visuals)
     if cfg.arm:
-        _add_arm(torso, cfg)
+        _add_arm(torso, cfg, visuals)
         _add_arm_mimics(root, cfg)
         _add_arm_contacts(root, cfg)
     if cfg.arm_item is not None:

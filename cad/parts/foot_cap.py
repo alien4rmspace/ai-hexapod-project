@@ -1,16 +1,16 @@
-"""TPU foot cap on the tibia's spigot, built in the tibia frame.
+"""TPU foot cap on the tibia shank's spigot, built in the tibia frame.
 
-A sleeve of radius FOOT_R from the tibia's shoulder down to the foot centre, closed by a
-hemispherical tip of radius FOOT_R centred on it (the sim's foot sphere). Its socket is the
-tibia's spigot grown by FIT_PRESS (diametral; `tibia.spigot_solid`), so it presses on and its rim
-butts on the shoulder; TPU walls are FOOT_R - TIBIA_SPIGOT_R - FIT_PRESS / 2 = 2.9 round the
-socket. One M3 cross-bolt retains it: the head passes a hole through the sleeve and bears on the
-spigot (PETG), the TPU round the head holding the cap; the nut sits in the spigot. The tibia owns
-that screw and nut: nuts never sit in TPU.
+A sleeve of radius FOOT_R from the shoulder down to the foot centre, closed by a hemispherical tip of radius FOOT_R
+centred on it (the sim's foot sphere). Its socket is the shank's spigot grown by FIT_PRESS (diametral;
+`tibia_shank.spigot_solid`), so it presses on and its rim butts on the shoulder; its TPU walls are
+tibia_shank.cap_wall_min() (2.49) at the thinnest, round the spigot's bed-side hull. One M3 cross-bolt retains it, along
+the shank's bed normal: the head passes a hole through the sleeve on the print-up side (+y) and bears on the spigot
+(PETG), the TPU round the head holding the cap; the nut sits in the spigot, its slot's channel out the back (-x),
+which the cap closes. The shank owns that screw and nut: nuts never sit in TPU.
 
-Print pose: mouth down on the bed, tip up. The socket's ceiling is the spigot's 45 deg end cone
-(PRINT_OVERHANG_DEG), its front flat stands about 2 deg off vertical, and the head hole along y
-is under PRINT_TEARDROP_MIN_D: no supports.
+Print pose: mouth down on the bed, tip up. The socket's ceiling is the spigot's 45 deg end cone and its hull's 45 deg
+flanks (PRINT_OVERHANG_DEG), its bed-side flat stands about 4 deg off vertical, and the head hole is under
+PRINT_TEARDROP_MIN_D: no supports.
 """
 from __future__ import annotations
 
@@ -20,23 +20,25 @@ import math
 from build123d import Align, Box, Cylinder, Location, Part, Sphere, Vector
 
 from cad import params as P
+from cad.fasteners import counterbore
 from cad.part import BuiltPart, Probe
 from cad.paths import hits
 from cad.parts import tibia as tibia_mod
-from cad.parts.femur import _OVER, _at, _ycyl
+from cad.parts import tibia_shank
+from cad.parts.femur import _OVER, _at, _frame
 
 
 @functools.cache
 def build() -> BuiltPart:
     zc, z_sh = tibia_mod.foot_centre_z(), tibia_mod.shoulder_z()
-    if P.FOOT_R - P.TIBIA_SPIGOT_R - P.FIT_PRESS / 2 < P.FOOT_CAP_WALL_MIN:
+    if tibia_shank.cap_wall_min() < P.FOOT_CAP_WALL_MIN:
         raise ValueError(f"the cap's TPU walls round the spigot must be at least {P.FOOT_CAP_WALL_MIN} mm")
     sleeve = Cylinder(P.FOOT_R, z_sh - zc, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((0, 0, zc)))
     body = Part(sleeve.wrapped) + Part(Sphere(P.FOOT_R).moved(Location((0, 0, zc))).wrapped)
-    body -= tibia_mod.spigot_solid(grow=P.FIT_PRESS / 2, above=_OVER)
+    body -= tibia_shank.spigot_solid(grow=P.FIT_PRESS / 2, above=_OVER)
     # the cross-bolt's head passes the sleeve to its seat on the spigot (a counterbore's diameter)
-    zb = tibia_mod.bolt_z()
-    body -= _ycyl((P.M3_HEAD_D + P.FIT_SLIP) / 2, -(P.FOOT_R + _OVER), -P.TIBIA_CAP_BOLT_SEAT, 0.0, zb)
+    head = tibia_shank.build().datums["cap_bolt"]
+    body -= counterbore(P.FOOT_R + _OVER).moved(_frame(tuple(head.position), tuple(-head.z_axis.direction)))
     solid = Part(body.wrapped)
 
     # print pose: mouth down (turn half a revolution about x)
@@ -68,32 +70,33 @@ def wall_probes() -> list[Probe]:
 
 
 def tibia_overlap() -> float:
-    """mm^3 the cap and the tibia share, the cap pressed home on the spigot (it must stay under COLLISION_VOL). The
-    cap tests and cad.checks.run_all call it."""
-    return hits(tibia_mod.build().solid, build().solid)
+    """mm^3 the cap and the tibia's shank share, the cap pressed home on the spigot (it must stay under COLLISION_VOL).
+    The cap tests and cad.checks.run_all call it."""
+    return hits(tibia_shank.build().solid, build().solid)
 
 
 def fit_problems() -> list[str]:
-    """The cap on the tibia: its socket is the spigot grown by FIT_PRESS (diametral), a press fit once printed; the
-    cross-bolt's head has its room (neither part fills it) with TPU round it; and the bolt's nut, slid back out along
-    its channel, runs into the cap, so the fitted cap keeps it in. What fails, if anything."""
-    tibia, cap = tibia_mod.build(), build()
+    """The cap on the shank: its socket is the spigot grown by FIT_PRESS (diametral), a press fit once printed, round
+    the spigot's +y side and both x sides (its bed side is the hull's, flat on the bed plane); the cross-bolt's head
+    has its room (neither part fills it) with TPU round it; and the bolt's nut, slid back out along its channel, runs
+    into the cap, so the fitted cap keeps it in. What fails, if anything."""
+    shank, cap = tibia_shank.build(), build()
     out = []
     o, r = Vector(0, 0, tibia_mod.shoulder_z() - 2.0), P.TIBIA_SPIGOT_R
-    for d in (Vector(0, 1, 0), Vector(0, -1, 0), Vector(-1, 0, 0)):
+    for d in (Vector(0, 1, 0), Vector(1, 0, 0), Vector(-1, 0, 0)):
         side = tuple(round(v) for v in d)
-        if not tibia.solid.is_inside(o + d * (r - 0.05)):
+        if not shank.solid.is_inside(o + d * (r - 0.05)):
             out.append(f"no spigot at {side}")
         mid = o + d * (r + P.FIT_PRESS / 4)
-        if tibia.solid.is_inside(mid) or cap.solid.is_inside(mid):
+        if shank.solid.is_inside(mid) or cap.solid.is_inside(mid):
             out.append(f"the socket isn't the spigot grown by FIT_PRESS at {side}")
         if not cap.solid.is_inside(o + d * (r + P.FIT_PRESS / 2 + 0.05)):
             out.append(f"no cap round the spigot at {side}")
-    head, nut = tibia.datums["cap_bolt"], tibia.nut_pockets[0]
+    head, nut = shank.datums["cap_bolt"], shank.nut_pockets[0]
     r_seat = (P.M3_CLEAR + P.M3_HEAD_D) / 4                              # under the head, beside the shank
     for z in (-0.2, -P.M3_HEAD_H + 0.2):
         p = _at(head, r_seat, 0, z)
-        if tibia.solid.is_inside(p) or cap.solid.is_inside(p):
+        if shank.solid.is_inside(p) or cap.solid.is_inside(p):
             out.append(f"the bolt head's room is filled at {z:.1f}")
     if not cap.solid.is_inside(_at(head, (P.M3_HEAD_D + P.FIT_SLIP) / 2 + 0.5, 0, -P.M3_HEAD_H + 0.5)):
         out.append("no TPU round the bolt head")

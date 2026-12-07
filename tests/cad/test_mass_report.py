@@ -30,10 +30,47 @@ def test_combine_parallel_axis():
     assert both.inertia[0] == pytest.approx(2 * a.inertia[0], rel=1e-9)
 
 
+def _cube_skin(walls: int) -> float:
+    """A 20 mm cube's skin share as a slicer prints it: its four sides `walls` lines of PRINT_LINE_W thick, its top
+    PRINT_TOP_LAYERS and its bottom PRINT_BOTTOM_LAYERS of PRINT_LAYER_H."""
+    side = 4 * 400 * walls * P.PRINT_LINE_W
+    flat = 400 * (P.PRINT_TOP_LAYERS + P.PRINT_BOTTOM_LAYERS) * P.PRINT_LAYER_H
+    return min(1, (side + flat) / 8000)
+
+
 def test_effective_density_cube():
     cube_part = BuiltPart("cube", Box(20, 20, 20), "PETG", "link", Location(), {}, [], 0, [])
-    f = min(1, 6 * 400 * 5 * 0.42 / 8000)   # 20 mm cube, link settings
+    f = _cube_skin(5)                       # link settings
     assert effective_density(cube_part) == pytest.approx(1270 * (f + (1 - f) * 0.40), rel=1e-6)
+
+
+def test_effective_density_asa():
+    asa = BuiltPart("cube", Box(20, 20, 20), "ASA", "frame", Location(), {}, [], 0, [])
+    f = _cube_skin(4)                       # frame settings: 4 walls since 2026-12-05
+    assert effective_density(asa) == pytest.approx(1130 * (f + (1 - f) * 0.20), rel=1e-6)
+    assert P.ASA_DENSITY == 1.13
+
+
+def test_flat_faces_take_layers_in_the_print_pose():
+    """Which faces are the top and bottom skins is the print pose's call: a cube on its side gets the same mass,
+    and a slab lying flat is lighter than the same slab standing on its edge (its big faces get layers, not walls)."""
+    flat = BuiltPart("s", Box(40, 40, 4), "ASA", "frame", Location(), {}, [], 0, [])
+    edge = BuiltPart("s", Box(40, 40, 4), "ASA", "frame", Location((0, 0, 0), (90, 0, 0)), {}, [], 0, [])
+    assert effective_density(flat) < effective_density(edge)
+
+
+def test_plate_masses_match_the_slicer():
+    """Each plate's model mass is within SLICED_MASS_TOL of what OrcaSlicer gave for it (SLICED_BODY_BOTTOM_G and
+    SLICED_BODY_TOP_G, the user's slices at the frame settings), and the two together within SLICED_TOTAL_TOL: the
+    bottom plate reads 3 % light and the top 10 % heavy, so the body's structure is near."""
+    from cad.parts import body_bottom, body_top
+    sliced = {"body_bottom": P.SLICED_BODY_BOTTOM_G, "body_top": P.SLICED_BODY_TOP_G}
+    model = {}
+    for mod in (body_bottom, body_top):
+        part = mod.build()
+        model[part.name] = solid_inertial(part.solid, effective_density(part)).mass / mass_report.KG_PER_G
+        assert model[part.name] == pytest.approx(sliced[part.name], rel=P.SLICED_MASS_TOL), part.name
+    assert sum(model.values()) == pytest.approx(sum(sliced.values()), rel=P.SLICED_TOTAL_TOL)
 
 
 def test_json_round_trip_and_fresh(tmp_path):
@@ -167,3 +204,11 @@ def test_gripper_mass_line():
     assert (f"The gripper: {twin_jaw.gripper_mass_g():.1f} g (palm, jaws, blades, screws, pin stack) against the "
             f"{P.TWIN_MASS_TARGET_G:g} g of the Fin-Ray parts it replaces (spec G7).") in md
     assert "The gripper: 132.5 g (palm, jaws, blades, screws, pin stack) against the 114.6 g" in md
+
+
+def test_structure_mass_counts_the_structure():
+    built, n = build_all(), mass_report.PART_COUNTS
+    want = sum(n[k] * solid_inertial(built[k].solid, effective_density(built[k])).mass / mass_report.KG_PER_G
+               for k in mass_report.STRUCTURE_PARTS if k in n)
+    assert mass_report.structure_mass_g() == pytest.approx(want)
+    assert {"body_bottom", "body_top", "body_servo_pad"} <= set(mass_report.STRUCTURE_PARTS)

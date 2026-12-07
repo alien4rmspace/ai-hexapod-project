@@ -201,7 +201,7 @@ def test_camera_box_counts_against_the_rest():
 
 def test_sustained_torques_follow_each_joints_servo():
     assert arm.sustained_torques() == pytest.approx(SUSTAINED)
-    assert arm.sustained_torques()[harm.ARM_JOINTS.index("shoulder_lift")] == pytest.approx(2.45)
+    assert arm.sustained_torques()[harm.ARM_JOINTS.index("shoulder_lift")] == pytest.approx(1.96)
     assert arm.sustained_torques()[harm.ARM_JOINTS.index("elbow_flex")] == pytest.approx(0.9702)
 
 
@@ -709,14 +709,14 @@ def test_search_names_the_closest_when_nothing_passes(monkeypatch, stubbed_searc
 # --- the lidar's shadow, retired (D4) ---
 
 def test_lidar_shadow_is_retired():
-    """D4 went with the lidar: no shadow function, row or constant is left, but the mast's own (LIDAR_SCAN_Z,
-    LIDAR_XY) stay."""
+    """D4 went with the lidar: no shadow function, row or constant is left. The lidar's own place (LIDAR_SCAN_Z,
+    LIDAR_XY), which main kept only for the shadow, went at the merge of main (Task 10)."""
     for name in ("shadow_intervals", "lidar_shadow_deg", "pick_shadow", "STOW_SHADOW_TOL_DEG"):
         assert not hasattr(arm, name), name
     for name in ("ARM_STOW_SHADOW_ROW", "PICK_SHADOW_ROW"):
         assert not hasattr(checks, name), name
     assert not hasattr(P, "LIDAR_SHADOW_SLAB")
-    assert hasattr(P, "LIDAR_SCAN_Z") and hasattr(P, "LIDAR_XY")
+    assert not hasattr(P, "LIDAR_SCAN_Z") and not hasattr(P, "LIDAR_XY")
 
 
 # --- the pick (D6) ---

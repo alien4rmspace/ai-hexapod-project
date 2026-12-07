@@ -1,6 +1,8 @@
 """Periodic gait generator: velocity command -> foot targets in the body frame.
 
-Each leg has a phase in a shared cycle clock. In stance the foot moves
+Each leg has a phase in a shared cycle clock. Every gait swings a leg in the same time
+(GaitParams.swing_time), so a gait with more feet down has a longer cycle: tripod 1 s, ripple 1.5 s,
+wave 3 s at the default 0.5 s swing. In stance the foot moves
 opposite the commanded body motion; in swing it travels from where it
 lifted off to a landing spot half a stride ahead of neutral. During the first
 and last part of the swing the foot keeps moving with the ground while it
@@ -50,6 +52,12 @@ class GaitGenerator:
     def gait(self) -> str:
         return self._gait
 
+    @property
+    def cycle_time(self) -> float:
+        """s per full cycle of the current gait: its swing time stretched by the duty factor."""
+        duty, _ = GAITS[self._gait]
+        return self.params.swing_time / (1.0 - duty)
+
     def set_gait(self, name: str) -> None:
         """Queue a gait change; it takes effect when the cycle clock wraps."""
         _check_gait(name)
@@ -69,7 +77,7 @@ class GaitGenerator:
     def clamp_command(self, vx: float, vy: float, wz: float) -> tuple[float, float, float]:
         duty, _ = GAITS[self._gait]
         strides = np.linalg.norm(self._foot_velocities(vx, vy, wz, self.neutral_feet()), axis=1)
-        longest = strides.max() * duty * self.params.cycle_time
+        longest = strides.max() * duty * self.cycle_time
         k = 1.0 if longest <= self.params.max_stride else self.params.max_stride / longest
         return vx * k, vy * k, wz * k
 
@@ -78,7 +86,7 @@ class GaitGenerator:
         vx, vy, wz = self.clamp_command(vx, vy, wz)
         p = self.params
 
-        self._tau += dt / p.cycle_time
+        self._tau += dt / self.cycle_time
         switched = False
         if self._tau >= 1.0:
             self._tau %= 1.0
@@ -91,8 +99,8 @@ class GaitGenerator:
         stance = phase < duty
 
         neutral = self.neutral_feet()
-        strides = self._foot_velocities(vx, vy, wz, neutral) * duty * p.cycle_time
-        swing_time = (1.0 - duty) * p.cycle_time
+        strides = self._foot_velocities(vx, vy, wz, neutral) * duty * self.cycle_time
+        swing_time = p.swing_time
         c, s = math.cos(-wz * dt), math.sin(-wz * dt)
         rot = np.array([[c, -s], [s, c]])
         lift = np.zeros(len(self._mounts))

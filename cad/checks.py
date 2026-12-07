@@ -24,7 +24,7 @@ Sweeps (the brief's, Task 13):
   its range met a corner neighbour at its across-the-leg extreme (R34); R36 narrowed the range to +-42 below that.
 - legs vs body: each leg over the same coxa sweep and at every pose the gait asks for at the stance's height
   (`gait_poses`: cad.body.gait_angles, the sim's and the brief's reaches, the stride's ends along and across the
-  leg and the top of a step), against the whole body (`body_obstacles`): plates, spacers and pads, the six coxa
+  leg and the top of a step), against the whole body (`body_obstacles`): plates, walls and pads, the six coxa
   STS3215s, every Task 12 component and keep-out, the Task 11 per-hip cable keep-outs, the battery's parts at both
   ends of its rail and the latch open. A leg's cable keep-outs don't count against the body's keep-outs at its own
   hip (one cable running on).
@@ -49,14 +49,17 @@ joint's range; the arm base's), leg_checks (FK, self-collision, range of motion,
 ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's checks), assembly_checks (every assembly path:
 servos, plugs, lay-ins, riders, insertions), robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's
 shoulder sweep over its pan range on the arm base, the pan servo's lead among its obstacles, and its plugs reported,
-spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4), arm_pick_checks (the pick zone,
-spec D6: reach, clearance, the item's torque, the CoM and the heaviest item), gripper_checks (the twin-jaw gripper,
-spec G6, G7, G10: the hold's friction margin and the teeth's stress, hard; its range and its mass against the Fin-Ray parts it replaces, reported; all from
-params and cad.twin_jaw's functions, no files), mass_checks (cad.mass_report: mass, CoM, tripod margins, the
-committed JSON), stiffness_checks (cad.stiffness: the foot's deflection) and urdf_checks (cad.urdf: the URDF and
-MJCF compile in MuJoCo). Each check is a function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm,
-cad.mass_report, cad.stiffness, cad.urdf) that the part tests call too, so a test and its run_all row can't drift
-apart.
+spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4),
+arm_pick_checks (the pick zone, spec D6: reach, clearance, the item's torque, the CoM and the heaviest item),
+gripper_checks (the twin-jaw gripper, spec G6, G7, G10: the hold's friction margin and the teeth's stress, hard; its
+range and its mass against the Fin-Ray parts it replaces, reported; all from params and cad.twin_jaw's functions, no
+files), camera_checks (the wrist camera, spec C3, C5, C8: its grasp view, its clearances to the jaws and over the
+wrist roll, the STLs those read current), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON),
+stiffness_checks (cad.stiffness: the foot's deflection), body_stiffness_checks (cad.body_stiffness: the body's shell
+model against today's body; the twist, hips, arm pad and battery floor rows are hard, the arm pad's only with the
+arm's STEPs, and the rest reported) and urdf_checks (cad.urdf: the URDF and MJCF compile in MuJoCo). Each check is a
+function of its part's module (cad.parts.*, cad.leg, cad.body, cad.arm, cad.mass_report, cad.stiffness, cad.urdf)
+that the part tests call too, so a test and its run_all row can't drift apart.
 
 What stays in the tests of Tasks 4-12, and why:
 - Checks run_all makes another way, at least as strictly. "legs vs body" (every leg solid and keep-out over the
@@ -71,8 +74,8 @@ What stays in the tests of Tasks 4-12, and why:
   over the gait and the range corners": test_foot_matches_sim_fk_off_stance.
 - Tests of the checking code, not of the build: test_collisions_are_caught and
   test_collisions_match_a_brute_force_check (cad.leg's collision check against planted and brute-force cases),
-  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait (the measure the
-  lidar checks use), test_lay_in_stations_cover_the_lead_paths, and the
+  test_rom_is_capped_at_the_parameter_ranges (rom_report's contract), test_leg_max_z_covers_the_gait (the legs' highest
+  point over the gait), test_lay_in_stations_cover_the_lead_paths, and the
   cad.fasteners and vendor-part unit tests.
 - Construction tests, which pin how each part is modelled: its datums, frames and stack faces, registry entry,
   material, print pose and screw lengths, and probes that its own holes, seats, slots, grooves, ribs and chamfers
@@ -98,11 +101,12 @@ What stays in the tests of Tasks 4-12, and why:
   test_bus_keep_outs_at_both_pitch_joints, test_keep_outs_are_posed_with_their_links); and the body
   (test_coxa_servo_on_hip_axis, test_arm_pad_hole_pattern, test_plates_at_the_yaw_stack,
   test_plates_one_piece_each, test_body_solids_labels, test_coxa_lead_keep_outs_per_hip,
-  test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_spacer_bolts_line_up,
-  test_component_positions, test_heights_match_the_yaw_stack, test_battery_follows_battery_x,
-  test_rail_fixing_slots_in_the_floor, test_latch_holds_the_pack_and_releases_from_the_rear,
-  test_deck_on_posts_over_the_top_plate, test_deck_bridges_the_bay, test_lidar_mast_height,
-  test_top_plate_nuts_counted).
+  test_coxa_axle_screws_are_the_bottom_plates, test_coxa_case_screws, test_walls_join_the_plates,
+  test_wall_bolts_line_up, test_top_plate_lowers_into_place, test_wall_nut_channels_open_to_free_space,
+  test_wall_bolts_clear_of_the_idler_arms, test_component_positions, test_heights_match_the_yaw_stack,
+  test_battery_follows_battery_x, test_rail_fixing_slots_in_the_floor,
+  test_latch_holds_the_pack_and_releases_from_the_rear, test_deck_on_posts_over_the_top_plate,
+  test_deck_bridges_the_bay, test_kill_cradle_on_the_deck, test_top_plate_nuts_counted).
 """
 from __future__ import annotations
 
@@ -126,7 +130,8 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import arm, assembly, body, leg, mass_report, so101, stiffness, twin_jaw, urdf, vendor_parts, wrist_camera
+from cad import (arm, assembly, body, body_stiffness, leg, loads, mass_report, so101, stiffness, twin_jaw, urdf,
+                 vendor_parts, wrist_camera)
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
@@ -874,15 +879,17 @@ STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 def part_checks() -> list[CheckResult]:
     """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
-    cheeks' lips, FOOT_CAP_WALL_MIN round the foot cap; the arm base's round its screws, bolts and the servo pocket;
-    the wrist camera bracket's round its four holes)
-    and the bottom plate's tie slots MIN_WALL off its edge; the support-free scan for the parts printed without
-    supports or long bridges (the tibia and its cap, the arm base and its collar; the other parts carry short bridges
-    the part tests accept); reported (R47), whether the parts trimmed to a vendor STEP's solid
-    (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because the STEP isn't in cad/vendor/; and
-    the twin-jaw gripper's parts' bed-fit and nut-wall rows (gripper_part_rows)."""
+    cheeks' lips, round the belly plate's heat-set insert in the femur, FOOT_CAP_WALL_MIN round the foot cap; the arm
+    base's round its screws, bolts and the servo pocket; the wrist camera bracket's round its four holes) and the
+    bottom plate's tie slots and both plates' small through-cuts MIN_WALL off the edge, its coxa plug windows
+    BODY_PLUG_WINDOW_WALL off it; the support-free scan for the parts printed without supports or long bridges (the
+    tibia's yoke and its cap, the arm base and its collar, the belly plate; the tibia's shank, its idler face's bridges
+    up to PRINT_BRIDGE_MAX; the other parts carry short bridges the part tests accept); reported (R47), whether the
+    parts trimmed to a vendor STEP's solid (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because
+    the STEP isn't in cad/vendor/; and the twin-jaw gripper's parts' bed-fit and nut-wall rows (gripper_part_rows)."""
     from cad.part import overhangs, probe_misses
-    from cad.parts import arm_base, arm_base_collar, body_bottom, build_all, coxa_bracket, foot_cap, wrist_cam_bracket
+    from cad.parts import (arm_base, arm_base_collar, body_bottom, body_top, build_all, coxa_bracket, foot_cap,
+                           wrist_cam_bracket)
     from cad.parts import femur as femur_mod
     from cad.parts import tibia as tibia_mod
     out = []
@@ -898,8 +905,18 @@ def part_checks() -> list[CheckResult]:
     n = min(walls, key=walls.get)
     out.append(CheckResult("walls: body_bottom tie slots", walls[n] >= P.MIN_WALL,
                            f"{walls[n]:.2f} mm to the plate's edge at {n} (MIN_WALL {P.MIN_WALL:g})", True))
-    for name in ("tibia", "foot_cap", "arm_base", "arm_base_collar"):
-        bad = overhangs(parts[name])
+    windows = {n: body_bottom.plug_window_edge_wall(n) for n in LEG_NAMES}
+    n = min(windows, key=windows.get)
+    out.append(CheckResult("walls: body_bottom plug windows", windows[n] >= P.BODY_PLUG_WINDOW_WALL - 1e-6,
+                           f"{windows[n]:.2f} mm to the plate's edge at {n} "
+                           f"(BODY_PLUG_WINDOW_WALL {P.BODY_PLUG_WINDOW_WALL:g})", True))
+    near =[msg for plate in (body_bottom, body_top) for msg in body.edge_wall_problems(plate.build())]
+    out.append(CheckResult("walls: plate holes to the edge", not near,
+                           "none" if not near else "; ".join(near) + f" (MIN_WALL {P.MIN_WALL:g})", True))
+    for name, bridge in (("tibia", P.PRINT_TEARDROP_MIN_D), ("tibia_shank", P.PRINT_BRIDGE_MAX),
+                         ("foot_cap", P.PRINT_TEARDROP_MIN_D), ("arm_base", P.PRINT_TEARDROP_MIN_D),
+                         ("arm_base_collar", P.PRINT_TEARDROP_MIN_D), ("belly_plate", P.PRINT_TEARDROP_MIN_D)):
+        bad = overhangs(parts[name], bridge=bridge)
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
     out.append(CheckResult(STEP_SHAPED_ROW, not vendor_parts.step_shaped_prints_missing(),
                            vendor_parts.step_shaped_text(), False))
@@ -986,14 +1003,91 @@ def arm_fit_rows() -> list[CheckResult]:
                         "locating step between the collar and the tower is the fix", False)]
 
 
+KNEE_RIB_ROW = "crush ribs: knee STS3215 (R48)"
+
+
+def knee_rib_row() -> CheckResult:
+    """R48, hard (the leg redesign's Task 7): the knee STS3215's crush ribs in the femur (femur.rib_problems): each
+    crushes as designed against the servo's STEP, and the femur less its ribs clears the servo. The ribs are set
+    against the STEP's measured housing (femur.knee_ribs), so without it (the datasheet box stands in) the row fails
+    naming the file, as arm_fit_rows does."""
+    from cad.parts import crush_rib
+    from cad.parts import femur as femur_mod
+    if not vendor_parts.load("sts3215").from_step:
+        return CheckResult(KNEE_RIB_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
+                           "(cad/vendor/MANIFEST.md): the ribs are set against its measured housing", True)
+    n, h = len(femur_mod.knee_ribs()), femur_mod.rib_problems()
+    return CheckResult(KNEE_RIB_ROW, not h,
+                       f"{n} ribs, FIT_CRUSH {P.FIT_CRUSH:g} mm, within {crush_rib.CRUSH_TOL:.0%} of their designed "
+                       f"crush: {_listed(h)}", True)
+
+
+BRACKET_RIB_ROW = "crush ribs: STS3250 in the bracket (R48)"
+
+
+def bracket_rib_row() -> CheckResult:
+    """R48, hard (the leg redesign's Task 8): the STS3250's crush ribs in the coxa bracket (coxa_bracket.rib_problems):
+    each crushes as designed against the servo, and the bracket less its ribs clears it. The STS3250 has no STEP, so
+    the ribs are set against its placeholder housing (STS3250_GEOM), and the row says so."""
+    from cad.parts import coxa_bracket, crush_rib
+    n, h = len(coxa_bracket.sts3250_ribs()), coxa_bracket.rib_problems()
+    return CheckResult(BRACKET_RIB_ROW, not h,
+                       f"{n} ribs, FIT_CRUSH {P.FIT_CRUSH:g} mm, within {crush_rib.CRUSH_TOL:.0%} of their designed "
+                       f"crush, set against the UNVERIFIED STS3250 placeholders (STS3250_GEOM): {_listed(h)}", True)
+
+
+CRADLE_ROW = "crush ribs: coxa STS3215 cradle (R48)"
+
+
+def cradle_row() -> CheckResult:
+    """R48, hard (the leg redesign's Task 9): the coxa STS3215s' crush ribs in the top plate's cradles
+    (body_top.cradle_problems): at every hip each crushes as designed against the servo's STEP, and the plate less its
+    ribs clears the servo. The ribs are set against the STEP's measured housing (body_top.cradle_ribs), so without it
+    (the datasheet box stands in) the row fails naming the file, as knee_rib_row does."""
+    from cad.parts import body_top, crush_rib
+    if not vendor_parts.load("sts3215").from_step:
+        return CheckResult(CRADLE_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
+                           "(cad/vendor/MANIFEST.md): the ribs are set against its measured housing", True)
+    n, h = sum(len(body_top.cradle_ribs(leg)) for leg in LEG_NAMES), body_top.cradle_problems()
+    return CheckResult(CRADLE_ROW, not h,
+                       f"{n} ribs at {len(LEG_NAMES)} hips, FIT_CRUSH {P.FIT_CRUSH:g} mm, within "
+                       f"{crush_rib.CRUSH_TOL:.0%} of their designed crush: {_listed(h)}", True)
+
+
+BELLY_FIT_ROW = "belly plate: seat, swing, ribs and screw (R48)"
+
+
+def belly_fit_row() -> CheckResult:
+    """R48, hard (the leg redesign's Task 10): the belly plate in the femur (belly_plate.fit_problems). Seated, it
+    clears the femur; the crush ribs on the arm's rebate crush the ear's ends as designed; it goes on lip first and
+    swings up clear of it and, the knee at BELLY_FIT_KNEE_DEG, of the tibia; its own crush ribs crush as designed
+    against the knee servo's STEP; its screw is reached from below with the tibia on and its head clears the tibia.
+    Its ribs are set against the STEP's measured housing, so without it the row fails naming the file, as
+    knee_rib_row does."""
+    from cad.parts import belly_plate, femur
+    if not vendor_parts.load("sts3215").from_step:
+        return CheckResult(BELLY_FIT_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
+                           "(cad/vendor/MANIFEST.md): the plate's ribs are set against its measured housing", True)
+    n, e, h = len(belly_plate.ribs()), len(femur.belly_ribs()), belly_plate.fit_problems()
+    d, k = belly_plate.head_clearance()
+    return CheckResult(BELLY_FIT_ROW, not h,
+                       f"{n} ribs under the servo, FIT_CRUSH {P.FIT_CRUSH:g} mm, and {e} on the ear's ends, "
+                       f"BELLY_EAR_CRUSH {P.BELLY_EAR_CRUSH:g} mm; lip first, "
+                       f"tilted {P.BELLY_SWING_DEG:g} deg, clear of the femur and, at knee "
+                       f"{P.BELLY_FIT_KNEE_DEG:g} deg, of the tibia; one M3 x {belly_plate.screw_length()} into a "
+                       f"heat-set insert, its head {d:.1f} mm off the tibia at nearest (knee {k:g} deg): "
+                       f"{_listed(h)}", True)
+
+
 def fit_checks() -> list[CheckResult]:
     """The leg parts' fits (cad.parts): each servo in its seat (and the STEP stand-ins), the axle screws clear of the
     servos, the bracket's case-screw pads out of the housing's clearance, the nut slots (R21), the femur's knee-lead
-    groove (R25, R28), the cap on the tibia; each rider against its holder over its joint's range (the femur in the
-    bracket, every JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the
-    clevis room and the tibia off the femur's flank; the room behind the STS3250 for its rear boss
-    (coxa_bracket.rear_boss_room: idler_boss_h reaches no geometry while the servo is a placeholder box); the arm
-    base's (arm_fit_rows)."""
+    groove (R25, R28), the crush ribs on the knee servo and the STS3250 and, in the top plate's cradles, on the coxa
+    servos (R48, `knee_rib_row`, `bracket_rib_row`, `cradle_row`), the belly plate in the femur (`belly_fit_row`), the
+    cap on the tibia; each rider against its holder over its joint's range (the femur in the bracket, every
+    JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the clevis room and
+    the tibia off the femur's flank; the room behind the STS3250 for its rear boss (coxa_bracket.rear_boss_room:
+    idler_boss_h reaches no geometry while the servo is a placeholder box); the arm base's (arm_fit_rows)."""
     from cad.part import probe_misses
     from cad.parts import coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
@@ -1018,6 +1112,10 @@ def fit_checks() -> list[CheckResult]:
                                _listed(h), True))
     out.append(CheckResult("knee lead groove (R25, R28)", not (h := femur_mod.knee_groove_problems()), _listed(h),
                            True))
+    out.append(knee_rib_row())
+    out.append(bracket_rib_row())
+    out.append(cradle_row())
+    out.append(belly_fit_row())
     v, h = foot_cap.tibia_overlap(), foot_cap.fit_problems()
     out.append(CheckResult("foot cap on the tibia", v <= P.COLLISION_VOL and not h,
                            f"{v:.3f} mm^3 shared; press fit, bolt head and nut: {_listed(h)}", True))
@@ -1107,35 +1205,26 @@ def leg_checks() -> list[CheckResult]:
 
 
 def knee_floor_row(k: float) -> CheckResult:
-    """The reported R27 row: the knee's floor at the femur's floor as cad.leg.rom_report measures it (k) against
-    KNEE_MIN_AT_FEMUR_MIN; when they differ, the value to set."""
-    return CheckResult("knee floor at the femur's floor (R27)", k == P.KNEE_MIN_AT_FEMUR_MIN,
-                       f"knee from {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g} (KNEE_MIN_AT_FEMUR_MIN "
-                       f"{P.KNEE_MIN_AT_FEMUR_MIN:g})" + (
-                           "" if k == P.KNEE_MIN_AT_FEMUR_MIN else f"; measured: set KNEE_MIN_AT_FEMUR_MIN = {k:g}"),
-                       False)
-
-
-def lidar_scan_z_rule(legs: float) -> float:
-    """LIDAR_SCAN_Z's rule: the legs' highest point plus LIDAR_CLEARANCE, rounded up to 0.1 mm."""
-    return math.ceil((legs + P.LIDAR_CLEARANCE) * 10 - 1e-6) / 10
-
-
-def lidar_row(scan: float, legs: float, hits: Sequence) -> CheckResult:
-    """The hard lidar row: the scan plane (scan) LIDAR_CLEARANCE over the legs (legs, cad.body.leg_max_z) and no body
-    solid above it (hits); when the plane is too low, the LIDAR_SCAN_Z to set."""
-    low = scan < legs + P.LIDAR_CLEARANCE
-    return CheckResult("lidar scan plane clear", not low and not hits,
-                       f"scan plane z {scan:.2f}, legs up to {legs:.2f} (LIDAR_CLEARANCE {P.LIDAR_CLEARANCE:g}); "
-                       f"body above it: {_listed(hits)}" + (
-                           f"; measured: set LIDAR_SCAN_Z = {lidar_scan_z_rule(legs):g}" if low else ""), True)
+    """The reported R27 row: the knee's floor at the femur's floor as cad.leg.rom_report measures it, the leg alone
+    (k), against KNEE_MIN_AT_FEMUR_MIN. ok when k is at most the param: the body may set it higher (R67; the "R27
+    boundary pose vs body" row, r27_knee_floor), and the value says which governs. Above it, the value to set."""
+    param = P.KNEE_MIN_AT_FEMUR_MIN
+    if k > param:
+        why = f"; measured: set KNEE_MIN_AT_FEMUR_MIN = {k:g}"
+    elif k == param:
+        why = ", the leg governs"
+    else:
+        why = ", set by the body (the R27 boundary pose vs body row)"
+    return CheckResult("knee floor at the femur's floor (R27)", k <= param,
+                       f"the leg alone from knee {k:g} deg at femur {P.FEMUR_RANGE_DEG[0]:g}; KNEE_MIN_AT_FEMUR_MIN "
+                       f"{param:g}{why}", False)
 
 
 def body_checks() -> list[CheckResult]:
     """The body floor (the body, the coxa brackets, the battery's parts) and Task 12's component checks (cad.body),
-    the battery's way out past the rear legs (Important 6), the lidar's scan plane, and what is reported: the battery's
-    travel against its first target and how far the rear legs may swing for it to slide out. A placement row
-    that fails adds the COMPONENT_POS values its comments work out to today (cad.body.component_pos_hint)."""
+    the battery's way out past the rear legs (Important 6), and what is reported: the battery's travel against its
+    first target and how far the rear legs may swing for it to slide out. A placement row that fails adds the
+    COMPONENT_POS values its comments work out to today (cad.body.component_pos_hint)."""
     out = []
     hint = body.component_pos_hint()
     z, label = body_floor()
@@ -1198,7 +1287,6 @@ def body_checks() -> list[CheckResult]:
                            True))
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
                            _listed(h) + (hint if h else ""), True))
-    out.append(lidar_row(body.lidar_scan_z(), body.leg_max_z(), body.scan_plane_hits()))
     travel = P.BATT_X_MAX - P.BATT_X_MIN
     out.append(CheckResult("battery travel vs target", travel >= P.BATT_RAIL_TRAVEL_TARGET,
                            f"{travel:g} mm (target {P.BATT_RAIL_TRAVEL_TARGET:g}, R29)", False))
@@ -1549,13 +1637,158 @@ def _stress_text(link: str, weak: stiffness.Stress, peak: stiffness.Stress) -> s
     return text + ("" if peak.at == weak.at else f"; its peak {part(peak)}")
 
 
+LC2_SIDEWAYS_ROW = "stiffness: LC2 sideways foot deflection"
+LC2_STRENGTH_ROW = "strength: LC2 fatigue"
+LC3_STRENGTH_ROW = "strength: LC3 stall envelope"
+BUCKLING_ROW = "strength: lattice buckling (LC3 x 1.5)"
+JOINT_ROW = "strength: shank joint (LC3)"
+
+
+def _lateral_text(results: Sequence[stiffness.CaseResult]) -> str:
+    return ", ".join(f"{r.case.stance} {r.lateral_mm:.2f} mm" for r in results if r.case.kind == "LC2")
+
+
+def _peaks_text(results: Sequence[stiffness.CaseResult], kind: str) -> str:
+    """Per stance, each link's worst peak over the kind's cases: its MPa, s, allowable and case."""
+    out = []
+    for stance in stiffness.STANCES_CHECKED:
+        rs = [r for r in results if r.case.kind == kind and r.case.stance == stance]
+        worst = [max((r.peaks[link] for r in rs), key=lambda p: p.mpa / p.allowable) for link in rs[0].peaks]
+        out.append(f"{stance}: " + ", ".join(f"{p.link} {p.mpa:.1f} MPa at s {p.s:.1f} mm (allowable "
+                                             f"{p.allowable:.1f}, {p.case})" for p in worst))
+    return "; ".join(out)
+
+
+def _within(results: Sequence[stiffness.CaseResult], kind: str) -> bool:
+    return all(p.mpa <= p.allowable for r in results if r.case.kind == kind for p in r.peaks.values())
+
+
+def buckling_row() -> CheckResult:
+    """Hard: the tibia shank's lattice members under every LC3 case (cad.stiffness.lattice_member_forces) x
+    BUCKLING_FACTOR within their pinned Euler loads (tibia_shank.euler_capacity: the longest chord bay, side-face
+    diagonal and front/back-face diagonal)."""
+    from cad.parts import tibia_shank
+    cap = tibia_shank.euler_capacity()
+    lc3 = [c for c in stiffness.cases() if c.kind == "LC3"]
+    forces = [(stiffness.lattice_member_forces(c), c.name) for c in lc3]
+    worst = [max(((f[k], name) for f, name in forces), key=lambda m: m[0].newtons) for k in range(len(cap))]
+    ok = all(m.newtons * P.BUCKLING_FACTOR <= c for (m, _), c in zip(worst, cap))
+    text = "; ".join(f"{what} {m.newtons:.1f} N at s {m.s:.1f} mm ({name}) x {P.BUCKLING_FACTOR:g} vs {c:.0f} N "
+                     f"(x{c / (m.newtons * P.BUCKLING_FACTOR):.1f})"
+                     for what, (m, name), c in zip(("chord", "side diagonal", "front/back diagonal"), worst, cap))
+    return CheckResult(BUCKLING_ROW, ok, text + " (pinned Euler loads, each member about its weaker axis)", True)
+
+
+def joint_row() -> CheckResult:
+    """Hard: the tibia's yoke-shank joint under every LC3 case (cad.parts.tibia.joint_load): each bolt's nut and washer
+    bearing on PETG within allowable_mpa("LC3", along=True), both bearings along the layers in both print poses."""
+    from cad.parts import tibia as tibia_mod
+    lc3 = [c for c in stiffness.cases() if c.kind == "LC3"]
+    j, name = max(((tibia_mod.joint_load(c), c.name) for c in lc3), key=lambda x: x[0].bolt_n)
+    allowable = loads.allowable_mpa("LC3", along=True)
+    return CheckResult(JOINT_ROW, max(j.nut_bearing_mpa, j.head_bearing_mpa) <= allowable,
+                       f"{j.bolt_n:.0f} N a bolt ({name}): nut bearing {j.nut_bearing_mpa:.1f} MPa, washer "
+                       f"{j.head_bearing_mpa:.1f} MPa (allowable {allowable:.1f}, along the layers)", True)
+
+
+PLATE_ROW = "belly plate: retention at LC3"
+
+
+def plate_row() -> CheckResult:
+    """Reported (the leg redesign's Task 10, ruling 5): the box's shear flow at LC3 along each of the belly plate's
+    edges over the span where it is anchored (belly_plate.retention), against the bearing on each end of its lip and
+    of its ear (measured on the solids); the in-plane couple of the two edges' reactions as y-bearing either side of
+    the screw, on every face each edge bears on (the +y edge's measured on the solids); the groove's +x stop's face
+    under its side's whole y-bearing (it closes first); each +x stop under the loads it carries at once (its end's
+    x-bearing and its face's y-bearing), the rebate's the end of the bar closing the plug window below
+    (FEMUR_PLUG_BAR_T, bar A), held by its root and by the bar by their stiffnesses (belly_plate.stub_root), under
+    the ear's crush ribs' standing preload too (BELLY_EAR_CRUSH), unrelaxed, and with its root taking every x-load
+    (the bound on that hand share, Stop.bound) and its end free to turn (the full lever, reported); the bar along the
+    layers; and the screw's clamp friction alone, at the ear. ok: every bearing and the bar within the allowable along
+    the layers, every stop's von Mises and its bound within the allowable across the layers."""
+    from cad.parts import belly_plate
+    r = belly_plate.retention()
+    st = belly_plate.stub_root()
+    groove, stub = r.stops
+    without = belly_plate.stub_stress(stub.fx, stub.fy)[2]
+    free = belly_plate.stub_stress(stub.fx, stub.fy, stub.preload, guided=False)[2]
+    bar_fy = dict(r.couples[1].shares)[r.bar.where]
+    share = dict(r.couples[0].shares)[f"the {groove.where}"]
+    ends = ", ".join(f"{b.where} {b.mpa:.1f} MPa on {b.mm2:.2f} mm^2" for b in r.ends)
+    couples = "; ".join(f"{c.where}, {c.lever:.1f} mm apart: {c.newtons:.0f} N, lip side {c.lip.mpa:.1f} MPa on "
+                        f"{c.lip.mm2:.1f} mm^2, arm side {c.arm.mpa:.1f} MPa on {c.arm.mm2:.1f} mm^2 ("
+                        + ", ".join(f"{w} {n:.1f} N" for w, n in c.shares) + ")" for c in r.couples)
+    return CheckResult(PLATE_ROW, r.ok,
+                       f"{r.edge_n:.1f} N along each edge over x {r.span[0]:g} to {r.span[1]:g} ({r.case}: torque "
+                       f"{r.torque:.0f} N.mm, Bredt q = T / 2 A_m = {r.shear_flow:.2f} N/mm, A_m {r.area:.0f} mm^2). "
+                       f"End bearing, measured on the solids: {ends} (allowable {r.allowable:.1f}, along the layers in "
+                       f"both parts). The in-plane couple, {r.edge_n:.1f} N x {r.lever_y:.1f} mm = {r.couple_nmm:.0f} "
+                       f"N.mm, as y-bearing either side of the screw, each side at one pressure (the ear's rebate is "
+                       f"open in y; the 45 deg hinge faces left out; every face FIT_SLIP / 2 = {P.FIT_SLIP / 2:g} mm "
+                       f"off the plate's edge, so of a side's faces one further from the screw closes no later; the "
+                       f"+y edge's faces measured on the solids): {couples}. The {groove.where}'s face closes first, "
+                       f"so it may take more than its area's {share:.1f} N, up to its side's whole {groove.fy:.0f} N: "
+                       f"{r.groove_face.mpa:.1f} MPa on {r.groove_face.mm2:.1f} mm^2. The +x stops under "
+                       f"both loads at once (von Mises, allowable {r.across_allowable:.1f} across the layers): the "
+                       f"{groove.where}, {groove.fx:.1f} N along x, shear-out {groove.tau:.1f} MPa on its three planes "
+                       f"({groove.mm2:.2f} mm^2, held along them: no lever), its {groove.fy:.0f} N in y pressing it "
+                       f"into the wall behind it, sigma_eq {groove.eq:.1f}; the {stub.where}, the end of the bar "
+                       f"closing the window below ({st.bar_mm2:.1f} mm^2 over {st.bar_l:g} mm, measured), held by its "
+                       f"root ({st.lx:g} x {st.ly:g} mm, a layer plane) and by the bar, so not a stub: {stub.fx:.1f} "
+                       f"N along x {st.hx:.2f} mm under its root (the ear's end, measured), the ear's {st.ribs} crush "
+                       f"ribs' standing preload on its face, {stub.preload:.1f} N ({st.ribs} x {st.rib_mm2:.3f} mm^2 "
+                       f"crushed BELLY_EAR_CRUSH {P.BELLY_EAR_CRUSH:g} mm x CRUSH_RIB_FLOW_MPA "
+                       f"{P.CRUSH_RIB_FLOW_MPA:g}, an estimate, unrelaxed) {st.rib_h:.2f} mm under it, the root taking "
+                       f"{st.share(st.hx):.2f} and {st.share(st.rib_h):.2f} of them by stiffness (its end held from "
+                       f"turning by the bar: half the lever), and {stub.fy:.1f} N of the couple {st.hy:g} mm under it: "
+                       f"shear {stub.tau:.1f} MPa, bending {stub.sigma:.1f} across the layers, sigma_eq {stub.eq:.1f} "
+                       f"(x{r.across_allowable / stub.eq:.2f}; {without:.1f} without the preload); the root taking "
+                       f"every x-load, none along the bar (the bound on that share), sigma_eq {stub.bound:.1f} "
+                       f"(x{r.across_allowable / stub.bound:.2f}); with the shares but its end free to turn (the full "
+                       f"lever), {free:.1f}; the bar, the x-loads "
+                       f"whole and its face's {bar_fy:.1f} N of the couple: {r.bar.mpa:.1f} MPa along the layers "
+                       f"(allowable {r.allowable:.1f}). The screw's clamp friction alone, "
+                       f"at the ear (the +y edge) only: {r.friction_n:.0f} N (BELLY_SCREW_PRELOAD_N "
+                       f"{P.BELLY_SCREW_PRELOAD_N:g} x BELLY_FRICTION {P.BELLY_FRICTION:g}). The neck (x {r.span[1]:g} "
+                       "to the plug window's end) isn't anchored: the hub slot and the window leave no wall to fix the "
+                       "plate to, so its margin is unchanged (spec s7.1's 105 N was four screws' share over x 81 to "
+                       "116)", False)
+
+
+PLATE_SPAN_ROW = "belly plate: LC2 sideways, fused over the ear only"
+
+
+def plate_span_row() -> CheckResult:
+    """Reported, a sensitivity (the leg redesign's Task 10, fix round 1): the LC2 sideways foot deflection with the
+    femur's belly plate fused only over the screw-held ear's span (the arm's rebate) instead of the anchored span
+    (cad.stiffness.lc2_lateral), without the knee servo's housing in torsion and with it, beside the leg's own model's.
+    Judged as LC2_SIDEWAYS_ROW: with the housing, against LATERAL_DEFLECTION_TARGET."""
+    from cad.parts import femur
+    seat = femur.belly_seat()
+    ear = {h: stiffness.lc2_lateral(seat.rebate, h) for h in (False, True)}
+    own = {h: stiffness.lc2_lateral(None, h) for h in (False, True)}
+    return CheckResult(PLATE_SPAN_ROW, max(ear[True].values()) <= P.LATERAL_DEFLECTION_TARGET,
+                       f"fused over x {seat.rebate[0]:g} to {seat.rebate[1]:g}: {_mm_by_stance(ear[False])} without "
+                       f"the knee servo's housing in torsion, {_mm_by_stance(ear[True])} with it; the leg's model, "
+                       f"fused over x {seat.x0:g} to {seat.x1:g}: {_mm_by_stance(own[False])} without, "
+                       f"{_mm_by_stance(own[True])} with (LATERAL_DEFLECTION_TARGET "
+                       f"{P.LATERAL_DEFLECTION_TARGET:g} mm, judged with the housing)", False)
+
+
 def stiffness_checks() -> list[CheckResult]:
     """Task 15 (cad.stiffness: beam theory on the printed links' skins, not FEA). Hard: the foot's deflection under
     the governing force (R41: the larger of the brief's force and the worst static foot force with the arm on, x
     SHOCK_FACTOR), the worse of the walk and low poses, under DEFLECTION_MAX. Reported: the deflection under the
     brief's own force, the static foot forces, each link's weakest section (R42: sampled every SAMPLE_STEP) with how
     often a section face's skin offset fell back to the whole face (cad.stiffness.offset_fallbacks), and its bending
-    stress there and at its peak against PETG_STRENGTH_MPA."""
+    stress there and at its peak against PETG_STRENGTH_MPA.
+    The leg redesign's load cases (cad.loads, cad.stiffness.case_results): hard, the LC2 (fatigue) and LC3 (stall)
+    stresses, every link's peak sigma_eq within its allowable along or across the layers, judged without the knee
+    servo's housing in torsion (its grip depends on how its crush ribs print); reported, the LC2 sideways deflection
+    with the housing and without, judged with it against LATERAL_DEFLECTION_TARGET (spec s8: without it is the
+    fallback). Hard too, the tibia shank's lattice buckling and its joint's bearing under LC3 (`buckling_row`,
+    `joint_row`). Reported, the belly plate's retention at LC3 (`plate_row`) and the LC2 sideways deflection with it
+    fused over its ear only (`plate_span_row`, a sensitivity)."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
     b = {s: stiffness.deflection_mm(s, brief) for s in stiffness.STANCES_CHECKED}
@@ -1571,6 +1804,11 @@ def stiffness_checks() -> list[CheckResult]:
                    "samples" for link, k in stiffness.offset_fallbacks().items())
     sigma = stiffness.stresses()
     peak = max(r.mpa for _, r in sigma.values())
+    lc, lc_housing = stiffness.case_results(False), stiffness.case_results(True)   # the hard rows read the first
+    side = max(r.lateral_mm for r in lc_housing if r.case.kind == "LC2")
+    lc2 = next(r.case for r in lc if r.case.kind == "LC2")
+    stress = ("sigma_eq = sqrt((sigma_in + sigma_lat)^2 + 3 tau^2) on the links' skins, the knee servo's housing not "
+              "in torsion, against the strength along or across the layers")
     return [
         CheckResult("stiffness: foot deflection", d[worst] < P.DEFLECTION_MAX,
                     f"{d[worst]:.2f} mm at {worst} under {g.newtons:.1f} N ({g.source}); {_mm_by_stance(d)} "
@@ -1586,6 +1824,86 @@ def stiffness_checks() -> list[CheckResult]:
         CheckResult("stiffness: peak bending stress", peak < P.PETG_STRENGTH_MPA,
                     f"M c / I under {g.newtons:.1f} N, skin only, against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "
                     "(layer to layer): " + "; ".join(_stress_text(link, *r) for link, r in sigma.items()), False),
+        CheckResult(LC2_SIDEWAYS_ROW, side <= P.LATERAL_DEFLECTION_TARGET,
+                    f"{_lateral_text(lc_housing)} with the knee servo's housing in torsion; {_lateral_text(lc)} "
+                    f"without (LATERAL_DEFLECTION_TARGET {P.LATERAL_DEFLECTION_TARGET:g} mm, judged with it); "
+                    f"{lc2.lateral:.1f} N sideways with {lc2.force[1]:.1f} N vertical at the foot", False),
+        CheckResult(LC2_STRENGTH_ROW, _within(lc, "LC2"),
+                    f"{stress} / FATIGUE_FACTOR {P.FATIGUE_FACTOR:g}: {_peaks_text(lc, 'LC2')}", True),
+        CheckResult(LC3_STRENGTH_ROW, _within(lc, "LC3"),
+                    f"{stress} / ULTIMATE_FACTOR {P.ULTIMATE_FACTOR:g}, the worst of the four stall sign pairs: "
+                    f"{_peaks_text(lc, 'LC3')}", True),
+        buckling_row(),
+        joint_row(),
+        plate_row(),
+        plate_span_row(),
+    ]
+
+
+def body_stiffness_checks() -> list[CheckResult]:
+    """The closed-box body's goals against today's body (cad.body_stiffness's shell model; the baselines are
+    params.BODY_BASELINE_*, measured on b2d4da5). The twist, hips, arm pad and battery floor rows are hard; the
+    stowed pad, the peak stress and the structure mass are reported. Twist: ok when its stiffness is at least
+    BODY_TWIST_GAIN_MIN times the baseline's. Hips, arm pad (the pick pose; the stowed pose is a row of its own,
+    reported only: its reading moves 63 % with the mesh, BR14) and battery floor: ok when no case is softer than its
+    baseline (by more than BASELINE_RTOL, relative) or unmeasured (NaN). The rules are body_stiffness.gain_ok and
+    softer, which the searches judge by too. Peak stress under the body material's strength (P.BODY_MATERIAL:
+    ASA_STRENGTH_MPA). Structure mass at least BODY_MASS_CUT_MIN under BODY_STRUCTURE_BASELINE_G (reported, and FAIL:
+    the user chose twist over mass on 2026-12-04). Without the arm's STEPs the pad rows read "skipped" (ok) and both
+    are reported: the pad isn't measured, so a hard PASS there would mean nothing."""
+    bs = body_stiffness
+    tw = body_stiffness.twist()
+    ratio = tw.nm_per_deg / P.BODY_BASELINE_TWIST_NM_PER_DEG
+    hip_rows = body_stiffness.hip_cases()
+    hips = {f"{c.leg} {c.stance}": c.mm_per_n for c in hip_rows}
+    hip_case, hip_ratio = bs.worst_ratio(hips, P.BODY_BASELINE_HIP_MM_PER_N)
+    foot = max(hip_rows, key=lambda c: c.foot_mm)
+    f = stiffness.governing_force().newtons
+    pads = {c.pose: c.deg_per_nm for c in body_stiffness.pad_cases()}
+    floor = {" ".join(c.tripod): c.mm_per_n for c in body_stiffness.floor_cases()}
+    floor_case, floor_ratio = bs.worst_ratio(floor, P.BODY_BASELINE_FLOOR_MM_PER_N)
+    peaks = body_stiffness.peak_stresses()
+    peak_case = max(peaks, key=lambda k: peaks[k][0])
+    strength = P.MATERIAL_STRENGTH_MPA[P.BODY_MATERIAL]
+    mpa, grid = peaks[peak_case]
+    g = mass_report.structure_mass_g()
+    goal = (1 - P.BODY_MASS_CUT_MIN) * P.BODY_STRUCTURE_BASELINE_G
+    cut = 1 - g / P.BODY_STRUCTURE_BASELINE_G
+    skipped = "skipped: the arm's STEP files are missing"
+    if pads:
+        pick = pads["pick"]
+        pad_ok = not bs.softer({"pick": pick}, P.BODY_BASELINE_PAD_DEG_PER_NM)
+        pad_text = (f"pick {pick:.4f} deg/(N*m), {pick / P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.2f} of its baseline "
+                    f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f}")
+        stowed = pads["stowed"]
+        stowed_ok = not bs.softer({"stowed": stowed}, P.BODY_BASELINE_PAD_DEG_PER_NM)
+        stowed_text = (f"reported only: mesh-sensitive (BR14): {stowed:.4f} deg/(N*m), "
+                       f"{stowed / P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.2f} of its baseline "
+                       f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f}")
+    else:
+        pad_ok = stowed_ok = True
+        pad_text = stowed_text = skipped
+    pad_hard = bool(pads)                 # the arm pad's goal row is hard only when it is measured
+    return [
+        CheckResult("body stiffness: twist", bs.gain_ok(ratio),
+                    f"{tw.nm_per_deg:.2f} N*m/deg, {ratio:.2f} x the baseline {P.BODY_BASELINE_TWIST_NM_PER_DEG:.2f} "
+                    f"(goal {P.BODY_TWIST_GAIN_MIN:g} x); shares behind / at / ahead of the middle hips "
+                    + " / ".join(f"{tw.shares[k]:.2f}" for k in ("behind", "at", "ahead")), True),
+        CheckResult("body stiffness: hips", not bs.softer(hips, P.BODY_BASELINE_HIP_MM_PER_N),
+                    f"worst {hip_case} {hip_ratio:.2f} of its baseline (1.00 or less is the goal); the body's "
+                    f"largest foot movement {foot.foot_mm:.3f} mm ({foot.leg} {foot.stance}) at {f:.1f} N, next to "
+                    f"DEFLECTION_MAX {P.DEFLECTION_MAX:g} mm", True),
+        CheckResult("body stiffness: arm pad", pad_ok, pad_text, pad_hard),
+        CheckResult("body stiffness: arm pad stowed", stowed_ok, stowed_text, False),
+        CheckResult("body stiffness: battery floor", not bs.softer(floor, P.BODY_BASELINE_FLOOR_MM_PER_N),
+                    f"worst {floor_case} {floor_ratio:.2f} of its baseline (1.00 or less is the goal)", True),
+        CheckResult("body stiffness: peak stress", mpa < strength,
+                    f"{mpa:.1f} MPa in {grid} ({peak_case}) against {P.BODY_MATERIAL}_STRENGTH_MPA {strength:g} "
+                    "(an indicator: it sits at the rigid bodies' edges)", False),
+        CheckResult("body: structure mass", g <= goal,
+                    f"{g:.1f} g, cut {cut:.1%} (goal {P.BODY_MASS_CUT_MIN:.0%}: at most {goal:.1f} g of "
+                    f"{P.BODY_STRUCTURE_BASELINE_G:g} g; reported: the user chose twist over mass, 2026-12-04)",
+                    False),
     ]
 
 
@@ -1686,7 +2004,7 @@ def camera_checks() -> list[CheckResult]:
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
                                                  robot_checks, arm_checks, arm_stow_checks, arm_pick_checks,
                                                  gripper_checks, camera_checks,
-                                                 mass_checks, stiffness_checks, urdf_checks]
+                                                 mass_checks, stiffness_checks, body_stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""
 
 

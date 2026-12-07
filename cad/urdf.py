@@ -273,8 +273,8 @@ def base_collision_pieces() -> dict[str, list[Shape]]:
     bottom plate's underside to the top plate's top) as prisms over a convex tiling of the plates' outline, which the
     legs' swept footprints were cut from with BODY_LEG_CLEAR (cad.body.plate_outline), so no leg reaches one; a hull
     of the plates themselves would fill those cut-outs. The other body solids go with where they stand: "hip_{LEG}"
-    each hip's coxa STS3215 and pad, "deck" everything on or over the top plate (the deck, the lidar mast and their
-    components), "core" the rest (the spacers, the battery on its rail and the parts on the bottom plate) and
+    each hip's coxa STS3215 and pad, "deck" everything on or over the top plate (the deck, the kill cradle and their
+    components), "core" the rest (the battery on its rail and the parts on the bottom plate) and
     "arm_base" the arm base (arm_base, its collar and the pan STS3215)."""
     return {name: list(v) for name, v in _base_pieces()}
 

@@ -1,19 +1,20 @@
-"""Task 12: the battery, its rail and latch, the electronics deck, the bought components and the lidar."""
+"""Task 12: the battery, its rail and latch, the electronics deck, the bought components and the kill switch's
+cradle (the lidar and its mast came off 2026-12-04)."""
 import math
 
 import pytest
 from build123d import Location, Vector
 
-from cad import body
+from cad import body, body_walls
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed
-from cad.parts import battery_latch, battery_rail, body_bottom, body_top, deck, lidar_mast
+from cad.parts import battery_latch, battery_rail, body_bottom, body_top, deck, kill_cradle
 from cad.paths import hits
 from hexapod.config import LEG_NAMES
 
 SERVOS = ("sts3215", "sts3250")
-NEW_PARTS = (battery_rail, battery_latch, deck, lidar_mast)
+NEW_PARTS = (battery_rail, battery_latch, deck, kill_cradle)
 
 
 @pytest.fixture(scope="module")
@@ -37,8 +38,8 @@ def test_components_do_not_overlap():
 @pytest.mark.parametrize("battery_x", [P.BATT_X, P.BATT_X_MIN])
 def test_battery_slides_out(battery_x):
     """With the latch swung open, the pack and its leads' XT60 at its front slide along -x from where the rail
-    holds them until both are past the body's rear: nothing but the rail (they ride on it) is touched, the deck,
-    mast and lidar stay in place. The open latch lies under the pack's underside, clear of everything."""
+    holds them until both are past the body's rear: nothing but the rail (they ride on it) is touched, the deck
+    and the kill cradle stay in place. The open latch lies under the pack's underside, clear of everything."""
     items = body.body_solids(battery_x)
     moving = [s for label, s, _ in items if label in ("battery", "xt60_pack")]
     latch_open = body.open_latch(battery_x)
@@ -92,10 +93,6 @@ def test_arm_keepout_empty():
     printed part or Task 12 keep-out."""
     assert body.arm_keepout_hits() == []
 
-
-def test_lidar_unobstructed():
-    assert body.lidar_scan_z() >= body.leg_max_z() + P.LIDAR_CLEARANCE
-    assert body.scan_plane_hits() == []
 
 
 @pytest.mark.parametrize("battery_x", [P.BATT_X_MIN, P.BATT_X_MAX])
@@ -186,12 +183,13 @@ def test_latch_holds_the_pack_and_releases_from_the_rear():
     assert tuple(turn.x_axis.direction) == pytest.approx((1, 0, 0))
 
 
-# --- deck, mast and lidar ---
+# --- deck and kill cradle ---
 
 def test_deck_on_posts_over_the_top_plate():
     """The deck's posts stand on the top plate outside every horn arm's sweep; an M3 through each post and the
-    plate into a NutSlot in a boss under the plate, head counterbored flush in the deck. The deck stays inside
-    the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out."""
+    plate into a NutSlot in its column's boss under the plate (W5 or W6, BR24: BODY_WALL_BOSS_H deep, the slot
+    M3_NUT_WALL off its underside), head counterbored flush in the deck: an M3 x 40, its end in the boss's hole. The
+    deck stays inside the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out."""
     d = deck.build()
     top = body_top.build()
     assert body.horn_arm_problems() == []
@@ -200,15 +198,20 @@ def test_deck_on_posts_over_the_top_plate():
         assert top.solid.is_inside(Vector(x + P.DECK_POST_D / 2 - 0.5, y, P.BODY_TOP_Z - 0.5))
         assert not top.solid.is_inside(Vector(x, y, P.BODY_TOP_Z - 0.5))                    # the bolt's hole
         assert not d.solid.is_inside(Vector(x + P.M3_HEAD_D / 2 - 0.3, y, P.DECK_Z + P.DECK_T - 0.5))  # head
+        slot_z = P.BODY_TOP_Z - P.PITCH_PLATE_T - P.BODY_WALL_BOSS_H + P.M3_NUT_WALL
         assert any(isinstance(p, NutSlot) and math.hypot(p.position.X - x, p.position.Y - y) < 1e-6
-                   for p in top.nut_pockets), (x, y)
+                   and p.position.Z == pytest.approx(slot_z) for p in top.nut_pockets), (x, y)
     bb = d.solid.bounding_box()
     assert bb.max.X <= P.DECK_FRONT_X + 1e-6 and bb.min.Z == pytest.approx(P.BODY_TOP_Z)
     deck_plan = body.prism(body.leg_sweep(), P.DECK_Z - 1, P.DECK_Z + P.DECK_T + 1)
     assert hits(d.solid, deck_plan) < 0.01
     grip = (P.DECK_Z + P.DECK_T - P.M3_HEAD_H) - (P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T
                                                   + P.M3_NUT_WALL + P.M3_NUT_DEPTH)
-    assert d.screws == [screw_length(grip)] * len(P.DECK_POSTS)
+    assert d.screws == [screw_length(grip)] * len(P.DECK_POSTS) and screw_length(grip) == 40
+    assert P.DECK_NUT_BOSS_T == P.BODY_WALL_BOSS_H
+    tip = P.DECK_Z + P.DECK_T - P.M3_HEAD_H - screw_length(grip)
+    for x, y in P.DECK_POSTS:
+        assert not top.solid.is_inside(Vector(x, y, tip + 0.2)), (x, y)                    # room for its end
 
 
 def test_deck_bridges_the_bay(solids):
@@ -221,18 +224,22 @@ def test_deck_bridges_the_bay(solids):
     assert P.DECK_Z >= pack.max.Z + P.BATT_CLEAR
 
 
-def test_lidar_mast_height():
-    """The mast stands on the deck and lifts the lidar's base to its scan plane less D500_SCAN_H; it would be
-    zero if the deck already cleared the legs."""
-    m = lidar_mast.build()
+def test_kill_cradle_on_the_deck(solids):
+    """The cradle's foot stands on the deck's top, four M3 up through the deck into its nut pockets, and the kill
+    switch sits on the foot between its walls; the walls are its tallest part. No lidar is left: not the D500, its
+    placement or the mast that lifted it (they came off 2026-12-04)."""
+    from cad import parts
+    c = kill_cradle.build()
     deck_top = P.DECK_Z + P.DECK_T
-    h = body.lidar_mast_h()
-    assert h == pytest.approx(max(0.0, P.COMPONENT_POS["d500"][2] - deck_top))
-    assert body.lidar_scan_z() == pytest.approx(P.COMPONENT_POS["d500"][2] + P.D500_SCAN_H)
-    loc = lidar_mast.location()
-    bb = m.solid.moved(loc).bounding_box()
-    assert bb.min.Z == pytest.approx(deck_top) and bb.max.Z == pytest.approx(deck_top + h)
-    assert body.lidar_scan_z() - (body.leg_max_z() + P.LIDAR_CLEARANCE) < 0.5          # no taller than needed
+    bb = c.solid.moved(kill_cradle.location()).bounding_box()
+    assert bb.min.Z == pytest.approx(deck_top)
+    assert bb.max.Z == pytest.approx(deck_top + P.KILL_FOOT_T + P.KILL_CRADLE_H)
+    assert P.COMPONENT_POS["kill_switch"][2] == pytest.approx(deck_top + P.KILL_FOOT_T)
+    inner = kill_cradle.cradle()[0]
+    ks = _by_label(solids)["kill_switch"].bounding_box()
+    assert -inner <= ks.min.Y and ks.max.Y <= inner
+    assert c.screws == [screw_length(P.DECK_T + P.KILL_BOSS_T - P.M3_NUT_DEPTH)] * len(P.KILL_FOOT_BOLTS)
+    assert "d500" not in P.VENDOR and "d500" not in P.COMPONENT_POS and "lidar_mast" not in parts.PART_COUNTS
 
 
 def test_leg_max_z_covers_the_gait():
@@ -265,7 +272,7 @@ def test_adapter_ports_have_room():
 
 def test_kill_switch_strapped_down():
     """A strap (KILL_STRAP) holds the switch in its cradle: over the switch's top, down outside each side wall through
-    a slot in the mast's foot and the deck, across under the deck (over the pack's path). Its envelope clears the
+    a slot in the cradle's foot and the deck, across under the deck (over the pack's path). Its envelope clears the
     switch, the walls and everything else; it spans the cradle and bears on the switch's top."""
     assert body.kill_switch_strap_problems() == []
 
@@ -284,17 +291,18 @@ def test_new_parts_print_and_nut_walls(mod):
 
 def test_part_registry():
     from cad import parts
-    for name in ("battery_rail", "battery_latch", "deck", "lidar_mast"):
+    for name in ("battery_rail", "battery_latch", "deck", "kill_cradle"):
         assert parts.PART_COUNTS[name] == 1
     built = parts.build_all()
     for mod in NEW_PARTS:
         part = mod.build()
-        assert built[part.name] is part and part.material == "PETG" and part.print_class == "frame"
+        assert built[part.name] is part and part.material == P.BODY_MATERIAL and part.print_class == "frame"
 
 
 def test_top_plate_nuts_counted():
     top = body_top.build()
-    assert top.nuts == len(top.nut_pockets) == P.ARM_MOUNT_HOLES + len(P.DECK_POSTS)
+    feet = [b for b in body_walls.bolt_points() if b.kind == "foot"]
+    assert top.nuts == len(top.nut_pockets) == P.ARM_MOUNT_HOLES + len(P.DECK_POSTS) + len(feet)
 
 
 # --- the battery past the rear legs (Important 6) ---
@@ -329,6 +337,21 @@ def test_batt_rear_limit_x_is_measured_and_its_row_says_what_to_set(monkeypatch)
     assert any(f"set BATT_REAR_LIMIT_X = {x:.2f}" in h for h in body.battery_travel_problems())
 
 
+def test_fuse_ahead_of_the_socket_and_clear_of_the_lead_pass():
+    """Task 8 (BR30): the fuse at x 42, BODY_BOTTOM_RIM + 2 FIT_SLIP (rounded up) ahead of the body's XT60 socket
+    with the pack forward; its plan stays clear of the battery leads' pass through the top plate (BR3: 1.5 mm
+    off in y, whatever its x)."""
+    assert P.COMPONENT_POS["fuse"][0] == 42.0
+    l, w, _ = P.VENDOR["fuse"].size
+    fx, fy, *_ = P.COMPONENT_POS["fuse"]
+    socket = P.BATT_X_MAX + P.BATT_L / 2 + 2 * P.VENDOR["xt60"].size[0]     # the socket's front, pack forward
+    assert fx - l / 2 - socket >= P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP
+    (px, py), (pl, pw) = P.BATT_LEAD_PASS_XY, P.BATT_LEAD_PASS
+    fuse = body._rect(fx - l / 2, fx + l / 2, fy - w / 2, fy + w / 2)
+    lead_pass = body._rect(px - pl / 2, px + pl / 2, py - pw / 2, py + pw / 2)
+    assert fuse.distance_to(lead_pass) == pytest.approx(1.5)
+
+
 def test_component_positions_follow_their_comments(monkeypatch):
     """The COMPONENT_POS literals whose comments give a rule match it; change what the rule uses (a bigger Jetson,
     when its STEP arrives) and the placement rows' hint names the values to set."""
@@ -342,23 +365,12 @@ def test_component_positions_follow_their_comments(monkeypatch):
     assert "buck_jetson x" in hint and "servo_adapter" not in hint
 
 
-def test_lidar_and_knee_rows_say_what_to_set():
-    """The rows guarding LIDAR_SCAN_Z and KNEE_MIN_AT_FEMUR_MIN print the measured value when it no longer holds;
-    LIDAR_SCAN_Z is its rule applied to the legs' measured height today."""
+def test_knee_row_says_what_to_set():
+    """The row guarding KNEE_MIN_AT_FEMUR_MIN prints the measured value when the leg alone needs more; under it the
+    body sets the param (R67), and the row says so."""
     from cad import checks
-    legs = body.leg_max_z()
-    assert checks.lidar_scan_z_rule(legs) == pytest.approx(P.LIDAR_SCAN_Z)
-    assert checks.lidar_row(P.LIDAR_SCAN_Z, legs, []).ok
-    low = checks.lidar_row(P.LIDAR_SCAN_Z, legs + 5.0, [])
-    assert not low.ok and f"set LIDAR_SCAN_Z = {checks.lidar_scan_z_rule(legs + 5.0):g}" in low.value
     assert checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN).ok
     off = checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN + 1.0)
     assert not off.ok and f"set KNEE_MIN_AT_FEMUR_MIN = {P.KNEE_MIN_AT_FEMUR_MIN + 1.0:g}" in off.value
-
-
-def test_lidar_mast_too_short_says_what_to_change(monkeypatch):
-    """Minor 3: the mast's error names what to change and offers no option the model hasn't got."""
-    monkeypatch.setattr(body, "lidar_mast_h", lambda: 10.0)
-    with pytest.raises(ValueError, match="raise LIDAR_SCAN_Z") as e:
-        lidar_mast.build.__wrapped__()                  # uncached: the real mast stays as it is
-    assert "seat the lidar on the deck instead" not in str(e.value)
+    under = checks.knee_floor_row(P.KNEE_MIN_AT_FEMUR_MIN - 3.0)
+    assert under.ok and "set KNEE_MIN_AT_FEMUR_MIN" not in under.value and "body" in under.value

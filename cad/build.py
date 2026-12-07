@@ -31,7 +31,8 @@ In order:
 8. The URDF and the MJCF, the SO-101 in them: run_all's URDF row wrote them into cad/urdf (cad.urdf.check), so the
    build lists them and doesn't write them twice.
 9. Renders into cad/out/renders: the robot with the SO-101 stowed (cad.assembly.render; without its STEPs the arm is
-   left out, as in step 5) and each printed part in its print pose.
+   left out, as in step 5) and each printed part in its print pose. Then the sim's CAD visuals into
+   cad/out/sim_visuals (cad.sim_visuals: what the MuJoCo sim draws), mujoco or not.
 10. The BOM, rewritten into cad/README.md between BOM_START and BOM_END (`bom_markdown`).
 Then the PASS/FAIL table (cad.checks.table), each failing hard check on a line of its own (its name or value names
 the part), and the run time. The exit code is 1 if a hard check fails, else 0.
@@ -49,7 +50,8 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import arm, assembly, checks, finray, mass_report, so101, stiffness, twin_jaw, urdf, vendor_parts, wrist_camera
+from cad import (arm, assembly, checks, finray, mass_report, sim_visuals, so101, stiffness, twin_jaw, urdf,
+                 vendor_parts, wrist_camera)
 from cad import params as P
 from cad.checks import CheckResult
 from cad.part import BuiltPart, effective_density, print_bbox
@@ -73,7 +75,7 @@ BLADE_SCREW_PARTS = tuple(P.TWIN_PLATE_POSES)    # the jaws that carry the Fin-R
 PIN_PART = "gripper_palm"                        # carries jaw B's pin: its pin bolt and nyloc are the pin's own BOM
                                                  # rows (pin_hardware); its other nuts, the camera bosses', are hex nuts
 CAMERA = "gemini_336"                            # the wrist camera's VENDOR key: cad.wrist_camera reads its STEP
-_RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
+_RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "ASA": (0.85, 0.85, 0.82, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
 _SEAT_TOL = 1e-6     # mm: a cylinder this close to the 623 seat's radius is one (not a part dimension)
 _SPAN_TOL = 1e-3     # mm: a seat's face pieces whose axial spans meet within this are one seat (not a dimension)
 
@@ -158,6 +160,17 @@ def printed_mass_g(name: str, part: BuiltPart) -> float:
     if name in P.TWIN_PART_MASSES_G:
         return P.TWIN_PART_MASSES_G[name]
     return mass_report.solid_inertial(part.solid, effective_density(part)).mass / mass_report.KG_PER_G
+
+
+def washer_count(parts: Mapping[str, BuiltPart]) -> int:
+    """The robot's M3 washers under its screws' heads: each part's own (BuiltPart.washers) times its count
+    (part_count). Jaw B's pin's two are on a row of their own (pin_hardware)."""
+    return sum(part.washers * part_count(name) for name, part in parts.items())
+
+
+def insert_count(parts: Mapping[str, BuiltPart]) -> int:
+    """The robot's M3 heat-set inserts: each part's own (BuiltPart.inserts) times its count (part_count)."""
+    return sum(part.inserts * part_count(name) for name, part in parts.items())
 
 
 def arm_mount_nuts() -> int:
@@ -256,9 +269,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
       P.TWIN_PART_MASSES_G), the rest pad's two pads and bond on a line under them, then the Fin-Ray blades printed
       from the designer's 3MF (P.FINRAY_PART_MASSES_G, always the committed constant: ruling R4), the gripper's total
       against P.TWIN_MASS_TARGET_G, and the filament, the blades' included;
-    - the M3 screws by length and the hex nuts with the parts they go in (fastener_bom), the Fin-Ray blades' screws
-      (P.FINRAY_BOLTS) and jaw B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the arm base's collar
-      bolts and the camera bracket's screws on lines of their own;
+    - the M3 screws by length and the hex nuts with the parts they go in (fastener_bom), and the washers and heat-set
+      inserts when a part has any (washer_count, insert_count); the Fin-Ray blades' screws (P.FINRAY_BOLTS) and jaw
+      B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the arm base's collar bolts and the camera
+      bracket's screws on lines of their own;
     - the 623 bearings (bearing_seats);
     - the bought parts as the robot places them (cad.assembly.robot) plus the arm's parts it doesn't place
       (arm_unplaced_parts: five servos, bought as 12 V parts, and the wrist camera), the camera's USB cable (an
@@ -320,6 +334,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     plain = {name: plain_fasteners(name, part) for name, part in parts.items()}
     by_len = {n: {name: own.count(n) * part_count(name) for name, (own, _) in plain.items()} for n in screws}
     nut_in = {name: k * part_count(name) for name, (_, k) in plain.items()}
+    washer_in = {name: part.washers * part_count(name) for name, part in parts.items()}
+    insert_in = {name: part.inserts * part_count(name) for name, part in parts.items()}
     pin, bolt, blade = pin_hardware(), twin_jaw.pin_bolt_length(), blade_screw(parts)
     rows = [(n, f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |") for n in screws]
     rows += [(blade, f"| M3 x {blade} | {P.FINRAY_BOLTS} | Fin-Ray gripper: its finger plates into the jaws' centre "
@@ -330,12 +346,18 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     cam, boss = wrist_cam_bracket.camera_screw(), gripper_palm.camera_boss_screw()
     lines += ["### Fasteners", "",
               f"M3 only: socket head cap screws (ISO 4762, {P.M3_HEAD_D:g} mm head) and hex nuts (ISO 4032, "
-              f"{P.M3_NUT_H:g} mm), and for the gripper's pin a nyloc nut ({P.M3_NYLOC_H:g} mm) and plain washers. "
-              "Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.", "",
+              f"{P.M3_NUT_H:g} mm), plain washers (ISO 7089) and heat-set inserts where listed, and for the gripper's "
+              f"pin a nyloc nut ({P.M3_NYLOC_H:g} mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each "
+              "joint.", "",
               "| Item | Count | Goes in |", "|---|---|---|"]
     lines += [row for _, row in sorted(rows, key=lambda r: r[0])]
-    lines += [f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |",
-              f"| M3 nyloc nut (ISO 10511) | {pin['nyloc']} | {PIN_PART}: the gripper's pin |",
+    lines.append(f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |")
+    if washer_count(parts):
+        lines.append(f"| M3 washer | {washer_count(parts)} | {_used_in(washer_in)} |")
+    if insert_count(parts):
+        lines.append(f"| M3 heat-set insert, OD {P.HEAT_SET_INSERT_OD:g} x {P.HEAT_SET_INSERT_L:g} mm | "
+                     f"{insert_count(parts)} | {_used_in(insert_in)} |")    # the OD the femur's hole is sized for
+    lines += [f"| M3 nyloc nut (ISO 10511) | {pin['nyloc']} | {PIN_PART}: the gripper's pin |",
               f"| M3 washer (ISO 7089) | {pin['washers']} | {PIN_PART}: the gripper's pin, one each side of jaw B's "
               "hub |", "",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
@@ -547,6 +569,7 @@ def _write_all(parts: Mapping[str, BuiltPart], results: list[CheckResult], clock
         clock.log("URDF and MJCF, written by run_all's URDF row: " + ", ".join(str(p) for p in files))
         renders = write_renders(parts, OUT_DIR / "renders")
         clock.log(f"renders: {len(renders)} PNGs in {OUT_DIR / 'renders'}")
+    clock.log(f"sim visuals: {sim_visuals.write(OUT_DIR / 'sim_visuals')}")
     write_bom(README, bom_markdown(parts))
     clock.log(f"BOM: written into {README}")
     return results

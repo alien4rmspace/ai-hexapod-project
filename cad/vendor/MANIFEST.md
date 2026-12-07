@@ -8,7 +8,6 @@ Until a file is present, `cad.vendor_parts.load()` uses the datasheet box from
 |---|---|---|---|---|---|---|
 | `STS3215_03a.step` (247082 B) | Feetech STS3215 servo (coxa, knee) | TheRobotStudio SO-ARM100: https://github.com/TheRobotStudio/SO-ARM100/blob/main/STEP/SO100/STS3215_03a.step | 2026-11-25 | `cacd717c2f22bec856fdace2c3bc9fa58084d54b6e70378eae90562f34df93ef` | Apache-2.0 | present; aligned, `STS3215_GEOM` measured from it |
 | `jetson_orin_nano_devkit.step` | Jetson Orin Nano (Super) developer kit | NVIDIA Jetson Download Center (login needed): https://developer.nvidia.com/embedded/downloads | | | | pending: user download |
-| `ldrobot_d500.step` | LDROBOT D500 lidar | "3D Model" link on Waveshare's D500 LiDAR Kit wiki page: https://www.waveshare.com/wiki/D500_LiDAR_Kit | | | | pending: user download |
 | none | Feetech STS3250-C002 servo (femur) | no public STEP found | | | | placeholder: `STS3250_GEOM` seeded from the STS3215, unverified; awaits the STS3250-C002 spec drawing or caliper measurements |
 | `gemini_336.step` (19733052 B) | Orbbec Gemini 336 depth camera (the arm's wrist camera) | `[3D][STP]Gemini 336 Asm with FOV_V2.0_20241107.stp` from `Gemini336_CAD_Files_V2.0.zip`, Orbbec's "Download CAD Files (Gemini 330 Series)" page | 2026-12-03 | `79ee563a2917d94a829e26d27ea72f8ca9a97e1be274763777b8ba3ab02b2051` | not stated; not redistributed | present; gitignored. Read by `cad.wrist_camera` (not `cad.vendor_parts`: its `VENDOR` file is ""), which checks its size and sha256 (`wrist_camera.SIZE`, `wrist_camera.SHA256`) |
 
@@ -19,6 +18,8 @@ When a pending file arrives:
 2. Set its `align` in `VENDOR` (`cad/params.py`) so the part frame has its origin at the
    bottom-face centre, +z up, and render it with `cad.render.render_png` to check.
 3. Run `python -m pytest tests/cad/test_vendor_parts.py`; the STEP's size check stops skipping.
+
+The LDROBOT D500 lidar's row (`ldrobot_d500.step`, never downloaded) came off on 2026-12-04 with the lidar.
 
 ## SO-101 arm (LeRobot follower)
 

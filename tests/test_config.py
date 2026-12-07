@@ -1,5 +1,6 @@
 import dataclasses
 import math
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -14,7 +15,16 @@ def test_servo_assignment():
     coxa, femur, tibia = cfg.servos()
     assert (coxa.name, femur.name, tibia.name) == ("STS3215", "STS3250", "STS3215")
     assert femur.stall_torque == 4.90 and tibia.stall_torque == 2.94
-    assert femur.sustained_fraction == 0.50 and tibia.sustained_fraction == 0.33
+    assert femur.sustained_fraction == 0.40 and tibia.sustained_fraction == 0.33
+
+
+def test_servo_rotor_inertia_is_bams_sts3215_fit():
+    """The reflected rotor inertia (armature) is Rhoban BAM's STS3215 fit (model m1, 0.02608 kg*m^2), within 10 % of
+    the SO-101 MJCF's own value (its sts3215 default class, 0.028)."""
+    armature = RobotConfig().servo_armature
+    assert armature == pytest.approx(0.0261)
+    sts3215 = next(d for d in ET.parse(so101.XML_PATH).iter("default") if d.get("class") == "sts3215")
+    assert armature == pytest.approx(float(sts3215.find("joint").get("armature")), rel=0.10)
 
 
 def test_mass_budget_adds_up():
@@ -92,11 +102,17 @@ def test_geometry_comes_from_cad_params():
 def test_gait_defaults_are_walking_stance():
     gp = GaitParams()
     assert (gp.body_height, gp.stance_reach) == pytest.approx((0.120, 0.165))
-    assert (gp.min_body_height, gp.max_body_height) == pytest.approx((0.094, 0.129))
+    assert (gp.min_body_height, gp.max_body_height) == pytest.approx((0.110, 0.129))
 
 
 def test_default_gait_fits_joint_limits():
     check_gait_params(RobotConfig(), GaitParams())
+
+
+def test_default_gait_fits_the_210_tibia():
+    cfg, gp = RobotConfig(), GaitParams()
+    assert gp.min_body_height == pytest.approx(0.110)
+    check_gait_params(cfg, gp)            # raises ValueError if the height keys' range is out of reach
 
 
 def test_narrow_knee_range_rejected():
