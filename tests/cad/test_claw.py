@@ -1,7 +1,8 @@
 """The claw gripper's TPU claw (the 2026-12-06 claw design, spec K1, K3, K4): one part, drawn in jaw A's mesh frame from
 params alone (its outline is the stock moving jaw's, measured once into P.CLAW_STOCK_OUTLINE), printed twice. These pin
 its record, its symmetry about its mid-width, its root in the jaw's slot, where its tips land (K3), the angle at which
-the two claws meet on the mirror plane (K4) and the flatness of its ridge crests (P4)."""
+the two claws meet on the mirror plane (K4), the flatness of its ridge crests (P4) and its faces at the 40 mm hold (the
+2026-12-06 ruling: as near parallel as the jaw allows, with nothing of the claw nearer the item)."""
 import numpy as np
 import pytest
 from build123d import Plane, Vector
@@ -38,7 +39,10 @@ def test_claw_width_and_walls():
     assert (bb.min.Z, bb.max.Z) == pytest.approx((-P.CLAW_WIDTH / 2, P.CLAW_WIDTH / 2), abs=0.01)
     assert min(P.CLAW_WALL, P.CLAW_RIB_T) >= 2 * P.PRINT_LINE_W
     assert P.PRINT_SETTINGS["claw"][0] >= 2
-    assert 8.0 <= P.CLAW_GROW <= 12.0
+
+
+def test_grow_is_measured():
+    assert claw.grow_mm() == pytest.approx(P.CLAW_GROW, abs=0.01)
 
 
 def test_claw_prints_on_its_side_without_supports():
@@ -84,3 +88,13 @@ def test_crests_are_flat():                                                    #
     centred = c - c.mean(axis=0)
     normal = np.linalg.svd(centred)[2][-1]
     assert np.abs(centred @ normal).max() <= P.CLAW_CREST_FLAT
+
+
+@STEPS
+def test_face_angle_at_the_40mm_hold():                                        # the 2026-12-06 ruling
+    assert claw.hold_face_deg() == pytest.approx(P.CLAW_HOLD_FACE_DEG, abs=0.1)
+
+
+@STEPS
+def test_nothing_of_the_claw_stands_past_its_face_at_the_40mm_hold():          # the 2026-12-06 ruling
+    assert claw.margin_mm(claw.hold_deg()) >= claw.HOLD_HALF - 0.01
