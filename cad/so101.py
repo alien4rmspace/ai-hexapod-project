@@ -54,12 +54,6 @@ STEP_FOR_MESH: dict[str, str] = {
     "wrist_roll_follower_so101_v1": "Wrist_Roll_Follower_SO101.step",
     "moving_jaw_so101_v1": "Moving_Jaw_SO101.step",
 }
-# The Fin-Ray gripper's parts (cad.finray; spec F2 of the 2026-12-02 Fin-Ray design), from the user's 3MF: its two
-# jaws and its blade. No link carries any of them now (the twin jaws carry claws: TWIN_MESHES); cad.finray writes
-# all three STLs and cad.finray_fit measures the blades' mount on them. They have no STEP: the CAD builds their solids
-# from their STLs (cad.arm.mesh_solid).
-FINRAY_MESHES = ("finray_fixed_jaw", "finray_moving_jaw", "finray_blade")
-_FINRAY_PLATE = "finray_blade"
 _CLAW = "gripper_claw"      # the claw's mesh: each twin jaw carries one at its P.TWIN_CLAW_POSES pose (twin_meshes)
 _GRIPPER_LINK = "moving_jaw_so101_v1"   # the link that carries the gripper joint
 _ROLL_LINK = "gripper"      # the link that turns on the wrist_roll joint: its range is P.TWIN_WRIST_ROLL_DEG (S31)
@@ -358,18 +352,17 @@ def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float
 def assets_present() -> bool:
     """Every mesh links() names has its STL in ASSETS_DIR: the official ones (cad.vendor_fetch), the twin gripper's
     parts' with its claw (TWIN_FETCH), the wrist camera's (CAMERA_FETCH) and the rest pad's (REST_FETCH). The stock
-    jaws' and the Fin-Ray's aren't needed: no link carries them."""
+    jaws' aren't needed: no link carries them."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
 
 
 def assets_missing(camera: bool = True) -> str:
     """'' when assets_present(), else which meshes are missing and how to get them: the official ones from FETCH, the
-    twin gripper's parts' from TWIN_FETCH, the Fin-Ray blade's from the user's 3MF (cad.finray.FETCH), the wrist camera's
+    twin gripper's parts' from TWIN_FETCH, the wrist camera's
     from CAMERA_FETCH (left out with camera=False, for a caller that names it itself), the rest pad's from REST_FETCH."""
-    from cad import finray                  # imported here: it imports this module
     missing = {m.name for l in links() for m in l.meshes if not (ASSETS_DIR / f"{m.name}.stl").is_file()}
     out = []
-    if missing - set(FINRAY_MESHES) - set(TWIN_MESHES) - set(CAMERA_MESHES) - set(REST_MESHES):
+    if missing - set(TWIN_MESHES) - set(CAMERA_MESHES) - set(REST_MESHES):
         out.append(f"the SO-101's meshes aren't in cad/vendor/so101/assets: {FETCH}")
     if missing & set(REST_MESHES):
         out.append(f"the rest pad's STL isn't in cad/vendor/so101/assets: {REST_FETCH}")
@@ -377,20 +370,12 @@ def assets_missing(camera: bool = True) -> str:
         out.append(f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {CAMERA_FETCH}")
     if missing & set(TWIN_MESHES):
         out.append(f"the twin-jaw gripper's STLs aren't in cad/vendor/so101/assets: {TWIN_FETCH}")
-    if missing & set(FINRAY_MESHES):
-        out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
     return "; ".join(out)
 
 
 def camera_present() -> bool:
     """The wrist camera's two STLs (CAMERA_MESHES) are in ASSETS_DIR."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in CAMERA_MESHES)
-
-
-def finray_present() -> bool:
-    """The Fin-Ray gripper's three STLs (FINRAY_MESHES) are in ASSETS_DIR: python -m cad.finray writes them from the
-    user's 3MF (the twin jaws carry its blade; the blade's mount is measured on its jaws)."""
-    return all((ASSETS_DIR / f"{name}.stl").is_file() for name in FINRAY_MESHES)
 
 
 def official_steps_present() -> bool:
@@ -400,7 +385,6 @@ def official_steps_present() -> bool:
 
 
 def steps_present() -> bool:
-    """What the CAD's arm solids need: the STEPs (official_steps_present; the twin gripper's parts are built from them),
-    the Fin-Ray STLs (finray_present), the blade's solid built from its, and the camera's STLs (camera_present), the
-    camera's solid the hull of its."""
-    return official_steps_present() and finray_present() and camera_present()
+    """What the CAD's arm solids need: the STEPs (official_steps_present; the twin gripper's parts and their claws are
+    built from them and from params) and the camera's STLs (camera_present), the camera's solid the hull of its."""
+    return official_steps_present() and camera_present()

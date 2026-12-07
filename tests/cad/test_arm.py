@@ -8,7 +8,7 @@ import pytest
 
 from types import SimpleNamespace
 
-from cad import arm, arm_screen, assembly, checks, finray, mass_report, so101, wrist_camera
+from cad import arm, arm_screen, assembly, checks, mass_report, so101, wrist_camera
 from cad import params as P
 from cad.parts import crush_rib
 from hexapod import arm as harm
@@ -92,7 +92,7 @@ def test_stow_box_problems_name_the_broken_bound():
 
 def test_gripper_links():
     """F14: the gripper link and the links it carries, defined once (so101, links() order), and the jaw links among
-    them: both jaws, each with its two blades (the palm, the camera and its bracket ride on the gripper link)."""
+    them: both jaws, each with its claw (the palm, the camera and its bracket ride on the gripper link)."""
     assert so101.GRIPPER_LINKS == ("gripper", "moving_jaw_so101_v1", "jaw_b")
     assert [l.name for l in so101.links() if l.name in so101.GRIPPER_LINKS] == list(so101.GRIPPER_LINKS)
     assert so101.JAW_LINKS == so101.GRIPPER_LINKS[1:]
@@ -466,7 +466,7 @@ def test_look_blockers_cull_nothing_that_hides(monkeypatch):
     """_look_parts keeps only the items whose box a ray crosses: with that cull off (every item kept) the rays to the
     same points are hidden exactly as with it. The items are the arm's solids but the camera's own (its bracket stays a
     blocker) and the robot's non-keep-out ones with the arm base's. The pose: stow_screen()'s first with every ground
-    point in view, its gripper closed, where the closed blades hide some points (the stance reading, the legs posed
+    point in view, its gripper closed, where the closed claws hide some points (the stance reading, the legs posed
     once)."""
     first = next(p.q for p in arm.stow_screen() if arm._look_rays(p.q)[3].all())
     q = (*first[:5], arm.closed_gripper_deg())
@@ -974,8 +974,7 @@ def test_json_has_arm_base():
 
 def test_arm_rows():
     """D5 and D6 rows: the stow and pick rules hard, the heaviest item reported; without the STEPs or
-    the Fin-Ray STLs the rows that need them fail, naming the fetch for each that's missing (finray.FETCH for the
-    STLs, R10)."""
+    the camera's STLs the rows that need them fail, naming what is missing."""
     rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
     hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stowed points forward (D5)",
             "arm stow holding torque (D5)", "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)",
@@ -990,7 +989,6 @@ def test_arm_rows():
         for n in checks.ARM_STEP_ROWS:
             if n in rows:
                 assert not rows[n].ok and missing in rows[n].value
-                assert (finray.FETCH in rows[n].value) == (not so101.finray_present())
     else:
         assert all(rows[n].ok for n in hard), [rows[n] for n in hard if not rows[n].ok]
         assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value

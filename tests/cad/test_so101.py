@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cad import finray, params as P, so101, vendor_fetch
+from cad import params as P, so101, vendor_fetch
 from hexapod.cad_props import Inertial
 
 REPO = Path(__file__).resolve().parents[2]
@@ -175,25 +175,23 @@ def test_parses_without_assets(tmp_path, monkeypatch):
     assert not so101.assets_present() and not so101.steps_present() and not so101.official_steps_present()
     missing = so101.assets_missing()
     assert so101.FETCH in missing and so101.TWIN_FETCH in missing and so101.REST_FETCH in missing
-    assert finray.FETCH not in missing                   # no link carries a Fin-Ray mesh: the claws are TWIN_MESHES
 
 
 def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
     """assets_present() wants every mesh links() names, the twin gripper's STLs too (its claws' among them: no link
-    carries a Fin-Ray mesh now), the official ones alone don't do; steps_present() the Fin-Ray STLs besides the STEPs
-    (until the Fin-Ray code retires); official_steps_present() the STEPs alone. assets_missing() names the way to get
-    whichever meshes are missing: TWIN_FETCH exactly when a gripper_*.stl is missing, FETCH for the official ones,
-    never finray.FETCH."""
+    the official ones alone don't do; steps_present() the STEPs and the camera's STLs;
+    official_steps_present() the STEPs alone. assets_missing() names the way to get whichever meshes are missing:
+    TWIN_FETCH exactly when a gripper_*.stl is missing, FETCH for the official ones."""
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     for m in ET.parse(so101.XML_PATH).getroot().iter("mesh"):
         (tmp_path / m.get("file")).write_bytes(b"")
     for name in so101.REST_MESHES:                       # the rest pad's: test_assets_present_needs_the_rest_pad's
         (tmp_path / f"{name}.stl").write_bytes(b"")
-    assert not so101.assets_present() and not so101.finray_present() and not so101.steps_present()
+    assert not so101.assets_present() and not so101.steps_present()
     steps = all((so101.STEP_DIR / v).is_file() for v in so101.STEP_FOR_MESH.values())
     assert so101.official_steps_present() == steps                           # the gripper's STLs aren't STEPs
     missing = so101.assets_missing()
-    assert so101.TWIN_FETCH in missing and finray.FETCH not in missing and so101.FETCH not in missing
+    assert so101.TWIN_FETCH in missing and so101.FETCH not in missing
     for name in so101.TWIN_MESHES:
         (tmp_path / f"{name}.stl").write_bytes(b"")
     assert not so101.assets_present() and so101.assets_missing() == (
@@ -201,9 +199,7 @@ def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
     for name in so101.CAMERA_MESHES:
         (tmp_path / f"{name}.stl").write_bytes(b"")
     assert so101.assets_present() and so101.assets_missing() == ""
-    for name in so101.FINRAY_MESHES:                                         # steps_present: the Fin-Ray STLs
-        (tmp_path / f"{name}.stl").write_bytes(b"")
-    assert so101.finray_present() and so101.steps_present() == steps
+    assert so101.steps_present() == steps                                    # the STEPs and the camera's STLs
     for stock in STOCK_JAWS:                                                 # no link carries the stock jaws now
         (tmp_path / f"{stock}.stl").unlink()
     assert so101.assets_present()
@@ -214,7 +210,14 @@ def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
         (tmp_path / f"{name}.stl").write_bytes(b"")
     (tmp_path / "upper_arm_so101_v1.stl").unlink()
     missing = so101.assets_missing()
-    assert so101.FETCH in missing and finray.FETCH not in missing and so101.TWIN_FETCH not in missing
+    assert so101.FETCH in missing and so101.TWIN_FETCH not in missing
+
+
+def test_nothing_reads_the_finray_3mf():                 # K8
+    import importlib.util
+    assert importlib.util.find_spec("cad.finray") is None and importlib.util.find_spec("cad.finray_fit") is None
+    assert not hasattr(so101, "FINRAY_MESHES") and not hasattr(P, "TWIN_PLATE_POSES")
+    assert "finray" not in so101.assets_missing().lower()
 
 
 def _t(pos, quat):
@@ -230,14 +233,13 @@ def _t(pos, quat):
 
 def test_gripper_meshes_are_twin():
     """The gripper's three links carry the twin-jaw gripper's meshes (twin_meshes: the palm, jaw A, and jaw B, each jaw
-    with its claw); no stock jaw and no Fin-Ray part is left on any link, and every other link has the XML's."""
+    with its claw); no stock jaw is left on any link, and every other link has the XML's."""
     ls = {l.name: l for l in so101.links()}
     camera = {n: so101.camera_meshes() if n == "gripper" else () for n in GRIPPER_LINKS}   # the wrist camera's: on gripper
     assert {n: ls[n].meshes for n in GRIPPER_LINKS} == {n: (*m, *camera[n]) for n, m in so101.twin_meshes().items()}
     assert {m.name for n in GRIPPER_LINKS for m in ls[n].meshes} == {
         "sts3215_03a_v1", "gripper_palm", "gripper_jaw_a", "gripper_jaw_b", "gripper_claw", *so101.CAMERA_MESHES}
-    jaws = set(STOCK_JAWS) | set(so101.FINRAY_MESHES)
-    assert not any(m.name in jaws for l in so101.links() for m in l.meshes)
+    assert not any(m.name in STOCK_JAWS for l in so101.links() for m in l.meshes)
     off = {l.name: l for l in so101.official_links()}
     assert all(ls[n].meshes == off[n].meshes for n in off if n not in (*GRIPPER_LINKS, P.ARM_REST_LINK))
     assert ls[P.ARM_REST_LINK].meshes == (*off[P.ARM_REST_LINK].meshes, *so101.rest_meshes())   # the pad's, last
@@ -500,8 +502,8 @@ def test_fetch_reports_a_network_error_per_file(capsys, monkeypatch, tmp_path):
 
 
 def test_fetch_is_a_no_op_when_everything_verifies(capsys, monkeypatch):
-    """With every file the fetch lists in place (vendor_fetch.FILES: the official meshes and STEPs, not the Fin-Ray
-    STLs, which come from the user's 3MF), it downloads nothing."""
+    """With every file the fetch lists in place (vendor_fetch.FILES: the official meshes and STEPs, not the claw's
+    or the camera's STLs, which other commands write), it downloads nothing."""
     base = vendor_fetch.SET_DIRS["so101"]
     if not all((base / rel).is_file() for rel, *_ in vendor_fetch.FILES["so101"]):
         pytest.skip(f"the SO-101's fetched files aren't all here: {so101.FETCH}")

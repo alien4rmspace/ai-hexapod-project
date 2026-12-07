@@ -87,7 +87,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from cad import params as P
-from cad import arm_screen, finray, so101, vendor_parts
+from cad import arm_screen, so101, vendor_parts
 from hexapod import arm as shared
 
 if TYPE_CHECKING:
@@ -107,7 +107,6 @@ SLIVER_AREA = 1e-9           # mm^2: a mesh triangle under this (a zero-area sli
                              # face
 SEW_TOL = 1e-4               # mm: mesh_solid's sewing tolerance (the STLs' shared corners coincide; not a part
                              # dimension)
-MESH_VOLUME_TOL = 0.005      # mesh_solid: a Fin-Ray solid's volume within this fraction of its mesh's signed volume
 
 
 # --- frames ---
@@ -227,7 +226,7 @@ def pan_lead_bend(port: int, pan_z: float | None = None) -> Part:
     return _pan_lead_bend(port, _pan_z(pan_z))
 
 
-# --- the links' solids: the STEPs, the twin gripper's parts (its claws among them), and the Fin-Ray's from its meshes ---
+# --- the links' solids: the STEPs, and the twin gripper's parts (its claws among them) ---
 
 def _step_path(mesh: str):
     return so101.STEP_DIR / so101.STEP_FOR_MESH[mesh]
@@ -281,9 +280,7 @@ def _polyhedron(tris) -> Solid:
 def mesh_solid(mesh: str) -> Shape:
     """A mesh's solid in its own frame (mm): a stock mesh's is its STEP (step_solid); a twin gripper part's
     (so101.TWIN_MESHES) is its cad.parts module's build().solid (built from the official STEPs, in its mesh's frame:
-    the stock follower's for the palm, the stock moving jaw's for each jaw); a Fin-Ray part's (so101.FINRAY_MESHES,
-    the blade on the twin jaws) is built from its STL in so101.ASSETS_DIR (m, so x 1000; _polyhedron), checked valid
-    and within MESH_VOLUME_TOL of the mesh's signed volume; the wrist camera's (so101.CAMERA_MESHES): the bracket's is
+    the stock follower's for the palm, the stock moving jaw's for each jaw); the wrist camera's (so101.CAMERA_MESHES): the bracket's is
     cad.parts.wrist_cam_bracket's build().solid (in the gripper frame), the Gemini 336's the polyhedron of
     cad.wrist_camera.hull_tris() (ruling R2: the convex hull of its STL, in the camera frame); the rest pad's
     (so101.REST_MESHES) is cad.parts.arm_rest_pad's build().solid (its two solids, in P.ARM_REST_LINK's frame, cut from
@@ -293,25 +290,18 @@ def mesh_solid(mesh: str) -> Shape:
     if mesh == "gemini_336":
         from cad import wrist_camera
         return _polyhedron(wrist_camera.hull_tris())
-    if mesh not in so101.FINRAY_MESHES:
-        return step_solid(mesh)
-    tris = _stl_triangles(so101.ASSETS_DIR / f"{mesh}.stl") * MM
-    solid, want = _polyhedron(tris), _signed_volume(tris)
-    if not solid.is_valid or abs(solid.volume - want) > MESH_VOLUME_TOL * abs(want):
-        raise ValueError(f"{mesh}: its solid from the STL is {'' if solid.is_valid else 'not '}valid, "
-                         f"{solid.volume:.1f} mm^3 against the mesh's {want:.1f}")
-    return solid
+    return step_solid(mesh)
 
 
 def _placements(link: so101.Link) -> list[tuple[str, so101.Mesh]]:
-    """The link's meshes that have a solid (a STEP, a twin gripper part, a Fin-Ray part's mesh, the wrist camera's or
+    """The link's meshes that have a solid (a STEP, a twin gripper part, the wrist camera's or
     the rest pad's: mesh_solid), one per placement (the XML lists most meshes twice at one pose, as visual and as
     collision geom), each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for a mesh placed again on
     the link at another pose, so no two of a link's solids share a label."""
     out, seen, count = [], set(), {}
     for m in link.meshes:
-        has_solid = (m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES or m.name in so101.TWIN_MESHES
-                     or m.name in so101.CAMERA_MESHES or m.name in so101.REST_MESHES)
+        has_solid = (m.name in so101.STEP_FOR_MESH or m.name in so101.TWIN_MESHES or m.name in so101.CAMERA_MESHES
+                     or m.name in so101.REST_MESHES)
         if has_solid and (m.name, m.pos, m.quat) not in seen:
             seen.add((m.name, m.pos, m.quat))
             count[m.name] = count.get(m.name, 0) + 1
@@ -346,7 +336,7 @@ def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
     """Per SO-101 link that turns (so101.links()' names, shoulder to jaw B): its solids in the link's frame (mm), each
     labelled by its mesh's name, a repeated mesh's later placements "<mesh>_2" ... (`label_mesh` gives the mesh back):
     the STEPs and the twin gripper's parts, its claws among them (mesh_solid). None when the STEPs aren't in cad/vendor
-    (FETCH) or the Fin-Ray STLs aren't in its assets (finray.FETCH; so101.steps_present still asks for them). The base link's stock parts are left out: the
+    (FETCH) or the camera's STLs aren't in its assets (so101.steps_present asks for both). The base link's stock parts are left out: the
     hexapod's arm base replaces them (`stock_base` places them)."""
     solids = _link_solids()
     return None if solids is None else {name: list(items) for name, items in solids}
@@ -355,7 +345,7 @@ def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
 def stock_base(pan_z: float | None = None) -> dict[str, Shape] | None:
     """The stock base link's STEP solids (Base_SO101, Base_motor_holder_SO101 and the pan STS3215, by mesh name) in
     the torso frame, where mount_location(pan_z) puts the base; None without the official STEPs
-    (so101.official_steps_present: it needs no Fin-Ray STL)."""
+    (so101.official_steps_present)."""
     if not so101.official_steps_present():
         return None
     loc = mount_location(pan_z)
@@ -640,8 +630,7 @@ def _obstacles(pan_z: float):
 
 
 def _shoulder_solids() -> list[tuple[str, Shape]]:
-    """The shoulder link's solids (link_solids' labels), from its STEPs alone: the shoulder's checks need no Fin-Ray
-    STL."""
+    """The shoulder link's solids (link_solids' labels), from its STEPs alone: the shoulder's checks need no other."""
     return _placed(_links()[SHOULDER])
 
 
@@ -679,11 +668,9 @@ def official_steps_missing() -> str:
 
 def steps_missing() -> str:
     """'' with every file the whole arm's solids need (so101.steps_present: the official STEPs, which the twin
-    gripper's parts are built from, and the Fin-Ray STLs, the blade's), else what's missing and how to get it:
-    official_steps_missing(), and the Fin-Ray STLs from the user's 3MF (finray.FETCH)."""
+    gripper's parts and their claws are built from, and the camera's STLs), else what's missing and how to get it:
+    official_steps_missing(), and the camera's STLs (so101.CAMERA_FETCH)."""
     out = [official_steps_missing()]
-    if not so101.finray_present():
-        out.append(f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}")
     if not so101.camera_present():
         out.append(f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {so101.CAMERA_FETCH}")
     return "; ".join(t for t in out if t)
@@ -722,8 +709,7 @@ def _sweep(pan_z: float, degs: tuple[float, ...], cap: float) -> ShoulderSweep:
 
 def shoulder_sweep(pan_z: float | None = None, range_deg: float | None = None) -> ShoulderSweep:
     """The shoulder sweep (see the module docstring) at the pan height pan_z (default ARM_BASE_PAN_Z) over
-    +-range_deg (default ARM_PAN_RANGE_DEG) every PAN_STEP_DEG, both ends. Needs the official STEPs (FETCH), not the
-    Fin-Ray STLs."""
+    +-range_deg (default ARM_PAN_RANGE_DEG) every PAN_STEP_DEG, both ends. Needs the official STEPs (FETCH) alone."""
     r = P.ARM_PAN_RANGE_DEG if range_deg is None else float(range_deg)
     return _sweep(_pan_z(pan_z), _degs(r), P.CLEARANCE_CAP)
 

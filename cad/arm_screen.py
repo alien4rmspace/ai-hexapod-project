@@ -5,7 +5,7 @@ STEP solids.
 The kinematics and statics are hexapod.arm's (link_transforms, holding_torques) vectorised over a leading axis of
 poses: the same chain (hexapod.arm._chain, a mimic link turning at its multiplier times its followed joint's angle),
 the same Rodrigues turn about each joint's axis, the same sums; test_arm_screen pins them to it. The boxes are
-ARM_COLLISION's (mm in each link's frame, any rotation: the Fin-Ray fingers' are turned). Oriented boxes are (centre,
+ARM_COLLISION's (mm in each link's frame, any rotation: the claws' finger boxes are turned). Oriented boxes are (centre,
 axes as columns, half sizes); `obb_gap` is their gap along the widest of the 15 separating axes and `obb_apart` the
 test of it against a margin. Units: frames in m (as hexapod.arm), boxes and their placements in mm.
 

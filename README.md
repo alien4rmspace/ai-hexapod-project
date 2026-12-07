@@ -75,8 +75,8 @@ arm's 18–23 (`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`,
 The arm has three parts of our own:
 - **A twin-jaw gripper** in place of the stock one. The gripper servo turns one jaw,
   and a pair of printed gears turns the other jaw the same amount the other way, so
-  the two close evenly from both sides. Each jaw holds two soft TPU Fin-Ray blades,
-  which bend round what they hold. It opens from −4.8° (closed) to 96° (fully open).
+  the two close evenly from both sides. Each jaw holds a soft TPU claw,
+  which bends round what it holds. It opens from −4.8° (closed) to 96° (fully open).
   In the sim the second jaw follows the first through a joint equality, not a servo.
 - **A wrist camera,** an Orbbec Gemini 336 depth camera, on a printed bracket on the
   gripper's side. It looks down past the fingers at what it grips, and ahead when the

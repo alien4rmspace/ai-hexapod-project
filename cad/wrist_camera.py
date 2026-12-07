@@ -15,7 +15,7 @@ in m, converted here):
   right-angle USB-C plug's head and the cable's first run (ruling P14), and the bracket as a slab over its back (ruling
   R9);
 - the gripper's meshes from so101.links()' visual entries: the palm and its servo (`gripper_tris`), each finger, a jaw
-  with its two blades, at a gripper angle (`finger_tris`, over `gripper_degrees`), and the wrist at roll 0
+  with its claw, at a gripper angle (`finger_tris`, over `gripper_degrees`), and the wrist at roll 0
   (`wrist_tris`);
 - the grasp view (`grasp_view`, `GraspView`: spec C3, rulings R4 to R6, M4) and the clearances from the fingers over
   the gripper's range (`jaw_clearance_mm`) and from the wrist over the wrist roll's (`wrist_roll_clearance_mm`, ruling
@@ -279,7 +279,7 @@ ROLL_LEVELS = 10         # wrist_roll_clearance_mm sorts the wrist's samples int
 ROLL_COARSE = 2.0        # mm: wrist_roll_clearance_mm first samples the triangles so that every point lies within this
                          # of a sample, and samples finely only the triangles those can't rule out
 ROLL_SEED = 256          # wrist_roll_clearance_mm measures first this many sample points nearest the wrist's (r, z) box
-FINGERS = {"jaw_a": "moving_jaw_so101_v1", "jaw_b": so101.JAW_B}   # finger -> its link: the jaw and its two blades
+FINGERS = {"jaw_a": "moving_jaw_so101_v1", "jaw_b": so101.JAW_B}   # finger -> its link: the jaw and its claw
 FACE_Y_MARGIN = 0.5      # mm: a finger's faces (_faces) are its triangles every corner of which lies more than this
                          # past the gear band's servo-side face, y > P.TWIN_GEAR_Y + this (ruling P12): the jaws' gear
                          # teeth stay in mesh, 0.14 to 0.16 mm apart, at every degree
@@ -614,7 +614,7 @@ def gripper_tris() -> np.ndarray:
 
 
 def finger_tris(deg: float) -> dict[str, np.ndarray]:
-    """Each finger (FINGERS: "jaw_a", "jaw_b"), its jaw and its two blades (its link's meshes), triangles (n, 3, 3) in
+    """Each finger (FINGERS: "jaw_a", "jaw_b"), its jaw and its claw (its link's meshes), triangles (n, 3, 3) in
     the gripper frame, mm, at gripper angle deg (cad.twin_jaw.jaw_frames: jaw B turns the other way)."""
     from cad import twin_jaw
     frames = twin_jaw.jaw_frames(float(deg))

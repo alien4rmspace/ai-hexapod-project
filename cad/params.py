@@ -138,10 +138,9 @@ MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                     
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
 MATERIAL_STRENGTH_MPA = {"PETG": PETG_STRENGTH_MPA, "ASA": ASA_STRENGTH_MPA}
 PRINT_LINE_W = 0.42           # extrusion line width
-PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15),
-                  "finray": (6, 0.25)}  # (walls, infill); the frame (the body's ASA parts) at 4 walls since
-                              # 2026-12-05, as the user prints it (was 3); finray: the Fin-Ray gripper's designer's
-                              # profile (spec F5); "claw" is set with the claw gripper's params
+PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15)}  # (walls, infill); the frame (the
+                              # body's ASA parts) at 4 walls since 2026-12-05, as the user prints it (was 3);
+                              # "claw" is set with the claw gripper's params
 PRINT_TOP_LAYERS, PRINT_BOTTOM_LAYERS = 5, 3  # solid layers (of PRINT_LAYER_H) on a print's up- and down-facing
                               # surfaces: the user's OrcaSlicer profile (2026-12-05). cad.part.effective_density counts
                               # them on the faces within PRINT_SKIN_FLAT_DEG of flat, walls on the rest
@@ -160,9 +159,8 @@ SLICED_TOTAL_TOL = 0.05       # and both plates together within this share of th
 # --- Servo masses, g ---
 STS3215_MASS_G = 55.0      # datasheet
 STS3250_MASS_G = 74.5      # retailer listing
-M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; the Fin-Ray gripper's bolts (spec F5)
-FINRAY_BLADES = 4          # the Fin-Ray gripper's blades: two per jaw, each on its own plate
-FINRAY_BOLTS = 2 * FINRAY_BLADES   # the Fin-Ray gripper's M3x20 screws: two per blade plate
+M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; a recorded figure, kept for M3_SCREW_G_PER_MM and for
+                           # TWIN_MASS_TARGET_G's 114.6 g (the Fin-Ray gripper's eight bolts, spec F5)
 M3_NYLOC_MASS_G = 0.5      # estimate: an M3 steel nyloc nut (ISO 10511)
 M3_NUT_MASS_G = 0.3        # estimate: an M3 plain steel hex nut (DIN 934): the wrist camera bracket's two boss nuts
 M3_WASHER_MASS_G = 0.12    # estimate: an M3 steel flat washer (ISO 7089)
@@ -772,12 +770,12 @@ ARM_STOW_SEAT_MIN_NM = 0.05  # N*m: the least the stowed elbow's gravity must pu
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part but the jaw links stays within |y| <= this (spec D5; rule 4 of
                            # the 2026-12-04 arm stow fold design)
-ARM_STOW_JAW_HALF_Y = 120.0  # mm: the jaw links' (cad.so101.JAW_LINKS: both jaws and their blades) stowed |y| band, the
+ARM_STOW_JAW_HALF_Y = 120.0  # mm: the jaw links' (cad.so101.JAW_LINKS: both jaws and their claws) stowed |y| band, the
                            # user's decision of 2026-12-06 (rule 4, pre-flight F1): past ARM_STOW_HALF_Y only above
                            # the legs' top + ARM_STOW_CLEAR (cad.body.leg_max_z), and within this. Measured 111.9 fully
                            # open at roll -90 (pre-flight F1), plus 8
 ARM_STOW_FRONT_REACH = 80.0  # mm: the stowed gripper link and what rides on it (cad.so101.GRIPPER_LINKS: the jaws, the
-                           # blades, the camera and its bracket) may reach this far past the front feet
+                           # claws, the camera and its bracket) may reach this far past the front feet
                            # (cad.arm.stow_front_x); every other part stays behind them (rule 4: the measured 75 mm,
                            # plus 5 for the twin jaw and the camera)
 ARM_STOW_APPROACH_YAW_DEG = 15.0  # deg: the stowed gripper's approach axis points down and, in plan view, lies within
@@ -992,24 +990,10 @@ ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan 
                            # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact
 ARM_PAN_HORN_UNDER = 0.8   # measured (STS3215 STEP): the horn disc's underside below the housing top
 ARM_PAN_IDLER_TOP = 32.6   # measured (STS3215 STEP): the rear idler horn's top face below the housing top
-FINRAY_PLATE_POSES = {     # measured (cad.finray_fit.plate_poses, from the Fin-Ray gripper's 3MF; spec F2 of the
-                           # 2026-12-02 Fin-Ray design): its four blade plates, two on each jaw, each ((x, y, z) mm,
-                           # (w, x, y, z)) in its jaw's frame, which is the stock jaw mesh's (wrist_roll_follower_so101_v1
-                           # for the Fixed Jaw, moving_jaw_so101_v1 for the Moving Jaw; the twin jaws carry the Moving
-                           # Jaw's: TWIN_PLATE_POSES), in
-                           # order along the bolt holes' axis. Each plate's two bolt holes on two of its jaw's, the
-                           # plate centred in its 11 mm slot (0.5 mm clear each side), its tip out of the jaw and its
-                           # ridged edge toward the other finger (the designer's photo). To 0.01 mm;
-                           # test_plate_poses_match_the_holes re-measures
-    "finray_fixed_jaw": (((-21.05, -9.02, 75.34), (0.0, 0.0, 0.0, 1.0)),
-                         ((-21.05, 7.98, 75.34), (0.0, 0.0, 0.0, 1.0))),
-    "finray_moving_jaw": (((-4.15, -55.99, -8.5), (0.70710678, 0.70710678, 0.0, 0.0)),
-                          ((-4.15, -55.99, 8.5), (0.70710678, 0.70710678, 0.0, 0.0))),
-}
-FINRAY_PART_MASSES_G = {   # measured (cad.finray_fit.part_masses_g, from the Fin-Ray gripper's 3MF; spec F5 of the 2026-12-02
-                           # Fin-Ray design): g, to 0.1, each printed part at the designer's profile (PRINT_SETTINGS["finray"],
-                           # PRINT_LINE_W), the jaws PETG and the plate TPU. The README's BOM reads these;
-                           # test_part_masses re-measures them to 0.05 g
+FINRAY_PART_MASSES_G = {   # a recorded figure (measured from the Fin-Ray gripper's 3MF; spec F5 of the 2026-12-02
+                           # Fin-Ray design, then at 6 walls and 25 % infill): g, to 0.1, each printed part, the jaws PETG
+                           # and the blade TPU. Kept for TWIN_MASS_TARGET_G's 114.6 g row; the 3MF is no longer read, so
+                           # nothing re-measures it
     "finray_fixed_jaw": 55.5,
     "finray_moving_jaw": 14.7,
     "finray_blade": 7.9}
@@ -1111,18 +1095,6 @@ TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7, spec K5 o
                            # 2.94 N m / (0.0904 m x 0.150 kg x 9.81) = 22.1: the sim's friction and gripper torque cap
                            # (15.5 with the faces' V counted: mu cos 15.3 - sin 15.3 in place of mu, CLAW_HOLD_FACE_DEG).
                            # test_hold_lever_is_measured re-measures, test_hold_margin_at_least_two checks
-FINRAY_BLADE_MOUNT = {     # measured (cad.finray_fit.blade_mount, from the Fin-Ray moving jaw's mesh; R10): mm, in the
-                           # stock moving jaw's mesh frame, which jaw A's is. "slots": the two 11 mm plate slots along
-                           # the bolt axis (mesh z); "roof": the slots' inner end in mesh y, where each plate's base
-                           # seats; "bores": ((x, y), radius, (z0, z1)) on the plates' two bolt lines, the centre rib's
-                           # M3 tapped holes (1.26) then the two ears' clearance holes (1.7), each from face to face.
-                           # To 0.01; test_blade_mount_is_measured re-measures
-    "slots": ((-14.0, -3.0), (3.0, 14.0)),
-    "roof": -22.0,
-    "bores": (((-6.0, -25.5), 1.2645, (-3.0, 3.0)), ((6.0, -25.5), 1.2645, (-3.0, 3.0)),
-              ((-6.0, -25.5), 1.7, (-21.0, -14.0)), ((6.0, -25.5), 1.7, (-21.0, -14.0)),
-              ((-6.0, -25.5), 1.7, (14.0, 21.0)), ((6.0, -25.5), 1.7, (14.0, 21.0))),
-}
 TWIN_HUB_CUT_Y = -15.0     # mm, in jaw A's mesh frame (my call; spec G4): jaw A keeps the stock moving jaw from this y
                            # up (its horn seat and back pivot, the U's two side plates) and builds its blade carrier
                            # below it. The stock jaw's bridge, which joins the side plates, has its top here (it runs
@@ -1137,16 +1109,6 @@ TWIN_PALM_CUT_Z = -37.5    # mm, gripper frame (my call; spec G3): the palm keep
                            # 15 from its pin (TWIN_HUB_CUT_Y), comes down to z -38.4 at gripper 0, and the palm leaves
                            # it its swing room (cad.twin_jaw.swing_room) above.
                            # test_palm_keeps_the_servo_pocket_but_the_band checks
-TWIN_PLATE_POSES = {       # the blade plates' poses on each twin jaw, ((x, y, z) mm, (w, x, y, z)) in its mesh frame
-    "gripper_jaw_a": FINRAY_PLATE_POSES["finray_moving_jaw"],  # jaw A carries the Fin-Ray moving jaw's mount, so its
-                           # plates sit where that jaw's do (R10)
-    "gripper_jaw_b": (((4.15, -55.99, -8.5), (0.0, 0.0, 0.70710678, -0.70710678)),
-                      ((4.15, -55.99, 8.5), (0.0, 0.0, 0.70710678, -0.70710678))),
-                           # jaw B's, jaw A's mirrored (the mesh x negated), each blade flipped through its own
-                           # thickness so its frame stays right-handed. A record of the Fin-Ray blades the claws
-                           # replaced (TWIN_CLAW_POSES): the twin jaws read it no more; the Fin-Ray code's retiring
-                           # removes it
-}
 TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the twin gripper's three links' collision
                            # shapes for the sim, in ARM_COLLISION's form, mm in each link's frame, fitted to the parts
                            # as built (not their STLs). Each box as ARM_COLLISION's: its centre to the nearest 0.1, its
@@ -1185,8 +1147,8 @@ TWIN_TOOL_POS = (-0.5, -0.1, -101.96)  # measured (cad.twin_jaw.tool_pos_mm(CLAW
 TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7, K6 of the 2026-12-06 claw design): g, to 0.1, each
                            # printed part at cad.part.effective_density (R68's slicer rule: a solid skin, the print class's
                            # walls and the top and bottom layers) in its material: the palm and jaws PETG at "link", the
-                           # claw TPU at "claw" (one of the two). Palm 38.3, jaw A 17.8, jaw B 14.9, claw 11.2 (45.7, 18.5,
-                           # 17.8 and 11.2 on printed_density's every-face walls, until Task 5 of the plan).
+                           # claw TPU at "claw" (one of the two). Palm 38.3, jaw A 17.8, jaw B 14.9, claw 11.2 (the every-face
+                           # rule the arm used before the claws read 45.7, 18.5, 17.8 and 11.2).
                            # test_part_masses_are_params re-measures them to 0.05 g, test_part_masses_are_the_slicer_rule
                            # checks the rule
     "gripper_palm": 38.3,
@@ -1198,7 +1160,7 @@ TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MAS
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
                            # screws), what cad.twin_jaw.gripper_mass_g (106.94 on the slicer rule: palm 38.3, jaws 17.8 and
                            # 14.9, two claws 22.4, four M3x35 11.2, pin stack 2.34) is read against. Over it is not a stop
-                           # (G7): G13 notes it. The eight stands for the Fin-Ray's M3x20 bolts (Task 6 deletes FINRAY_BOLTS)
+                           # (G7): G13 notes it. The eight stands for the Fin-Ray's M3x20 bolts (M3X20_MASS_G)
 TWIN_FINRAY_SLICER_G = 120.9  # measured (twin_jaw._built at effective_density, the blades, the eight M3x20 and the pin stack;
                            # spec K6 of the 2026-12-06 claw design): g, 120.944 unrounded, rounded down to 0.1. The Fin-Ray twin
                            # gripper (palm, two jaws, four blades, eight M3x20, pin stack), measured before the claws replaced the
@@ -1535,13 +1497,13 @@ CLAW_SLOT_CLEAR = 0.5      # mm: the root clears each wall of the jaw's slot by 
 CLAW_CREST_FLAT = 1.0      # mm (plan P4): the ridge crests lie within this of their best-fit plane, the finger box's
                            # cover tolerance
 CLAW_THREAD_MIN = 6.0      # mm (spec K2): the far ear's tapped thread at least today's tapped engagement (the centre
-                           # rib's, FINRAY_BLADE_MOUNT's -3 to 3)
+                           # rib's in the Fin-Ray mount the claws replaced, -3 to 3)
 CLAW_THREAD_FLOOR = 1.0    # mm: each screw's tip stops at least this short of the far ear's outer face
-CLAW_TAP_R = 1.2645        # mm: the far ear's M3 tapped bore radius, today's centre rib's (FINRAY_BLADE_MOUNT)
+CLAW_TAP_R = 1.2645        # mm: the far ear's M3 tapped bore radius, today's centre rib's (the Fin-Ray mount's)
 CLAW_CLEAR_R = 1.7         # mm: the M3 clearance bore radius through the near ear and the claw's root, today's ears'
 CLAW_MOUNT = {             # mm, jaw A's mesh frame (spec K2): where the claw's root seats in the jaw's carrier
     "slot": (-(CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR), CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR),   # the slot along z
-    "roof": -22.0,         # the slot's inner end in y, where the root seats: today's slots' (FINRAY_BLADE_MOUNT)
+    "roof": -22.0,         # the slot's inner end in y, where the root seats: today's slots' (the Fin-Ray mount's)
     "ears": (-15.5, 21.0),  # the carrier's outer z faces: the near ear's under the screws' heads (my call: 5.0 thick,
                            # so an M3x35 threads 9.0 into the far ear, 6 needed, and stops 1.5 short of its face, 1.0
                            # needed; at -13.5, 3.0 thick, an M3x30 would thread exactly 6.0), the far ear's today's 21,
@@ -1601,7 +1563,7 @@ CLAW_RIDGE_H = 0.8         # mm: each ridge's height over the grooves' floors, a
                            # wall behind it
 PRINT_SETTINGS["claw"] = (4, 0.25)  # (walls, infill) of the claws' print class: four walls, so the CLAW_WALL walls and
                            # ribs print solid as perimeters; the root block's inside at the Fin-Ray blades' designer's
-                           # 25 % (PRINT_SETTINGS["finray"])
+                           # 25 %
 
 # --- Battery and electronics (Task 12) ---
 # Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face

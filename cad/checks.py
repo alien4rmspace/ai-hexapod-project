@@ -870,10 +870,10 @@ official STEPs, so they fail without them."""
 ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW,
                  PICK_CLEAR_ROW, PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
-without the STEPs or the Fin-Ray STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
+without the STEPs or the camera's STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
 ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
 """Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder) and the gripper's parts built from
-them: they need the official STEPs (arm.official_steps_missing), not the Fin-Ray STLs."""
+them: they need the official STEPs (arm.official_steps_missing), not the camera's STLs."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
@@ -1349,7 +1349,7 @@ def arm_checks() -> list[CheckResult]:
     closest. Reported: the pan range, measured (ARM_PAN_RANGE_DEG: the largest whole-degree range that clears, at most
     the official one; what one degree more meets), an upper bound while the plugs aren't measured; and the pan servo's
     plugs (BUS_PLUG, an unmeasured estimate, where the stock arm puts them) with the lead's bend off them against the
-    shoulder (cad.arm.plug_sweep). All need the official STEPs, not the Fin-Ray STLs: without them the sweep row
+    shoulder (cad.arm.plug_sweep). All need the official STEPs, not the camera's STLs: without them the sweep row
     fails, naming them (arm.official_steps_missing)."""
     missing = arm.official_steps_missing()
     if missing:

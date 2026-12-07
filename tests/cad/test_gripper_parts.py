@@ -10,14 +10,13 @@ import pytest
 from build123d import Axis, Box, GeomType, Location, Vector
 from pytest import approx
 
-from cad import arm, finray, finray_fit, mesh_geom, so101, twin_jaw
+from cad import arm, mesh_geom, so101, twin_jaw
 from cad import params as P
 from cad.fasteners import NutSlot
 from cad.parts import gripper_claw, gripper_jaw_a, gripper_jaw_b, gripper_palm
 
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 needs_all = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
-needs_finray = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF: {finray.FETCH}")
 A, B = twin_jaw.JAWS
 PARTS = {A: gripper_jaw_a, B: gripper_jaw_b}
 FAR = 100.0             # mm: past anything of a jaw
@@ -160,38 +159,6 @@ def test_jaws_mirror_outside_the_hubs():
     b = gripper_jaw_b.build().solid & region
     assert a.volume == approx(7015.2, abs=1.0)
     assert _vol(a - b) <= 1.0 and _vol(b - a) <= 1.0
-
-
-# --- the Fin-Ray blades' mount, as measured from the 3MF (R10; the claws' replaced it, K2: Task 6 retires these) ---
-
-@needs_finray
-def test_blade_mount_is_measured():
-    got = finray_fit.blade_mount("finray_moving_jaw")
-    # the 3MF's, measured: two 11 mm slots, their roof at mesh y -22.0, and the bores at x -+6, y -25.5
-    assert np.allclose(got["slots"], ((-14.0, -3.0), (3.0, 14.0)), atol=1e-6)
-    assert got["roof"] == approx(-22.0, abs=1e-6)
-    assert np.allclose([at for at, _, _ in got["bores"]], [(-6.0, -25.5), (6.0, -25.5)] * 3, atol=1e-6)
-    assert np.allclose([r for _, r, _ in got["bores"]], [1.2645] * 2 + [1.7] * 4, atol=1e-6)
-    want = P.FINRAY_BLADE_MOUNT
-    assert set(got) == set(want) == {"slots", "roof", "bores"}
-    msg = f"P.FINRAY_BLADE_MOUNT is {want}; measured {got}"
-    assert np.allclose(got["slots"], want["slots"], atol=0.01), msg
-    assert got["roof"] == approx(want["roof"], abs=0.01), msg
-    assert len(got["bores"]) == len(want["bores"]) == 6, msg
-    for (g_at, g_r, g_span), (w_at, w_r, w_span) in zip(got["bores"], want["bores"]):
-        assert np.allclose([*g_at, g_r, *g_span], [*w_at, w_r, *w_span], atol=0.01), msg
-
-
-@needs_finray
-def test_slot_roof_names_what_it_cannot_find(monkeypatch):
-    """slot_roof wants one level of roof faces in every slot: a slot with no roof faces (along mesh z 100..110, past
-    the jaw), or one whose faces lie on two levels (z -30..30 takes in the ears' and the rib's ends as well as the
-    roof), is a ValueError naming the levels it found."""
-    roof = finray_fit.slot_roof.__wrapped__                          # past the cache
-    for fake in (((100.0, 110.0), (3.0, 14.0)), ((-30.0, 30.0),)):
-        monkeypatch.setattr(finray_fit, "slots", lambda jaw, fake=fake: fake)
-        with pytest.raises(ValueError, match="finray_moving_jaw: its slots' roofs: want one level in each slot"):
-            roof("finray_moving_jaw")
 
 
 @needs_steps

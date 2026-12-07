@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import (arm, assembly, build, checks, finray, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
+from cad import (arm, assembly, build, checks, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
                  wrist_camera)
 from cad import params as P
 from cad.build import fastener_bom
@@ -434,15 +434,14 @@ def test_vendor_status_follows_the_files():
 
 @pytest.mark.parametrize("meshes", ["all", "official", "none"])
 @pytest.mark.parametrize("steps", ["", f"the SO-101 STEPs aren't in cad/vendor/so101/step: {arm.FETCH}",
-                                   f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}"])
+                                   f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {so101.CAMERA_FETCH}"])
 def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     """The SO-101's line: its meshes (the URDF's visuals) or the collision boxes in their place, and its STEPs (the
     arm's checks, the robot's STEP and renders) or what is missing; the way to get whichever is missing: the official
-    fetch, the twin-jaw gripper's STLs with its claws (so101.TWIN_FETCH), or the Fin-Ray STLs from the user's 3MF
-    (finray.FETCH) where the STEPs still name them (no link carries a Fin-Ray mesh now). The meshes are empty files in
+    fetch, or the twin-jaw gripper's STLs with its claws (so101.TWIN_FETCH). The meshes are empty files in
     tmp_path: every one links() names, the official ones alone (no twin parts), or none."""
     names = {m.name for link in so101.links() for m in link.meshes}
-    official = names - set(so101.FINRAY_MESHES) - set(so101.TWIN_MESHES)
+    official = names - set(so101.TWIN_MESHES)
     for name in {"all": names, "official": official, "none": set()}[meshes]:
         (tmp_path / f"{name}.stl").write_bytes(b"")
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
@@ -451,7 +450,6 @@ def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     assert ("official meshes" in text) == (meshes == "all") and ("collision boxes" in text) == (meshes != "all")
     assert ("official STEPs" in text) == (not steps) and steps in text
     assert (so101.FETCH in text) == (meshes == "none" or so101.FETCH in steps)
-    assert (finray.FETCH in text) == (finray.FETCH in steps)
     assert (so101.TWIN_FETCH in text) == (meshes != "all")
     assert "twin-jaw gripper" in text and "Fin-Ray gripper's in the URDF" not in text   # its meshes, or their fetch
     # the twin gripper's meshes present with its claws, or their fetch named

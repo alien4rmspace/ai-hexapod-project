@@ -443,7 +443,7 @@ def test_run_all(monkeypatch, capsys):
         margin = by[f"adjacent legs, coxa margin: {name}"]
         assert not margin.hard and margin.ok
         assert ("contact would start" in margin.value) == (ADJACENT_MARGIN[name] is not None)
-    # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) or the Fin-Ray STLs (no 3MF) the rows
+    # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) or the camera's STLs the rows
     # that need them fail hard, naming them: the stock parts' rows need only the official STEPs
     missing = {n: arm.official_steps_missing() if n in checks.ARM_OFFICIAL_STEP_ROWS else arm.steps_missing()
                for n in checks.ARM_STEP_ROWS}

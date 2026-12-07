@@ -81,7 +81,7 @@ stock moving jaw's: its hinge is that frame's z axis through (0, 0). Quaternions
 build123d shapes are Shape.distance_to's.
 
 cad.arm, cad.urdf, cad.parts and hexapod.model_builder are imported inside the functions that use them, as in
-cad.finray_fit: cad.parts imports this module, and later tasks make cad.mass_report import it (ruling S16). cad.claw
+the fit code before it (cad.finray_fit, retired): cad.parts imports this module, and later tasks make cad.mass_report import it (ruling S16). cad.claw
 imports this module and the claw's part only inside its functions, so it is imported here at the top.
 """
 from __future__ import annotations

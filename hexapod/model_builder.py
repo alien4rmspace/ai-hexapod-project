@@ -11,7 +11,7 @@ The arm (cfg.arm, spec D9): the SO-101's base fixed on the torso at the mount, t
 actuators and sensors follow the legs' (actuators 18-23). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns
 on a joint with no servo: a joint equality holds it at its multiplier times the joint it follows, and that servo's
 armature is shared by the two (R8). Its collision shapes are the ARM_COLLISION primitives, and its links' meshes
-(so101.links(): the official ones, the twin jaws with their blades, the camera and the rest pad) are its visuals when
+(so101.links(): the official ones, the twin jaws with their claws, the camera and the rest pad) are its visuals when
 they're present. The stowed forearm's rest is two contact-only geoms and their explicit pair, which meet at the seat
 (ruling SR8; _add_arm_rest). cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the start, that
 Simulation.set_grasp turns on.

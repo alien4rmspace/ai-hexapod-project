@@ -38,11 +38,11 @@ def quat_matrix(quat) -> np.ndarray:
 
 
 def mesh_files() -> dict[str, str]:
-    """The XML's meshes, the Fin-Ray gripper's, the twin-jaw gripper's, the wrist camera's and the rest pad's: name
+    """The XML's meshes, the twin-jaw gripper's, the wrist camera's and the rest pad's: name
     (MuJoCo's default, the file's stem) -> file, in ASSETS_DIR."""
     files = {m.get("name") or m.get("file").rsplit(".", 1)[0]: m.get("file")
              for m in ET.parse(so101.XML_PATH).getroot().iter("mesh")}
-    return {**files, **{n: f"{n}.stl" for n in so101.FINRAY_MESHES}, **{n: f"{n}.stl" for n in so101.TWIN_MESHES},
+    return {**files, **{n: f"{n}.stl" for n in so101.TWIN_MESHES},
             **{n: f"{n}.stl" for n in so101.CAMERA_MESHES}, **{n: f"{n}.stl" for n in so101.REST_MESHES}}
 
 

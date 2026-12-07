@@ -42,17 +42,13 @@ the meshes, the URDF draws the arm as its collision boxes. The build's first lin
 `cad/vendor/so101/assets/`, which git ignores. Run them after the fetch above: the gripper's parts and the pad are
 built from the SO-101's STEPs.
 
-1. **The Fin-Ray blades.** Copy the designer's file, `SO101+Fin-Ray+Gripper.3mf` (GauravMM's "SO101 Robot Arm Fin-Ray
-   Gripper" on MakerWorld), to `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf`. Then run `python -m cad.finray`. It
-   checks the file's size and sha256 against the manifest. Git carries neither the file nor anything cut from it: its
-   licence doesn't allow sharing.
-2. **The gripper's palm and jaws:** `python -m cad.twin_jaw`. Run it again whenever a gripper part changes, or the sim
+1. **The gripper's palm and jaws:** `python -m cad.twin_jaw`. Run it again whenever a gripper part changes, or the sim
    shows the old shapes.
-3. **The wrist camera and its bracket.** Save Orbbec's STEP as `cad/vendor/gemini_336.step` (see
+2. **The wrist camera and its bracket.** Save Orbbec's STEP as `cad/vendor/gemini_336.step` (see
    [Vendor files](#vendor-files)), then run `python -m cad.wrist_camera`.
-4. **The rest pad:** `python -m cad.arm_rest`. It also prints the rest's measurements.
+3. **The rest pad:** `python -m cad.arm_rest`. It also prints the rest's measurements.
 
-Without the blades' or the camera's STLs, the arm's hard rows that need them fail and name the command. Without the
+Without the camera's STLs, the arm's hard rows that need them fail and name the command. Without the
 others, only the URDF and the sim are affected: they draw that part as its collision boxes.
 
 ```powershell
@@ -112,15 +108,13 @@ says, run the build, and commit the mass file it rewrites. The SO-101's files ar
 from its official model, with the STS3250's extra 19.5 g on the shoulder, and from the measured constants for the
 gripper, the camera and the rest pad in `params.py` (`TWIN_INERTIALS`, `CAMERA_INERTIAL`, `ARM_REST_INERTIAL`).
 
-Two of the arm's files come from elsewhere, and git carries neither (see [Build](#build) for the commands that read
-them):
-- **The Fin-Ray gripper's 3MF**, `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf`, which the user downloaded from
-  MakerWorld. Its licence doesn't allow sharing, so nothing cut from it is committed either.
+One of the arm's files comes from elsewhere, and git doesn't carry it (see [Build](#build) for the command that reads
+it):
 - **The wrist camera's STEP**, `cad/vendor/gemini_336.step`: the Orbbec Gemini 336, from Orbbec's "Download CAD Files
   (Gemini 330 Series)" page, downloaded with the user's yes. Its licence isn't stated, so it isn't shared.
   `cad.wrist_camera` reads it, not the `VENDOR` mechanism, and checks its size and sha256.
 
-The manifest lists both, with their sizes and sha256.
+The manifest lists it, with its size and sha256.
 
 A missing STEP changes more than the masses and the model when printed parts are trimmed to it
 (`STEP_SHAPED_PRINTS` in `cad/vendor_parts.py`). Today that is the STS3215's: see [Build](#build). A STEP that
@@ -949,9 +943,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   through their STEP or box. The SO-101's links weigh what its official model says (their inertials, servos
   included), with the STS3250's extra 19.5 g on the shoulder; its base is ours, and so are its gripper, camera bracket
   and rest pad, measured from their parts.
-- **The gripper's palm and jaws** keep the earlier rule, the walls on every face (`cad.part.printed_density`,
-  `TWIN_PART_MASSES_G`), so that their mass row compares them with the Fin-Ray parts they replace on one rule. Laid
-  as a slicer lays them they would weigh 11.7 g less (the palm 38.3 g, the jaws 19.3 and 16.7 g).
+- **The gripper's parts** (the palm, the jaws and the claws) are on the slicer rule like the rest
+  (`TWIN_PART_MASSES_G`). The hard row compares the gripper with the Fin-Ray gripper's figure on the same rule,
+  120.9 g (`TWIN_FINRAY_SLICER_G`).
 - **The gripper's blades** are rigid in the CAD and the sim. The real TPU blades bend round what they hold, so the
   real closed end is a little past the CAD's: set it by hand ([The SO-101](#the-so-101), step 10).
 - **The blades' masses** (7.9 g each) are measured from the designer's 3MF at its own print profile (6 walls, 25 %

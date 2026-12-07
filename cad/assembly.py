@@ -10,12 +10,12 @@ convention (coxa, femur, tibia) from the stance (cad.stances), each leg at its o
 Placed parts: `label` is unique and usable as a STEP name (the body's labels as cad.body.body_solids gives them, the
 arm base's as arm_base_parts gives them, "{LEG}_{part}" on the legs: LF_coxa_bracket, LF_sts3250, LF_femur,
 LF_sts3215, LF_tibia, LF_foot_cap, and "arm_<link>_<label>" on the SO-101's turning links, the label
-cad.arm.link_solids' (the mesh's name, a jaw's second blade "finray_blade_2")); `link` is "torso",
+cad.arm.link_solids' (the mesh's name, a twin jaw's claw "gripper_claw")); `link` is "torso",
 "{LEG}_{coxa|femur|tibia}" (the sim's joint names) or the SO-101's official link name; `kind` is "printed:<part>",
 "vendor:<name>" or "so101:<mesh>".
 
 The SO-101 stands at the stow (ARM_STOW_DEG, spec D5) in robot(), the renders and the assembly STEP: its links'
-solids (cad.arm.link_solids: the official STEPs, the twin-jaw gripper's parts built from them, the Fin-Ray blades,
+solids (cad.arm.link_solids: the official STEPs, the twin-jaw gripper's parts built from them (their claws among them),
 the wrist camera and the rest pad), last (`arm_parts`). Without the files they are built from (cad.arm.steps_missing)
 they are left out (`arm_note` says so) and the rest is built as before.
 """
@@ -100,14 +100,14 @@ def _arm_parts() -> tuple[Placed, ...]:
 def arm_parts() -> list[Placed]:
     """The SO-101's turning links at the stow (ARM_STOW_DEG, spec D5): each solid (cad.arm.link_solids) where the
     shared FK puts its link (cad.arm.link_locations), "arm_<link>_<label>", link the official one, kind "so101:<mesh>"
-    (cad.arm.label_mesh: a jaw's two blades are both "so101:finray_blade"); none without the files they are built from
+    (cad.arm.label_mesh: a mesh placed twice keeps its mesh's name); none without the files they are built from
     (arm_note)."""
     return list(_arm_parts())
 
 
 def arm_note() -> str:
     """'' with every file the SO-101's solids are built from here (cad.arm.steps_missing: the official STEPs, the
-    Fin-Ray STLs, the wrist camera's), else that the arm is left out of the robot and why."""
+    wrist camera's STLs), else that the arm is left out of the robot and why."""
     missing = arm.steps_missing()
     return f"the SO-101's links are left out of the robot: {missing}" if missing else ""
 

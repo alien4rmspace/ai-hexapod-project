@@ -416,17 +416,17 @@ def test_capsule_primitives(monkeypatch):
 
 
 def test_model_builds_without_gripper_meshes(tmp_path, monkeypatch):
-    """Spec F8, G10: with the official meshes alone (not the Fin-Ray blade's STL from the user's 3MF, nor the twin
-    gripper's from python -m cad.twin_jaw) the model still compiles, with no blade or twin part mesh in it and the
+    """Spec F8, G10: with the official meshes alone (not the twin
+    gripper's from python -m cad.twin_jaw) the model still compiles, with no twin part mesh in it and the
     gripper's three links drawn as their ARM_COLLISION boxes (group 0). so101.ASSETS_DIR is the asset folder's one
     binding: so101.assets_present() and model_builder read it when called, not at import (R6)."""
     for stl in so101.ASSETS_DIR.glob("*.stl"):
-        if not stl.name.startswith(("finray_", "gripper_")):
+        if not stl.name.startswith("gripper_"):
             shutil.copyfile(stl, tmp_path / stl.name)
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     assert not so101.assets_present()
     m = mujoco.MjModel.from_xml_string(build_mjcf(RobotConfig(arm=True), GaitParams()))
-    assert not [m.mesh(i).name for i in range(m.nmesh) if m.mesh(i).name.startswith(("arm_finray_", "arm_gripper_"))]
+    assert not [m.mesh(i).name for i in range(m.nmesh) if m.mesh(i).name.startswith("arm_gripper_")]
     links = ("gripper", "moving_jaw_so101_v1", "jaw_b")
     gripper = {m.body(f"arm_{link}").id for link in links}
     boxes = [g for g in range(m.ngeom) if m.geom_bodyid[g] in gripper]
