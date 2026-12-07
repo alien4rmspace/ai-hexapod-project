@@ -851,8 +851,10 @@ ARM_STOW_WEIGHT_ROW = "arm stow: grams off the gripper for a 15 deg camera"
 CAMERA_VIEW_ROW = "wrist camera grasp view (C3)"
 CAMERA_JAW_ROW = "wrist camera clears both jaws (C5)"
 CAMERA_WRIST_ROW = "wrist camera clears the wrist at every roll (C5)"
+CAMERA_STL_ROW = "wrist camera's gripper STLs are current (C5)"
 PICK_REACH_ROW = "pick zone reachable (D6)"
 PICK_CLEAR_ROW = "pick poses clear the robot (D6)"
+PICK_UNFOLD_ROW = "pick unfold and above paths clear over the zone (D6)"
 PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
@@ -860,7 +862,7 @@ GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed 
 """The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11): built from the
 official STEPs, so they fail without them."""
 ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW,
-                 PICK_CLEAR_ROW, *GRIPPER_PART_ROWS)
+                 PICK_CLEAR_ROW, PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
 without the STEPs or the Fin-Ray STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
 ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
@@ -1352,8 +1354,15 @@ def arm_stow_weight_row() -> CheckResult:
     cad.arm.stow_weight_gap at ARM_STOW_DEG: the grams off the gripper's tool point for the best pose with the camera at
     ARM_STOW_LOOK_DEG, and that pose; with no grams, that no screen pose has the camera that near (its least pitch, the
     stow's wrist roll and CAMERA_TILT_DEG) or that none passes by weight alone; then the stow's own camera pitch. It
-    passes when the stow's camera is there itself (0 g)."""
-    q, gap = P.ARM_STOW_DEG, arm.stow_weight_gap()
+    passes when the stow's camera is there itself (0 g). Where the screen holds no pose at ARM_STOW_DEG's gripper
+    (cad.arm.stow_weight_gap raises ValueError: TWIN_GRIPPER_RANGE_DEG re-measured before ARM_STOW_DEG is searched
+    again), it is not OK and carries that message, so the hard stow rows still show (final review I1)."""
+    q = P.ARM_STOW_DEG
+    try:
+        gap = arm.stow_weight_gap()
+    except ValueError as e:      # the screen holds no pose at the stow's gripper: reported, the hard rows still show
+        return CheckResult(ARM_STOW_WEIGHT_ROW, False, f"{e}; the stow's camera {arm.look_pitch_deg(q):.1f} deg "
+                           f"down at {_stow_pose(q)}", False)
     look = f"{P.ARM_STOW_LOOK_DEG:g} deg"
     if gap.grams is not None:
         head = (f"{gap.grams:.1f} g off the gripper's tool point for the {look} camera pose {arm._q_text(gap.pose)} to "
@@ -1426,13 +1435,25 @@ def arm_stow_checks() -> list[CheckResult]:
             arm_stow_weight_row()]
 
 
+def _unfold_row() -> CheckResult:
+    """PICK_UNFOLD_ROW (hard; final review I2; needs the STEPs): the pick's path out of the stow and "above" the item
+    (cad.arm.unfold_path) at the zone's centre and its four corners (cad.arm.unfold_targets, from ARM_PICK_X and
+    ARM_PICK_Y) keeps the arm off the robot and itself at every sample: apart by the ARM_COLLISION boxes, or, where
+    those touch, by the exact solids (cad.arm.path_clears; either model apart is apart, S7-1). Each target's text
+    follows."""
+    results = [(t, *arm.unfold_path_clears(t)) for t in arm.unfold_targets()]
+    return CheckResult(PICK_UNFOLD_ROW, all(ok for _, ok, _ in results),
+                       "; ".join(f"({x:g}, {y:g}) mm {text}" for (x, y), _, text in results), True)
+
+
 def arm_pick_checks() -> list[CheckResult]:
     """Spec D6 over the pick zone's grid (hexapod.arm.pick_targets, cad.arm.pick_poses: grasp_ik, the poses the
     scripted pick holds an item in; the robot at the walk stance). Hard: every target reached (the held item's centre
     within ARM_IK_TOL, the gripper within ARM_PICK_TILT_MAX_DEG of straight down,
     inside the joint ranges); every pose clears the robot and itself by ARM_SWEEP_CLEAR, only the jaws near the ground
-    (cad.arm.pick_clearance_report); ARM_ITEM_MASS_G at the tool point within every arm joint's own servo's sustained torque; the
-    CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
+    (cad.arm.pick_clearance_report); the path out of the stow and "above" the item clears the robot and itself at the
+    zone's centre and four corners (_unfold_row); ARM_ITEM_MASS_G at the tool point within every arm joint's own
+    servo's sustained torque; the CoM with the arm at each pose and the item ARM_PICK_MARGIN or more inside the six feet's polygon. Reported: the
     heaviest item the arm holds at the zone's far corners, at the tool point and at the held item's centre
     (cad.arm.held_item_point: the same point, as the twin jaws close on the item from both sides;
     hexapod.arm.GRASP_OFFSET 0). The rows that need the STEPs fail without them, naming them."""
@@ -1451,12 +1472,13 @@ def arm_pick_checks() -> list[CheckResult]:
                        f"(ARM_PICK_TILT_MAX_DEG {P.ARM_PICK_TILT_MAX_DEG:g})", True)]
     missing = arm.steps_missing()
     if missing:
-        out.append(CheckResult(PICK_CLEAR_ROW, False, missing, True))
+        out += [CheckResult(PICK_CLEAR_ROW, False, missing, True), CheckResult(PICK_UNFOLD_ROW, False, missing, True)]
     else:
         r = arm.pick_clearance_report()
         out.append(CheckResult(PICK_CLEAR_ROW, arm.sweep_clears(r),
                                f"{_sweep_text(r)} (ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}; the jaws may meet the "
                                "ground)", True))
+        out.append(_unfold_row())
     held = [(arm.held_torque(r.q, kg), t) for t, r in poses]
     (tau, sustained, joint), at = max(held, key=lambda h: h[0][0] / h[0][1])
     out.append(CheckResult(PICK_TORQUE_ROW, tau <= sustained,
@@ -1577,7 +1599,7 @@ def urdf_checks() -> list[CheckResult]:
 GRIPPER_HOLD_ROW = "gripper hold: friction margin on the 150 g item (G6)"
 GRIPPER_TEETH_ROW = "gripper teeth: Lewis stress at the servo's full stall (G6, D2)"
 GRIPPER_RANGE_ROW = "gripper range (G5)"
-GRIPPER_MASS_ROW = "gripper mass vs the 114.6 g it replaces (G7)"
+GRIPPER_MASS_ROW = f"gripper mass vs the {P.TWIN_MASS_TARGET_G:g} g it replaces (G7)"
 
 
 def gripper_checks() -> list[CheckResult]:
@@ -1607,9 +1629,19 @@ def gripper_checks() -> list[CheckResult]:
                     f"{lo:.1f} .. {hi:.1f} deg (TWIN_GRIPPER_RANGE_DEG); the pick opens "
                     f"{math.degrees(arm.shared.PICK_OPEN):g} deg (PICK_OPEN)", False),
         CheckResult(GRIPPER_MASS_ROW, total <= P.TWIN_MASS_TARGET_G,
-                    f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts}, four blades "
-                    f"{4 * P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]:.1f}, {P.FINRAY_BOLTS} bolts "
+                    f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts}, {P.FINRAY_BLADES} blades "
+                    f"{P.FINRAY_BLADES * P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]:.1f}, {P.FINRAY_BOLTS} bolts "
                     f"{P.FINRAY_BOLTS * P.M3X20_MASS_G:.1f}, pin stack {twin_jaw.pin_stack_g():.2f}", False)]
+
+
+def _camera_stl_row() -> CheckResult:
+    """CAMERA_STL_ROW (hard): wrist_camera.stale_gripper_stls is empty. Without the official STEPs the parts can't be
+    built to compare with: it fails naming them."""
+    missing = arm.official_steps_missing()
+    stale = [] if missing else wrist_camera.stale_gripper_stls()
+    return CheckResult(CAMERA_STL_ROW, not missing and not stale,
+                       missing or "; ".join(stale) or "the palm's and both jaws' STLs span the built parts' boxes, "
+                       "to the mesh's deflection (the camera's clearances read them)", True)
 
 
 def camera_checks() -> list[CheckResult]:
@@ -1620,11 +1652,14 @@ def camera_checks() -> list[CheckResult]:
     - the package (camera_package, "part": the camera, plug, cable, bracket and screw heads) clears both jaws over the
       gripper's range, and the wrist over the wrist roll's, each by ARM_STOW_CLEAR (jaw_clearance_mm,
       wrist_roll_clearance_mm).
+    - the generated palm and jaw STLs the clearances read are current (CAMERA_STL_ROW: wrist_camera.stale_gripper_stls;
+      final review M4), as the sim's solids are built live. It needs the official STEPs.
     Without the camera's files (wrist_camera.missing()) each fails with that text. The camera's solids are arm solids,
     so its D5 and D6 clearances are already in the stow and pick rows."""
     missing = wrist_camera.missing()
     if missing:
-        return [CheckResult(n, False, missing, True) for n in (CAMERA_VIEW_ROW, CAMERA_JAW_ROW, CAMERA_WRIST_ROW)]
+        return [CheckResult(n, False, missing, True)
+                for n in (CAMERA_VIEW_ROW, CAMERA_JAW_ROW, CAMERA_WRIST_ROW, CAMERA_STL_ROW)]
     pose = wrist_camera.stored_pose()
     v = wrist_camera.grasp_view(pose)
     m, g, p = wrist_camera.open_view_hidden(pose), v.gap_hidden, v.item_hidden
@@ -1644,7 +1679,8 @@ def camera_checks() -> list[CheckResult]:
             CheckResult(CAMERA_JAW_ROW, jaw >= P.ARM_STOW_CLEAR,
                         f"{jaw:.2f} mm at gripper {deg:g} deg, {finger} (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g})", True),
             CheckResult(CAMERA_WRIST_ROW, roll >= P.ARM_STOW_CLEAR,
-                        f"{roll:.2f} mm over the wrist roll's range (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g})", True)]
+                        f"{roll:.2f} mm over the wrist roll's range (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g})", True),
+            _camera_stl_row()]
 
 
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,

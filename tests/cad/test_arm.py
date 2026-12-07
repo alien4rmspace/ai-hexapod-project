@@ -46,6 +46,7 @@ def test_link_joints_follow_a_mimic():
 # --- the stowed pose (D5) ---
 
 @needs_steps
+@pytest.mark.slow
 def test_stow_is_the_search_result():
     assert arm.stow_search() == pytest.approx(P.ARM_STOW_DEG, abs=0.5)
 
@@ -777,6 +778,34 @@ def test_unfold_path_clears_the_robot():
     assert ok, text
 
 
+@needs_steps
+def test_unfold_path_clears_over_the_zone():
+    """Final review I2: the path out of the stow and "above" the item is held at the pick zone's centre and its four
+    corners (params' ARM_PICK_X by ARM_PICK_Y, never hard-coded), by either model: the ARM_COLLISION boxes, or where
+    they touch, the exact solids. The (260, +60) corner's "above" pose touches the boxes (the reviewer measured -2.09 mm,
+    jaw B to the front-left knee lead) and clears on the exact solids."""
+    targets = arm.unfold_targets()
+    (x0, x1), (y0, y1) = P.ARM_PICK_X, P.ARM_PICK_Y
+    assert targets[0] == ((x0 + x1) / 2, (y0 + y1) / 2)
+    assert sorted(targets[1:]) == sorted([(x0, y0), (x0, y1), (x1, y0), (x1, y1)])
+    for t in targets:
+        ok, text = arm.unfold_path_clears(t)
+        assert ok, (t, text)
+    gaps, (mm, _, pair) = arm._path_box_gaps(arm.unfold_path((x0, y1)))
+    assert mm <= 0.0 and "jaw_b" in pair, (mm, pair)          # the boxes alone would fail here: the exact solids pass it
+    assert arm.unfold_path_clears((x0, y1))[1].count("the exact solids clear them") == 1
+
+
+@needs_steps
+def test_unfold_path_that_hits_fails():
+    """The S7 ledger's negative case: a sample with the shoulder lift driven into the body and the Jetson fails
+    unfold_path_clears on the boxes and on the exact solids."""
+    path = arm.unfold_path()
+    path[len(path) // 2] = (0.0, 100.0, 100.0, 0.0, -90.0, 0.0)
+    ok, text = arm.unfold_path_clears(path=path)
+    assert not ok and "the exact solids do not clear them" in text, text
+
+
 def test_150g_within_sustained_at_every_pick():
     for _, r in arm.pick_poses():
         assert (np.abs(harm.holding_torques(r.q, P.ARM_ITEM_MASS_G / 1000)) <= SUSTAINED).all()
@@ -950,7 +979,7 @@ def test_arm_rows():
     rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
     hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stowed points forward (D5)",
             "arm stow holding torque (D5)", "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)",
-            "pick poses clear the robot (D6)", "150 g held within sustained torque (D6)", "pick CoM margin (D6)"]
+            "pick poses clear the robot (D6)", checks.PICK_UNFOLD_ROW, "150 g held within sustained torque (D6)", "pick CoM margin (D6)"]
     reported = ["arm stow: grams off the gripper for a 15 deg camera", "heaviest item at the far corners (D6)"]
     assert sorted(rows) == sorted(hard + reported)
     assert checks.ARM_STOW_FORWARD_ROW == "arm stowed points forward (D5)"
@@ -965,6 +994,24 @@ def test_arm_rows():
     else:
         assert all(rows[n].ok for n in hard), [rows[n] for n in hard if not rows[n].ok]
         assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value
+
+
+def test_weight_row_raising_keeps_the_other_stow_rows(monkeypatch):
+    """Final review I1: the weight row is reported, so stow_weight_gap's ValueError (the screen holds no pose at
+    ARM_STOW_DEG's gripper, as when TWIN_GRIPPER_RANGE_DEG is re-measured before ARM_STOW_DEG is re-searched) gives that
+    row, not OK, carrying the message: the five hard stow rows are still computed and shown."""
+    def refuse():
+        raise ValueError("the stow screen holds no pose with ARM_STOW_DEG's gripper (test)")
+    monkeypatch.setattr(arm, "stow_weight_gap", refuse)
+    rows = checks.arm_stow_checks()
+    names = [r.name for r in rows]
+    assert names == [checks.ARM_STOW_CLEAR_ROW, checks.ARM_STOW_BOX_ROW, checks.ARM_STOW_FORWARD_ROW,
+                     checks.ARM_STOW_TORQUE_ROW, checks.ARM_STOW_LOOK_ROW, checks.ARM_STOW_WEIGHT_ROW]
+    weight = rows[-1]
+    assert not weight.ok and not weight.hard
+    if not arm.steps_missing():
+        assert "the stow screen holds no pose" in weight.value, weight.value
+    assert all(r.hard for r in rows[:-1])
 
 
 def test_forward_row_names_the_opening(monkeypatch):

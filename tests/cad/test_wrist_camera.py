@@ -40,6 +40,36 @@ def test_skip_reason_names_the_command(monkeypatch, tmp_path):
     assert wrist_camera.FETCH in out and "cad/vendor/gemini_336.step" in out
 
 
+def test_missing_names_each_fetch_once(monkeypatch, tmp_path):
+    """Final review M8: with the STEP and every camera STL gone, the text names the camera's fetch once, not once for
+    the STEP, once for the gripper links' meshes and once for the camera's STLs."""
+    monkeypatch.setattr(wrist_camera, "STEP_PATH", tmp_path / "gemini_336.step")
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    out = wrist_camera.missing()
+    assert out.count(wrist_camera.FETCH) == 1, out
+    assert so101.FETCH in out and "the wrist camera's STLs" not in out, out
+    assert so101.assets_missing(camera=False).count(wrist_camera.FETCH) == 0
+    assert wrist_camera.FETCH in so101.assets_missing()
+
+
+@needs_meshes
+def test_stale_gripper_stl_is_found(monkeypatch, tmp_path):
+    """Final review M4: the camera's clearances read the generated palm and jaw STLs, so a stale one is a hard row. The
+    real ones are current; with the palm's replaced by jaw A's, the row fails naming the palm and the fetch."""
+    from cad import checks
+    assert wrist_camera.stale_gripper_stls() == []
+    for name in so101.TWIN_MESHES:
+        (tmp_path / f"{name}.stl").write_bytes((so101.ASSETS_DIR / f"{name}.stl").read_bytes())
+    (tmp_path / "gripper_palm.stl").write_bytes((so101.ASSETS_DIR / "gripper_jaw_a.stl").read_bytes())
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    stale = wrist_camera.stale_gripper_stls()
+    assert len(stale) == 1 and "gripper_palm.stl" in stale[0] and so101.TWIN_FETCH in stale[0], stale
+    row = checks._camera_stl_row()
+    assert row.hard and not row.ok and "gripper_palm.stl" in row.value
+    (tmp_path / "gripper_jaw_b.stl").unlink()
+    assert any("gripper_jaw_b.stl is missing" in m for m in wrist_camera.stale_gripper_stls())
+
+
 def _flat(points):
     return [v for p in points for v in p]
 
@@ -645,7 +675,7 @@ def test_package_top_under_the_flex_axis():
 @needs_meshes
 def test_stow_band():
     """Ruling P14: stow_band_mm is the least, over the wrist roll's range, of the package's largest torso |y| at the
-    stow spec's fold, with the roll where it falls."""
+    stow's fold (ARM_STOW_DEG's lift, elbow and flex; final review M1), with the roll where it falls."""
     from cad import arm
     pose = wrist_camera.stored_pose()
     mm, roll = wrist_camera.stow_band_mm(pose)
@@ -654,7 +684,7 @@ def test_stow_band():
     package = wrist_camera.camera_package(pose).reshape(-1, 3)
 
     def half_width(r: float) -> float:
-        g = shared.link_transforms(np.radians((arm.STOW_PAN_DEG, -80.0, 90.8, 4.0, r, arm.closed_gripper_deg())))
+        g = shared.link_transforms(np.radians((arm.STOW_PAN_DEG, *P.ARM_STOW_DEG[1:4], r, arm.closed_gripper_deg())))
         return float(np.abs(package @ g["gripper"][1, :3] + g["gripper"][1, 3] * 1000.0).max())
     assert mm == approx(half_width(roll), abs=1e-6)
     whole = min(half_width(float(r)) for r in range(math.ceil(lo), math.floor(hi) + 1))
@@ -671,6 +701,7 @@ def fresh_search():
 
 @needs_camera_stl
 @needs_meshes
+@pytest.mark.slow
 def test_camera_pose_is_params():
     """The pose search re-measured ([M1]-[M5]): its result is P.CAMERA_SIDE, P.CAMERA_PORT, P.CAMERA_TILT_DEG and
     P.CAMERA_POSE."""
@@ -854,12 +885,12 @@ def test_camera_box_covers_the_package():
 # --- the camera's check rows and its cable (spec C8, C9; Task C9) ---
 
 def test_camera_rows_fail_naming_the_missing_files(monkeypatch):
-    """Without the camera's files (wrist_camera.missing()) each of the three rows fails, hard, with that text."""
+    """Without the camera's files (wrist_camera.missing()) each of the four rows fails, hard, with that text."""
     from cad import checks
     monkeypatch.setattr(wrist_camera, "missing", lambda: "no camera files here")
     rows = checks.camera_checks()
-    assert [r.name for r in rows] == [checks.CAMERA_VIEW_ROW, checks.CAMERA_JAW_ROW, checks.CAMERA_WRIST_ROW]
-    assert len({r.name for r in rows}) == 3
+    assert [r.name for r in rows] == [checks.CAMERA_VIEW_ROW, checks.CAMERA_JAW_ROW, checks.CAMERA_WRIST_ROW, checks.CAMERA_STL_ROW]
+    assert len({r.name for r in rows}) == 4
     for r in rows:
         assert r.hard and not r.ok and "no camera files here" in r.value, r
 
@@ -867,10 +898,11 @@ def test_camera_rows_fail_naming_the_missing_files(monkeypatch):
 @needs_camera
 @needs_meshes
 def test_camera_rows():
-    """The three rows are hard and pass at the stored pose; the view row reports the item depth."""
+    """The four rows are hard and pass at the stored pose (the STL row: the generated gripper meshes the clearances
+    read are current); the view row reports the item depth."""
     from cad import checks
     rows = checks.camera_checks()
-    assert [r.name for r in rows] == [checks.CAMERA_VIEW_ROW, checks.CAMERA_JAW_ROW, checks.CAMERA_WRIST_ROW]
+    assert [r.name for r in rows] == [checks.CAMERA_VIEW_ROW, checks.CAMERA_JAW_ROW, checks.CAMERA_WRIST_ROW, checks.CAMERA_STL_ROW]
     for r in rows:
         assert r.hard and r.ok, f"{r.name}: {r.value}"
     assert "item depth" in rows[0].value

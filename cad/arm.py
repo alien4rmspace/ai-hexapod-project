@@ -63,8 +63,9 @@ isn't held to the base (the shoulder sweep is). Joint angles are in degrees but 
   `held_torque`, `heaviest_item` at the zone's far corners, each joint against its own servo's sustained torque, at
   the tool point or the held item's centre, `held_item_point`, which is the tool point: the twin jaws close on it) and
   the CoM's margin in the six feet's polygon (`pick_com_margin`).
-- The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from the official model,
-  with the STS3250's extra 19.5 g on the shoulder (so101.links, spec S1).
+- The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from so101.links: the
+  official model's, with the STS3250's extra 19.5 g on the shoulder (spec S1), the twin-jaw parts, the wrist camera
+  and its hardware on the gripper link, and the rest pad on the upper arm.
 """
 from __future__ import annotations
 
@@ -992,7 +993,8 @@ def stow_torque_limits() -> np.ndarray:
 
 
 def closed_gripper_deg() -> float:
-    """The stowed gripper (closed, spec D5): the official range's closed end, rounded into the range to 0.1 deg."""
+    """The stowed gripper (closed, spec D5): the gripper range's closed end (hexapod.arm.joint_limits:
+    TWIN_GRIPPER_RANGE_DEG), rounded into the range to 0.1 deg."""
     return math.ceil(math.degrees(shared.joint_limits()[-1, 0]) * 10 - 1e-9) / 10
 
 
@@ -1695,14 +1697,22 @@ def _straight(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return a + (b - a) * (np.arange(1, n + 1) / n)[:, None]
 
 
-def unfold_path(target_xy: tuple[float, float] = (300.0, 0.0)) -> np.ndarray:
+def unfold_targets() -> list[tuple[float, float]]:
+    """The targets (mm, torso frame) the unfold and "above" paths are held at: the pick zone's centre, then its four
+    corners (params' ARM_PICK_X by ARM_PICK_Y; the zone is never relaxed to pass)."""
+    (x0, x1), (y0, y1) = P.ARM_PICK_X, P.ARM_PICK_Y
+    return [((x0 + x1) / 2, (y0 + y1) / 2), (x0, y0), (x0, y1), (x1, y0), (x1, y1)]
+
+
+def unfold_path(target_xy: tuple[float, float] | None = None) -> np.ndarray:
     """The pick's joint path out of the stow (ruling SR7), deg, (n, 6) in ARM_JOINTS order: from ARM_STOW_DEG (the
     gripper at the stow's opening, SR10) to the unfold waypoint (hexapod.arm.unfold_pose: the elbow alone opened off the
-    rest), then to "above" the item at target_xy (mm, torso frame) as PickScript reaches it: grasp_ik at the pick
-    height (hexapod.arm.pick_targets'), then PICK_ABOVE up, seeded with that, the jaws at PICK_OPEN. Each leg is a
-    straight line in joint space (_straight), no joint turning more than UNFOLD_STEP_DEG between samples. The pick
-    comes back along it backwards (F7), the waypoint at the stow's opening included. ValueError if either pose has no
-    IK."""
+    rest), then to "above" the item at target_xy (mm, torso frame; default the pick zone's centre, unfold_targets()[0])
+    as PickScript reaches it: grasp_ik at the pick height (hexapod.arm.pick_targets'), then PICK_ABOVE up, seeded with
+    that, the jaws at PICK_OPEN. Each leg is a straight line in joint space (_straight), no joint turning more than
+    UNFOLD_STEP_DEG between samples. The pick comes back along it backwards (F7), the waypoint at the stow's opening
+    included. ValueError if either pose has no IK."""
+    target_xy = unfold_targets()[0] if target_xy is None else target_xy
     centre = np.array([target_xy[0] / MM, target_xy[1] / MM, shared.pick_targets()[0][2]])
     down = shared.grasp_ik(centre)
     above = shared.grasp_ik(centre + shared.PICK_ABOVE * shared._UP, down.q)
@@ -1715,9 +1725,64 @@ def unfold_path(target_xy: tuple[float, float] = (300.0, 0.0)) -> np.ndarray:
     return np.vstack([stow, _straight(stow, unfold), _straight(unfold, top)])
 
 
-def unfold_path_clears() -> tuple[bool, str]:
-    """Review Focus 2 (rulings SR7, S7-1): whether unfold_path()'s ARM_COLLISION boxes (cad.arm_screen.placed_boxes)
-    touch nothing at any sample, and a text naming the closest sample (its angles), pair and their gap (mm).
+def _path_box_gaps(path: np.ndarray) -> tuple[np.ndarray, tuple[float, int, str]]:
+    """The ARM_COLLISION boxes' closest gap (mm) at each sample of path (deg, (n, 6)) and the closest of all:
+    (gap, sample, pair text). See unfold_path_clears for what is held against what."""
+    c, ax, _ = arm_screen.placed_boxes(arm_screen.link_transforms_many(np.radians(path)))
+    boxes, pick = arm_screen.collision_boxes(), _pick_robot()
+    robot = pick + _base_items()
+    lo, hi = np.array([it.box[0] for it in robot]), np.array([it.box[1] for it in robot])
+    aligned = ((lo + hi) / 2, np.broadcast_to(np.eye(3), (len(robot), 3, 3)), (hi - lo) / 2)
+    oriented = tuple(np.array(v) for v in zip(*(_item_obb(it) for it in robot)))
+    names = [f"{link} box {k}" for link, prims in P.ARM_COLLISION.items() for k in range(len(prims))]
+    per_sample, closest = np.full(len(path), math.inf), (math.inf, 0, "")
+    for b, (link, _, half, _) in enumerate(boxes):
+        counted = np.arange(len(robot)) < (len(pick) if link == SHOULDER else len(robot))
+        gap = np.maximum(*(arm_screen.obb_gap(c[:, b, None], ax[:, b, None], half, *(v[None] for v in item))
+                           for item in (aligned, oriented)))
+        gap = np.where(counted, gap, np.inf)
+        per_sample = np.minimum(per_sample, gap.min(1))
+        s, o = np.unravel_index(gap.argmin(), gap.shape)
+        closest = min(closest, (float(gap[s, o]), int(s), f"{names[b]} to {robot[o].name}"))
+    pi, pj = arm_screen.self_pairs()
+    halves = np.array([b[2] for b in boxes])
+    gap = arm_screen.obb_gap(c[:, pi], ax[:, pi], halves[pi], c[:, pj], ax[:, pj], halves[pj])
+    per_sample = np.minimum(per_sample, gap.min(1))
+    s, k = np.unravel_index(gap.argmin(), gap.shape)
+    closest = min(closest, (float(gap[s, k]), int(s), f"{names[pi[k]]} to {names[pj[k]]}"))
+    return per_sample, closest
+
+
+def path_clears(path: np.ndarray) -> tuple[bool, str]:
+    """Whether the joint path (deg, (n, 6)) keeps the arm off the robot and itself at every sample, by either model
+    (final review I2; the either-model rule of S7-1 carried to the exact solids): a sample passes where
+    - the ARM_COLLISION boxes touch nothing (_path_box_gaps over 0), or
+    - they do, but the exact solids (pick_sweep: the arm's own solids against the robot's at the walk stance and itself)
+      clear (sweep_clears at margin 0: no collision), the boxes being the coarser model. Needs the STEPs (FETCH) for
+      those samples only.
+    The text names the closest box sample (its angles), pair and gap (mm), and the samples the exact solids passed
+    (their closest gap) or failed."""
+    gaps, (mm, s, pair) = _path_box_gaps(path)
+    touching = [int(k) for k in np.flatnonzero(gaps <= 0.0)]
+    head = f"closest box gap at sample {s} {_q_text(path[s].round(2))}: {pair}, {mm:.2f} mm apart"
+    if not touching:
+        return True, f"clears, {head}"
+    report = pick_sweep([np.radians(path[k]) for k in touching], [f"sample {k}" for k in touching])
+    ok = sweep_clears(report, 0.0)
+    c = report.collisions[0] if report.collisions else None
+    worst = (f"{c.a} to {c.b} collide at {c.pose}" if c else
+             f"closest {report.closest.mm:.2f} mm, {report.closest.a} to {report.closest.b} at {report.closest.pose}")
+    exact = (f"the boxes touch at {len(touching)} of {len(path)} samples (the first {touching[0]}, "
+             f"{_q_text(path[touching[0]].round(2))}); the exact solids {'clear' if ok else 'do not clear'} them: "
+             f"{worst}")
+    return ok, f"{'clears' if ok else 'touches'}, {head}; {exact}"
+
+
+def unfold_path_clears(target_xy: tuple[float, float] | None = None, path: np.ndarray | None = None) -> tuple[bool, str]:
+    """Review Focus 2 (rulings SR7, S7-1; final review I2): whether unfold_path(target_xy)'s (default the pick zone's
+    centre; the path itself where given) ARM_COLLISION boxes (cad.arm_screen.placed_boxes) touch nothing at any sample,
+    and a text naming the closest sample (its angles), pair and their gap (mm). Where the boxes touch, those samples
+    are re-checked on the exact solids (path_clears); a sample passes if either model clears.
     - The robot's items: at the walk stance (_pick_robot: the body's solids and keep-outs, the Jetson's among them, and
       the legs), and the arm base and its lead (_base_items), but not against the shoulder's boxes, which sit on it
       (_arm_pairs' exception: the shoulder sweep, D2, holds that).
@@ -1728,32 +1793,7 @@ def unfold_path_clears() -> tuple[bool, str]:
       them; the forearm on its rest at the first sample shares the elbow with the upper arm, as in the sim).
     It clears where every gap is over 0 (obb_apart at margin 0). The sim leaves the torso out of contacts, so only this
     holds the path to the body."""
-    path = unfold_path()
-    c, ax, _ = arm_screen.placed_boxes(arm_screen.link_transforms_many(np.radians(path)))
-    boxes, pick = arm_screen.collision_boxes(), _pick_robot()
-    robot = pick + _base_items()
-    lo, hi = np.array([it.box[0] for it in robot]), np.array([it.box[1] for it in robot])
-    aligned = ((lo + hi) / 2, np.broadcast_to(np.eye(3), (len(robot), 3, 3)), (hi - lo) / 2)
-    oriented = tuple(np.array(v) for v in zip(*(_item_obb(it) for it in robot)))
-    names = [f"{link} box {k}" for link, prims in P.ARM_COLLISION.items() for k in range(len(prims))]
-    closest = (math.inf, 0, "")
-    for b, (link, _, half, _) in enumerate(boxes):
-        counted = np.arange(len(robot)) < (len(pick) if link == SHOULDER else len(robot))
-        gap = np.maximum(*(arm_screen.obb_gap(c[:, b, None], ax[:, b, None], half, *(v[None] for v in item))
-                           for item in (aligned, oriented)))
-        gap = np.where(counted, gap, np.inf)
-        s, o = np.unravel_index(gap.argmin(), gap.shape)
-        closest = min(closest, (float(gap[s, o]), int(s), f"{names[b]} to {robot[o].name}"))
-    pi, pj = arm_screen.self_pairs()
-    halves = np.array([b[2] for b in boxes])
-    gap = arm_screen.obb_gap(c[:, pi], ax[:, pi], halves[pi], c[:, pj], ax[:, pj], halves[pj])
-    s, k = np.unravel_index(gap.argmin(), gap.shape)
-    closest = min(closest, (float(gap[s, k]), int(s), f"{names[pi[k]]} to {names[pj[k]]}"))
-    mm, s, pair = closest
-    ok = mm > 0.0
-    return ok, (f"the unfold path ({len(path)} samples, PICK_UNFOLD_DEG {shared.PICK_UNFOLD_DEG:g}) "
-                f"{'clears' if ok else 'touches'}: closest at sample {s} {_q_text(path[s].round(2))}: {pair}, "
-                f"{mm:.2f} mm apart")
+    return path_clears(unfold_path(target_xy) if path is None else path)
 
 
 def held_item_point(q_rad: Sequence[float]) -> np.ndarray:
@@ -1836,7 +1876,7 @@ def pick_com_margin() -> tuple[float, np.ndarray]:
 def arm_inertial(q_deg: Sequence[float]):
     """The arm as one body at q_deg (torso frame, SI): its base from the geometry (cad.mass_report.arm_base_inertial)
     and the SO-101's turning links (so101.links: the official model's, with the STS3250's extra 19.5 g on the
-    shoulder), posed by hexapod.arm.link_transforms."""
+    shoulder, the twin-jaw parts, the camera and its hardware on the gripper link, the rest pad on the upper arm), posed by hexapod.arm.link_transforms."""
     from cad import mass_report
     from hexapod.cad_props import Inertial
     frames = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))

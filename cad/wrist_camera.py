@@ -77,17 +77,51 @@ def verified() -> bool:
 
 def missing() -> str:
     """'' when verified(), so101.camera_present() and the gripper links' other STLs are there; else which are missing
-    and how to get them."""
+    and how to get them, each file or fetch named once: the STEP's (which also builds the camera's STLs), else the
+    camera's STLs alone, then the gripper links' other STLs (so101.assets_missing, but for the camera's)."""
     out = []
     if not verified():
         out.append(f"cad/vendor/gemini_336.step is missing or isn't Orbbec's file: {FETCH}")
+    elif not so101.camera_present():
+        out.append(f"the camera's STLs aren't in cad/vendor/so101/assets: {FETCH}")
     names = ({m.name for l in so101.links() if l.name in so101.GRIPPER_LINKS for m in l.meshes}
              - set(so101.CAMERA_MESHES))
     if not all((so101.ASSETS_DIR / f"{n}.stl").is_file() for n in names):
-        out.append(so101.assets_missing())
-    if not so101.camera_present():
-        out.append(f"the camera's STLs aren't in cad/vendor/so101/assets: {FETCH}")
+        out.append(so101.assets_missing(camera=False))
     return "; ".join(o for o in out if o)
+
+
+def stale_gripper_stls() -> list[str]:
+    """The twin gripper's generated STLs (so101.TWIN_MESHES in so101.ASSETS_DIR; python -m cad.twin_jaw writes them, in
+    m, each in its mesh frame) that no longer match the parts as built (cad.twin_jaw.parts): each message names the file
+    and the fetch (so101.TWIN_FETCH). The camera's clearances (_link_tris) read these STLs, where the sim's solids
+    (cad.arm.mesh_solid) are built live, so a stale one would pass the camera against geometry the sim doesn't have
+    (final review M4). An STL matches when its vertex bounding box spans the built solid's over 1000 to within the
+    mesh's deflection, urdf.VISUAL_TOL[0] / 1000 m (the mesh's nodes lie on the surface, so its box lies inside the
+    solid's, at most that far in), as tests/cad/test_twin_jaw.py's test_gripper_stls_are_current holds it. Needs the
+    official STEPs (the parts are built from them)."""
+    from cad import twin_jaw, urdf
+    tol, slack, out = urdf.VISUAL_TOL[0] / 1000, 1e-6, []
+    for name, part in twin_jaw.parts().items():
+        path = so101.ASSETS_DIR / f"{name}.stl"
+        if not path.is_file():
+            out.append(f"{path.name} is missing: {so101.TWIN_FETCH}")
+            continue
+        v = _stl_m(path).reshape(-1, 3)
+        lo, hi = v.min(axis=0), v.max(axis=0)
+        box = part.solid.bounding_box()
+        want_lo, want_hi = np.array(tuple(box.min)) / 1000, np.array(tuple(box.max)) / 1000
+        if not (np.all(lo >= want_lo - slack) and np.all(lo <= want_lo + tol + slack)
+                and np.all(hi <= want_hi + slack) and np.all(hi >= want_hi - tol - slack)):
+            out.append(f"{path.name} spans {lo.round(4)}..{hi.round(4)} m, the part {want_lo.round(4)}.."
+                       f"{want_hi.round(4)} m: stale, {so101.TWIN_FETCH}")
+    return out
+
+
+def _stl_m(path) -> np.ndarray:
+    """A binary STL's triangles (n, 3, 3), in its own units (m for the generated meshes)."""
+    from cad.arm import _stl_triangles
+    return _stl_triangles(path)
 
 
 @functools.cache
@@ -1361,8 +1395,6 @@ def _hidden_shares(counts: list[tuple[np.ndarray, int]], lost: int = 0) -> tuple
 Z_STEP = 0.5             # mm: the pose search lowers the package from the wrist-flex axis by this until the roll clears
 Z_SCAN = 60.0            # mm: ... down to this far under it; a combination still short there fails
 BAND_STEP_DEG = 0.5      # deg: stow_band_mm takes the wrist roll's range every this, ends included
-STOW_FOLD_DEG = (-80.0, 90.8, 4.0)   # deg: the shoulder lift, elbow and wrist flex at the stow-fold spec's fold
-                         # (2026-12-04-arm-stow-fold-design.md), where stow_band_mm measures (ruling P14)
 OPEN_VIEW_STEP_DEG = 0.5   # deg: open_view_hidden's frame grid (_frame_grid) spans each lens's whole field of view,
                            # edges included, evenly, at most this apart along camera x and y (M8; rulings P17, P18)
 OPEN_VIEW_RAY = 2000.0   # mm: ... each ray running this far from its lens
@@ -1400,9 +1432,9 @@ def stow_half_width_mm(pose: CameraPose) -> float:
 
 def stow_band_mm(pose: CameraPose) -> tuple[float, float]:
     """(mm, roll deg): the least, over the wrist roll's range (roll_window_deg, every BAND_STEP_DEG, ends included), of
-    the package's (camera_package) largest |y| in the torso frame at the stow-fold spec's fold, (cad.arm.STOW_PAN_DEG,
-    STOW_FOLD_DEG, the roll, the closed gripper), and the roll where it falls (the first, on a tie). Reported against
-    D5's P.ARM_STOW_HALF_Y (rulings R11, P14). At pan 0 the lift, elbow and flex turn about axes along the torso's y,
+    the package's (camera_package) largest |y| in the torso frame at the stow's fold, (cad.arm.STOW_PAN_DEG,
+    P.ARM_STOW_DEG's shoulder lift, elbow and wrist flex, the roll, the closed gripper), and the roll where it falls
+    (the first, on a tie). Reported against D5's P.ARM_STOW_HALF_Y (rulings R11, P14). At pan 0 the lift, elbow and flex turn about axes along the torso's y,
     so they don't change it."""
     from cad import arm
     package = camera_package(pose)
@@ -1410,7 +1442,7 @@ def stow_band_mm(pose: CameraPose) -> tuple[float, float]:
     rolls = lo + BAND_STEP_DEG * np.arange(int(math.floor((hi - lo) / BAND_STEP_DEG + 1e-9)) + 1)
     if hi - rolls[-1] > 1e-9:
         rolls = np.append(rolls, hi)
-    widths = [_torso_half_width(package, (arm.STOW_PAN_DEG, *STOW_FOLD_DEG, r, arm.closed_gripper_deg()))
+    widths = [_torso_half_width(package, (arm.STOW_PAN_DEG, *P.ARM_STOW_DEG[1:4], r, arm.closed_gripper_deg()))
               for r in rolls]
     k = int(np.argmin(widths))
     return widths[k], float(rolls[k])
