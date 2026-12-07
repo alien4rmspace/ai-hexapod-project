@@ -411,7 +411,8 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials, with "
         f"the STS3250's extra {lift_g:.1f} g on the shoulder, and the twin-jaw gripper links' `TWIN_INERTIALS`).", "",
         f"The gripper: {twin_jaw.gripper_mass_g():.1f} g (palm, jaws, claws, screws, pin stack) against the "
-        f"{P.TWIN_MASS_TARGET_G:g} g of the Fin-Ray parts it replaces (spec G7).", "",
+        f"{P.TWIN_MASS_TARGET_G:g} g of the Fin-Ray parts it replaces (spec G7) and {P.TWIN_FINRAY_SLICER_G:g} g for "
+        "the Fin-Ray gripper on the same slicer rule (K6).", "",
         "## Centre of mass at the walk stance", "",
         "Every coxa at 0. Tripod margin: the CoM's distance inside the nearer edge of either tripod's support triangle "
         f"(negative outside). The battery rail runs BATT_X {P.BATT_X_MIN:g} .. {P.BATT_X_MAX:g}.", "",

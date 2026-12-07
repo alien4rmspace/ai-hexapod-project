@@ -225,26 +225,27 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base_collar | 1 | PETG | 4 walls, 20% infill | 53.7 x 44.6 x 18.0 | 14.5 | `arm/arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 4 walls, 20% infill | 49.0 x 39.6 x 13.0 | 10.4 | `fuse_panel_x1.step` |
 | wrist_cam_bracket | 1 | PETG | 5 walls, 40% infill | 54.4 x 35.1 x 71.7 | 10.0 | `arm/wrist_cam_bracket_x1.step` |
-| gripper_palm | 1 | PETG | 5 walls, 40% infill | 65.2 x 64.0 x 38.5 | 45.7 | `arm/gripper_palm_x1.step` |
-| gripper_jaw_a | 1 | PETG | 5 walls, 40% infill | 35.4 x 52.9 x 48.0 | 20.4 | `arm/gripper_jaw_a_x1.step` |
-| gripper_jaw_b | 1 | PETG | 5 walls, 40% infill | 37.2 x 52.9 x 45.0 | 19.7 | `arm/gripper_jaw_b_x1.step` |
+| gripper_palm | 1 | PETG | 5 walls, 40% infill | 65.2 x 64.0 x 38.5 | 38.3 | `arm/gripper_palm_x1.step` |
+| gripper_jaw_a | 1 | PETG | 5 walls, 40% infill | 35.4 x 52.9 x 48.0 | 17.8 | `arm/gripper_jaw_a_x1.step` |
+| gripper_jaw_b | 1 | PETG | 5 walls, 40% infill | 37.2 x 52.9 x 39.5 | 14.9 | `arm/gripper_jaw_b_x1.step` |
+| gripper_claw | 2 | TPU | 4 walls, 25% infill | 24.4 x 67.4 x 20.0 | 11.2 | `arm/gripper_claw_x2.step` |
 | arm_rest_pad | 1 | TPU | 3 walls, 15% infill | 20.5 x 61.1 x 5.0 | 1.7 | `arm/arm_rest_pad_x1.step` |
 
-`gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b` and `arm_rest_pad` are cut from the SO-101's official STEPs (run python -m cad.vendor_fetch so101): the build makes them, and this BOM, only with those. The gripper's masses are `TWIN_PART_MASSES_G`.
+`gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b` and `arm_rest_pad` are cut from the SO-101's official STEPs (run python -m cad.vendor_fetch so101): the build makes them, and this BOM, only with those. `gripper_claw` is drawn from params (`cad.claw`), so it needs none. The gripper's masses are `TWIN_PART_MASSES_G`.
 
 `arm_rest_pad` is one print of its 2 pads, one per cheek of `upper_arm` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, flexible polyurethane adhesive (shoe-repair type).
 
-### Fin-Ray gripper (printed from the designer's 3MF)
+### Claw gripper (our own TPU claws)
 
-Print the blades from `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf` in Bambu Studio with its own profile, in TPU 95A. Our `gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b` replace the 3MF's two jaws, so don't print those. These blades are not in `cad/out/step/` (not ours to export).
+`gripper_claw` is printed twice, one claw per jaw, in TPU 95A lying on its side with no supports: slice `cad/out/step/arm/gripper_claw_x2.step` as it lies. Our `gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b` are PETG.
 
 | Part | Count | Material | Print settings | Mass each (g) |
 |---|---|---|---|---|
-| blade plate | 4 | TPU 95A | 6 walls, 25% infill | 7.9 |
+| gripper_claw | 2 | TPU 95A | 4 walls, 25% infill | 11.2 |
 
-The blade's mass is the committed `FINRAY_PART_MASSES_G` (measured from the 3MF at the designer's profile, `cad.finray_fit.part_masses_g`). The twin-jaw gripper comes to 132.5 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 4 blades, 8 M3 x 20 and jaw B's pin; not its servo), against the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
+The twin-jaw gripper comes to 106.9 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1567 g of PETG, 64 g of TPU (the 4 blade plates' 31.6 g among it), 483 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1552 g of PETG, 55 g of TPU, 483 g of ASA; add some for brims and purging.
 
 ### Fasteners
 
@@ -257,15 +258,16 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 | M3 x 10 | 60 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 34, battery_rail 4, kill_cradle 4 |
 | M3 x 12 | 9 | battery_latch 1, arm_base 4, fuse_panel 4 |
 | M3 x 16 | 12 | tibia 12 |
-| M3 x 20 | 8 | Fin-Ray gripper: its finger plates into the jaws' centre ribs (no nuts) |
 | M3 x 20 (jaw B's pin) | 1 | gripper_palm: the gripper's pin, through its two bosses and jaw B's hub into the nyloc |
 | M3 x 35 | 2 | arm_base 2 |
+| M3 x 35 | 4 | twin gripper: its claws, through the jaws' near ears into the far ears' tapped bores (no nuts) |
 | M3 x 40 | 4 | deck 4 |
 | M3 hex nut | 89 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 34, battery_rail 5, kill_cradle 4, arm_base 2, gripper_palm 2 |
-| M3 washer | 12 | tibia 12 |
+| M3 washer (ISO 7089) | 14 | tibia 12, gripper_palm 2 |
 | M3 heat-set insert, OD 5 x 4 mm | 6 | femur 6 |
 | M3 nyloc nut (ISO 10511) | 1 | gripper_palm: the gripper's pin |
-| M3 washer (ISO 7089) | 2 | gripper_palm: the gripper's pin, one each side of jaw B's hub |
+
+`gripper_palm`'s 2 washers are the gripper's pin's, one each side of jaw B's hub.
 
 Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
 
@@ -299,7 +301,7 @@ Counted as the CAD places them, plus the arm's parts that it doesn't place: five
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
 | gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | 99 | Orbbec STEP (`cad.wrist_camera`) | Orbbec's store and Seeed's wiki: 90 x 25 x 30.7 mm, 99 g; geometry from Orbbec's STEP, read by cad.wrist_camera |
 | USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a Jetson USB-A port: at least 1.6 m (its route along the arm with a slack loop at each joint, `wrist_camera.cable_length_mm`, is 1570 mm), its C end a right-angle plug (ruling P14) whose head is at most 5 mm thick, to fit the camera's +x notch (C1), its cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long enough cable (the adapter adds the cable's straight plug to the head's length) |
-| so101 | 1 | 707 | official meshes, the twin-jaw gripper's with its Fin-Ray blades, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper links rebuilt as the twin-jaw gripper with Fin-Ray blades (F5), with the wrist camera and its bracket. 707 g is the links with their five servos (official inertials, the STS3250 added), the gripper's printed parts, blades, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `wrist_cam_bracket`, `arm_rest_pad`, the blade plates and the `gemini_336` row are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
+| so101 | 1 | 681 | official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. 681 g is the links with their five servos (official inertials, the STS3250 added), the gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `gripper_claw`, `wrist_cam_bracket`, `arm_rest_pad`, the claws and the `gemini_336` row are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
 <!-- BOM:END -->
 
 The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links,

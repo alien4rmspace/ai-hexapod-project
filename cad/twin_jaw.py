@@ -1594,11 +1594,10 @@ def tip_clearance_mm() -> float:
 
 def part_masses_g() -> dict[str, float]:
     """Each printed part's mass, g (so101.TWIN_MESHES: the palm, the two jaws and the claw, one of the two): its solid
-    at cad.part.printed_density in its own material at its print class, the palm and jaws PETG at "link", the claw TPU
-    at "claw" (plan P5: the slicer rule comes later). P.TWIN_PART_MASSES_G holds them to 0.1 g."""
-    from cad.part import printed_density
-    return {name: printed_density(part.solid, part.material, part.print_class) * part.solid.volume * 1e-6
-            for name, part in _built().items()}
+    at cad.part.effective_density (R68's slicer rule) in its own material at its print class, the palm and jaws PETG
+    at "link", the claw TPU at "claw". P.TWIN_PART_MASSES_G holds them to 0.1 g."""
+    from cad.part import effective_density
+    return {name: effective_density(part) * part.solid.volume * 1e-6 for name, part in _built().items()}
 
 
 def pin_stack_g() -> float:
@@ -1636,33 +1635,35 @@ def link_inertials() -> dict:
     """The twin gripper's three links' inertials from their parts (cad.mass_report.combine; link frame, SI,
     P.TWIN_INERTIALS), each part's solid placed in its link here, from the parts as built (not so101.links(), which
     carries the result):
+    Every printed part is at cad.part.effective_density of the part as built: its own material and print class.
     - GRIPPER: the STS3215 (P.STS3215_MASS_G spread through its STEP's solid, stock_solid), the palm (at palm_location)
       and the pin stack (pin_stack_g) as a point mass on pin_axis(), at the middle of pin_stack()'s whole span, from
       the outer boss's low y to the inner boss's high y (about 2.3 g, so the choice hardly matters);
     - MOVING and so101.JAW_B: the jaw (at _jaw_mesh_pose()), its claw (the claw's solid at the pose and its
-      P.TWIN_CLAW_POSES pose, TPU at the "claw" class, cad.part.printed_density: plan P5) and its claw screws, point
+      P.TWIN_CLAW_POSES pose, TPU at the "claw" class) and its claw screws, point
       masses of claw_screw_g() at claw_screw_points.
     ValueError unless P.CLAW_SCREWS screws are placed."""
     from cad.mass_report import combine, solid_inertial
-    from cad.part import printed_density
+    from cad.part import effective_density
     from hexapod.cad_props import Inertial
     built, pose = _built(), _jaw_mesh_pose()
     part = built[CLAW]
     servo = stock_solid(SERVO)
-    palm = built["gripper_palm"].solid.moved(palm_location())
+    palm_part = built["gripper_palm"]
+    palm = palm_part.solid.moved(palm_location())
     (x, _, z), _d = pin_axis()
     stack = pin_stack()
     y = (stack["outer_boss"][0] + stack["inner_boss"][1]) / 2
     out = {GRIPPER: combine([
         solid_inertial(servo, P.STS3215_MASS_G * 1e-3 / (servo.volume * 1e-9)),
-        solid_inertial(palm, printed_density(palm, "PETG", "link")),
+        solid_inertial(palm, effective_density(palm_part)),
         Inertial(pin_stack_g() * 1e-3, (x * 1e-3, y * 1e-3, z * 1e-3), (0.0,) * 6)])}
     screws = 0
     for jaw in JAWS:
         solid = built[jaw].solid.moved(location(pose))
         placed = part.solid.moved(location(pose @ _claw_pose(jaw)))
-        items = [solid_inertial(solid, printed_density(solid, "PETG", "link")),
-                 solid_inertial(placed, printed_density(part.solid, part.material, part.print_class))]
+        items = [solid_inertial(solid, effective_density(built[jaw])),
+                 solid_inertial(placed, effective_density(part))]
         for p in claw_screw_points(jaw):
             items.append(Inertial(claw_screw_g() * 1e-3, tuple(float(v) * 1e-3 for v in p), (0.0,) * 6))
             screws += 1

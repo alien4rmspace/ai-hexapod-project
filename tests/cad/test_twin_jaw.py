@@ -1055,6 +1055,31 @@ def test_finray_slicer_baseline_is_recorded():          # replaces Task 1's meas
     assert P.TWIN_FINRAY_SLICER_G == 120.9
 
 
+@needs_all
+def test_claw_gripper_is_lighter_like_for_like():        # K6, hard: both on the slicer rule (R68), the Fin-Ray's recorded
+    assert twin_jaw.gripper_mass_g() < P.TWIN_FINRAY_SLICER_G
+
+
+@needs_all
+def test_part_masses_are_the_slicer_rule():
+    from cad.part import effective_density
+    for name, part in twin_jaw._built().items():
+        assert P.TWIN_PART_MASSES_G[name] == approx(effective_density(part) * part.solid.volume * 1e-6, abs=0.05)
+
+
+@needs_all
+def test_link_inertials_read_each_parts_own_density():
+    """The palm and jaws are summed at effective_density of the part as built (its own material and print class), the
+    claws too: a link's mass is its parts' volumes at that density plus the screws and the pin stack."""
+    from cad.part import effective_density
+    built, got = twin_jaw._built(), twin_jaw.link_inertials()
+    claw, screws = built[twin_jaw.CLAW], twin_jaw.claw_screw_g() * 2e-3
+    for jaw, link in twin_jaw.JAW_LINK.items():
+        part = built[jaw]
+        want = (effective_density(part) * part.solid.volume + effective_density(claw) * claw.solid.volume) * 1e-9
+        assert got[link].mass == approx(want + screws, abs=1e-6)
+
+
 def test_link_masses_add_up():
     """The three links hold the palm, the two jaws and their two claws, the claws' screws and the pin stack, and the
     STS3215. The params round each part to 0.1 g, so the sums can differ by about 0.25 g; a missing screw set (5.6 g),
@@ -1101,9 +1126,9 @@ def test_link_inertials_literals():
     """Pinned literals (ruling S15), not the formulas: each jaw link holds its jaw, its TPU claw and two M3x35 (2.8 g
     each, M3_SCREW_G_PER_MM); the gripper link the STS3215's 55 g, the palm and the pin stack (about 2.3 g)."""
     got = twin_jaw.link_inertials()
-    assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 45.7 + 2.2, abs=1.0)
-    assert got[twin_jaw.MOVING].mass * 1000 == approx(18.5 + 11.2 + 2 * 2.8, abs=1.0)
-    assert got[so101.JAW_B].mass * 1000 == approx(17.8 + 11.2 + 2 * 2.8, abs=1.0)
+    assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 38.3 + 2.2, abs=1.0)
+    assert got[twin_jaw.MOVING].mass * 1000 == approx(17.8 + 11.2 + 2 * 2.8, abs=1.0)
+    assert got[so101.JAW_B].mass * 1000 == approx(14.9 + 11.2 + 2 * 2.8, abs=1.0)
 
 
 # --- the checks rows and the mass report's line (spec G6, G7, G10) ---
@@ -1115,19 +1140,26 @@ def _rows() -> dict:
 def test_gripper_rows():
     assert checks.gripper_checks in checks.CHECKS
     assert checks.CHECKS.index(checks.gripper_checks) == checks.CHECKS.index(checks.arm_pick_checks) + 1
-    names = (checks.GRIPPER_HOLD_ROW, checks.GRIPPER_TEETH_ROW, checks.GRIPPER_RANGE_ROW, checks.GRIPPER_MASS_ROW)
+    names = (checks.GRIPPER_HOLD_ROW, checks.GRIPPER_TEETH_ROW, checks.GRIPPER_RANGE_ROW, checks.GRIPPER_LIGHTER_ROW,
+             checks.GRIPPER_MASS_ROW)
     assert names == ("gripper hold: friction margin on the 150 g item (G6)",
                      "gripper teeth: Lewis stress at the servo's full stall (G6, D2)",
                      "gripper range (G5)",
+                     "gripper lighter than the Fin-Ray's 120.9 g, like for like (K6)",
                      "gripper mass vs the 114.6 g it replaces (G7)")
     rows = _rows()
     assert list(rows) == list(names)
-    assert [rows[n].hard for n in names] == [True, True, False, False]
-    assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok
+    assert [rows[n].hard for n in names] == [True, True, False, True, False]
+    assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok and rows[names[3]].ok
+    light = rows[names[3]].value
+    assert f"{twin_jaw.gripper_mass_g():.1f} g" in light and "120.9 g" in light and "two claws" in light
+    assert "palm 38.3" in light and "jaw a 17.8" in light and "jaw b 14.9" in light and "claw 11.2 x 2" in light
+    assert "pin stack" in light and f"M3 x {twin_jaw.claw_screw_length()}" in light
     assert "-4.5" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 22 deg" in rows[names[2]].value
-    assert not rows[names[3]].ok            # reported, not a stop (G7): 117.94 g is over the 114.6 g it replaces
-    assert "117.9 g" in rows[names[3]].value and "114.6" in rows[names[3]].value
-    assert "two claws" in rows[names[3]].value and f"M3 x {twin_jaw.claw_screw_length()}" in rows[names[3]].value
+    mass = rows[names[4]]                   # reported against the 114.6 g target (G7): the claws bring it under
+    assert mass.ok and "106.9 g" in mass.value and "114.6" in mass.value
+    assert "claw 11.2 x 2" in mass.value and "(two claws)" not in mass.value
+    assert f"M3 x {twin_jaw.claw_screw_length()}" in mass.value
 
 
 def test_teeth_row_reports_the_share():

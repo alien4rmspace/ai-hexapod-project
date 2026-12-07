@@ -1182,43 +1182,47 @@ TWIN_TOOL_POS = (-0.5, -0.1, -101.96)  # measured (cad.twin_jaw.tool_pos_mm(CLAW
                            # -101.961.
                            # cad.so101.site's `gripperframe` (the official site's orientation).
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
-TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7): g, to 0.1, each printed part at its print class
-                           # in its material (cad.part.printed_density): the palm and jaws PETG at "link", the claw TPU at
-                           # "claw" (one of the two; plan P5 of the 2026-12-06 claw design, the slicer rule comes later).
-                           # Palm 45.7, jaw A 18.5, jaw B 17.8 (20.4 and 19.7 with the blades' carrier), claw 11.2.
-                           # test_part_masses_are_params re-measures them to 0.05 g
-    "gripper_palm": 45.7,
-    "gripper_jaw_a": 18.5,
-    "gripper_jaw_b": 17.8,
+TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7, K6 of the 2026-12-06 claw design): g, to 0.1, each
+                           # printed part at cad.part.effective_density (R68's slicer rule: a solid skin, the print class's
+                           # walls and the top and bottom layers) in its material: the palm and jaws PETG at "link", the
+                           # claw TPU at "claw" (one of the two). Palm 38.3, jaw A 17.8, jaw B 14.9, claw 11.2 (45.7, 18.5,
+                           # 17.8 and 11.2 on printed_density's every-face walls, until Task 5 of the plan).
+                           # test_part_masses_are_params re-measures them to 0.05 g, test_part_masses_are_the_slicer_rule
+                           # checks the rule
+    "gripper_palm": 38.3,
+    "gripper_jaw_a": 17.8,
+    "gripper_jaw_b": 14.9,
     "gripper_claw": 11.2}
 TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MASSES_G["finray_moving_jaw"]
-                      + 4 * FINRAY_PART_MASSES_G["finray_blade"] + FINRAY_BOLTS * M3X20_MASS_G)  # g, 114.6 (spec G7): the
+                      + 4 * FINRAY_PART_MASSES_G["finray_blade"] + 8 * M3X20_MASS_G)  # g, 114.6 (spec G7): the
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
-                           # screws), what cad.twin_jaw.gripper_mass_g (117.94: palm 45.7, jaws 18.5 and 17.8, two claws
-                           # 22.4, four M3x35 11.2, pin stack 2.34; 132.54 with the blades) is read against. Over it is not
-                           # a stop (G7): G13 notes it
+                           # screws), what cad.twin_jaw.gripper_mass_g (106.94 on the slicer rule: palm 38.3, jaws 17.8 and
+                           # 14.9, two claws 22.4, four M3x35 11.2, pin stack 2.34) is read against. Over it is not a stop
+                           # (G7): G13 notes it. The eight stands for the Fin-Ray's M3x20 bolts (Task 6 deletes FINRAY_BOLTS)
 TWIN_FINRAY_SLICER_G = 120.9  # measured (twin_jaw._built at effective_density, the blades, the eight M3x20 and the pin stack;
                            # spec K6 of the 2026-12-06 claw design): g, 120.944 unrounded, rounded down to 0.1. The Fin-Ray twin
-                           # gripper (palm, two jaws, four blades, eight M3x20, pin stack), measured before the claws replace the
-                           # blades; a later task freezes it as a recorded figure and the claw gripper is read against it
+                           # gripper (palm, two jaws, four blades, eight M3x20, pin stack), measured before the claws replaced the
+                           # blades and since recorded: test_finray_slicer_baseline_is_recorded pins it, and the claw gripper is
+                           # read against it (checks.GRIPPER_LIGHTER_ROW, hard)
 TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): the twin gripper's three links' inertials from
-                           # their parts, {link: (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz
-                           # Iyz))}, in the link's body frame: SI, the units cad.so101 uses, unlike the rest of this
+                           # their parts at cad.part.effective_density (R68's slicer rule), {link: (mass kg, CoM m (3),
+                           # fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz))}, in the link's body frame: SI, the units
+                           # cad.so101 uses, unlike the rest of this
                            # file. `gripper`: the STS3215 (STS3215_MASS_G spread through its STEP), the palm and the
                            # pin stack (cad.twin_jaw.pin_stack_g, a point mass on the pin at the middle of the stack's
                            # span); `moving_jaw_so101_v1`: jaw A, its TPU claw (at TWIN_CLAW_POSES, cad.part.
-                           # printed_density's "claw" class) and its two claw screws (cad.twin_jaw.claw_screw_g each,
+                           # effective_density's "claw" class) and its two claw screws (cad.twin_jaw.claw_screw_g each,
                            # point masses at their middles, claw_screw_points); `jaw_b`: jaw B, its claw and screws.
                            # cad.so101.links() carries them. test_link_inertials_are_params re-measures them
-    "gripper": (0.103045486,
-            (-0.00115535142, 0.00106819703, -0.0200126993),
-            (2.44406123e-05, 3.89972031e-05, 4.60021177e-05, -1.76041793e-06, -1.73268811e-07, -3.64970862e-07)),
-    "moving_jaw_so101_v1": (0.0353814257,
-            (-0.00149777626, -0.0253225912, 0.0227017821),
-            (2.17146978e-05, 6.89567468e-06, 1.81046484e-05, -7.882699e-07, 2.44322201e-07, -2.44628692e-06)),
-    "jaw_b": (0.0346067391,
-            (0.0015308001, -0.0254632474, 0.0250777441),
-            (2.07484965e-05, 5.74181793e-06, 1.83411413e-05, 7.71111042e-07, -1.64250148e-07, -4.3454662e-06)),
+    "gripper": (0.0956027866,
+            (-0.000433855935, 0.000911205643, -0.0203435279),
+            (2.19594375e-05, 3.5440835e-05, 4.17355289e-05, -1.58752301e-06, 6.57725626e-08, -3.51412887e-07)),
+    "moving_jaw_so101_v1": (0.0346687141,
+            (-0.00150259514, -0.0255990071, 0.0226432077),
+            (2.12909517e-05, 6.6786034e-06, 1.78252239e-05, -7.97134482e-07, 2.33659963e-07, -2.38804355e-06)),
+    "jaw_b": (0.0317297374,
+            (0.00155014253, -0.02672348, 0.0246039081),
+            (1.91187282e-05, 5.06358742e-06, 1.70751168e-05, 8.09235388e-07, -1.31374014e-07, -3.86976768e-06)),
 }
 CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6 of the 2026-12-03 wrist-camera design):
                            # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in the `gripper` link's
