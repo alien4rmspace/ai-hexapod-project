@@ -53,7 +53,7 @@ def test_stow_is_the_search_result():
 
 @needs_steps
 def test_stow_clear_and_boxed():
-    """The stowed arm clears the robot (the body, deck, Jetson, mast, the arm base, the legs over the walk gait at
+    """The stowed arm clears the robot (the body, deck, Jetson, the arm base, the legs over the walk gait at
     every coxa angle) and itself by ARM_STOW_CLEAR, and keeps its box (rule 4, F1), solid by solid: above the top
     plate; the gripper links' (so101.GRIPPER_LINKS) at most ARM_STOW_FRONT_REACH past the front feet, the others'
     behind them; the jaw links' (so101.JAW_LINKS) within ARM_STOW_JAW_HALF_Y of the centre line, and past

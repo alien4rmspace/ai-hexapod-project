@@ -15,16 +15,17 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 `.superpowers/sdd/2026-12-02-so101-arm/progress.md`. Sections 6–9, added on `arm-finray` on 2026-12-06, each name
 their own design, plan and build log, and use those logs' labels.
 
-**Status today (branch `arm-finray`, 2026-12-06):**
+**Status today (branch `arm-finray`, 2026-12-06, after the merge of `main`, §10):**
 - The arm now has the twin-jaw gripper with Fin-Ray blades (§6, §7), the wrist camera (§8) and the folded stow
-  (§9).
-- `python -m cad.build`: all 150 hard checks pass, and 28 of 34 reported rows (the final review added two: the
-  pick's unfold and above paths clear over the whole zone, and the camera's gripper STLs are current). The six reported rows that read FAIL
-  are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (74 of 100 mm), the pan plug
+  (§9). `main` (`ad1f00b`: the leg redesign with the 210 mm tibia, the closed ASA box, no lidar, the slicer-like mass
+  model, the sim on the current design) is merged in, and the arm re-measured on it (§10).
+- `python -m cad.build`: all 167 hard checks pass, and 35 of 42 reported rows. The seven reported rows that read FAIL
+  are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (90 of 100 mm), the pan plug
   estimate, the collar's slip (252 N against 250, §1), the 15° camera's grams row (no 15° pose; the camera sits at
-  20.3°, §9) and the gripper's mass (132.5 g against the 114.6 g it replaced, §7).
-- `python -m pytest`: 1104 passed, 3 skipped at `fb58d60`.
-- Nothing is merged or pushed.
+  20.3°, §9), the gripper's mass (132.5 g against the 114.6 g it replaced, §7) and the body's structure mass
+  (372.5 g: you chose twist over mass on 2026-12-04).
+- `python -m pytest`: 1446 passed, 2 skipped at `f718081` (1104 passed, 3 skipped at `fb58d60`, before the merge).
+- Nothing is pushed, and `main` is unchanged: it was merged into `arm-finray`, not the other way.
 
 **Status when `arm` was built (the record):**
 - All 7 planned steps are built. Each passed an independent review, and a final review of the whole branch passed after one round of fixes.
