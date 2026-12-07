@@ -396,9 +396,13 @@ def test_screen_poses_point_forward():
 
 def test_screen_rest_ok_is_rest_hold():
     """A screen pose's rest_ok is rule 5 exactly (cad.arm_rest.rest_hold(q).ok) and its pitch look_pitch_deg's: 20
-    sampled poses (seed 0), and the first that fails rule 5, if any. The screen's poses may all pass, so the vectorised
-    rule (_rest_ok_many) is also held to rest_hold on seated poses with the jaws closed at roll -90, the approach 0.3
-    to 40.3 deg down, where the wrist goes over its cap (pre-flight section 4)."""
+    sampled poses (seed 0), and the first that fails rule 5, if any. The screen's poses may all pass (with the claws
+    they do), so the vectorised rule (_rest_ok_many) is also held to rest_hold on seated poses with the jaws closed at
+    roll -90, the lift -15 and the wrist flex 55 to 95 (the approach 51.7 to 11.7 deg down, pointing back), where the
+    elbow's push into the rest falls under ARM_STOW_SEAT_MIN_NM from flex 75 on (0.043 N*m there). Pre-flight
+    section 4's case (the lift -80, the approach 0.3 to 40.3 deg down, where the blades' wrist went over its cap)
+    passes with the claws: seated, their wrist holds 0.957 of its cap at most (cad.arm_rest.rest_hold over the
+    screen's grid)."""
     from cad import arm_rest
     poses = arm.stow_screen()
     picked = [poses[k] for k in np.random.default_rng(0).choice(len(poses), size=min(20, len(poses)), replace=False)]
@@ -406,8 +410,8 @@ def test_screen_rest_ok_is_rest_hold():
     for p in picked:
         assert p.rest_ok == arm_rest.rest_hold(p.q).ok, p
         assert p.pitch == pytest.approx(arm.look_pitch_deg(p.q), abs=1e-9), p
-    q = np.array([(0.0, -80.0, P.ARM_REST_SEAT_DEG, flex, -90.0, arm.closed_gripper_deg())
-                  for flex in np.arange(-8.0, 33.0, 5.0)])
+    q = np.array([(0.0, -15.0, P.ARM_REST_SEAT_DEG, flex, -90.0, arm.closed_gripper_deg())
+                  for flex in np.arange(55.0, 96.0, 5.0)])
     got = arm._rest_ok_many(q, arm_screen.link_transforms_many(np.radians(q)))
     want = [arm_rest.rest_hold(row).ok for row in q]
     assert list(got) == want and not all(want), want
@@ -636,11 +640,14 @@ def test_search_falls_back_and_reports_the_gap(monkeypatch, stubbed_search):
 def test_grams_off_finds_the_least_that_passes():
     """Ruling S5-4: rule 5's pass set over the grams taken off the tool point is bounded above (too much off lifts the
     forearm off the rest and turns the wrist past its cap the other way), so _grams_off scans up from 0 before it
-    bisects. At a seated closed-jaw pose (roll -90, the approach 23.3 deg down) rule 5 fails as built and passes with
-    a few grams off, though not with WEIGHT_GAP_MAX_G off: the grams found pass, and WEIGHT_GAP_TOL_G twice under
-    them doesn't. Statics alone: no STEPs."""
+    bisects. At a seated closed-jaw pose (roll -90, the lift -15, the wrist flex 75: the approach 31.7 deg down,
+    pointing back) rule 5 fails as built (the elbow pushes into the rest 0.043 N*m, under ARM_STOW_SEAT_MIN_NM) and
+    passes with a few grams off (7.75), though not with WEIGHT_GAP_MAX_G off (the wrist and the lift past their caps
+    the other way): the grams found pass, and WEIGHT_GAP_TOL_G twice under them doesn't. The blades' case (the lift
+    -80, the approach 23.3 deg down, where their wrist went over its cap) passes as built with the claws. Statics
+    alone: no STEPs."""
     from cad import arm_rest
-    q = (0.0, -80.0, P.ARM_REST_SEAT_DEG, 23.0, -90.0, arm.closed_gripper_deg())
+    q = (0.0, -15.0, P.ARM_REST_SEAT_DEG, 75.0, -90.0, arm.closed_gripper_deg())
 
     def held(grams):
         return arm_rest.rest_hold(q, item_kg=-grams / 1000).ok
@@ -870,7 +877,8 @@ def test_item_torques_add_up():
 def test_pan_tipping_moments():
     mx, my = arm.pan_tipping_moments()
     # A plausibility range on an intermediate, not a limit (the limits are the grip rows: the yield check and
-    # collar_slip's cap). Re-centred on the measured 1.63 N m with the wrist camera's mass (1.32 before).
+    # collar_slip's cap). Re-centred on the measured 1.63 N m with the wrist camera's mass (1.32 before); 1.57 N m
+    # with the claw gripper.
     assert 1.1 < math.hypot(mx, my) < 1.75 and my > mx > 0     # the pick zone is ahead: mostly pitch
 
 
@@ -883,16 +891,16 @@ def test_bearing_area_is_the_crushed_face():
 
 
 def test_grip_stresses_within_the_in_layer_yield():
-    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows. With the twin-jaw gripper and
-    the wrist camera the tower's rear ribs are the worst at 40.8 MPa, and the collar takes 252.4 N sideways (the worst
-    pick's pitch, 1.58 N*m, at 2x over the ribs' 12.55 mm): about 1 % over its bolts' 250 N friction estimate, a
-    reported row, not a hard one."""
+    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows. With the claw gripper and the
+    wrist camera the tower's rear ribs are the worst at 39.3 MPa (40.8 with the blades), and the collar takes 243.3 N
+    sideways (the worst pick's pitch, 1.53 N*m, at 2x over the ribs' 12.55 mm): about 3 % under its bolts' 250 N
+    friction estimate (252.4 N with the blades, 1 % over), a reported row, not a hard one."""
     s = arm.grip_stresses()
     assert set(s) == {"collar near end", "collar +y", "collar -y", "tower rear", "tower +y", "tower -y"}
-    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(40.77, rel=0.02)
+    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(39.29, rel=0.02)
     assert max(s.values()) <= P.PETG_YIELD_MPA
     f, cap = arm.collar_slip()
-    assert f == pytest.approx(252.4, rel=0.02)
+    assert f == pytest.approx(243.3, rel=0.02)
     assert cap == pytest.approx(2 * P.M3_CLAMP_N * P.PETG_FRICTION)
 
 

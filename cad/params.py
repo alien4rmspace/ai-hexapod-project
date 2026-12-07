@@ -799,15 +799,15 @@ ARM_TIP_CLEAR = 5.0        # mm: the lower fingertip above the ground at a pick,
                            # Fin-Ray design, kept for the twin jaws by spec G8: the fingertips clear the ground), over
                            # both jaws' claws and their finger boxes in ARM_COLLISION: the tool point sits
                            # CLAW_GRIP_DEPTH back from the fingertips so that it does (cad.twin_jaw.tip_clearance_mm;
-                           # the two finger boxes bind, 0.3 mm under the blades). It covers the sim's settle and sag
-                           # under the held item at the zone's near edge, x 260 (measured on the twin jaws at
-                           # test_holding_150g_every_zone_point's hold: the torso about 1.5 mm below WALK_HEIGHT, the
-                           # arm 1.8 to 2.1 mm), with about 1.4 mm of clear air. The arm's sag grows with reach, to
-                           # about 5.7 mm at x 340 (the jaw links' contacts off), so from x 300 on the loaded arm rests
-                           # its finger boxes on the floor (up to about 0.1 mm in, the contacts on; the blades stay
-                           # 0.2 mm clear); the holding test leaves the jaw links' contacts out. Spec F4 set 3 mm; the
-                           # 5 mm is the controller's own call (ruling R19), and raising it tightens that rule and
-                           # relaxes nothing protected
+                           # the two finger boxes bind, 1.36 mm under the claws). It covers the sim's settle and sag
+                           # under the held item at the zone's near edge, x 260 (measured on the claws at
+                           # test_holding_150g_every_zone_point's hold: the torso 1.25 mm below WALK_HEIGHT, the arm
+                           # 2.4 to 2.7 mm, its grasp point under where its targets put it), with 0.9 to 1.3 mm of
+                           # clear air. The arm's sag grows with reach, to 7.1 mm at x 340 (the jaw links' contacts
+                           # off), so from x 300 on the loaded arm rests its finger boxes on the floor (up to 0.09 mm
+                           # in, the contacts on; the claws stay 1.27 mm clear); the holding test leaves the jaw links'
+                           # contacts out. Spec F4 set 3 mm; the 5 mm is the controller's own call (ruling R19), and
+                           # raising it tightens that rule and relaxes nothing protected
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
 ARM_LIFT_SERVO = "sts3250"  # the arm's shoulder-lift servo (a VENDOR key; spec S1 of the 2026-12-02 grip and STS3250
@@ -870,29 +870,30 @@ CAMERA_STANDOFF_Y = 65.0   # mm: chosen, not measured: the camera's inner face (
 CAMERA_SIDE = 1            # measured (camera_pose_search): the gripper's +y side, away from the gear band (M1: the only
                            # side it tries)
 CAMERA_PORT = -1           # measured: the USB-C end toward the gripper's -x. Port +1 at the same tilt ties on M5's
-                           # first two ranks (149 item points out of view, worst depth item share 0.157) and loses on
-                           # the last
+                           # first rank (172 item points out of view, with the claws) and loses on the second (its
+                           # worst depth item share 0.100, against 0.093)
 CAMERA_TILT_DEG = 20.0     # measured: the optical axis leans this far from the gripper's -z toward the gap. Tilts 7 to
                            # 20 pass, either port; under 7 gap points fall out of view, and from 21 up the open
                            # gripper is in the colour frame, its edges included (M8, ruling P18: 0.17% at 21; at 20.5
                            # still clear, at 20.75 30 of its 19203 rays, on the gripper body). Every passing tilt has
-                           # RGB item points out of view, fewest at 20 (149; 272 at 19), so M5's first rank takes the
-                           # top of the band
+                           # RGB item points out of view, fewest at 20 (172; 306 at 19, with the claws), so M5's first
+                           # rank takes the top of the band
 CAMERA_POSE = ((-0.5, 78.64, 22.83), (0.0, 0.0, 0.984808, -0.173648))  # measured: mm, the camera frame's origin in
                            # the gripper frame (z rounded down, keeping the top under the flex axis), and its rotation
-                           # (w, x, y, z), camera_rotation's. The C3 report at it (the depth imagers at camera -x, the
-                           # gripper's +x at this port, then +x):
-                           # - the item 112.9 mm from the RGB lens along its axis, past CAMERA_DEPTH_MIN (100); item
-                           #   points out of view: 149 RGB, 0 and 0 depth (reported)
-                           # - hidden by the fingers, the worst degree: the RGB lens's gap 0.087 (gripper 0 deg) and
-                           #   item 0.097 (pick (260, 60), gripper 25 deg), against CAMERA_RGB_HIDE_MAX; the depth
-                           #   imagers' gap 0.275 and 0.188, item 0.113 and 0.157. Pooled over every degree: RGB gap
-                           #   0.006, item 0.004; depth gap 0.021 and 0.017, item 0.011 and 0.009
-                           # - palm_block 0.000; grip_block 0.120 (pick (300, 30) at 18 deg) against
+                           # (w, x, y, z), camera_rotation's. The C3 report at it, with the claws (the depth imagers at
+                           # camera -x, the gripper's +x at this port, then +x; cad.wrist_camera.grasp_view and
+                           # open_view_hidden):
+                           # - the item 112.2 mm from the RGB lens along its axis, past CAMERA_DEPTH_MIN (100); item
+                           #   points out of view: 172 RGB, 0 and 0 depth (reported)
+                           # - hidden by the fingers, the worst degree: the RGB lens's gap 0.000 (no open degree hides
+                           #   any) and item 0.033 (pick (320, 30), gripper 14 deg), against CAMERA_RGB_HIDE_MAX; the
+                           #   depth imagers' gap 0.250 and 0.250, item 0.067 and 0.093. Pooled over every degree: RGB
+                           #   gap 0.000, item 0.001; depth gap 0.004 and 0.004, item 0.009 and 0.004
+                           # - palm_block 0.000; grip_block 0.073 (pick (320, 30) at 13 deg) against
                            #   CAMERA_GRIP_BLOCK_MAX
                            # - the open frame (M8, ruling P18; jaws at 96 deg, the wrist at every roll, each lens's
                            #   whole field on a 0.5 deg grid): RGB 0 (the rule; 0 on a 0.25 deg grid too); depth
-                           #   0.031 and 0.031, reported (fingers 0.016 and 0.011, gripper body 0.019 and 0.021, the
+                           #   0.027 and 0.026, reported (fingers 0.012 and 0.006, gripper body 0.019 and 0.021, the
                            #   wrist 0)
                            # - clearances, the camera and its plug and cable without the bracket: the wrist's roll 26.48 mm
                            #   over its -92 to 97 deg, the jaws 50.43 mm (jaw A at 96 deg), against ARM_STOW_CLEAR. With

@@ -125,8 +125,8 @@ def test_holding_150g_every_zone_point():
     welded at arm_grasp (where the jaws hold it), settled 1 s; each servo's torque averaged over the last 0.2 s is at
     or under its sustained limit. The item's contacts are off: at the pick height its underside is on the ground,
     which would carry it. So are the contacts of the two jaw links' geoms (JAWS): at the pick height the loaded arm
-    sags 1.8 mm (x 260) to 5.7 mm (x 340), so from x 300 on its finger boxes reach the ground, which would carry the
-    arm and understate the servo torques (P.ARM_TIP_CLEAR's comment)."""
+    sags 2.4 mm (x 260) to 7.1 mm (x 340, y +-60), so from x 300 on its finger boxes reach the ground, which would carry
+    the arm and understate the servo torques (P.ARM_TIP_CLEAR's comment)."""
     sim = Simulation(RobotConfig(arm_item=(PICKS[0][0] / 1000, PICKS[0][1] / 1000)))
     model = sim.model
     jaws = {model.body(name).id for name in JAWS}
@@ -150,8 +150,9 @@ def test_holding_150g_every_zone_point():
         worst.append(held / limit)
         over = [(sim.monitor.names[i], round(held[i], 3), round(limit[i], 3)) for i in np.flatnonzero(held > limit)]
         assert not over, (centre * 1000, over)
-    # The held item loads the arm, so the check isn't vacuous: the STS3250 shoulder lift carries about 0.68 of its
-    # 1.96 N*m sustained at the worst point (1.33 N*m at x 340, y -60), and an unloaded arm would read near 0.
+    # The held item loads the arm, so the check isn't vacuous: the STS3250 shoulder lift carries about 0.65 of its
+    # 1.96 N*m sustained at the worst point (1.28 N*m at x 340, y +-60, with the claws; 0.68 and 1.33 with the
+    # blades), and an unloaded arm would read near 0.
     assert np.max(worst) > 0.3
 
 
