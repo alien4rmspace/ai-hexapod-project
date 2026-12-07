@@ -21,12 +21,15 @@ def test_stock_outline_is_measured():
 
 
 def test_claw_builds_from_params_alone(monkeypatch):
+    caches = (gripper_claw.build, claw._outline, claw._face_top)   # every cache build() reads through, so an earlier
     monkeypatch.setattr(arm, "step_solid", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read a STEP")))
-    gripper_claw.build.cache_clear()
+    for c in caches:                                                # test's fill can't hide a STEP read inside them
+        c.cache_clear()
     try:
         assert gripper_claw.build().solid.volume > 0
     finally:
-        gripper_claw.build.cache_clear()
+        for c in caches:
+            c.cache_clear()
 
 
 def test_claw_is_its_own_mirror_through_its_mid_width():

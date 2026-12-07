@@ -1537,20 +1537,21 @@ CLAW_MOUNT = {             # mm, jaw A's mesh frame (spec K2): where the claw's 
                            # where it fuses with the band arm (plan P2)
     "lines": ((-6.0, -25.5), (6.0, -25.5)),   # the two screws' (x, y), along z: today's bore lines
 }
-CLAW_GROW = 1.41           # mm, measured (cad.claw.grow_mm; spec K1): the gripping face's crest line stands this far
+CLAW_GROW = 1.41           # measured (cad.claw.grow_mm; spec K1), mm: the gripping face's crest line stands this far
                            # proud of the stock face (CLAW_STOCK_OUTLINE's front at y -30, x -8.3) where it meets the
                            # root, at the carrier's -y face (y -30.2). K1's 8 to 12 was an estimate and gave way to the
                            # 2026-12-06 ruling, the face as near parallel at the 40 mm hold as the jaw allows
-                           # (CLAW_HOLD_FACE_DEG): cad.claw now draws the face from the tip corner (fixed by K3, K4)
-                           # tangent to the front bore's ring, and this is what that leaves (it was 8.0 at a90e8e7). To
-                           # 0.01; test_grow_is_measured re-measures
-CLAW_HOLD_FACE_DEG = 15.2  # deg, measured (cad.claw.hold_face_deg; the 2026-12-06 ruling): each gripping face's angle
-                           # to the mirror plane at the gripper angle that holds the 40 mm item (cad.claw.hold_deg, 19.1:
-                           # the crests' nearest point ARM_ITEM_SIZE[1] / 2 from the plane). The face runs from the tip
-                           # corner tangent to CLAW_WALL round the front screw's CLAW_CLEAR_R bore, so it leans in as far
-                           # as that wall lets it (a 3-line wall would give 13.9, a 2-line 12.6); the root's front above
-                           # it recedes along the 20 mm line, so the face's top is the first contact. It was 26.2 with
-                           # the face 8 proud (a90e8e7). The faces' V when the tips meet: 16.8 (was 3.5). To 0.1;
+                           # (CLAW_HOLD_FACE_DEG): cad.claw draws the face from the tip corner (fixed by K3, K4)
+                           # tangent to the front bore's ring, and this is what that leaves (the first drawing's was
+                           # 8.0). To 0.01; test_grow_is_measured re-measures
+CLAW_HOLD_FACE_DEG = 15.2  # measured (cad.claw.hold_face_deg; spec K1), deg: each gripping face's angle to the mirror
+                           # plane at the gripper angle that holds the 40 mm item (cad.claw.hold_deg, 19.1: the crests'
+                           # nearest point ARM_ITEM_SIZE[1] / 2 from the plane), as near parallel as the jaw allows (the
+                           # 2026-12-06 ruling). The face runs from the tip corner tangent to CLAW_WALL round the front
+                           # screw's CLAW_CLEAR_R bore, so it leans in as far as that wall lets it (a 3-line wall would
+                           # give 13.9, a 2-line 12.6); the root's front above it recedes along the 20 mm line, so the
+                           # face's top is the first contact. The first drawing's, with the face 8 proud, was 26.2. The
+                           # faces' V when the tips meet: 16.8 (the first drawing's 3.5). To 0.1;
                            # test_face_angle_at_the_40mm_hold re-measures
 CLAW_WALL = 4 * PRINT_LINE_W  # mm, 1.68 (spec K1, >= 2 lines): the back wall, the gripping wall (behind the grooves'
                            # floors) and the tip, four extrusion lines, so each prints as whole perimeters
