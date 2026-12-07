@@ -158,7 +158,8 @@ sim's contact is soft: the forearm sinks about 0.25° into the pad.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. The gripper's, the camera's and the rest pad's meshes are made on your
-machine from those files, the blades' 3MF and the camera's STEP: see the Build section of
+machine from those files and the camera's STEP (the claws are drawn from our own
+parameters): see the Build section of
 [cad/README.md](cad/README.md#build) for the commands. Without the meshes the sim draws
 the arm as its collision boxes and works the same.
 
