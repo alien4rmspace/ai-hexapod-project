@@ -14,7 +14,7 @@ PART_COUNTS: dict[str, int] = {                    # copies printed per robot: o
     "femur": _LEGS, "coxa_bracket": _LEGS, "tibia": _LEGS, "tibia_shank": _LEGS, "foot_cap": _LEGS,
     "belly_plate": _LEGS,
     "body_bottom": 1, "body_top": 1, "body_servo_pad": _LEGS,
-    "battery_rail": 1, "battery_latch": 1, "battery_cap": 2, "deck": 1,
+    "battery_rail": 1, "battery_latch": 1, "battery_cap": 2, "deck": 1, "adapter_frame": 1,
     "arm_base": 1, "arm_base_collar": 1, "fuse_panel": 1, "wrist_cam_bracket": 1}
 
 

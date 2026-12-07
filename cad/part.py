@@ -28,6 +28,7 @@ class BuiltPart:
     nut_pockets: list[Location]     # origin at the opening, +z into the pocket
     washers: int = 0                # M3 washers (ISO 7089) under its screws' heads
     inserts: int = 0                # M3 heat-set inserts melted into it (HEAT_SET_INSERT_*)
+    loose_nuts: int = 0             # M3 hex nuts on its screws outside any pocket (the URT-2s' bolts, on the boards)
 
 
 def printed_density(solid: Shape, material: str, print_class: str) -> float:

@@ -18,7 +18,7 @@ import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
-from build123d import Align, Box, Location, Shape, import_step
+from build123d import Align, Box, Cylinder, Location, Shape, import_step
 
 from cad import params as P
 
@@ -45,7 +45,14 @@ def _datasheet_box(name: str, size: tuple[float, float, float]) -> Shape:
     if name in _SERVOS:  # housing from the near end, top face at z = 0
         box = Box(*size, align=(Align.MIN, Align.CENTER, Align.MAX))
         return box.moved(Location((-_SERVOS[name].shaft_from_end, 0, 0)))
-    return Box(*size, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    box = Box(*size, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    if name in P.BOX_HOLES:                  # room kept round its holes, top to bottom (the URT-2's bolts and tubes)
+        (px, py), d = P.BOX_HOLES[name]
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                hole = Cylinder(d / 2, size[2] + 2.0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+                box -= hole.moved(Location((sx * px / 2, sy * py / 2, -1.0)))
+    return box
 
 
 def step_solid(path: Path) -> Shape | None:

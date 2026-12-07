@@ -132,7 +132,7 @@ ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (
 # body material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
-                   "battery_cap", "deck")     # cad.parts names: the torso's printed parts
+                   "battery_cap", "deck", "adapter_frame")     # cad.parts names: the torso's printed parts
 MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
 MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                            # MPa
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
@@ -269,7 +269,9 @@ VENDOR: dict[str, VendorSpec] = {
     "battery": VendorSpec("", (BATT_L, BATT_W, BATT_H), BATT_MASS_G, _NO_ALIGN, "brief"),
     "jetson": VendorSpec("jetson_orin_nano_devkit.step", (100.0, 79.0, 60.0), 175.0, _NO_ALIGN,
                          "estimate until the NVIDIA STEP and NVIDIA's mass figure"),
-    "servo_adapter": VendorSpec("", (65.0, 35.0, 15.0), 20.0, _NO_ALIGN, "estimate"),
+    # The parts sheet's bus adapters (2026-12-06): two Feetech URT-2s on the Jetson's USB, the legs' bus and the arm's
+    "urt2": VendorSpec("", (55.8, 36.6, 11.5), 12.5, _NO_ALIGN,
+                       "Evelta listing (Feetech FE-URT-2): 55.8 x 36.6 x 11.5 mm and 12.5 g; M3 holes 48.8 x 28.8"),
     # The parts sheet's power (2026-12-06): no buck converters; the PDB feeds the servos and the Jetson from the pack.
     "pdb": VendorSpec("", (58.0, 36.0, 10.5), 11.0, _NO_ALIGN,
                       "GetFPV and Flymod listings (Matek PDB-XPW): 36 x 58 x 10.5 mm and 11 g with its XT60PW socket; "
@@ -1498,10 +1500,11 @@ CRADLE_WALL = MIN_WALL     # each cheek's thickness behind its rib's plane, away
 # Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face
 # centre, +z up, turned by yaw about z). The pack rides on a printed rail on the bay floor and slides
 # out along -x; the rail moves with it (rebalancing) on slots in the floor. A printed deck on posts over
-# the top plate carries the Jetson, the servo adapter (its reserved twin stacked over it), the power board (PDB)
-# and the Jetson's ideal diode with its capacitor. (The lidar and its mast came off 2026-12-04: the arm's wrist
-# camera is the robot's only sensor. The ESP32, the buck converters and the kill switch with its cradle came off
-# 2026-12-06: the parts sheet has none; the XT60 switches the robot on and off.)
+# the top plate carries the Jetson, the two URT-2 bus adapters (the arm's stacked over the legs' on a printed
+# frame), the power board (PDB) and the Jetson's ideal diode with its capacitor. (The lidar and its mast came off
+# 2026-12-04: the arm's wrist camera is the robot's only sensor. The ESP32, the buck converters, the kill switch with
+# its cradle and the Waveshare servo adapter came off 2026-12-06: the parts sheet has none; the XT60 switches the
+# robot on and off.)
 BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4.85: the bottom plate's top face
 BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
@@ -1581,7 +1584,7 @@ JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's 
 # Body bus leads (R25, R28): from each hip's groove exit (BODY_LEAD_EXIT_X) on edge along the floor to a riser,
 # up through the top plate (a window, or an opening the plug passes) to BODY_LEAD_RUN_Z, then under the deck to
 # BODY_LEAD_GATHER_Y, along it to the deck's front edge, and up as one bundle through a notch there
-# (DECK_LEAD_NOTCH, open to the edge: laid in) to the servo adapter's ports on the deck
+# (DECK_LEAD_NOTCH, open to the edge: laid in) to the legs' URT-2's ports on the deck
 BODY_LEAD_RISE_X = 40.0    # the corner legs' risers, x +-: inside the side boxes (W1 to W6 ahead of the middle hips, W4
                            # to W5 behind them), between W7 and the deck posts' columns
 BODY_LEAD_RISE_Y = 70.0    # their y +-: on the top plate's side strip, past W4's outer face + BODY_TOP_WEB (67), where
@@ -1592,8 +1595,8 @@ BODY_LEAD_IN_X = -10.0     # where the rear legs' leads turn inward under the de
 BODY_LEAD_DROP = 13.0      # the leads' run this far under the deck (and 1 mm more): where it was checked under the
                            # ESP32 that hung there; the ESP32 went 2026-12-06 (the parts sheet has none), the run stayed
 BODY_LEAD_RUN_Z = DECK_Z - BODY_LEAD_DROP - BUS_LEAD[1] / 2 - 1.0   # = 51.4, 7.5 over the horn arms
-BODY_LEAD_GATHER_Y = -69.0  # where the leads gather under the deck (y), between the adapter's strap slot and the
-                            # deck post at (42, -80)
+BODY_LEAD_GATHER_Y = -69.0  # where the leads gather under the deck (y), under the legs' URT-2's port end, inside
+                            # the deck post at (42, -80)
 BATT_LEAD_PASS = (20.0, 10.0)  # ESTIMATE: the battery leads' pass through the top plate (x, y): the fuse's lead
                                # up to the PDB on the deck, with its XT60 plug (spec 4; the kill switch went
                                # 2026-12-06)
@@ -1601,12 +1604,23 @@ BATT_LEAD_PASS_XY = (40.0, -33.0)  # its centre: inside the main box beside the 
                                    # W2's jog, clear of the arm pad and the deck posts; the fuse at x 37 or x 42 stands
                                    # beside it in plan (y -26.5 .. -11.5), so the leads rise straight up
 DECK_LEAD_NOTCH = (43.5, -74.0, -64.0)  # the bundle's notch in the deck's front edge: x0 (open to DECK_FRONT_X), y0,
-                                        # y1; beside the adapter's port end, MIN_WALL off its strap slot and the post
-# Servo adapter's ports (ESTIMATE: Waveshare's pages refuse automated reads; no datasheet value): two 3-pin bus
-# ports on the board's top face near its +x end, plugs pushed in from above, their long side (BUS_PLUG[1]) along x
-ADAPTER_PORTS = ((26.0, -6.0), (26.0, 6.0))  # port centres (x, y) in the adapter's part frame (65 x 35 board)
+                                        # y1; ahead of the legs' URT-2's port end, beside the post
+# The URT-2s (VENDOR "urt2"; COMPONENT_POS "urt2_legs" on the deck and "urt2_arm" on the adapter frame over it, one hole
+# pitch behind, so the boards share two bolts). M3 bolts up from under the deck, heads in the room DECK_Z keeps, nuts on
+# the boards' tops
+URT2_HOLE_PITCH = (48.8, 28.8)  # its four M3 holes (x, y), centred on the board (the Evelta listing)
+URT2_HOLE_KEEP = 6.5       # the room its envelope (a datasheet box) keeps round each hole, top to bottom: the frame's
+                           # ADAPTER_FRAME_D tubes stand in it on the lower board's PCB
+URT2_PCB_T = 1.6           # its PCB (estimate)
+BOX_HOLES = {"urt2": (URT2_HOLE_PITCH, URT2_HOLE_KEEP)}  # datasheet boxes with holes through them: (x, y) pitch, the
+                           # room kept round each (cad.vendor_parts)
+# The URT-2's ports (ESTIMATE: the listing gives the board, not its headers; the Waveshare's were estimates too): two
+# 3-pin bus ports on the board's top face near its +x end, plugs pushed in from above, their long side (BUS_PLUG[1])
+# along x
+ADAPTER_PORTS = ((21.4, -6.0), (21.4, 6.0))  # port centres (x, y) in the URT-2's part frame, 6.5 from its +x end
 PLUG_FINGER = (4.0, 15.0)  # room to push a plug home: margin round its footprint, height above its top
-ADAPTER_STACK_GAP = 5.0    # the reserved twin over the adapter (standoffs, the arm's task): gap between them
+ADAPTER_STACK_GAP = 5.0    # the arm's URT-2 over the legs': gap between their envelopes (the frame's rails in it)
+ADAPTER_FRAME_D = 6.0      # the adapter frame's tubes round the arm board's bolts, and its rails' width (2 MIN_WALL)
 BNO085_HOLE_PITCH = 20.0   # ESTIMATE: the IMU board's two mounting holes along x (M3 down through it into nut
                            # pockets in the floor's underside), pending the chosen breakout
 BNO085_BOARD_T = 1.6       # its PCB (estimate)
@@ -1630,12 +1644,18 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # (BODY_WALLS), its floor zone left of the y = 0 web (the
                                                             # XT60's reach is right of it)
     "jetson": (-1.0, 0.0, _DECK_TOP, 0.0),                  # front of the deck, 1 mm behind the arm pad's keep-out
-    "servo_adapter": (10.0, -59.0, _DECK_TOP, 0.0),         # beside the Jetson, 2 mm off; its ports open upward
+    "urt2_legs": (12.0, -59.8, _DECK_TOP, 0.0),             # the legs' URT-2: beside the Jetson, 2 mm off; its ports
+                                                            # open upward at its +x end, MIN_WALL and more short of the
+                                                            # lead notch
+    "urt2_arm": (12.0 - URT2_HOLE_PITCH[0], -59.8, _DECK_TOP + VENDOR["urt2"].size[2] + ADAPTER_STACK_GAP, 0.0),
+                                                            # the arm's: one hole pitch behind the legs', at its y, on
+                                                            # the adapter frame ADAPTER_STACK_GAP over it
     "pdb": (4.0, 59.5, _DECK_TOP, 0.0),                     # beside the Jetson, 2 mm off its other side; its XT60PW
                                                             # end forward, PDB_PLUG_ROOM short of the deck's front edge
     "jetson_diode": (-40.5, 55.5, _DECK_TOP, 90.0),         # beside the Jetson, 2 mm off, behind the PDB: MIN_WALL
                                                             # between their strap slots
 }
+COMPONENT_PART = {"urt2_legs": "urt2", "urt2_arm": "urt2"}  # COMPONENT_POS names that aren't VENDOR names: their part
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,
 # BR4): a doubler under the bottom plate, printed in BODY_MATERIAL (ASA), with a plug up into the floor's opening
 # under the fuse, which rides on it, strapped down; the panel drops out with the fuse on it.
@@ -1655,9 +1675,6 @@ FUSE_PANEL_NOTCH = (FEMUR_TIE_SLOT[1] + 2 * MIN_WALL, DECK_TIE_GAP + FEMUR_TIE_S
                            # from the fuse's side), carrying a FEMUR_TIE_SLOT turned 4 along x, 2 across, DECK_TIE_GAP
                            # off the fuse, with MIN_WALL round it; the floor's opening has the notch, FIT_SLIP round
                            # it (BR31)
-ADAPTER_RESERVED_POS = (-10.0, -59.0, _DECK_TOP + VENDOR["servo_adapter"].size[2] + ADAPTER_STACK_GAP, 0.0)
-                           # the second (arm) adapter's reserved box, the adapter's size: stacked over the first, 20 mm
-                           # back so the first's ports stay open
 
 # --- Assembly (R19) ---
 # Each rider slides onto its holder at its seated axial position: its hub enters the holder

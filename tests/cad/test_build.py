@@ -21,9 +21,10 @@ from hexapod.config import JOINT_NAMES, LEG_NAMES
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 
 
-def fake_part(screws=(), nuts=0, name="femur", solid=None, print_location=None):
+def fake_part(screws=(), nuts=0, name="femur", solid=None, print_location=None, loose_nuts=0):
     return BuiltPart(name, Box(10, 10, 10) if solid is None else solid, "PETG", "link",
-                     Location() if print_location is None else print_location, {}, list(screws), nuts, [])
+                     Location() if print_location is None else print_location, {}, list(screws), nuts, [],
+                     loose_nuts=loose_nuts)
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +55,15 @@ def test_bom_multiplies_by_counts():
     with patch.dict(PART_COUNTS, {"femur": 6}, clear=True):
         screws, nuts = fastener_bom(parts)
     assert screws == Counter({16: 12}) and nuts == 12
+
+
+def test_bom_counts_loose_nuts():
+    """A part's loose nuts (on its screws outside any pocket: the URT-2s' bolts, on top of the boards) are in the BOM's
+    hex nuts with its pocketed ones."""
+    parts = {"deck": fake_part(screws=[8, 8], nuts=1, name="deck", loose_nuts=3)}
+    with patch.dict(PART_COUNTS, {"deck": 1}, clear=True):
+        screws, nuts = fastener_bom(parts)
+    assert screws == Counter({8: 2}) and nuts == 4
 
 
 def test_hard_failure_exits_nonzero(monkeypatch, capsys):

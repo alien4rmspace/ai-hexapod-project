@@ -9,12 +9,12 @@ from cad import body, body_walls
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed
-from cad.parts import battery_latch, battery_rail, body_bottom, body_top, deck
+from cad.parts import adapter_frame, battery_latch, battery_rail, body_bottom, body_top, deck
 from cad.paths import hits
 from hexapod.config import LEG_NAMES
 
 SERVOS = ("sts3215", "sts3250")
-NEW_PARTS = (battery_rail, battery_latch, deck)
+NEW_PARTS = (battery_rail, battery_latch, deck, adapter_frame)
 
 
 @pytest.fixture(scope="module")
@@ -109,13 +109,14 @@ def test_still_nothing_below_body_floor(battery_x):
 # --- placements ---
 
 def test_component_positions(solids):
-    """COMPONENT_POS covers every bought part but the servos, and body_solids puts each VENDOR part there."""
-    assert set(P.COMPONENT_POS) == set(P.VENDOR) - set(SERVOS) - {"gemini_336"}
+    """COMPONENT_POS covers every bought part but the servos (the two URT-2s as their VENDOR part, body.component_part),
+    and body_solids puts each VENDOR part there."""
+    assert {body.component_part(n) for n in P.COMPONENT_POS} == set(P.VENDOR) - set(SERVOS) - {"gemini_336"}
     s = _by_label(solids)
     from cad import vendor_parts
     for name, (x, y, z, yaw) in P.COMPONENT_POS.items():
         label = "xt60_pack" if name == "xt60" else name
-        want = vendor_parts.load(name).solid.moved(Location((x, y, z), (0, 0, yaw))).bounding_box()
+        want = vendor_parts.load(body.component_part(name)).solid.moved(Location((x, y, z), (0, 0, yaw))).bounding_box()
         got = s[label].bounding_box()
         assert tuple(got.min) == pytest.approx(tuple(want.min), abs=1e-6), name
         assert tuple(got.max) == pytest.approx(tuple(want.max), abs=1e-6), name
@@ -192,7 +193,9 @@ def test_deck_on_posts_over_the_top_plate():
     """The deck's posts stand on the top plate outside every horn arm's sweep; an M3 through each post and the
     plate into a NutSlot in its column's boss under the plate (W5 or W6, BR24: BODY_WALL_BOSS_H deep, the slot
     M3_NUT_WALL off its underside), head counterbored flush in the deck: an M3 x 40, its end in the boss's hole. The
-    deck stays inside the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out."""
+    deck stays inside the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out. It is open at
+    every URT-2 hole; the legs' board's two holes the arm board doesn't share take an M3 x 8 up through the deck and the
+    board, a nut on top (loose: no pocket)."""
     d = deck.build()
     top = body_top.build()
     assert body.horn_arm_problems() == []
@@ -210,7 +213,10 @@ def test_deck_on_posts_over_the_top_plate():
     assert hits(d.solid, deck_plan) < 0.01
     grip = (P.DECK_Z + P.DECK_T - P.M3_HEAD_H) - (P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T
                                                   + P.M3_NUT_WALL + P.M3_NUT_DEPTH)
-    assert d.screws == [screw_length(grip)] * len(P.DECK_POSTS) and screw_length(grip) == 40
+    assert d.screws == [screw_length(grip)] * len(P.DECK_POSTS) + [8] * 2 and screw_length(grip) == 40
+    assert d.loose_nuts == 2 and screw_length(P.DECK_T + P.URT2_PCB_T) == 8
+    for x, y in body.board_holes("urt2_legs") + body.board_holes("urt2_arm"):
+        assert not d.solid.is_inside(Vector(x, y, P.DECK_Z + P.DECK_T / 2)), (x, y)
     assert P.DECK_NUT_BOSS_T == P.BODY_WALL_BOSS_H
     tip = P.DECK_Z + P.DECK_T - P.M3_HEAD_H - screw_length(grip)
     for x, y in P.DECK_POSTS:
@@ -267,6 +273,36 @@ def test_adapter_ports_have_room():
     assert body.adapter_port_problems() == []
 
 
+def test_urt2_stack(solids):
+    """The two Feetech URT-2s (the parts sheet, 2026-12-06; no Waveshare adapter): the arm's stacked over the legs',
+    ADAPTER_STACK_GAP between their envelopes, one hole pitch behind it so its two front holes are the legs' board's
+    two rear holes (one bolt each). Each board's envelope keeps URT2_HOLE_KEEP round its holes, where the frame's tubes
+    stand."""
+    s = _by_label(solids)
+    legs, arm = s["urt2_legs"].bounding_box(), s["urt2_arm"].bounding_box()
+    assert arm.min.Z == pytest.approx(legs.max.Z + P.ADAPTER_STACK_GAP)
+    back = sorted(body.board_holes("urt2_legs"))[:2]
+    front = sorted(body.board_holes("urt2_arm"))[2:]
+    assert back == pytest.approx(front)                     # the shared bolts
+    assert "servo_adapter" not in P.VENDOR and body.component_part("urt2_arm") == "urt2"
+    assert P.VENDOR["urt2"].size == (55.8, 36.6, 11.5) and P.VENDOR["urt2"].mass_g == 12.5
+    from cad import vendor_parts
+    box = vendor_parts.load("urt2").solid
+    assert not box.is_inside(Vector(P.URT2_HOLE_PITCH[0] / 2, P.URT2_HOLE_PITCH[1] / 2, 5.0))
+
+
+def test_adapter_frame_holds_the_arm_board(solids):
+    """The adapter frame (ASA, one part): a tube round each of the arm board's holes from the deck's top (or the legs'
+    board's PCB, at the shared holes) up to two rails under the arm board, joined by a bar; an M3 x 25 up from under
+    the deck through each tube and the arm board, a nut on top (loose). It prints on the rails' top face."""
+    f = adapter_frame.build()
+    s = _by_label(solids)
+    assert len(f.solid.solids()) == 1 and f.loose_nuts == 4 and f.screws == [25] * 4
+    assert f.solid.bounding_box().max.Z == pytest.approx(s["urt2_arm"].bounding_box().min.Z)
+    assert f.solid.bounding_box().min.Z == pytest.approx(P.DECK_Z + P.DECK_T)
+    assert first_layer_area(f) >= P.PRINT_FIRST_LAYER_MIN and fits_bed(f)
+
+
 # --- parts ---
 
 @pytest.mark.parametrize("mod", NEW_PARTS, ids=lambda m: m.__name__.rsplit(".", 1)[-1])
@@ -281,7 +317,7 @@ def test_new_parts_print_and_nut_walls(mod):
 
 def test_part_registry():
     from cad import parts
-    for name in ("battery_rail", "battery_latch", "deck"):
+    for name in ("battery_rail", "battery_latch", "deck", "adapter_frame"):
         assert parts.PART_COUNTS[name] == 1
     built = parts.build_all()
     for mod in NEW_PARTS:

@@ -10,16 +10,19 @@ the bay), so the pack slides out under it.
 - Posts (DECK_POSTS, DECK_POST_D) stand on the top plate's side strips over W5 and W6, outside every horn arm's
   sweep. Each takes an M3 from the deck's top (head counterbored flush) through the post and the top plate into a
   NutSlot in its column's boss in the wall under the plate (`post_screw`, cad.parts.body_top; BR24).
-- On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the servo adapter
-  beside it (its ports open upward; the reserved twin stacks over it), the power board (PDB) and the Jetson's diode
-  beside its other side. Boards are strapped down through DECK_TIE_SLOT pairs either side.
+- On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws); the legs' URT-2
+  beside it (its ports open upward) and the arm's on the adapter frame over it (cad.parts.adapter_frame), bolted
+  through the deck: M3 up from under it, heads in the room DECK_Z keeps over the pack, nuts on the boards; a tab
+  behind the web takes the arm board's rear bolts. The power board (PDB) and the Jetson's diode beside the Jetson's
+  other side are strapped down through DECK_TIE_SLOT pairs either side.
 - The bus leads gather under the deck and rise as one bundle through a notch in its front edge
-  (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the adapter's ports.
+  (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the legs' URT-2's ports.
 Print pose: on its top face; the posts stand up.
 """
 from __future__ import annotations
 
 import functools
+import math
 
 from build123d import Face, Location, Part
 
@@ -30,13 +33,13 @@ from cad.part import BuiltPart
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER
 
-TIED = {"pdb": "x", "jetson_diode": "x", "servo_adapter": "x"}  # boards strapped to the deck, the strap along x or y
+TIED = {"pdb": "x", "jetson_diode": "x"}  # boards strapped to the deck, the strap along x or y (the URT-2s are bolted)
 
 
 def footprint(name: str) -> tuple[float, float, float, float]:
     """A placed bought part's plan box (x0, x1, y0, y1) from COMPONENT_POS; yaw 0 or 90 only."""
     x, y, _, yaw = P.COMPONENT_POS[name]
-    sx, sy, _ = P.VENDOR[name].size
+    sx, sy, _ = P.VENDOR[body.component_part(name)].size
     if round(yaw) % 180 == 90:
         sx, sy = sy, sx
     elif round(yaw) % 180 != 0:
@@ -71,6 +74,15 @@ def jetson_holes() -> list[tuple[float, float]]:
     return [(x + sx * hx, y + sy * hy) for sx in (-1, 1) for sy in (-1, 1)]
 
 
+def urt2_bolts() -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """The URT-2s' bolts up through the deck (x, y): the legs' board's own (its holes the arm board doesn't share: an
+    M3 through the deck and that board), and the adapter frame's (the arm board's four, two of them through the legs'
+    board too)."""
+    arm = body.board_holes("urt2_arm")
+    legs = [h for h in body.board_holes("urt2_legs") if all(math.dist(h, a) > 1e-6 for a in arm)]
+    return legs, arm
+
+
 def _rear_web_x() -> tuple[float, float]:
     """The web across the deck behind the Jetson, its rear edge."""
     jx0 = footprint("jetson")[0]
@@ -78,12 +90,19 @@ def _rear_web_x() -> tuple[float, float]:
 
 
 def _sheet() -> Face:
-    """The deck's plan: full width from the web behind the Jetson forward, inside the plates' outline less their
-    hip lobes (a trimmed lobe's cap would be a neck under 2 DECK_WEB wide)."""
+    """The deck's plan: full width from the web behind the Jetson forward, and a tab behind it under the arm's URT-2
+    (to the board's rear edge or its rear bolts' pads, whichever is further back; across the board and the pads),
+    inside the plates' outline less their hip lobes (a trimmed lobe's cap would be a neck under 2 DECK_WEB wide)."""
     xw = _rear_web_x()[0]
     front = body._rect(xw, P.DECK_FRONT_X, -P.DECK_HALF_W, P.DECK_HALF_W)
+    pad = P.M3_CLEAR / 2 + P.MIN_WALL
+    bx0, _, by0, by1 = footprint("urt2_arm")
+    rear = [h for h in urt2_bolts()[1] if h[0] < xw]
+    x0 = min([bx0] + [x - pad for x, _ in rear])
+    y0, y1 = min([by0] + [y - pad for _, y in rear]), max([by1] + [y + pad for _, y in rear])
+    tab = body._rect(x0, xw + P.DECK_WEB / 2, y0, y1)
     core = body.outline_with(body._disc(1.0))        # the plates less their hip lobes
-    return body._one(front.intersect(core))
+    return body._one(body._one(front.fuse(tab)).intersect(core))
 
 
 def _bridged(windows: list[Face]) -> list[Face]:
@@ -102,12 +121,13 @@ def _bridged(windows: list[Face]) -> list[Face]:
 
 def _windows() -> list[Face]:
     """Lightening windows (plan) inside DECK_WEB of the edges, clear of every fixing's pad (posts, the Jetson's
-    holes, the strap slots), split by webs along y = 0, behind the Jetson and over the posts' lines."""
+    holes, the URT-2s' bolts, the strap slots), split by webs along y = 0, behind the Jetson and over the posts'
+    lines."""
     web = P.DECK_WEB
     pad = P.M3_CLEAR / 2 + P.MIN_WALL
     keep = [body._rect(x - P.DECK_POST_D / 2 - web, x + P.DECK_POST_D / 2 + web,
                        y - P.DECK_POST_D / 2 - web, y + P.DECK_POST_D / 2 + web) for x, y in P.DECK_POSTS]
-    keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in jetson_holes()]
+    keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in jetson_holes() + sum(urt2_bolts(), [])]
     w = P.MIN_WALL
     for f in tie_slots() + [lead_notch()]:
         bb = f.bounding_box()
@@ -138,7 +158,8 @@ def build() -> BuiltPart:
     for x, y in P.DECK_POSTS:
         solid -= clearance_hole(z1 - P.BODY_TOP_Z + 2 * _OVER).moved(Location((x, y, P.BODY_TOP_Z - _OVER)))
         solid -= counterbore(P.M3_HEAD_H + _OVER).moved(Location((x, y, z1 - P.M3_HEAD_H)))
-    for x, y in jetson_holes():
+    own, frame = urt2_bolts()
+    for x, y in jetson_holes() + own + frame:
         solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
     solid -= body.prism(tie_slots() + [lead_notch()], z0 - _OVER, z1 + _OVER)
     solid = Part(solid.wrapped)
@@ -149,5 +170,6 @@ def build() -> BuiltPart:
         name="deck", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
         datums={"top": Location((0, 0, z1))},
-        screws=[post_screw()[1]] * len(P.DECK_POSTS), nuts=0, nut_pockets=[],
+        screws=[post_screw()[1]] * len(P.DECK_POSTS) + [screw_length(P.DECK_T + P.URT2_PCB_T)] * len(own), nuts=0,
+        nut_pockets=[], loose_nuts=len(own),
     )
