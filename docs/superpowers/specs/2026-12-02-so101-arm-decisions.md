@@ -18,11 +18,12 @@ their own design, plan and build log, and use those logs' labels.
 **Status today (branch `arm-finray`, 2026-12-06):**
 - The arm now has the twin-jaw gripper with Fin-Ray blades (§6, §7), the wrist camera (§8) and the folded stow
   (§9).
-- `python -m cad.build`: all 148 hard checks pass, and 28 of 34 reported rows. The six reported rows that read FAIL
+- `python -m cad.build`: all 150 hard checks pass, and 28 of 34 reported rows (the final review added two: the
+  pick's unfold and above paths clear over the whole zone, and the camera's gripper STLs are current). The six reported rows that read FAIL
   are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (74 of 100 mm), the pan plug
   estimate, the collar's slip (252 N against 250, §1), the 15° camera's grams row (no 15° pose; the camera sits at
   20.3°, §9) and the gripper's mass (132.5 g against the 114.6 g it replaced, §7).
-- `python -m pytest`: 1098 passed, 3 skipped at `0c6a299`.
+- `python -m pytest`: 1104 passed, 3 skipped at `fb58d60`.
 - Nothing is merged or pushed.
 
 **Status when `arm` was built (the record):**
