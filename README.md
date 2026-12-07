@@ -337,3 +337,12 @@ python -m pytest
 | `view.py`, `record.py`, `plot_log.py`, `build_model.py` | the scripts |
 | `cad/` | the build123d CAD: parts, checks, STEP files, the mass file ([cad/README.md](cad/README.md)) |
 | `docs/superpowers/` | design and implementation plan |
+
+## License
+
+Apache License 2.0: see [LICENSE](LICENSE). Copyright 2026 Alien4rmSpace.
+
+The SO-101 arm model in `cad/vendor/so101/` (and the meshes and STEPs that
+`python -m cad.vendor_fetch so101` downloads) comes from TheRobotStudio's
+[SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100), also Apache-2.0; its own
+copy of the license sits beside it.
