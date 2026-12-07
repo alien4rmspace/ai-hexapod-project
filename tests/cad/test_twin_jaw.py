@@ -1132,8 +1132,9 @@ def no_meshes(monkeypatch):
 
 
 def test_gripper_rows_need_no_files(no_meshes):
-    """The rows read params and the committed XML: with the meshes hidden the sim model builds on boxes alone (no mesh
-    assets in it), and the hold and teeth rows are still there and ok."""
-    assert twin_jaw._sim_model().nmesh == 0
+    """The rows read params and the committed XML: with the meshes hidden the sim model builds on boxes alone (no
+    arm mesh assets in it), and the hold and teeth rows are still there and ok."""
+    model = twin_jaw._sim_model()                          # the CAD's own visuals (cad_*) may be there: not the arm's
+    assert not [model.mesh(i).name for i in range(model.nmesh) if model.mesh(i).name.startswith("arm_")]
     rows = _rows()
     assert rows[checks.GRIPPER_HOLD_ROW].ok and rows[checks.GRIPPER_TEETH_ROW].ok

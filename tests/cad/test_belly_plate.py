@@ -9,7 +9,7 @@ import math
 import pytest
 from build123d import Vector
 
-from cad import build, checks, leg, mass_report, paths, stiffness, vendor_parts
+from cad import arm, build, checks, leg, mass_report, paths, so101, stiffness, vendor_parts
 from cad import params as P
 from cad.build import fastener_bom
 from cad.part import first_layer_area, overhangs, probe_misses
@@ -19,6 +19,7 @@ from hexapod.config import LEG_NAMES
 
 needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
                                       reason="cad/vendor/STS3215_03a.step isn't here")
+needs_arm_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 
 
 # --- the brief's tests (Step 2) ---
@@ -275,6 +276,17 @@ def test_bom_one_insert_and_one_screw_per_leg():
     assert parts["femur"].inserts == 1 and build.insert_count(parts) == legs
     assert parts["belly_plate"].screws == [6]
     others = sum(part.screws.count(6) * PART_COUNTS[name] for name, part in parts.items() if name != "belly_plate")
+    assert screws[6] == legs + others
+
+
+@needs_arm_steps
+def test_bom_rows_for_the_insert_and_the_screw():
+    """The BOM's M3 x 6 and insert rows. The BOM needs the arm's parts cut from the official STEPs too (bom_markdown
+    refuses the robot without them), so every printed part is counted here by its build.part_count."""
+    parts = {**build_all(), **build.arm_step_parts()}
+    screws, _ = fastener_bom(parts)
+    legs = len(LEG_NAMES)
+    others = sum(part.screws.count(6) * build.part_count(name) for name, part in parts.items() if name != "belly_plate")
     assert screws[6] == legs + others
     text = build.bom_markdown(parts)
     row = next(line for line in text.splitlines() if line.startswith("| M3 x 6 |"))

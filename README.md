@@ -116,7 +116,7 @@ holding the forearm up.
   at 232.9 mm). Up to 80 mm is allowed. Every other part stays behind the front feet.
 - **The open jaws:** they stand out sideways to |y| 111.9 mm, past the 60 mm band that
   the rest of the arm keeps to. This was chosen on 2026-12-06. The lowest jaw part past
-  60 mm is 153.6 mm high, above the legs' top (128.8 mm) with 3 mm to spare, so the
+  60 mm is 153.6 mm high, above the legs' top (136.0 mm) and its 3 mm clearance, so the
   jaws ride above the legs. Keep that in mind for anything mounted beside the robot.
 - **The rest pad:** two small cheek pads, printed as one part and one set, in TPU (the
   foot class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
@@ -151,9 +151,9 @@ the five STS3215s (0.243 N·m of 2.94) and 0.1 for the STS3250 on the shoulder l
 
 In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seated on the
 pad in every step after the first second, and touches nothing else. With full limits it
-stays within 0.48° of the stow; with the stow limits, within 0.69°. Both worst cases are
-the landing at the start. The wrist flex's mean torque is 0.221 N·m, 91 % of its cap.
-The elbow servo carries about 0.127 N·m (52 % of its cap) while seated, because the
+stays within 0.42° of the stow; with the stow limits, within 0.58°. Both worst cases are
+the landing at the start. The wrist flex's mean torque is 0.223 N·m, 92 % of its cap.
+The elbow servo carries about 0.120 N·m (49 % of its cap) while seated, because the
 sim's contact is soft: the forearm sinks about 0.25° into the pad.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`

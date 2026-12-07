@@ -1321,10 +1321,11 @@ ARM_REST_LIFT_MAX_DEG = 65.0  # measured (cad.arm_rest.pad_lift_max; test_lift_m
 ARM_REST_INERTIAL = (      # measured (cad.arm_rest.rest_inertial; test_rest_inertial_is_params): the pad's two solids at
                            # the "foot" class's printed TPU density (cad.part.effective_density), (mass kg, CoM m (3),
                            # fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in ARM_REST_LINK's frame, SI.
-                           # cad.so101.links() adds it to that link's (so101._combine)
-    0.002125019,
+                           # cad.so101.links() adds it to that link's (so101._combine). Re-measured on main's slicer
+                           # skin (R68) at the merge of main (Task 10): 2.125 g before, with the walls on every face
+    0.001725134,
     (-0.0152498243, -0.0138937931, 0.0220835782),
-    (1.39187697e-06, 1.46306689e-06, 7.76450982e-08, -7.44482413e-13, 2.92026021e-12, -3.36199674e-09))
+    (1.12995411e-06, 1.18774754e-06, 6.30338744e-08, -6.04386007e-13, 2.3707268e-12, -2.72933752e-09))
 ARM_REST_COLLISION = (("box", (10.3, 4.6, 2.4), (-15.2, -13.6, -6.6), (0.7071068, 0.7071068, 0.0, 0.0)),
                       ("box", (10.3, 5.7, 2.5), (-15.2, -13.5, 44.2), (0.7071068, 0.7071068, 0.0, 0.0)))
                            # measured (cad.arm_rest.fit_collision_box; test_rest_box_is_params): the pad's two collision

@@ -33,10 +33,10 @@ def test_arm_mass_above_the_base():
         0.485006 + 0.0195 + sum(P.TWIN_INERTIALS[n][0] for n in P.TWIN_INERTIALS) - 0.087 - 0.012
         + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
     # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g, the wrist
-    # camera's 111.83 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 2.13 g
-    # (ARM_REST_INERTIAL): 0.485006 + 0.0195 + (0.103045 + 0.042651 + 0.041960) - 0.099 + 0.111828 + 0.002125 = 0.707116
-    # (the palm with the bosses)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.707116, abs=1e-6)
+    # camera's 111.83 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g
+    # (ARM_REST_INERTIAL, on main's slicer skin since the merge): 0.485006 + 0.0195 + (0.103045 + 0.042651 + 0.041960)
+    # - 0.099 + 0.111828 + 0.001725 = 0.706716 (the palm with the bosses)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.706716, abs=1e-6)
 
 
 def test_shoulder_carries_the_sts3250():

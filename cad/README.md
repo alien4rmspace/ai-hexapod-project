@@ -773,13 +773,13 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (15.98, 0.28, 52.58) mm at the walk stance, and the tripod's stability margin is
+  - **The robot's CoM** with it is at (15.97, 0.28, 52.57) mm at the walk stance, and the tripod's stability margin is
     107.8 mm (113.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 11.1 mm and the
     margin 112.1 mm. The rail can't centre the CoM now: it would need the battery at x −163 mm, past the rail's end.
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
-    second and touches nothing else. Its joints stay within 0.48° of the stow with full limits, and 0.69° with the stow
-    caps, both worst at the landing. The wrist flex's mean torque is 0.221 N·m (91 % of its cap). The elbow servo
-    carries about 0.127 N·m (52 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into the
+    second and touches nothing else. Its joints stay within 0.42° of the stow with full limits, and 0.58° with the stow
+    caps, both worst at the landing. The wrist flex's mean torque is 0.223 N·m (92 % of its cap). The elbow servo
+    carries about 0.120 N·m (49 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into the
     pad.
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
     path from the stow to the pick clears the robot by 8.0 mm at worst (the shoulder's bracket to the top plate), and
@@ -796,7 +796,7 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   - The CoM stays 192.7 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
     and of itself (2 required; only the jaws may touch the ground). The closest pair is the wrist and jaw B.
   - In the sim, the scripted pick at the zone's centre and two opposite corners lifts the item 79.6 to 79.8 mm. The
-    body drifts 0.84 mm at most and tilts less than 0.1° (5 mm and 2° allowed).
+    body drifts 0.89 mm at most and tilts less than 0.1° (5 mm and 2° allowed).
 
 ## Strength and stiffness
 
@@ -1004,7 +1004,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The pan servo's tower ribs** take 40.8 MPa at twice the worst pick's tipping, of PETG's 47: the grip's thinnest
   margin.
 - **The stowed wrist flex** holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m.
-- **The stowed elbow in the sim** carries about 0.127 N·m, 52 % of its stow cap, where the CAD's statics give 0. The
+- **The stowed elbow in the sim** carries about 0.120 N·m, 49 % of its stow cap, where the CAD's statics give 0. The
   sim's contact is soft, so the forearm sinks about 0.25° into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.1°. A software limit on the lift is your call.

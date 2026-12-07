@@ -55,11 +55,11 @@ their own design, plan and build log, and use those logs' labels.
      official ±100° (S2-3). Whether to cap the lift at 65° in software is your call.
    - **The stowed wrist flex.** It holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m: the
      thinnest margin of the stow. Whether that is enough on the real arm is your call.
-   - **The stowed elbow in the sim.** It carries about 0.127 N·m, 52 % of its stow cap, where the CAD's statics give
+   - **The stowed elbow in the sim.** It carries about 0.120 N·m, 49 % of its stow cap, where the CAD's statics give
      0. The sim's contact is soft: the forearm sinks about 0.25° into the pad. Whether that matters is your call.
-   - **The robot's CoM.** With the arm stowed it is at x +13.7 mm, and the tripod's stability margin is 109.8 mm (it
-     was 120 mm with the old stow). The battery rail can't re-centre it: that needs the battery at x −153 mm, and
-     the rail runs from −86 to −52 mm.
+   - **The robot's CoM.** With the arm stowed it is at x +16.0 mm, and the tripod's stability margin is 107.8 mm (it
+     was 120 mm with the old stow, 109.8 mm before the merge of `main`, §10). The battery rail can't re-centre it:
+     that needs the battery at x −163 mm, and the rail runs from −86 to −52 mm.
    - **On the real arm, before powering:** set the wrist roll's limits to −92° and 97° (`TWIN_WRIST_ROLL_DEG`; S31,
      S34). Past them a jaw's gear sector reaches the wrist's bracket, and the camera's clearance was checked only
      inside them. While stowed, set the stow torque limits (§9).
@@ -67,6 +67,12 @@ their own design, plan and build log, and use those logs' labels.
      which Task 9a ported here. Merging that branch into this one conflicts in `cad/build.py` and
      `tests/cad/test_build.py`. Keep `arm-finray`'s side: it has the same names, folder and prefixes, and
      `c9543c3`'s test, as a superset.
+     *Done:* `main` brought `sim-bam-armature` in at the merge of 2026-12-06 (§10), and `arm-finray`'s side was kept.
+   - **After the merge of `main` (§10).** The heaviest item at the zone's far corners is now 415 g, not 487: `main`
+     rates the STS3250 for 40 % of its stall sustained (1.96 N·m), and the shoulder lift now limits it. 150 g still
+     holds, at 70 % of the shoulder lift's sustained torque. Two calls of mine there are yours to overturn: the
+     gripper's palm and jaws keep the old mass rule, and one sim-only contact at a pose the robot doesn't use is
+     pinned in a test (§10).
 
 ---
 
@@ -566,3 +572,60 @@ before it ran:
   forearm sink about 0.25°;
 - the unfold path 8.0 mm from the robot, the closest arm-to-arm pair 3.01 mm at the stow;
 - the robot's CoM (13.72, 0.26, 46.37) mm, the tripod's margin 109.8 mm (113.0 without the arm).
+
+
+---
+
+## 10. Merged with `main` (Task 10, 2026-12-06)
+
+`main` (`ad1f00b`) was merged into `arm-finray` (you chose "Merge main in first" over a rebase, so the commits the
+earlier sections cite keep their IDs). It brought the leg redesign with the 210 mm tibia, the closed-box ASA body,
+the lidar's removal (its mast foot is the kill cradle), the hip fan's removal, the slicer-like mass model (R68),
+the robot's masses and BOM (R66) and `sim-bam-armature` (armature 0.0261, the STS3250 at 40 % sustained, the CAD's
+looks in MuJoCo). Build log: `.superpowers/sdd/2026-12-03-arm-finray-gripper/task-10-report.md`.
+
+**What moved under the arm** (before, at `3e1515e` → after the merge):
+- **The stow** holds every rule at the same `ARM_STOW_DEG` (0, −70, 88.28, −18, −90, 96)°: the arm's clearance
+  3.73 mm, the fold's 3.58 mm, the gripper 28.1 mm past the front feet, the open jaws to |y| 111.9 mm. The legs'
+  top rose from 128.8 to 136.0 mm with the longer tibia; the jaws' lowest point past 60 mm is still 153.6 mm high,
+  now 17.7 mm over it (24.8 before). The camera's look-ahead still sees all 112 points over the new legs.
+- **The stow caps:** the STS3250's is 0.49 N·m (25 % of its 1.96 sustained; 0.6125 before), 0.1 of its stall
+  through the torque-limit register (0.125 before). The shoulder lift holds 0.260 N·m stowed, 53 % of it (43 %
+  before). The wrist flex's 0.221 N·m (91 %) and the pad's 8.7 N are as before.
+- **The pick:** 150 g needs 1.371 N·m at the shoulder lift, 70 % of its 1.96 sustained (56 % of the old 2.45); the
+  elbow's 0.592 of 0.970 is as before. The heaviest item at the far corners is 415 g, limited by the shoulder lift
+  (487 g by the elbow before). The pick's CoM margin is 192.7 mm (196.3 before). The pick poses clear by 3.11 mm,
+  as before. The unfold and above paths still clear over the whole zone: at (260, 60) jaw B's box touches the LF
+  knee lead's keep-out by 1.51 mm at the "above" pose (2.09 mm before), and the exact solids clear it.
+- **The camera's** rows are as before: the wrist 3.75 mm, the jaws 12.1 mm, the grasp view's 8.7 % and 9.7 %.
+- **The robot:** 4194 g without the arm (4520 g before: the leg redesign and R68), 4993 g with it (5317 g). The arm
+  and its base weigh 799 g (798 g): the base with its pan servo 92 g (91 g) and 707 g on the pan. The CoM with the arm
+  stowed is at (15.97, 0.28, 52.57) mm ((13.72, 0.26, 46.37) before), and the tripod's margin 107.8 mm (109.8; 113.7
+  without the arm). The battery would have to sit at x −163 mm to centre it (−153 before).
+- **The sim** (`main`'s servo model): at 0.16 m/s the stowed arm stays seated after the first second and touches
+  nothing else. Its joints stay within 0.42° of the stow on full limits and 0.58° on the stow caps (0.48° and 0.69°
+  before), worst at the landing. The wrist flex's mean is 0.223 N·m, 92 % of its cap (0.221, 91 %); the elbow's
+  0.120 N·m, 49 % (0.127, 52 %); the shoulder lift's 0.264 N·m, 54 % of its new cap. The scripted pick still lifts
+  the item 79.6 to 79.8 mm, the body drifting 0.89 mm at most (0.84) and tilting under 0.1°.
+- **The wedge (spec F8)** with the twin jaws, at the 5 pick points: in "down" neither jaw moves the item (jaw A's
+  box grazes its top edge, 0.01 mm, at (260, −60)). In "close" both jaws' finger boxes meet the item only within
+  0.4 mm of its top face, 1.8 to 1.9 mm deep, with side normals: the boxes still pinch its top edges, now evenly
+  from both sides. Closing slides it 0.9 to 3.0 mm. The gripper servo peaks at 47–49 % of stall while closing and
+  holds at 4–5 % (33 % sustained). Every pick ends done. Recorded, no box change, as in §6.
+
+**Calls I made at the merge:**
+- **The gripper's palm and jaws keep the old mass rule** (walls on every face, `cad.part.printed_density`), not
+  R68's slicer skin, so their mass row still compares them with the Fin-Ray parts on one rule (the Fin-Ray meshes
+  have no print pose to lay a slicer's skin by). On R68's rule they would weigh 11.7 g less (the gripper about 121 g,
+  not 132.5). *Otherwise:* switch `twin_jaw.part_masses_g` and `link_inertials` to `effective_density` and
+  re-measure `TWIN_PART_MASSES_G` and `TWIN_INERTIALS`. *Cost:* the arm a little lighter, its margins a little
+  wider, and the G7 row reading two rules.
+- **The rest pad** follows R68, as its code already took `effective_density`: `ARM_REST_INERTIAL` is re-measured,
+  1.725 g (2.125 before).
+- **One sim-only contact, pinned.** R44's poses put the arm at 0 (its jaws stretched ahead) with each leg at its
+  range ends. At the low stance, with the RF leg swung forward to coxa 42 and its knee folded to 160, the 210 mm
+  tibia lifts the foot 0.28 mm into jaw B's collision box. Jaw B's meshes clear the foot by 3.7 mm, so the box is
+  the coarse model, and the robot never takes that pair of poses. `tests/cad/test_urdf.py` lists it
+  (`BOX_ONLY_TOUCHES`), and a test checks that the meshes clear it. *Otherwise:* refit jaw B's box, or drop the arm
+  at 0 from those leg poses. *Cost:* a new box changes the sim's gripper; dropping the poses checks less.
+- **The lidar's constants** (`LIDAR_SCAN_Z`, `LIDAR_XY`) went with the merge: nothing reads them now.

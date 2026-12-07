@@ -335,7 +335,7 @@ def test_model_without_meshes_keeps_the_rest_pair(tmp_path, monkeypatch):
     pair all the same: they need only ARM_REST_CONTACT."""
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     assert not so101.assets_present()
-    m = load_model()
+    m = load_model(RobotConfig(cad_visuals=None))         # the arm's meshes only (test_cad_visuals: the CAD's)
     assert m.nmesh == 0
     _rest_pair_meets_at_the_seat(m)
 
@@ -692,8 +692,8 @@ def test_model_builds_without_camera_meshes(tmp_path, monkeypatch):
             shutil.copyfile(stl, tmp_path / stl.name)
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     assert not so101.assets_present()
-    m = mujoco.MjModel.from_xml_string(build_mjcf(RobotConfig(arm=True), GaitParams()))
-    assert m.nmesh == 0
+    m = mujoco.MjModel.from_xml_string(build_mjcf(RobotConfig(arm=True, cad_visuals=None), GaitParams()))
+    assert m.nmesh == 0                                    # the arm's meshes only (test_cad_visuals: the CAD's)
     gripper = m.body("arm_gripper").id
     boxes = [g for g in range(m.ngeom) if m.geom_bodyid[g] == gripper and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX]
     assert len(boxes) == len(P.ARM_COLLISION["gripper"])
