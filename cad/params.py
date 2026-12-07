@@ -132,7 +132,7 @@ ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (
 # body material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
-                   "battery_cap", "deck", "kill_cradle")     # cad.parts names: the torso's printed parts
+                   "battery_cap", "deck")     # cad.parts names: the torso's printed parts
 MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
 MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                            # MPa
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
@@ -278,7 +278,6 @@ VENDOR: dict[str, VendorSpec] = {
                                "estimate: the XL0401 ideal diode (15 x 12.8 x 3.4, an OnBuy listing) beside its 1000 uF "
                                "35 V capacitor standing; the parts sheet's Weight tab gives 5 to 10 g"),
     "bno085": VendorSpec("", (25.0, 20.0, 5.0), 3.0, _NO_ALIGN, "estimate"),
-    "kill_switch": VendorSpec("", (30.0, 22.0, 25.0), 20.0, _NO_ALIGN, "estimate"),
     "fuse": VendorSpec("", (40.0, 15.0, 15.0), 10.0, _NO_ALIGN, "estimate"),
     "xt60": VendorSpec("", (16.0, 8.0, 16.0), 4.0, _NO_ALIGN, "estimate"),
     # The wrist camera is on the arm, not the body. file="" (R1): cad.wrist_camera owns its STEP, whose 20 solids
@@ -1500,9 +1499,9 @@ CRADLE_WALL = MIN_WALL     # each cheek's thickness behind its rib's plane, away
 # centre, +z up, turned by yaw about z). The pack rides on a printed rail on the bay floor and slides
 # out along -x; the rail moves with it (rebalancing) on slots in the floor. A printed deck on posts over
 # the top plate carries the Jetson, the servo adapter (its reserved twin stacked over it), the power board (PDB)
-# and the Jetson's ideal diode with its capacitor; a printed cradle on the deck holds the kill switch at the deck's
-# rear edge. (The lidar and its mast came off 2026-12-04: the arm's wrist camera is the robot's only sensor. The ESP32
-# and the buck converters came off 2026-12-06: the parts sheet has none.)
+# and the Jetson's ideal diode with its capacitor. (The lidar and its mast came off 2026-12-04: the arm's wrist
+# camera is the robot's only sensor. The ESP32, the buck converters and the kill switch with its cradle came off
+# 2026-12-06: the parts sheet has none; the XT60 switches the robot on and off.)
 BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4.85: the bottom plate's top face
 BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
@@ -1559,13 +1558,11 @@ BATT_CAP_WIRE_DZ = 8.5     # the wire holes' height above the top row's cell axe
 # Deck: an ASA plate on posts over the top plate, bridging the battery bay
 DECK_T = MIN_WALL          # = 3
 DECK_Z = BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_H + BATT_CLEAR + M3_HEAD_H  # = 66.15: deck underside: the
-                           # pack's top plus BATT_CLEAR, plus room for the kill cradle's M3 heads under the deck over
-                           # the bay
+                           # pack's top plus BATT_CLEAR, plus room for M3 heads under the deck over the bay (the
+                           # kill cradle's until 2026-12-06; the URT-2 boards' bolts since)
 DECK_FRONT_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2 - 1.0   # = 49: 1 mm behind the arm pad's keep-out
 DECK_HALF_W = 90.0         # the deck's front part (from the Jetson's rear web forward): y extent, the plates' edge
                            # between the hips (the plate outline trims it)
-DECK_REAR_Y = (-78.0, 24.0)  # its rear part over the bay: y extent, the Jetson's buck (to -74) and the kill
-                             # cradle's foot (to 22) with their edges, so it stays lean
 DECK_WEB = 6.0             # deck rim and webs round its lightening windows (2 MIN_WALL)
 DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # post centres (x, y): on the top
                            # plate's side strips over W5 and W6, whose bosses take their M3s (cad.body_walls), clear of
@@ -1598,7 +1595,8 @@ BODY_LEAD_RUN_Z = DECK_Z - BODY_LEAD_DROP - BUS_LEAD[1] / 2 - 1.0   # = 51.4, 7.
 BODY_LEAD_GATHER_Y = -69.0  # where the leads gather under the deck (y), between the adapter's strap slot and the
                             # deck post at (42, -80)
 BATT_LEAD_PASS = (20.0, 10.0)  # ESTIMATE: the battery leads' pass through the top plate (x, y): the fuse's lead
-                               # to the kill switch and the bucks' leads up to the deck, with their plugs (spec 4)
+                               # up to the PDB on the deck, with its XT60 plug (spec 4; the kill switch went
+                               # 2026-12-06)
 BATT_LEAD_PASS_XY = (40.0, -33.0)  # its centre: inside the main box beside the fuse, MIN_WALL and more inside W1 and
                                    # W2's jog, clear of the arm pad and the deck posts; the fuse at x 37 or x 42 stands
                                    # beside it in plan (y -26.5 .. -11.5), so the leads rise straight up
@@ -1609,18 +1607,6 @@ DECK_LEAD_NOTCH = (43.5, -74.0, -64.0)  # the bundle's notch in the deck's front
 ADAPTER_PORTS = ((26.0, -6.0), (26.0, 6.0))  # port centres (x, y) in the adapter's part frame (65 x 35 board)
 PLUG_FINGER = (4.0, 15.0)  # room to push a plug home: margin round its footprint, height above its top
 ADAPTER_STACK_GAP = 5.0    # the reserved twin over the adapter (standoffs, the arm's task): gap between them
-# Kill switch cradle (cad.parts.kill_cradle): a plate on the deck's rear part, walls round the switch
-KILL_FOOT = (BODY_REAR_X, -58.0, 22.0)  # the cradle's foot on the deck: x0, x1, half-width y; the switch's walls at
-                                        # its rear (the deck's rear edge). The lidar mast's foot it was, unchanged
-KILL_FOOT_T = MIN_WALL     # the foot plate on the deck
-KILL_BOSS_T = M3_NUT_DEPTH + M3_NUT_WALL + 0.2   # = 5.0: a boss round each foot bolt, a hex nut pocket from its
-                           # top; the M3 heads sit under the deck
-KILL_FOOT_BOLTS = ((-94.0, 16.0), (-94.0, -16.0), (-66.0, 16.0), (-66.0, -16.0))  # (x, y): two pairs either
-                           # side of y = 0, ahead of the kill switch's cradle
-KILL_CRADLE_H = 15.0       # the kill switch's cradle walls (MIN_WALL) above its foot
-KILL_STRAP = (DECK_TIE_SLOT[0], TIE_STRAP_RECESS)  # the strap holding the switch down (width, thickness): over its
-                           # top, down outside each wall, through a DECK_TIE_SLOT in the foot and the deck beside it,
-                           # and across under the deck (in the room DECK_Z leaves over the pack)
 BNO085_HOLE_PITCH = 20.0   # ESTIMATE: the IMU board's two mounting holes along x (M3 down through it into nut
                            # pockets in the floor's underside), pending the chosen breakout
 BNO085_BOARD_T = 1.6       # its PCB (estimate)
@@ -1649,8 +1635,6 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # end forward, PDB_PLUG_ROOM short of the deck's front edge
     "jetson_diode": (-40.5, 55.5, _DECK_TOP, 90.0),         # beside the Jetson, 2 mm off, behind the PDB: MIN_WALL
                                                             # between their strap slots
-    "kill_switch": (BODY_REAR_X + VENDOR["kill_switch"].size[0] / 2, 0.0, _DECK_TOP + KILL_FOOT_T, 0.0),  # its -x
-                                                            # face (the operating face) on the body's rear face
 }
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,
 # BR4): a doubler under the bottom plate, printed in BODY_MATERIAL (ASA), with a plug up into the floor's opening
@@ -1757,11 +1741,9 @@ PRINT_OVERHANG_SLACK_DEG = 1.0  # the overhang scan's slack over PRINT_OVERHANG_
 # Task 12's checks, lifted from its tests into cad.body for run_all (the tests' numbers)
 CLEAR_VOL = 0.01              # mm^3: an overlap no bigger than this is no contact, for parts that must not touch
 REACH_MARGIN = 1.0            # a check's reach box starts this far outside what it tests (below BODY_FLOOR, past
-                              # the body's rear edge, round the kill switch's height)
+                              # the body's rear edge)
 BATT_SLIDE_STEP = 4.0         # the battery slide-out check moves the pack this far per step
 XT60_PULL = 10.0              # room ahead of the body's XT60 socket to pull it off the pack's plug
-KILL_FACE_TOL = 1.0           # the kill switch's operating face lies this close to the body's outer bounding box
-KILL_REACH = 50.0             # free room behind the kill switch's operating face for a hand
 
 # --- Mass report (Task 14, cad.mass_report) ---
 COM_CENTRE_MAX = 15.0      # mm: without the arm, at the walk stance, the robot's CoM lies at most this far off the body

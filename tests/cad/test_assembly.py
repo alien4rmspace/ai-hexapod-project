@@ -412,7 +412,7 @@ LIFTED = ("servo fits: coxa_bracket", "servo fits: femur", "STS3250 slides into 
           "insertion path: tibia onto the femur", "insertion path: bracket onto the yaw-stack stand-ins",
           "insertion path: bracket onto the body", "coxa plugs go on through the window",
           "bus keep-outs clear over the knee range", "ties close round their leads", "coxa lead ties",
-          "bus leads reach the adapter", "adapter ports have room", "kill switch strapped down",
+          "bus leads reach the adapter", "adapter ports have room",
           f"battery at the rail's end: x {P.BATT_X_MIN:g}",
           f"latch key turns: x {P.BATT_X_MAX:g}")
 """Some of the checks Task 13's fix round lifted out of the Task 4-12 tests (their tests call the same functions)."""

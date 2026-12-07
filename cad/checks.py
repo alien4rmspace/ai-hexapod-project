@@ -106,7 +106,7 @@ What stays in the tests of Tasks 4-12, and why:
   test_wall_bolts_clear_of_the_idler_arms, test_component_positions, test_heights_match_the_yaw_stack,
   test_battery_follows_battery_x, test_rail_fixing_slots_in_the_floor,
   test_latch_holds_the_pack_and_releases_from_the_rear, test_deck_on_posts_over_the_top_plate,
-  test_deck_bridges_the_bay, test_kill_cradle_on_the_deck, test_top_plate_nuts_counted).
+  test_deck_bridges_the_bay, test_top_plate_nuts_counted).
 """
 from __future__ import annotations
 
@@ -1274,9 +1274,6 @@ def body_checks() -> list[CheckResult]:
                                "" if r <= P.IMU_CENTRE_MAX else
                                "; set COMPONENT_POS['bno085'] x, y within it of (0, 0)"), True))
     out.append(CheckResult("airflow over the Jetson", not (h := body.airflow_hits()), _listed(h) + (hint if h else ""),
-                           True))
-    out.append(CheckResult("kill switch reachable", not (h := body.kill_switch_problems()), _listed(h), True))
-    out.append(CheckResult("kill switch strapped down", not (h := body.kill_switch_strap_problems()), _listed(h),
                            True))
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
                            _listed(h) + (hint if h else ""), True))
