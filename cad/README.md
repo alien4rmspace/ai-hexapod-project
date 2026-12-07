@@ -793,8 +793,8 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (17.47, −0.09, 52.11) mm at the walk stance, and the tripod's stability margin is
-    106.6 mm (114.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.5 mm and the
+  - **The robot's CoM** with it is at (17.42, −0.09, 52.06) mm at the walk stance, and the tripod's stability margin is
+    106.7 mm (114.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.4 mm and the
     margin 111.0 mm. The rail can't centre the CoM now: it would need the battery at x −170 mm, past the rail's end.
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.42° of the stow with full limits, and 0.58° with the stow
