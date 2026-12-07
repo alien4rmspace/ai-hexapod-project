@@ -141,7 +141,7 @@ PRINT_LINE_W = 0.42           # extrusion line width
 PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15),
                   "finray": (6, 0.25)}  # (walls, infill); the frame (the body's ASA parts) at 4 walls since
                               # 2026-12-05, as the user prints it (was 3); finray: the Fin-Ray gripper's designer's
-                              # profile (spec F5)
+                              # profile (spec F5); "claw" is set with the claw gripper's params
 PRINT_TOP_LAYERS, PRINT_BOTTOM_LAYERS = 5, 3  # solid layers (of PRINT_LAYER_H) on a print's up- and down-facing
                               # surfaces: the user's OrcaSlicer profile (2026-12-05). cad.part.effective_density counts
                               # them on the faces within PRINT_SKIN_FLAT_DEG of flat, walls on the rest
@@ -1494,6 +1494,71 @@ CRADLE_RIB_L = 5.0         # each rib's length along the servo (servo z), as KNE
 CRADLE_CHEEK_W = 8.0       # each cheek's length along the servo (servo x), centred on its rib: x -7 to 1, from the
                            # chamfers' end past the output axis, its outer corner inside COXA_LOOP_R[0]
 CRADLE_WALL = MIN_WALL     # each cheek's thickness behind its rib's plane, away from the servo
+
+# --- The claw gripper (the 2026-12-06 claw design; cad.claw, cad.parts.gripper_claw) ---
+# One TPU 95A claw per twin jaw in place of its two Fin-Ray blades (spec K1): the stock SO-101 moving jaw's side
+# outline, stretched and grown toward the other claw, a ribbed shell over a root block. mm in jaw A's mesh frame (z the
+# hinge, -y toward the tip; the mirror plane TWIN_PITCH_R along -x at gripper 0) but where a name says otherwise. Jaw B
+# carries the same part turned a half turn about its mesh y (plan P1).
+CLAW_STOCK_OUTLINE = (     # measured (cad.claw.stock_finger_outline; spec K1): the stock moving jaw's finger
+                           # (Moving_Jaw_SO101.step below TWIN_HUB_CUT_Y) seen along the hinge, (x, y): its front (least x)
+                           # at y -30, -40 ... -80 (cad.claw.STOCK_STATIONS_Y), its tip, then its back (most x) at the
+                           # same stations bottom to top. Each station's x is the extent of the finger's section by the
+                           # plane y = station over all z (its mid-plane has 1.5 mm slots across it); the tip is the
+                           # middle of its lowest edge, the line at y -82 across it. The front is the stock face (x
+                           # -8.3) down to y -60, then the lip; the back is a line out to the knee near y -59, then the
+                           # steeper taper to the tip. To 0.01; test_stock_outline_is_measured re-measures
+    (-8.3, -30.0), (-8.3, -40.0), (-8.3, -50.0), (-8.3, -60.0), (-10.3, -70.0), (-12.3, -80.0),
+    (-10.24, -82.0),
+    (-6.32, -80.0), (-1.43, -70.0), (3.45, -60.0), (4.76, -50.0), (5.82, -40.0), (6.88, -30.0))
+CLAW_TIP_Z_TARGET = -113.375  # mm, gripper frame (spec K3): at gripper 0 the claws' lowest point lands within
+                           # CLAW_TARGET_TOL of today's blade tips' (cad.twin_jaw.tip_z_mm on the Fin-Ray blades)
+CLAW_LEVER_TARGET = 90.4   # mm (spec K3): and the claw's farthest point from its hinge within CLAW_TARGET_TOL of the
+                           # blades' (TWIN_HOLD_LEVER on them). cad.claw puts the tip corner this far out
+CLAW_TARGET_TOL = 2.0      # mm (spec K3)
+CLAW_MEET_DEG = (-4.9, -4.1)  # deg (spec K4): the claws meet on the mirror plane inside this window, so the travel's
+                           # closed end, the meeting rounded down to the whole degree, stays TWIN_TRAVEL_DEG's -5.
+                           # cad.claw puts the tip corner on the plane at its middle, -4.5
+CLAW_WIDTH = 20.0          # mm (spec K1): the claw along the hinge, centred on mesh z 0 (the blades' pair spans 27)
+CLAW_SLOT_CLEAR = 0.5      # mm: the root clears each wall of the jaw's slot by this along z
+CLAW_CREST_FLAT = 1.0      # mm (plan P4): the ridge crests lie within this of their best-fit plane, the finger box's
+                           # cover tolerance
+CLAW_THREAD_MIN = 6.0      # mm (spec K2): the far ear's tapped thread at least today's tapped engagement (the centre
+                           # rib's, FINRAY_BLADE_MOUNT's -3 to 3)
+CLAW_THREAD_FLOOR = 1.0    # mm: each screw's tip stops at least this short of the far ear's outer face
+CLAW_TAP_R = 1.2645        # mm: the far ear's M3 tapped bore radius, today's centre rib's (FINRAY_BLADE_MOUNT)
+CLAW_CLEAR_R = 1.7         # mm: the M3 clearance bore radius through the near ear and the claw's root, today's ears'
+CLAW_MOUNT = {             # mm, jaw A's mesh frame (spec K2): where the claw's root seats in the jaw's carrier
+    "slot": (-(CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR), CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR),   # the slot along z
+    "roof": -22.0,         # the slot's inner end in y, where the root seats: today's slots' (FINRAY_BLADE_MOUNT)
+    "ears": (-15.5, 21.0),  # the carrier's outer z faces: the near ear's under the screws' heads (my call: 5.0 thick,
+                           # so an M3x35 threads 9.0 into the far ear, 6 needed, and stops 1.5 short of its face, 1.0
+                           # needed; at -13.5, 3.0 thick, an M3x30 would thread exactly 6.0), the far ear's today's 21,
+                           # where it fuses with the band arm (plan P2)
+    "lines": ((-6.0, -25.5), (6.0, -25.5)),   # the two screws' (x, y), along z: today's bore lines
+}
+CLAW_GROW = 8.0            # mm (spec K1, 8 to 12): the gripping face's crest line stands this far proud of the stock
+                           # face (CLAW_STOCK_OUTLINE's front at y -30, x -8.3), measured at R, where it meets the root's
+                           # front shoulder (x -16.3, y -35.8). The least of K1's range: R then clears the mirror plane
+                           # by 1.64 when the tips meet, so the faces open in a V toward the palm; past 9.5 R would
+                           # reach the plane before the tips do
+CLAW_WALL = 4 * PRINT_LINE_W  # mm, 1.68 (spec K1, >= 2 lines): the back wall, the gripping wall (behind the grooves'
+                           # floors) and the tip, four extrusion lines, so each prints as whole perimeters
+CLAW_RIB_T = 3 * PRINT_LINE_W  # mm, 1.26 (spec K1, >= 2 lines): the ribs, three lines: thinner than the walls, so the
+                           # cells fold before the walls buckle, as a Fin-Ray's crossbeams
+CLAW_RIBS = 5              # the ribs across the inside (my call): five, evenly spaced 9.3 mm apart down the 56 mm
+                           # cavity, so six cells 8 mm tall, each backing about two ridges. Fewer let the face bow
+                           # between ribs under a pinch, more stiffen the claw: the squeeze test's other knob
+CLAW_RIB_DEG = 0.0         # deg from mesh x: the ribs run square to the claw's length, parallel to its root, as the
+                           # Fin-Ray's crossbeams run parallel to its base; a tilt is the squeeze test's knob
+CLAW_RIDGE_PITCH = 4.0     # mm: a ridge every 4 mm along the gripping face (crests two lines wide, cad.claw.RIDGE_CREST),
+                           # a little finer than the blades' ridged edge (theirs 4.9 apart, on the blade mesh), for the
+                           # tip pinch of small trash
+CLAW_RIDGE_H = 0.8         # mm: each ridge's height over the grooves' floors, about the blades' (0.6) and under half the
+                           # wall behind it
+PRINT_SETTINGS["claw"] = (4, 0.25)  # (walls, infill) of the claws' print class: four walls, so the CLAW_WALL walls and
+                           # ribs print solid as perimeters; the root block's inside at the Fin-Ray blades' designer's
+                           # 25 % (PRINT_SETTINGS["finray"])
 
 # --- Battery and electronics (Task 12) ---
 # Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face
