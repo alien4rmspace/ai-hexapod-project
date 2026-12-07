@@ -1563,8 +1563,9 @@ def tip_clearance_mm() -> float:
     _jaw_mesh_pose() and P.TWIN_PLATE_POSES in each jaw's link) and each jaw link's finger box (P.ARM_COLLISION's last
     entry: the sim's contact shape), over every cad.arm.pick_poses() pose, at the pose's own gripper angle (0,
     grasp_ik's; R13), above the ground at the walk stance (z = -WALK_HEIGHT, torso frame). With the current params:
-    cad.arm's pick-pose cache and hexapod.arm's (its tool site's among them) are cleared first, so a changed
-    P.TWIN_TOOL_POS moves the poses. ValueError if a pose's IK isn't ok."""
+    SIDE EFFECT: it clears other modules' caches before it measures, cad.arm's pick-pose cache (arm._pick_poses) and
+    hexapod.arm's (_site, _chain, _subtrees: its tool site's among them), so a changed P.TWIN_TOOL_POS moves the poses.
+    Whatever those caches held is rebuilt on its next use, from the current params. ValueError if a pose's IK isn't ok."""
     from cad import arm
     for cached in (arm._pick_poses, shared._site, shared._chain, shared._subtrees):
         cached.cache_clear()
@@ -1604,9 +1605,9 @@ def pin_stack_g() -> float:
 
 def gripper_mass_g() -> float:
     """The twin gripper's printed and bought parts, g, from the params: the three printed parts
-    (P.TWIN_PART_MASSES_G), four blades (P.FINRAY_PART_MASSES_G), P.FINRAY_BOLTS M3x20 screws and the pin stack
+    (P.TWIN_PART_MASSES_G), P.FINRAY_BLADES blades (P.FINRAY_PART_MASSES_G), P.FINRAY_BOLTS M3x20 screws and the pin stack
     (pin_stack_g). The STS3215 is left out, as P.TWIN_MASS_TARGET_G's Fin-Ray parts leave it."""
-    return (sum(P.TWIN_PART_MASSES_G.values()) + 4 * P.FINRAY_PART_MASSES_G[BLADE] + P.FINRAY_BOLTS * P.M3X20_MASS_G
+    return (sum(P.TWIN_PART_MASSES_G.values()) + P.FINRAY_BLADES * P.FINRAY_PART_MASSES_G[BLADE] + P.FINRAY_BOLTS * P.M3X20_MASS_G
             + pin_stack_g())
 
 

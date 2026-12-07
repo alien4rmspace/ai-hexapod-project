@@ -125,8 +125,9 @@ def _angles(q: Sequence[float]) -> np.ndarray:
 
 
 def joint_limits() -> np.ndarray:
-    """(6, 2) rad, ARM_JOINTS order: the official ranges, the pan's clipped to +-ARM_PAN_RANGE_DEG. A mimic link's
-    joint has no servo, so no row: it follows its joint's."""
+    """(6, 2) rad, ARM_JOINTS order: so101.links' ranges, the official ones but the wrist roll's (TWIN_WRIST_ROLL_DEG) and
+    the gripper's (TWIN_GRIPPER_RANGE_DEG), which the twin jaws measured, the pan's clipped to +-ARM_PAN_RANGE_DEG. A
+    mimic link's joint has no servo, so no row: it follows its joint's."""
     lim = np.array([l.range_rad for l, _, j, _ in _chain() if j is not None and l.mimic is None])
     pan = math.radians(P.ARM_PAN_RANGE_DEG)
     lim[0] = max(lim[0, 0], -pan), min(lim[0, 1], pan)

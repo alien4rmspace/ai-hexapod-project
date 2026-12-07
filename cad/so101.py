@@ -1,8 +1,9 @@
 """The LeRobot SO-101 follower arm's official model (TheRobotStudio/SO-ARM100, Simulation/SO101/so101_new_calib.xml),
 parsed with the standard library only: the kinematic tree, joint ranges, link inertials, mesh placements and sites.
 `official_links()` is the XML as parsed; `links()` is the arm as fitted on the hexapod (spec S1 of the 2026-12-02 grip
-and STS3250 design): the official model's, with the STS3250's extra 19.5 g on the shoulder for its shoulder lift and
-the twin-jaw gripper on its gripper links. Everything else reads `links()`.
+and STS3250 design): the official model's, with the STS3250's extra 19.5 g on the shoulder for its shoulder lift, the
+twin-jaw gripper on its gripper links (carrying the wrist camera and its hardware, with the gripper and wrist roll
+ranges the twin jaws measured), and the stow's rest pad on the upper arm. Everything else reads `links()`.
 
 Units are the XML's: metres, radians, kilograms; quaternions are MuJoCo's (w, x, y, z); every position and
 orientation is in the parent body's frame. The XML is committed (cad/vendor/so101/); its meshes and the STEP files
@@ -359,10 +360,10 @@ def assets_present() -> bool:
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
 
 
-def assets_missing() -> str:
+def assets_missing(camera: bool = True) -> str:
     """'' when assets_present(), else which meshes are missing and how to get them: the official ones from FETCH, the
     twin gripper's parts' from TWIN_FETCH, the Fin-Ray blade's from the user's 3MF (cad.finray.FETCH), the wrist camera's
-    from CAMERA_FETCH, the rest pad's from REST_FETCH."""
+    from CAMERA_FETCH (left out with camera=False, for a caller that names it itself), the rest pad's from REST_FETCH."""
     from cad import finray                  # imported here: it imports this module
     missing = {m.name for l in links() for m in l.meshes if not (ASSETS_DIR / f"{m.name}.stl").is_file()}
     out = []
@@ -370,7 +371,7 @@ def assets_missing() -> str:
         out.append(f"the SO-101's meshes aren't in cad/vendor/so101/assets: {FETCH}")
     if missing & set(REST_MESHES):
         out.append(f"the rest pad's STL isn't in cad/vendor/so101/assets: {REST_FETCH}")
-    if missing & set(CAMERA_MESHES):
+    if camera and missing & set(CAMERA_MESHES):
         out.append(f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {CAMERA_FETCH}")
     if missing & set(TWIN_MESHES):
         out.append(f"the twin-jaw gripper's STLs aren't in cad/vendor/so101/assets: {TWIN_FETCH}")

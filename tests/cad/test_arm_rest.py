@@ -340,7 +340,10 @@ def test_rest_hold_needs_the_seat(monkeypatch):
 
 
 def test_rest_hold_needs_no_steps(monkeypatch):
-    """Review Focus 3: the statics and ARM_REST_CONTACT need no STEPs."""
+    """Review Focus 3: the statics and ARM_REST_CONTACT need no STEPs: at ARM_STOW_DEG the rest holds, with the seat's
+    force inside the band of forces that hold every joint (final review M10: it measured 8.69 N in (6.05, 11.34))."""
     from cad import arm_rest
     monkeypatch.setattr(so101, "steps_present", lambda: False)
-    arm_rest.rest_hold(P.ARM_STOW_DEG)
+    hold = arm_rest.rest_hold(P.ARM_STOW_DEG)
+    assert hold.ok and hold.seated and hold.f_range is not None, hold
+    assert hold.f_range[0] <= hold.f_seat <= hold.f_range[1], (hold.f_seat, hold.f_range)

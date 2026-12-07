@@ -733,6 +733,7 @@ needs_all = pytest.mark.skipif(not (so101.official_steps_present() and so101.fin
 
 
 @needs_all
+@pytest.mark.slow
 def test_gripper_range_is_measured():
     got = twin_jaw.gripper_range_deg()
     assert got == approx(P.TWIN_GRIPPER_RANGE_DEG, abs=0.1), \
@@ -832,6 +833,7 @@ def test_wrist_roll_window_is_a_half_turn():
 
 
 @needs_all
+@pytest.mark.slow
 def test_wrist_roll_range_is_measured():
     """Re-measures P.TWIN_WRIST_ROLL_DEG at its ends (twin_jaw.wrist_roll_range_deg walks out from 0 a whole degree at
     a time, some 15 min; this checks its last steps): at each end nothing comes too near the wrist at any gripper angle
@@ -986,7 +988,7 @@ def test_tips_clear_the_ground():
     """Spec F4's rule on the twin fingers (spec G8): at every pick pose the lower fingertip clears the ground by
     P.ARM_TIP_CLEAR, to 0.1 mm: the lowest of both jaws' blades and of each jaw link's finger box in P.ARM_COLLISION
     (its last: the sim's contact shape), the gripper at the poses' 0 (R13)."""
-    c = twin_jaw.tip_clearance_mm()
+    c = twin_jaw.tip_clearance_mm()          # clears cad.arm's and hexapod.arm's pose caches first (its docstring)
     assert c == approx(P.ARM_TIP_CLEAR, abs=0.1), (
         f"P.FINRAY_GRIP_DEPTH ({P.FINRAY_GRIP_DEPTH}) and P.TWIN_TOOL_POS ({P.TWIN_TOOL_POS}) are stale: clearance "
         f"{c:.3f} mm, want P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) to 0.1. Take the Newton step in FINRAY_GRIP_DEPTH's "

@@ -98,7 +98,7 @@ class Simulation:
             self.model.actuator_forcerange[self._arm] = self._arm_forcerange
             return
         limits = np.asarray(limits, dtype=float)
-        if limits.shape != (len(harm.ACTUATORS),) or np.any(limits < 0):
+        if limits.shape != (len(harm.ACTUATORS),) or not np.all(limits >= 0):   # not any(< 0): NaN gets past it
             raise ValueError(f"torque limits {limits} aren't {len(harm.ACTUATORS)} N*m >= 0 for {harm.ARM_JOINTS}")
         limits = np.minimum(limits, self._arm_forcerange[:, 1])
         self.model.actuator_forcerange[self._arm] = np.column_stack([-limits, limits])

@@ -331,7 +331,7 @@ def test_bom_pin_stack_and_the_palms_boss_nuts(all_parts, bom):
 def test_bom_camera_and_its_cable(bom):
     """The wrist camera counted 1, the arm's (unplaced, like its five servos), its model Orbbec's STEP read by
     cad.wrist_camera; and the cable's row: USB 3 A-to-C, at least the route's length in tenths of a metre up, its C end
-    right-angle (ruling P14), the head at most CAMERA_PLUG_HEAD_T_MAX thick for the +x notch (C1), or an adapter."""
+    right-angle (ruling P14), the head at most P.CAMERA_PLUG_HEAD_T_MAX thick for the +x notch (C1), or an adapter."""
     assert build.arm_unplaced_parts() == Counter({"sts3215": 4, "sts3250": 1, "gemini_336": 1})
     spec = P.VENDOR["gemini_336"]
     assert (f"| gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | {spec.mass_g:g} | "
@@ -340,7 +340,7 @@ def test_bom_camera_and_its_cable(bom):
     mm = wrist_camera.cable_length_mm()
     assert f"at least {math.ceil(mm / 100) / 10:g} m" in row and f"{mm:.0f} mm" in row
     assert "right-angle" in row and "ruling P14" in row and "adapter" in row and "nothing is bought" in row
-    assert f"at most {build.CAMERA_PLUG_HEAD_T_MAX:g} mm thick" in row and "+x notch" in row
+    assert f"at most {P.CAMERA_PLUG_HEAD_T_MAX:g} mm thick" in row and "+x notch" in row
 
 
 @pytest.mark.parametrize("verified", [True, False])

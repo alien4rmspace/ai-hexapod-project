@@ -57,7 +57,7 @@ def test_source_offsets():
 
 
 @needs_finray
-@pytest.mark.skipif(not (STOCK_FIXED.is_file() and STOCK_MOVING.is_file()), reason="stock SO-101 meshes missing")
+@pytest.mark.skipif(not (STOCK_FIXED.is_file() and STOCK_MOVING.is_file()), reason=f"stock SO-101 meshes missing: {so101.FETCH}")
 def test_jaws_sit_on_the_stock_meshes():
     fx = _extent(finray.triangles("finray_fixed_jaw"))
     sx = _stock_mm(STOCK_FIXED)

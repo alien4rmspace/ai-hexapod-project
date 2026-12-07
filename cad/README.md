@@ -91,7 +91,9 @@ reported rows read FAIL today and don't stop anything (see [The arm](#the-arm) f
 in `cad/urdf/`. `python -m cad.checks` prints the same table on its own (and writes the same). Each module also has
 its own command: `python -m cad.render cad.parts.femur` (one part, five views), `python -m cad.leg`,
 `python -m cad.body`, `python -m cad.assembly` and `python -m cad.urdf`. The CAD tests are `python -m pytest
-tests/cad`; they skip when build123d isn't installed.
+tests/cad`; they skip when build123d isn't installed. The re-measure tests that take minutes (the camera's pose, the
+gripper's range, the wrist roll's range, the stow search) carry a `slow` marker: `python -m pytest -m "not slow"` skips
+them, and a plain run still runs everything.
 
 Everything in `cad/out/` and `cad/urdf/` is generated and kept out of git, except `cad/out/mass_properties.json`.
 

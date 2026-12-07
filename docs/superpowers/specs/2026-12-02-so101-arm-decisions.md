@@ -22,7 +22,7 @@ their own design, plan and build log, and use those logs' labels.
   are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (74 of 100 mm), the pan plug
   estimate, the collar's slip (252 N against 250, §1), the 15° camera's grams row (no 15° pose; the camera sits at
   20.3°, §9) and the gripper's mass (132.5 g against the 114.6 g it replaced, §7).
-- `python -m pytest`: 1087 passed, 3 skipped at `19a5e1e`.
+- `python -m pytest`: 1098 passed, 3 skipped at `0c6a299`.
 - Nothing is merged or pushed.
 
 **Status when `arm` was built (the record):**
@@ -52,6 +52,10 @@ their own design, plan and build log, and use those logs' labels.
    - **A software limit on the shoulder lift.** Above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) the rest pad comes
      within 2 mm of the shoulder, and from 91° it touches it. No pick goes above 61.1°, and the joint keeps its
      official ±100° (S2-3). Whether to cap the lift at 65° in software is your call.
+   - **The stowed wrist flex.** It holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m: the
+     thinnest margin of the stow. Whether that is enough on the real arm is your call.
+   - **The stowed elbow in the sim.** It carries about 0.127 N·m, 52 % of its stow cap, where the CAD's statics give
+     0. The sim's contact is soft: the forearm sinks about 0.25° into the pad. Whether that matters is your call.
    - **The robot's CoM.** With the arm stowed it is at x +13.7 mm, and the tripod's stability margin is 109.8 mm (it
      was 120 mm with the old stow). The battery rail can't re-centre it: that needs the battery at x −153 mm, and
      the rail runs from −86 to −52 mm.

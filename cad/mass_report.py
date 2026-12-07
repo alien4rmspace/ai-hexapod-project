@@ -8,8 +8,9 @@ bounding box with the battery at BATT_X: the wiring stays put when the pack move
 their link frames (cad.leg.link_solids; all six legs share them). The SO-101's base on the arm pad (arm_base,
 arm_base_collar, the pan STS3215: `arm_base_inertial`, its own entry in the JSON with its collision box) is left out of
 the torso: it is the arm's (spec D8). The CoM report stands the robot at the walk stance, every coxa at 0; with the arm
-it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from the
-official model's inertials, with the STS3250's extra 19.5 g on the shoulder (cad.so101.links). A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of
+it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from
+cad.so101.links' inertials (the official model's, with the STS3250's extra 19.5 g on the shoulder, the twin-jaw parts,
+the camera and its hardware on the gripper link, and the rest pad on the upper arm). A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of
 the triangle its three feet's contact points make, negative outside; the support margin is the same to the six feet's
 polygon (`support_margin`, the pick's CoM rule, spec D6).
 

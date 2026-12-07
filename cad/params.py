@@ -90,7 +90,8 @@ PRINT_SETTINGS = {"link": (5, 0.40), "frame": (3, 0.20), "foot": (3, 0.15),
 STS3215_MASS_G = 55.0      # datasheet
 STS3250_MASS_G = 74.5      # retailer listing
 M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; the Fin-Ray gripper's bolts (spec F5)
-FINRAY_BOLTS = 8           # the Fin-Ray gripper's M3x20 screws: two per blade plate, four plates
+FINRAY_BLADES = 4          # the Fin-Ray gripper's blades: two per jaw, each on its own plate
+FINRAY_BOLTS = 2 * FINRAY_BLADES   # the Fin-Ray gripper's M3x20 screws: two per blade plate
 M3_NYLOC_MASS_G = 0.5      # estimate: an M3 steel nyloc nut (ISO 10511)
 M3_NUT_MASS_G = 0.3        # estimate: an M3 plain steel hex nut (DIN 934): the wrist camera bracket's two boss nuts
 M3_WASHER_MASS_G = 0.12    # estimate: an M3 steel flat washer (ISO 7089)
@@ -233,6 +234,9 @@ CAMERA_PLUG_RA = (12.0, 12.0, 25.0, 7.0)  # mm: estimate: a typical 90 deg USB-C
                                          # thickness): reach out of CAMERA_USB_PORT along +x, width along y and the
                                          # thickness along z centred on the port's axis, and the length from that axis
                                          # along -z (the camera's back, up toward the wrist), where the cable leaves it
+CAMERA_PLUG_HEAD_T_MAX = 5.0             # mm: measured (the wrist-camera plan's C1; spec C8, ruling P14): a right-angle
+                                         # USB-C head this thick fits the camera's +x notch (a 12 x 7 mm overmould,
+                                         # CAMERA_PLUG_RA's, meets the housing): the BOM's cable row names it
 CAMERA_CABLE_D = 4.5                     # mm: estimate: the USB-C cable's diameter
 CAMERA_CABLE_RUN = 30.0                  # mm: the cable's straight run past the head along -z, CAMERA_CABLE_D square
                                          # on the head's middle (ruling P14); its bend up the arm comes after (spec C8)
@@ -550,14 +554,18 @@ CAMERA_BOSSES = ((-0.5, 24.0, -10.25), (13.5, 24.0, -10.25))  # mm: chosen, not 
                            # (test_palm_leaves_the_case_screws_driver_paths); the head reaches x 19.2, 5.3 mm off jaw
                            # A (its stem stops at x 8.5: CAMERA_STEM_X). z -10.25 keeps the bosses, the
                            # bracket's foot and the boss screws' heads ARM_STOW_CLEAR off the wrist over the roll's
-                           # range and off both jaws, and out of every lens's frame (the bosses:
+                           # range and off both jaws, and out of the RGB lens's frame (hard: the bosses,
                            # test_bosses_clear_the_wrist_and_jaws; the bracket and its four screws' heads, ruling P19:
                            # cad.wrist_camera.bracket_tris in camera_package's "part" and the ray tests,
-                           # tests/cad/test_wrist_cam_bracket.py)
+                           # tests/cad/test_wrist_cam_bracket.py) and the depth imagers' (reported only: their shares
+                           # of the frame covered, CAMERA_VIEW_ROW's text)
 CAMERA_BOSS_H = 12.0       # mm: the bosses' height out of the palm's +y face. Each holds its M3 nut in a slot
                            # (M3_NUT_DEPTH) M3_NUT_WALL under its top, with M3_NUT_WALL round it, the slot's channel
                            # opening outward along x (-x on the -x boss, +x on the +x one); its screw's hole is blind,
-                           # M3_PROTRUDE past the tip, so the lower half of the boss is solid
+                           # M3_PROTRUDE past the tip. The head stands M3_NUT_WALL under its slot; under the -x boss the stem
+                           # (cad.parts.gripper_palm.CAMERA_STEM_X) is solid from the +y face to it, but the +x boss
+                           # (x 13.5) lies past the stem's end (x 8.5): its head hangs from the one head across both,
+                           # with nothing under it
 CAMERA_BRACKET_G_LOAD = 5.0  # g (multiples of gravity): the bracket holds the camera and itself at this, in its worst
                            # direction, within PETG_YIELD_MPA / 2 at its root (spec C2's 5 g, [M6])
 CAMERA_STANDOFF_Y = 65.0   # mm: chosen, not measured: the camera's inner face (its hull's least y) stands this far from
@@ -596,8 +604,10 @@ CAMERA_POSE = ((-0.5, 78.64, 22.83), (0.0, 0.0, 0.984808, -0.173648))  # measure
                            #   whole field on a 0.5 deg grid): RGB 0 (the rule; 0 on a 0.25 deg grid too); depth
                            #   0.031 and 0.031, reported (fingers 0.016 and 0.011, gripper body 0.019 and 0.021, the
                            #   wrist 0)
-                           # - clearances (the plug's head and the cable's run included): the wrist's roll 26.48 mm
-                           #   over its -92 to 97 deg, the jaws 50.43 mm (jaw A at 96 deg), against ARM_STOW_CLEAR
+                           # - clearances, the camera and its plug and cable without the bracket: the wrist's roll 26.48 mm
+                           #   over its -92 to 97 deg, the jaws 50.43 mm (jaw A at 96 deg), against ARM_STOW_CLEAR. With
+                           #   the bracket and its screw heads too (camera_package "part", what CAMERA_JAW_ROW and
+                           #   CAMERA_WRIST_ROW hold): the wrist 3.75 mm and the jaws 12.1 mm (cad/README.md)
                            # - stow_half_width_mm 105.9 at roll 0 (reported only, ruling R11); stow_band_mm 44.9 at
                            #   roll -87.5 deg, within ARM_STOW_HALF_Y (60), so D5's |y| band can hold the camera
 # The stowed camera's look-ahead view (spec C4 of the 2026-12-03 wrist-camera design; cad.arm.look_ahead, a stow rule in

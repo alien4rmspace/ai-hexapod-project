@@ -358,6 +358,17 @@ def test_reset_applies_the_stow_caps():
     assert sim.model.actuator_forcerange[arm] == pytest.approx(np.column_stack([-caps, caps]))
 
 
+def test_torque_limits_refuse_nan_and_negatives():
+    """Final review M7: a NaN limit (False under any(limits < 0)) raises like a negative one, the ranges left as they
+    were."""
+    sim = Simulation()
+    before = sim.model.actuator_forcerange[18:24].copy()
+    for bad in (np.array([np.nan, 1, 1, 1, 1, 1.0]), np.array([1, 1, -0.1, 1, 1, 1.0])):
+        with pytest.raises(ValueError, match=r"N\*m >= 0"):
+            sim.set_arm_torque_limits(bad)
+    assert sim.model.actuator_forcerange[18:24] == pytest.approx(before)
+
+
 def test_tool_site_matches_shared_fk():
     m = load_model()
     d = _stand(m)

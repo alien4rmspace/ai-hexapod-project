@@ -287,7 +287,7 @@ to inspect it or open it in MuJoCo's own viewer.
 python -m pytest
 ```
 
-One test opens the viewer window for 2 seconds to check that it starts.
+`python -m pytest -m "not slow"` leaves out the CAD's long re-measure tests (minutes each). One test opens the viewer window for 2 seconds to check that it starts.
 
 ## Layout
 

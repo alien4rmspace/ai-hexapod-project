@@ -73,9 +73,6 @@ BLADE_SCREW_PARTS = tuple(P.TWIN_PLATE_POSES)    # the jaws that carry the Fin-R
 PIN_PART = "gripper_palm"                        # carries jaw B's pin: its pin bolt and nyloc are the pin's own BOM
                                                  # rows (pin_hardware); its other nuts, the camera bosses', are hex nuts
 CAMERA = "gemini_336"                            # the wrist camera's VENDOR key: cad.wrist_camera reads its STEP
-CAMERA_PLUG_HEAD_T_MAX = 5.0   # mm: measured (the wrist-camera plan's C1; spec C8, ruling P14): a right-angle USB-C
-                               # head this thick fits the camera's +x notch (a 12 x 7 mm overmould meets the housing):
-                               # the BOM's cable row names it
 _RGBA = {"PETG": (0.75, 0.75, 0.8, 1.0), "TPU": (0.25, 0.25, 0.28, 1.0)}   # print-pose renders
 _SEAT_TOL = 1e-6     # mm: a cylinder this close to the 623 seat's radius is one (not a part dimension)
 _SPAN_TOL = 1e-3     # mm: a seat's face pieces whose axial spans meet within this are one seat (not a dimension)
@@ -384,7 +381,7 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     lines += [f"| USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a "
               f"Jetson USB-A port: at least {math.ceil(cable / 100) / 10:g} m (its route along the arm with a slack "
               f"loop at each joint, `wrist_camera.cable_length_mm`, is {cable:.0f} mm), its C end a right-angle plug "
-              f"(ruling P14) whose head is at most {CAMERA_PLUG_HEAD_T_MAX:g} mm thick, to fit the camera's +x notch "
+              f"(ruling P14) whose head is at most {P.CAMERA_PLUG_HEAD_T_MAX:g} mm thick, to fit the camera's +x notch "
               "(C1), its "
               "cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long "
               "enough cable (the adapter adds the cable's straight plug to the head's length) |"]
