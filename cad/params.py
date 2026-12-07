@@ -269,10 +269,14 @@ VENDOR: dict[str, VendorSpec] = {
     "battery": VendorSpec("", (BATT_L, BATT_W, BATT_H), BATT_MASS_G, _NO_ALIGN, "brief"),
     "jetson": VendorSpec("jetson_orin_nano_devkit.step", (100.0, 79.0, 60.0), 175.0, _NO_ALIGN,
                          "estimate until the NVIDIA STEP and NVIDIA's mass figure"),
-    "esp32": VendorSpec("", (55.0, 28.0, 13.0), 10.0, _NO_ALIGN, "estimate"),
     "servo_adapter": VendorSpec("", (65.0, 35.0, 15.0), 20.0, _NO_ALIGN, "estimate"),
-    "buck_servo": VendorSpec("", (65.0, 45.0, 30.0), 60.0, _NO_ALIGN, "estimate"),
-    "buck_jetson": VendorSpec("", (50.0, 30.0, 20.0), 25.0, _NO_ALIGN, "estimate"),
+    # The parts sheet's power (2026-12-06): no buck converters; the PDB feeds the servos and the Jetson from the pack.
+    "pdb": VendorSpec("", (58.0, 36.0, 10.5), 11.0, _NO_ALIGN,
+                      "GetFPV and Flymod listings (Matek PDB-XPW): 36 x 58 x 10.5 mm and 11 g with its XT60PW socket; "
+                      "M3 holes 30.5 x 30.5"),
+    "jetson_diode": VendorSpec("", (28.0, 13.0, 25.0), 8.0, _NO_ALIGN,
+                               "estimate: the XL0401 ideal diode (15 x 12.8 x 3.4, an OnBuy listing) beside its 1000 uF "
+                               "35 V capacitor standing; the parts sheet's Weight tab gives 5 to 10 g"),
     "bno085": VendorSpec("", (25.0, 20.0, 5.0), 3.0, _NO_ALIGN, "estimate"),
     "kill_switch": VendorSpec("", (30.0, 22.0, 25.0), 20.0, _NO_ALIGN, "estimate"),
     "fuse": VendorSpec("", (40.0, 15.0, 15.0), 10.0, _NO_ALIGN, "estimate"),
@@ -1495,9 +1499,10 @@ CRADLE_WALL = MIN_WALL     # each cheek's thickness behind its rib's plane, away
 # Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face
 # centre, +z up, turned by yaw about z). The pack rides on a printed rail on the bay floor and slides
 # out along -x; the rail moves with it (rebalancing) on slots in the floor. A printed deck on posts over
-# the top plate carries the Jetson, the bucks, the servo adapter (its reserved twin stacked over it) and,
-# under it, the ESP32; a printed cradle on the deck holds the kill switch at the deck's rear edge. (The
-# lidar and its mast came off 2026-12-04: the arm's wrist camera is the robot's only sensor.)
+# the top plate carries the Jetson, the servo adapter (its reserved twin stacked over it), the power board (PDB)
+# and the Jetson's ideal diode with its capacitor; a printed cradle on the deck holds the kill switch at the deck's
+# rear edge. (The lidar and its mast came off 2026-12-04: the arm's wrist camera is the robot's only sensor. The ESP32
+# and the buck converters came off 2026-12-06: the parts sheet has none.)
 BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4.85: the bottom plate's top face
 BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
@@ -1571,6 +1576,8 @@ DECK_POST_D = float(math.ceil(M3_CLEAR + 2 * MIN_WALL))
 DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
                            # the NutSlot M3_NUT_WALL off its underside, its channel outboard (BR24)
 DECK_TIE_SLOT = (4.0, 2.0)  # zip-tie slot through the deck either side of a tied component (along, across its edge)
+PDB_PLUG_ROOM = 16.0       # the PDB's XT60PW end this far short of the deck's front edge: the pack's XT60 plug (16
+                           # long) goes in from the front, its lead turning down past the edge
 DECK_TIE_GAP = 1.0         # tie slot to the component's edge
 JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
                                   # holes await its STEP; M3_CLEAR through the deck, the kit's own screws
@@ -1585,8 +1592,9 @@ BODY_LEAD_RISE_Y = 70.0    # their y +-: on the top plate's side strip, past W4'
 BODY_LEAD_MID_Y = 42.0     # the middle legs' risers, y +-: inside the main box, up through their openings in the top
                            # plate (cad.parts.body_top.lead_openings)
 BODY_LEAD_IN_X = -10.0     # where the rear legs' leads turn inward under the deck, ahead of the bay
-BODY_LEAD_RUN_Z = DECK_Z - VENDOR["esp32"].size[2] - BUS_LEAD[1] / 2 - 1.0   # = 51.4: 1 mm under the ESP32
-                           # hanging under the deck, 7.5 over the horn arms
+BODY_LEAD_DROP = 13.0      # the leads' run this far under the deck (and 1 mm more): where it was checked under the
+                           # ESP32 that hung there; the ESP32 went 2026-12-06 (the parts sheet has none), the run stayed
+BODY_LEAD_RUN_Z = DECK_Z - BODY_LEAD_DROP - BUS_LEAD[1] / 2 - 1.0   # = 51.4, 7.5 over the horn arms
 BODY_LEAD_GATHER_Y = -69.0  # where the leads gather under the deck (y), between the adapter's strap slot and the
                             # deck post at (42, -80)
 BATT_LEAD_PASS = (20.0, 10.0)  # ESTIMATE: the battery leads' pass through the top plate (x, y): the fuse's lead
@@ -1636,12 +1644,11 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # (BODY_WALLS), its floor zone left of the y = 0 web (the
                                                             # XT60's reach is right of it)
     "jetson": (-1.0, 0.0, _DECK_TOP, 0.0),                  # front of the deck, 1 mm behind the arm pad's keep-out
-    "esp32": (14.0, 0.0, DECK_Z - VENDOR["esp32"].size[2], 0.0),   # hanging under the deck, under the Jetson
     "servo_adapter": (10.0, -59.0, _DECK_TOP, 0.0),         # beside the Jetson, 2 mm off; its ports open upward
-    "buck_servo": (6.0, 64.0, _DECK_TOP, 0.0),              # beside the Jetson, 2 mm off its side (its airflow); R38
-                                                            # (Task 14, the CoM): 7 mm forward of the Jetson's line, its
-                                                            # front 0.6 mm short of the (42, 80) deck post's counterbore
-    "buck_jetson": (-72.0, -49.0, _DECK_TOP, 90.0),         # 6 mm behind its rear face (room for the straps)
+    "pdb": (4.0, 59.5, _DECK_TOP, 0.0),                     # beside the Jetson, 2 mm off its other side; its XT60PW
+                                                            # end forward, PDB_PLUG_ROOM short of the deck's front edge
+    "jetson_diode": (-40.5, 55.5, _DECK_TOP, 90.0),         # beside the Jetson, 2 mm off, behind the PDB: MIN_WALL
+                                                            # between their strap slots
     "kill_switch": (BODY_REAR_X + VENDOR["kill_switch"].size[0] / 2, 0.0, _DECK_TOP + KILL_FOOT_T, 0.0),  # its -x
                                                             # face (the operating face) on the body's rear face
 }
@@ -1735,7 +1742,6 @@ COXA_MARGIN_SEARCH_DEG = 3.0  # reported: how far past COXA_RANGE_DEG (to the br
                               # looks for where a leg would first touch a neighbour at a stride extreme
 CLEARANCE_CAP = 25.0          # mm: the sweeps measure clearances up to this; a minimum farther off is reported as
                               # "over CLEARANCE_CAP" (measuring far pairs exactly costs minutes and decides nothing)
-ESP32_JETSON_MAX = 60.0   # mm: the ESP32's centre at most this far from the Jetson's (Task 12 brief)
 IMU_CENTRE_MAX = 15.0     # mm: the IMU at most this far from the body centre in plan (Task 12 brief)
 JOINT_SWEEP_STEP_DEG = (15.0, 10.0)  # run_all steps a rider against its holder this far over the femur and knee
                                      # ranges (cad.parts.coxa_bracket.femur_range_overlaps, tibia.femur_end_overlaps)

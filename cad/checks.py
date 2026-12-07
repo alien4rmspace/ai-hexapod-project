@@ -1268,20 +1268,13 @@ def body_checks() -> list[CheckResult]:
     ok, text = _each({n: body.deck_lead_problems(n) for n in LEG_NAMES})
     out.append(CheckResult("bus leads reach the adapter", ok, text, True))
     out.append(CheckResult("adapter ports have room", not (h := body.adapter_port_problems()), _listed(h), True))
-    d, r, gaps = body.esp32_jetson_distance(), body.imu_centre_offset(), body.buck_gaps()
-    jx, jy = P.COMPONENT_POS["jetson"][:2]
-    out.append(CheckResult("ESP32 near the Jetson", d <= P.ESP32_JETSON_MAX,
-                           f"{d:.1f} mm between centres (ESP32_JETSON_MAX {P.ESP32_JETSON_MAX:g})" + (
-                               "" if d <= P.ESP32_JETSON_MAX else
-                               f"; set COMPONENT_POS['esp32'] x, y within it of the Jetson's ({jx:g}, {jy:g})"), True))
+    r = body.imu_centre_offset()
     out.append(CheckResult("IMU near the centre", r <= P.IMU_CENTRE_MAX,
                            f"{r:.1f} mm off in plan (IMU_CENTRE_MAX {P.IMU_CENTRE_MAX:g})" + (
                                "" if r <= P.IMU_CENTRE_MAX else
                                "; set COMPONENT_POS['bno085'] x, y within it of (0, 0)"), True))
-    air = not (h := body.airflow_hits()) and max(gaps.values()) <= P.AIRFLOW_GAP
-    out.append(CheckResult("airflow over the Jetson and bucks", air,
-                           _listed(h) + "; bucks beside the Jetson: "
-                           + ", ".join(f"{k} {v:.1f} mm" for k, v in gaps.items()) + ("" if air else hint), True))
+    out.append(CheckResult("airflow over the Jetson", not (h := body.airflow_hits()), _listed(h) + (hint if h else ""),
+                           True))
     out.append(CheckResult("kill switch reachable", not (h := body.kill_switch_problems()), _listed(h), True))
     out.append(CheckResult("kill switch strapped down", not (h := body.kill_switch_strap_problems()), _listed(h),
                            True))

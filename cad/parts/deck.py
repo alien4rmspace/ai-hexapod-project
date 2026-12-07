@@ -10,10 +10,10 @@ heads under it over the bay), so the pack slides out under it.
 - Posts (DECK_POSTS, DECK_POST_D) stand on the top plate's side strips over W5 and W6, outside every horn arm's
   sweep. Each takes an M3 from the deck's top (head counterbored flush) through the post and the top plate into a
   NutSlot in its column's boss in the wall under the plate (`post_screw`, cad.parts.body_top; BR24).
-- On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the servo buck
-  and the servo adapter beside it (the adapter's ports open upward; the reserved twin stacks over it), the
-  Jetson's buck behind it (both bucks in its airflow) and the kill switch's cradle at its rear edge (four M3 up
-  from under the deck into the cradle foot's nut pockets). Hanging under it in front of the bay: the ESP32. Boards are strapped down
+- On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws), the servo adapter
+  beside it (its ports open upward; the reserved twin stacks over it), the power board (PDB) and the Jetson's diode
+  beside its other side, and the kill switch's cradle at its rear edge (four M3 up from under the deck into the
+  cradle foot's nut pockets). Boards are strapped down
   through DECK_TIE_SLOT pairs either side; the kill switch's strap passes the deck beside its cradle.
 - The bus leads gather under the deck and rise as one bundle through a notch in its front edge
   (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the adapter's ports.
@@ -33,8 +33,7 @@ from cad.parts import kill_cradle
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER
 
-TIED = {"esp32": "x", "buck_servo": "x", "buck_jetson": "x", "servo_adapter": "x"}  # boards strapped to the deck,
-                                                                          # the strap along x or y
+TIED = {"pdb": "x", "jetson_diode": "x", "servo_adapter": "x"}  # boards strapped to the deck, the strap along x or y
 
 
 def footprint(name: str) -> tuple[float, float, float, float]:

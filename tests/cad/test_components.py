@@ -67,19 +67,28 @@ def test_battery_rail_travel():
     assert body.battery_travel_problems() == []
 
 
-def test_esp32_near_jetson(solids):
-    assert body.esp32_jetson_distance() <= P.ESP32_JETSON_MAX
-
-
 def test_imu_near_centre():
     assert body.imu_centre_offset() <= P.IMU_CENTRE_MAX
 
 
 def test_jetson_airflow(solids):
-    """A box AIRFLOW_GAP tall over the Jetson's fan face (its top) is empty; the bucks stand in the open
-    beside the Jetson, AIRFLOW_GAP of air over them too."""
+    """A box AIRFLOW_GAP tall over the Jetson's fan face (its top) is empty."""
     assert body.airflow_hits() == []
-    assert max(body.buck_gaps().values()) <= P.AIRFLOW_GAP     # beside it, at its rear face
+
+
+def test_power_parts_from_the_parts_sheet():
+    """The parts sheet's power parts (2026-12-06): no ESP32 and no buck converters; the Matek PDB-XPW (with its
+    XT60PW) beside the Jetson, 2 mm off it, its socket end PDB_PLUG_ROOM short of the deck's front edge, and the
+    Jetson's ideal diode with its capacitor beside the Jetson behind the PDB."""
+    for gone in ("esp32", "buck_servo", "buck_jetson"):
+        assert gone not in P.VENDOR and gone not in P.COMPONENT_POS
+    assert P.VENDOR["pdb"].size == (58.0, 36.0, 10.5) and P.VENDOR["pdb"].mass_g == 11.0
+    assert P.VENDOR["jetson_diode"].size == (28.0, 13.0, 25.0) and P.VENDOR["jetson_diode"].mass_g == 8.0
+    jy1 = deck.footprint("jetson")[3]
+    x0, x1, y0, y1 = deck.footprint("pdb")
+    assert x1 == pytest.approx(P.DECK_FRONT_X - P.PDB_PLUG_ROOM) and y0 == pytest.approx(jy1 + 2.0)
+    dx0, dx1, dy0, dy1 = deck.footprint("jetson_diode")
+    assert dy0 == pytest.approx(jy1 + 2.0) and dx1 < x0
 
 
 def test_kill_switch_reachable():
@@ -362,7 +371,7 @@ def test_component_positions_follow_their_comments(monkeypatch):
     monkeypatch.setitem(P.VENDOR, "jetson", jet._replace(size=(jet.size[0] + 20.0, jet.size[1], jet.size[2])))
     hint = body.component_pos_hint()
     assert f"jetson x {P.DECK_FRONT_X - (jet.size[0] + 20.0) / 2:g} (now {P.COMPONENT_POS['jetson'][0]:g})" in hint
-    assert "buck_jetson x" in hint and "servo_adapter" not in hint
+    assert "pdb" not in hint and "jetson_diode" not in hint
 
 
 def test_knee_row_says_what_to_set():

@@ -363,7 +363,7 @@ def test_floor_and_ground_checks_see_a_low_part(monkeypatch):
     """Something hanging under the torso lowers the ground clearance and breaks BODY_FLOOR."""
     from build123d import Align, Box, Location
     low = Box(10, 10, 10, align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(Location((0, 0, P.BODY_FLOOR - 5)))
-    torso = assembly.torso() + [assembly.Placed("low_box", low, "torso", "vendor:esp32")]
+    torso = assembly.torso() + [assembly.Placed("low_box", low, "torso", "vendor:bno085")]
     monkeypatch.setattr(assembly, "torso", lambda battery_x=None: torso)
     assert checks.ground_clearance("walk") == pytest.approx(P.WALK_HEIGHT + P.BODY_FLOOR - 15)
     obstacles = checks._obstacles() + (("low_box", low, Location(), False, ""),)

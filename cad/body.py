@@ -43,10 +43,10 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
 
 Components (Task 12, COMPONENT_POS): the battery on its rail on the bay floor with its latch and its XT60s
 (`battery_location`, moving with battery_x), the BNO085 and the fuse on the floor, the deck on posts over the
-top plate carrying the Jetson, the bucks, the servo adapter (its reserved twin stacked over it) and, under it,
-the ESP32, and the kill switch in its cradle at the deck's rear edge. `component_keep_outs` reserves the twin's
-box, the room to plug both adapters' ports, the air over the Jetson and the bucks, the bus leads' runs and the
-kill switch's strap. `leg_max_z` is the legs' highest point over the gait. (The lidar and its mast came off
+top plate carrying the Jetson, the servo adapter (its reserved twin stacked over it), the power board (PDB) and
+the Jetson's ideal diode with its capacitor, and the kill switch in its cradle at the deck's rear edge.
+`component_keep_outs` reserves the twin's box, the room to plug both adapters' ports, the air over the Jetson, the
+bus leads' runs and the kill switch's strap. `leg_max_z` is the legs' highest point over the gait. (The lidar and its mast came off
 2026-12-04.)
 
 Task 12's checks live here too (`component_overlaps`, `battery_slide_hits`, `xt60_reach_hits`, `airflow_hits`,
@@ -765,18 +765,16 @@ def component_location(name: str, battery_x: float | None = None) -> Location:
 @functools.cache
 def component_keep_outs() -> tuple[KeepOut, ...]:
     """Task 12's keep-outs (link "body", body frame): the second (arm) adapter's reserved box stacked over the
-    first; the room to plug both adapters' ports; the air over the Jetson's fan face and over each buck
-    (AIRFLOW_GAP); each body bus lead's run from its groove exit (it continues Task 11's lead) to the bundle that
+    first; the room to plug both adapters' ports; the air over the Jetson's fan face (AIRFLOW_GAP); each body bus lead's run from its groove exit (it continues Task 11's lead) to the bundle that
     takes the leads up to the adapter's ports (leads, bundle and ports are each other's mates); the kill switch's
     strap."""
     x, y, z, yaw = P.ADAPTER_RESERVED_POS
     reserved = Box(*P.VENDOR["servo_adapter"].size, align=(Align.CENTER, Align.CENTER, Align.MIN))
     reserved = Part(reserved.moved(Location((x, y, z), (0, 0, yaw))).wrapped)
     out = [KeepOut("servo_adapter_reserved", "body", reserved, ())]
-    for name in ("jetson", "buck_servo", "buck_jetson"):
-        bb = vendor_parts.load(name).solid.moved(component_location(name)).bounding_box()
-        air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
-        out.append(KeepOut(f"{name}_airflow", "body", air, ()))
+    bb = vendor_parts.load("jetson").solid.moved(component_location("jetson")).bounding_box()
+    air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
+    out.append(KeepOut("jetson_airflow", "body", air, ()))
     leads = tuple(f"{n}_deck_lead" for n in LEG_NAMES)
     for n in LEG_NAMES:
         mates = (f"{n}_body_lead", "deck_lead_bundle") + tuple(m for m in leads if m != f"{n}_deck_lead")
@@ -1016,15 +1014,11 @@ def xt60_reach_hits(battery_x: float | None = None) -> list[str]:
 
 
 def airflow_hits() -> list[tuple[str, str]]:
-    """(board, solid) for every body solid in the AIRFLOW_GAP of air over the Jetson's fan face (its top) or over a
-    buck."""
+    """("jetson", solid) for every body solid in the AIRFLOW_GAP of air over the Jetson's fan face (its top)."""
     items = body_solids()
-    out = []
-    for name in ("jetson", "buck_servo", "buck_jetson"):
-        bb = next(s for label, s, _ in items if label == name).bounding_box()
-        air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
-        out += [(name, label) for label, o, _ in items if _overlap(air, o) > P.CLEAR_VOL]
-    return out
+    bb = next(s for label, s, _ in items if label == "jetson").bounding_box()
+    air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
+    return [("jetson", label) for label, o, _ in items if _overlap(air, o) > P.CLEAR_VOL]
 
 
 def kill_switch_problems() -> list[str]:
@@ -1370,13 +1364,7 @@ def horn_arm_problems() -> list[str]:
             if under_horn_arm((hip_location(n).inverse() * Location((x, y, 0))).position, margin)]
 
 
-def _centre(shape: Shape) -> Vector:
-    bb = shape.bounding_box()
-    return (bb.min + bb.max) * 0.5
-
-
 _PLACEMENT_GAP = 2.0     # mm: the side gaps COMPONENT_POS's comments give ("2 mm off" the Jetson)
-_BUCK_BEHIND = 6.0       # mm: the Jetson's buck behind its rear face, COMPONENT_POS's comment (room for the straps)
 
 
 def component_pos_targets() -> dict[tuple[str, int], float]:
@@ -1384,13 +1372,17 @@ def component_pos_targets() -> dict[tuple[str, int], float]:
     for y) -> the value. The literals stay inputs (cad/README.md, "Changing params.py"); the rows that guard the
     placements print the ones that no longer match (`component_pos_hint`)."""
     size = {n: spec.size for n, spec in P.VENDOR.items()}
-    jx, jy = P.COMPONENT_POS["jetson"][:2]
+    jy = P.COMPONENT_POS["jetson"][1]
     jl, jw = size["jetson"][:2]
+    pdb_x0 = P.DECK_FRONT_X - P.PDB_PLUG_ROOM - size["pdb"][0]      # the PDB's rear edge
+    slot = P.DECK_TIE_GAP + P.DECK_TIE_SLOT[1]                       # a strap slot's far side off its board's edge
     return {
         ("jetson", 0): P.DECK_FRONT_X - jl / 2,                                        # its front on the deck's front
         ("servo_adapter", 1): jy - jw / 2 - _PLACEMENT_GAP - size["servo_adapter"][1] / 2,   # beside the Jetson
-        ("buck_servo", 1): jy + jw / 2 + _PLACEMENT_GAP + size["buck_servo"][1] / 2,         # beside it, other side
-        ("buck_jetson", 0): jx - jl / 2 - _BUCK_BEHIND - size["buck_jetson"][1] / 2,         # behind it, turned 90
+        ("pdb", 0): pdb_x0 + size["pdb"][0] / 2,                                            # its plug's room ahead
+        ("pdb", 1): jy + jw / 2 + _PLACEMENT_GAP + size["pdb"][1] / 2,                      # beside it, other side
+        ("jetson_diode", 0): pdb_x0 - 2 * slot - P.MIN_WALL - size["jetson_diode"][1] / 2,  # behind the PDB, turned 90
+        ("jetson_diode", 1): jy + jw / 2 + _PLACEMENT_GAP + size["jetson_diode"][0] / 2,    # beside the Jetson
         ("fuse", 0): math.ceil(P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0]               # ahead of the body's
                                + P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP + size["fuse"][0] / 2),   # XT60 (pack forward)
     }                                                   # by the floor between their openings, rounded up (BR30)
@@ -1406,24 +1398,10 @@ def component_pos_hint() -> str:
         f"{n} {'xy'[i]} {v:g} (now {P.COMPONENT_POS[n][i]:g})" for (n, i), v in off.items())
 
 
-def esp32_jetson_distance() -> float:
-    """mm between the ESP32's and the Jetson's centres (Task 12: at most ESP32_JETSON_MAX)."""
-    s = {label: solid for label, solid, _ in body_solids()}
-    return (_centre(s["esp32"]) - _centre(s["jetson"])).length
-
-
 def imu_centre_offset() -> float:
     """mm, in plan, from the body centre to the IMU's place (Task 12: at most IMU_CENTRE_MAX)."""
     x, y, *_ = P.COMPONENT_POS["bno085"]
     return math.hypot(x, y)
-
-
-def buck_gaps() -> dict[str, float]:
-    """mm from each buck converter's front face to the Jetson's rear face: they stand beside it, in its air (at most
-    AIRFLOW_GAP)."""
-    s = {label: solid for label, solid, _ in body_solids()}
-    jet = s["jetson"].bounding_box()
-    return {name: jet.min.X - s[name].bounding_box().max.X for name in ("buck_servo", "buck_jetson")}
 
 
 def battery_travel_problems() -> list[str]:
@@ -1492,7 +1470,7 @@ def colour(kind: str) -> tuple[float, float, float, float]:
 
 def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")) -> list[Path]:
     """The body with every component per view, out_dir/body_<view>.png, and with its keep-outs (bus cables,
-    the reserved adapter box, the air over the Jetson and the bucks) in cyan, out_dir/body_cables_<view>.png."""
+    the reserved adapter box, the air over the Jetson) in cyan, out_dir/body_cables_<view>.png."""
     from cad.render import render_png                                  # mujoco only when rendering
     items = [(s, colour(kind)) for _, s, kind in body_solids()]
     cables = items + [(k.shape, _KEEP_OUT_RGBA) for k in keep_out_parts() + component_keep_outs()]
