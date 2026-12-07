@@ -10,8 +10,8 @@ The outline (spec K1; `outline`, `crest_points`):
 - The stock finger's side outline (`stock_finger_outline`, read once from Moving_Jaw_SO101.step into
   P.CLAW_STOCK_OUTLINE): its front and back at STOCK_STATIONS_Y, square to its length, and its tip between them.
 - The tip corner T (`_tip_corner`), the claw's inner lower corner: P.CLAW_LEVER_TARGET from the hinge (K3) and on the
-  mirror plane at the middle of P.CLAW_MEET_DEG (K4), so the claws meet there corner to corner and nothing of them nearer
-  the hinge reaches the plane first.
+  mirror plane at P.CLAW_MEET_AT_DEG, inside P.CLAW_MEET_DEG (K4) and off the range's 0.1 deg grid, so the claws meet
+  there corner to corner and nothing of them nearer the hinge reaches the plane first.
 - The back: the stock back stretched along its length about the roof (P.CLAW_MOUNT["roof"]) so the stock tip lands at
   T's depth (`_stretch`); it runs from the stretched stock tip up to the root's back shoulder.
 - The gripping face (the 2026-12-06 ruling: as near parallel at the 40 mm hold as the jaw allows): the crest line from
@@ -115,9 +115,10 @@ def _root_extent() -> tuple[float, float]:
 
 
 def _tip_corner() -> np.ndarray:
-    """T, (x, y): the point P.CLAW_LEVER_TARGET from the hinge on the mirror plane at the middle of P.CLAW_MEET_DEG,
-    below the hinge: the foot of the plane's normal from the hinge, then along the plane."""
-    d = math.radians(sum(P.CLAW_MEET_DEG) / 2)
+    """T, (x, y): the point P.CLAW_LEVER_TARGET from the hinge on the mirror plane at P.CLAW_MEET_AT_DEG (inside
+    P.CLAW_MEET_DEG, off the 0.1 deg grid of cad.twin_jaw.gripper_range_deg), below the hinge: the foot of the plane's
+    normal from the hinge, then along the plane."""
+    d = math.radians(P.CLAW_MEET_AT_DEG)
     normal, along = np.array([math.cos(d), -math.sin(d)]), np.array([math.sin(d), math.cos(d)])
     return -P.TWIN_PITCH_R * normal - math.sqrt(P.CLAW_LEVER_TARGET ** 2 - P.TWIN_PITCH_R ** 2) * along
 

@@ -228,7 +228,7 @@ def test_stow_gripper_degs():
 @needs_steps
 def test_closed_end_of_the_gripper_range():
     """The arm's gripper joint closes at the twin range's closed end, -4.5 deg: jaw A's claw touches jaw B's just past
-    it (the tips meet at -4.5003, cad.claw.meet_deg), and is a hair apart at it (twin_jaw.finger_gap_mm, 3e-7 mm),
+    it (the tips meet at -4.54, cad.claw.meet_deg), and is a hair apart at it (twin_jaw.finger_gap_mm, 0.123 mm),
     opening as the gripper does."""
     from cad.twin_jaw import finger_gap_mm as gap
     closed = math.degrees(harm.joint_limits()[-1, 0])

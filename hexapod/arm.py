@@ -436,15 +436,15 @@ def stow_pose() -> np.ndarray:
 # --- the scripted pick (spec D6, D10) ---
 
 PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the fingers (at
-                           # PICK_OPEN each jaw's finger box reaches 9.7 mm past the tool point along the approach
-                           # axis, its claw 9.6: cad.twin_jaw's TWIN_COLLISION at jaw_frames, and _claw_frames) then
-                           # pass 30.3 mm over the item's top along that axis (60 - 20, the item's half height, - 9.7),
-                           # and 27.5 mm or more straight up (the zone's grasp_ik poses, unsagged: the lean drops the
+                           # PICK_OPEN each jaw's finger box reaches 9.5 mm past the tool point along the approach
+                           # axis, its claw 9.4: cad.twin_jaw's TWIN_COLLISION at jaw_frames, and _claw_frames) then
+                           # pass 30.5 mm over the item's top along that axis (60 - 20, the item's half height, - 9.5),
+                           # and 27.6 mm or more straight up (the zone's grasp_ik poses, unsagged: the lean drops the
                            # boxes' outer corners)
 PICK_OPEN = math.radians(22.0)   # measured (cad.twin_jaw.pick_open_deg; spec F8, G5, ruling R24; the claws, K3 of the
                                  # 2026-12-06 claw design): the gripper opened, the twin claws 62.5 mm apart or more all
-                                 # the way from the tool point's level up to the item's top (32.3 mm back from the claws'
-                                 # tips along the leaned approach axis; the narrowest 32.0 back; 60.5 at 21 deg); the
+                                 # the way from the tool point's level up to the item's top (32.1 mm back from the claws'
+                                 # tips along the leaned approach axis; the narrowest 31.8 back; 60.5 at 21 deg); the
                                  # item's footprint spans up to 57.8 mm along the closing axis (turned 19.5 deg off its
                                  # 40 mm side at the zone's near corners), plus PICK_JAW_MARGIN each side: 60.8.
                                  # tests/test_arm_model.py test_pick_open_clears_the_item re-measures

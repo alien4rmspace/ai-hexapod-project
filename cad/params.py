@@ -1077,16 +1077,18 @@ TWIN_SECTOR_EXTRA_TEETH = 2  # each sector covers TWIN_TRAVEL_DEG and this many 
 TWIN_TRAVEL_DEG = (-5.0, 100.0)  # measured (cad.twin_jaw.closing_bound_deg; S24, spec K4 of the 2026-12-06 claw
                            # design): deg, the gripper angles the jaws turn through, which the sectors cover (R4) and the
                            # servo is cleared over (R14). Closed: jaw A's claw (at TWIN_CLAW_POSES) reaches the mirror
-                           # plane at -4.500 (cad.claw.meet_deg), where jaw B's, its mirror image, meets it, so the jaws
-                           # close no further; rounded down to the whole degree (the Fin-Ray blades met at -4.820).
+                           # plane at -4.540 (cad.claw.meet_deg: CLAW_MEET_AT_DEG), where jaw B's, its mirror image,
+                           # meets it, so the jaws close no further; rounded down to the whole degree (the Fin-Ray
+                           # blades met at -4.820).
                            # Open: the official 100. test_travel_starts_where_the_claws_meet re-measures
 TWIN_GRIPPER_RANGE_DEG = (-4.5, 96.0)  # measured (cad.twin_jaw.gripper_range_deg; spec G5, K4 of the 2026-12-06
                            # claw design): deg, the twin gripper's joint range, (closed, open), inside TWIN_TRAVEL_DEG.
-                           # Closed: the claws' tips touch on the mirror plane (cad.claw.meet_deg, -4.5003; their gap
-                           # is 3e-7 mm here, 0 at -4.6), the first clear 0.1 deg, as the Fin-Ray range's (the blades'
-                           # was -4.8). Open: the palm's top plate stops jaw B's claw carrier at its -x edge (S26): jaw
-                           # B touches the palm at 97 deg, so 96 is the last clear whole degree, short of the 100
-                           # travel, as with the blades. test_gripper_range_is_measured re-measures
+                           # Closed: the claws' tips touch on the mirror plane (cad.claw.meet_deg, -4.540, off the 0.1
+                           # deg grid: CLAW_MEET_AT_DEG; their gap is 0.123 mm here, 0 at -4.6), the first clear 0.1
+                           # deg, as the Fin-Ray range's (the blades' was -4.8). Open: the palm's top plate stops jaw
+                           # B's claw carrier at its -x edge (S26): jaw B touches the palm at 97 deg, so 96 is the last
+                           # clear whole degree, short of the 100 travel, as with the blades.
+                           # test_gripper_range_is_measured re-measures
 TWIN_WRIST_CLEAR = 1.0     # mm: over the wrist roll's window (TWIN_WRIST_ROLL_DEG) each jaw link's meshes, the jaw and
                            # its claw, clear the wrist link's (its STS3215 and bracket) by this (rulings S30, S31)
 TWIN_WRIST_ROLL_DEG = (-92.0, 97.0)  # measured (cad.twin_jaw.wrist_roll_range_deg; ruling S31): deg, the wrist_roll
@@ -1107,7 +1109,7 @@ TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7, spec K5 o
                            # at CLAW_LEVER_TARGET), 90.400 rounded up to 0.1 (the longer the lever, the smaller the
                            # margin; the blades' was 90.33). The hold margin (cad.twin_jaw.hold_margin) is then 1.0 x
                            # 2.94 N m / (0.0904 m x 0.150 kg x 9.81) = 22.1: the sim's friction and gripper torque cap
-                           # (15.5 with the faces' V counted: mu cos 15.2 - sin 15.2 in place of mu, CLAW_HOLD_FACE_DEG).
+                           # (15.5 with the faces' V counted: mu cos 15.3 - sin 15.3 in place of mu, CLAW_HOLD_FACE_DEG).
                            # test_hold_lever_is_measured re-measures, test_hold_margin_at_least_two checks
 FINRAY_BLADE_MOUNT = {     # measured (cad.finray_fit.blade_mount, from the Fin-Ray moving jaw's mesh; R10): mm, in the
                            # stock moving jaw's mesh frame, which jaw A's is. "slots": the two 11 mm plate slots along
@@ -1165,19 +1167,19 @@ TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the
     ),
     "moving_jaw_so101_v1": (
         ("box", (17.8, 26.5, 24.0), (-5.0, -3.8, 18.9), (1.0, 0.0, 0.0, 0.0)),     # jaw A: root
-        ("box", (34.5, 10.0, 10.3), (-1.3, -55.6, 18.9), (0.4827322, 0.4827322, -0.516691, -0.516691)),  # its finger
+        ("box", (34.5, 10.0, 10.2), (-1.2, -55.7, 18.9), (0.4829851, 0.4829851, -0.5164546, -0.5164546)),  # its finger
     ),
     "jaw_b": (
         ("box", (18.7, 26.5, 19.8), (3.9, -3.8, 23.2), (1.0, 0.0, 0.0, 0.0)),      # jaw B: root
-        ("box", (34.5, 10.0, 10.3), (1.3, -55.6, 18.9), (0.516691, -0.516691, 0.4827322, -0.4827322)),  # its finger
+        ("box", (34.5, 10.0, 10.2), (1.2, -55.7, 18.9), (0.5164546, -0.5164546, 0.4829851, -0.4829851)),  # its finger
     ),
 }
-TWIN_TOOL_POS = (-0.5, -0.1, -101.75)  # measured (cad.twin_jaw.tool_pos_mm(CLAW_GRIP_DEPTH); spec G8, K3 of the
+TWIN_TOOL_POS = (-0.5, -0.1, -101.96)  # measured (cad.twin_jaw.tool_pos_mm(CLAW_GRIP_DEPTH); spec G8, K3 of the
                            # 2026-12-06 claw design): the twin gripper's tool point, mm in the gripper frame, to 0.01, at
                            # gripper 0: on the mirror plane (x = cad.twin_jaw.mirror_x(), 20.2 - TWIN_PITCH_R), midway
-                           # across the two claws (their y extent, -10.1 to 9.9) and CLAW_GRIP_DEPTH (11.0) back from
-                           # the fingertips (cad.twin_jaw.tip_z_mm, -112.751) along the approach axis, the gripper's -z:
-                           # -101.751.
+                           # across the two claws (their y extent, -10.1 to 9.9) and CLAW_GRIP_DEPTH (10.8) back from
+                           # the fingertips (cad.twin_jaw.tip_z_mm, -112.761) along the approach axis, the gripper's -z:
+                           # -101.961.
                            # cad.so101.site's `gripperframe` (the official site's orientation).
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
 TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7): g, to 0.1, each printed part at its print class
@@ -1211,12 +1213,12 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
     "gripper": (0.103045486,
             (-0.00115535142, 0.00106819703, -0.0200126993),
             (2.44406123e-05, 3.89972031e-05, 4.60021177e-05, -1.76041793e-06, -1.73268811e-07, -3.64970862e-07)),
-    "moving_jaw_so101_v1": (0.0353888088,
-            (-0.00150242042, -0.0253312019, 0.0227009889),
-            (2.17298508e-05, 6.89839471e-06, 1.81218158e-05, -7.95423929e-07, 2.43697504e-07, -2.44744517e-06)),
-    "jaw_b": (0.0346141223,
-            (0.00153554115, -0.0254720208, 0.0250764264),
-            (2.07637388e-05, 5.74470212e-06, 1.83582122e-05, 7.782319e-07, -1.63236551e-07, -4.34734188e-06)),
+    "moving_jaw_so101_v1": (0.0353814257,
+            (-0.00149777626, -0.0253225912, 0.0227017821),
+            (2.17146978e-05, 6.89567468e-06, 1.81046484e-05, -7.882699e-07, 2.44322201e-07, -2.44628692e-06)),
+    "jaw_b": (0.0346067391,
+            (0.0015308001, -0.0254632474, 0.0250777441),
+            (2.07484965e-05, 5.74181793e-06, 1.83411413e-05, 7.71111042e-07, -1.64250148e-07, -4.3454662e-06)),
 }
 CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6 of the 2026-12-03 wrist-camera design):
                            # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in the `gripper` link's
@@ -1518,7 +1520,12 @@ CLAW_LEVER_TARGET = 90.4   # mm (spec K3): and the claw's farthest point from it
 CLAW_TARGET_TOL = 2.0      # mm (spec K3)
 CLAW_MEET_DEG = (-4.9, -4.1)  # deg (spec K4): the claws meet on the mirror plane inside this window, so the travel's
                            # closed end, the meeting rounded down to the whole degree, stays TWIN_TRAVEL_DEG's -5.
-                           # cad.claw puts the tip corner on the plane at its middle, -4.5
+                           # cad.claw puts the tip corner on the plane at CLAW_MEET_AT_DEG
+CLAW_MEET_AT_DEG = -4.54   # deg (spec K4; the task 4 review's ruling): where cad.claw puts the tip corner on the
+                           # mirror plane, inside CLAW_MEET_DEG and off the 0.1 deg grid cad.twin_jaw.gripper_range_deg
+                           # scans (0.04 past -4.5, 0.06 short of -4.6), so the range's closed end, the first clear 0.1
+                           # deg, stands a real gap off the meeting, not float noise (at the window's middle, -4.5, the
+                           # tips met on a grid point, 3e-7 mm apart there)
 CLAW_WIDTH = 20.0          # mm (spec K1): the claw along the hinge, centred on mesh z 0 (the blades' pair spans 27)
 CLAW_SLOT_CLEAR = 0.5      # mm: the root clears each wall of the jaw's slot by this along z
 CLAW_CREST_FLAT = 1.0      # mm (plan P4): the ridge crests lie within this of their best-fit plane, the finger box's
@@ -1547,31 +1554,33 @@ TWIN_CLAW_POSES = {        # the claw's pose on each twin jaw, ((x, y, z) mm, (w
 }
 CLAW_SCREWS = 4            # the claws' M3 screws, two per claw along the hinge (CLAW_MOUNT["lines"]; plan P2), each
                            # cad.twin_jaw.claw_screw_length() long
-CLAW_GRIP_DEPTH = 11.0     # measured (cad.twin_jaw.tip_clearance_mm: spec F4 of the Fin-Ray design on the twin jaws,
+CLAW_GRIP_DEPTH = 10.8     # measured (cad.twin_jaw.tip_clearance_mm: spec F4 of the Fin-Ray design on the twin jaws,
                            # spec G8 of the twin-jaw design, K3 of the claw design): mm, the tool point (TWIN_TOOL_POS)
                            # back from the fingertips along the approach axis, to 0.1, so that the lower fingertip clears
                            # the ground by ARM_TIP_CLEAR at every pick pose: both jaws' claws and their finger boxes,
-                           # the gripper at the poses' 0, where the two finger boxes are the lowest (4.96 mm at this
-                           # rounding; the claws 6.24). Newton steps from the blades' 10.7: depth += (clearance -
-                           # ARM_TIP_CLEAR) / cos(hexapod.arm.IK_LEAN_DEG) until within 0.1 (10.7: 5.24 mm; 10.954:
-                           # 5.00). It replaces the blades' FINRAY_GRIP_DEPTH (10.7).
+                           # the gripper at the poses' 0, where the two finger boxes are the lowest (5.07 mm here; the
+                           # claws 6.43). Newton steps, depth += (clearance - ARM_TIP_CLEAR) / cos(hexapod.arm.
+                           # IK_LEAN_DEG), find 10.876 (5.00 mm), and that is rounded down, not to the nearest: to the
+                           # 0.1 that keeps the clearance at or above ARM_TIP_CLEAR, a floor (the task 4 review's ruling;
+                           # 10.9 leaves 4.98 mm, 11.0 4.89). It replaces the blades' FINRAY_GRIP_DEPTH (10.7).
                            # tests/cad/test_twin_jaw.py test_tips_clear_the_ground re-measures
-CLAW_GROW = 1.41           # measured (cad.claw.grow_mm; spec K1), mm: the gripping face's crest line stands this far
+CLAW_GROW = 1.40           # measured (cad.claw.grow_mm; spec K1), mm: the gripping face's crest line stands this far
                            # proud of the stock face (CLAW_STOCK_OUTLINE's front at y -30, x -8.3) where it meets the
                            # root, at the carrier's -y face (y -30.2). K1's 8 to 12 was an estimate and gave way to the
                            # 2026-12-06 ruling, the face as near parallel at the 40 mm hold as the jaw allows
-                           # (CLAW_HOLD_FACE_DEG): cad.claw draws the face from the tip corner (fixed by K3, K4)
-                           # tangent to the front bore's ring, and this is what that leaves (the first drawing's was
-                           # 8.0). To 0.01; test_grow_is_measured re-measures
-CLAW_HOLD_FACE_DEG = 15.2  # measured (cad.claw.hold_face_deg; spec K1), deg: each gripping face's angle to the mirror
+                           # (CLAW_HOLD_FACE_DEG): cad.claw draws the face from the tip corner (fixed by K3, K4:
+                           # CLAW_MEET_AT_DEG) tangent to the front bore's ring, and this is what that leaves (1.403;
+                           # 1.41 with the corner at -4.5; the first drawing's was 8.0). To 0.01; test_grow_is_measured
+                           # re-measures
+CLAW_HOLD_FACE_DEG = 15.3  # measured (cad.claw.hold_face_deg; spec K1), deg: each gripping face's angle to the mirror
                            # plane at the gripper angle that holds the 40 mm item (cad.claw.hold_deg, 19.1: the crests'
                            # nearest point ARM_ITEM_SIZE[1] / 2 from the plane), as near parallel as the jaw allows (the
                            # 2026-12-06 ruling). The face runs from the tip corner tangent to CLAW_WALL round the front
                            # screw's CLAW_CLEAR_R bore, so it leans in as far as that wall lets it (a 3-line wall would
-                           # give 13.9, a 2-line 12.6); the root's front above it recedes along the 20 mm line, so the
-                           # face's top is the first contact. The first drawing's, with the face 8 proud, was 26.2. The
-                           # faces' V when the tips meet: 16.8 (the first drawing's 3.5). To 0.1;
-                           # test_face_angle_at_the_40mm_hold re-measures
+                           # give 14.0, a 2-line 12.7); the root's front above it recedes along the 20 mm line, so the
+                           # face's top is the first contact. 15.276 with the tip corner at CLAW_MEET_AT_DEG (15.220 at
+                           # -4.5). The first drawing's, with the face 8 proud, was 26.2. The faces' V when the tips
+                           # meet: 16.8 (the first drawing's 3.5). To 0.1; test_face_angle_at_the_40mm_hold re-measures
 CLAW_WALL = 4 * PRINT_LINE_W  # mm, 1.68 (spec K1, >= 2 lines): the back wall, the gripping wall (behind the grooves'
                            # floors) and the tip, four extrusion lines, so each prints as whole perimeters
 CLAW_RIB_T = 3 * PRINT_LINE_W  # mm, 1.26 (spec K1, >= 2 lines): the ribs, three lines: thinner than the walls, so the

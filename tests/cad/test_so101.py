@@ -34,9 +34,9 @@ def test_arm_mass_above_the_base():
         + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
     # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g, the wrist
     # camera's 111.83 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g
-    # (ARM_REST_INERTIAL, on main's slicer skin since the merge): 0.485006 + 0.0195 + (0.103045 + 0.035389 + 0.034614)
-    # - 0.099 + 0.111828 + 0.001725 = 0.692108 (the palm with the bosses; each jaw with its claw and two M3x35)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.692108, abs=1e-6)
+    # (ARM_REST_INERTIAL, on main's slicer skin since the merge): 0.485006 + 0.0195 + (0.103045 + 0.035381 + 0.034607)
+    # - 0.099 + 0.111828 + 0.001725 = 0.692093 (the palm with the bosses; each jaw with its claw and two M3x35)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.692093, abs=1e-6)
 
 
 def test_shoulder_carries_the_sts3250():
@@ -79,7 +79,7 @@ def test_tool_site():
     XML's, and every other site is the XML's."""
     body, pos, quat = so101.site("gripperframe")
     assert body == "gripper" and pos == pytest.approx(tuple(v / 1000 for v in P.TWIN_TOOL_POS))
-    assert pos == pytest.approx((-0.0005, -0.0001, -0.10175), abs=1e-12)
+    assert pos == pytest.approx((-0.0005, -0.0001, -0.10196), abs=1e-12)
     off_body, off_pos, off_quat = so101.official_site("gripperframe")
     assert off_body == "gripper" and quat == off_quat
     assert off_pos == pytest.approx((-0.0079, -0.000218121, -0.0981274))

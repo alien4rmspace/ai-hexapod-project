@@ -277,11 +277,12 @@ def _claw_least_x(deg: float) -> float:
 
 def test_travel_starts_where_the_claws_meet():
     """S24, K4: the gripper closes no further than where jaw A's claw reaches the mirror plane (x = mirror_x() in the
-    gripper frame): past it it would pass into jaw B's, its mirror image. That is cad.claw.meet_deg(), -4.500 deg
-    (measured), inside CLAW_MEET_DEG; the travel starts at the whole degree at or below it, -5, as before."""
+    gripper frame): past it it would pass into jaw B's, its mirror image. That is cad.claw.meet_deg(), -4.540 deg
+    (measured: the tip corner is put on the plane at CLAW_MEET_AT_DEG), inside CLAW_MEET_DEG; the travel starts at the
+    whole degree at or below it, -5, as before."""
     bound = twin_jaw.closing_bound_deg()
     assert bound == claw.meet_deg()
-    assert bound == approx(-4.5003, abs=1e-3)
+    assert bound == approx(P.CLAW_MEET_AT_DEG, abs=1e-3) and P.CLAW_MEET_AT_DEG == -4.54
     assert _claw_least_x(bound - 0.01) < twin_jaw.mirror_x() < _claw_least_x(bound + 0.01)
     assert P.TWIN_TRAVEL_DEG == (-5.0, 100.0)
     assert P.TWIN_TRAVEL_DEG[0] <= bound < P.TWIN_TRAVEL_DEG[0] + 1
@@ -774,7 +775,7 @@ def test_gripper_range_is_measured():
     assert got == approx(P.TWIN_GRIPPER_RANGE_DEG, abs=0.1), \
         f"P.TWIN_GRIPPER_RANGE_DEG is {P.TWIN_GRIPPER_RANGE_DEG}, gripper_range_deg() measures {got}"
     assert P.TWIN_TRAVEL_DEG[0] <= got[0] < got[1] <= P.TWIN_TRAVEL_DEG[1]
-    assert got == (-4.5, 96.0)        # the claws meet at -4.5003 (K4); the palm's top plate stops jaw B at 97 (G5)
+    assert got == (-4.5, 96.0)        # the claws meet at -4.54 (K4); the palm's top plate stops jaw B at 97 (G5)
     assert twin_jaw.jaw_clash(97.0) == "jaw B against the palm"
 
 
@@ -783,7 +784,7 @@ def test_closed_end_is_the_claws_touching():
     c = P.TWIN_GRIPPER_RANGE_DEG[0]
     assert twin_jaw.finger_gap_mm(c - 0.1) == approx(0, abs=1e-6)
     assert 0 < twin_jaw.finger_gap_mm(c) <= 0.2
-    assert twin_jaw.finger_gap_mm(c) == approx(3.2e-7, abs=1e-7)   # the tips meet at -4.5003 (claw.meet_deg)
+    assert twin_jaw.finger_gap_mm(c) == approx(0.1229, abs=0.002)   # the tips meet at -4.54 (P.CLAW_MEET_AT_DEG)
     assert twin_jaw.finger_gap_mm(c) < twin_jaw.finger_gap_mm(c + 1) < twin_jaw.finger_gap_mm(c + 10)
 
 
@@ -823,13 +824,13 @@ def test_jaw_gaps_open_with_the_gripper():
 @needs_all
 def test_tip_height_and_gaps_are_the_measured():
     """The claws' lowest z at gripper 0 (claw.tip_z_mm's, jaw A's), and the tip gap and the slab gap 5.6 mm back, pinned
-    to the measured: at 0 deg the tips stand 13.936 mm apart, at 10 deg 45.385 (each tip claw.tip_point, the claw's
+    to the measured: at 0 deg the tips stand 14.061 mm apart, at 10 deg 45.511 (each tip claw.tip_point, the claw's
     farthest point from its hinge at its mid-width, so the gap is the tips' distance across x alone)."""
     assert twin_jaw.tip_z_mm() == approx(claw.tip_z_mm(), abs=1e-9)
-    assert twin_jaw.tip_z_mm() == approx(-112.751, abs=0.01)
-    assert twin_jaw.jaw_gaps_mm(0.0, 5.6)[0] == approx(13.936, abs=0.01)
+    assert twin_jaw.tip_z_mm() == approx(-112.761, abs=0.01)
+    assert twin_jaw.jaw_gaps_mm(0.0, 5.6)[0] == approx(14.061, abs=0.01)
     tip, slab = twin_jaw.jaw_gaps_mm(10.0, 5.6)
-    assert (tip, slab) == approx((45.385, 44.494), abs=0.01)
+    assert (tip, slab) == approx((45.511, 44.632), abs=0.01)
 
 
 @needs_all
@@ -996,14 +997,15 @@ def test_tool_point_on_the_mirror_plane():
 @needs_all
 def test_tips_clear_the_ground():
     """Spec F4's rule on the twin fingers (spec G8, K3): at every pick pose the lower fingertip clears the ground by
-    P.ARM_TIP_CLEAR, to 0.1 mm: the lowest of both jaws' claws and of each jaw link's finger box in P.ARM_COLLISION
-    (its last: the sim's contact shape), the gripper at the poses' 0 (R13)."""
+    P.ARM_TIP_CLEAR, at least and to 0.1 mm (CLAW_GRIP_DEPTH rounds down to keep it): the lowest of both jaws' claws
+    and of each jaw link's finger box in P.ARM_COLLISION (its last: the sim's contact shape), the gripper at the poses'
+    0 (R13)."""
     c = twin_jaw.tip_clearance_mm()          # clears cad.arm's and hexapod.arm's pose caches first (its docstring)
-    assert c == approx(P.ARM_TIP_CLEAR, abs=0.1), (
+    assert P.ARM_TIP_CLEAR <= c < P.ARM_TIP_CLEAR + 0.1, (
         f"P.CLAW_GRIP_DEPTH ({P.CLAW_GRIP_DEPTH}) and P.TWIN_TOOL_POS ({P.TWIN_TOOL_POS}) are stale: clearance "
-        f"{c:.3f} mm, want P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) to 0.1. Take the Newton step in CLAW_GRIP_DEPTH's "
-        f"comment, depth += (clearance - ARM_TIP_CLEAR) / cos(hexapod.arm.IK_LEAN_DEG), until within 0.1, then set "
-        f"P.TWIN_TOOL_POS = twin_jaw.tool_pos_mm(depth)")
+        f"{c:.3f} mm, want P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) or up to 0.1 over. Take the Newton step in "
+        f"CLAW_GRIP_DEPTH's comment, depth += (clearance - ARM_TIP_CLEAR) / cos(hexapod.arm.IK_LEAN_DEG), round the "
+        f"depth down to 0.1, then set P.TWIN_TOOL_POS = twin_jaw.tool_pos_mm(depth)")
 
 
 @needs_all
