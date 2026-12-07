@@ -11,7 +11,7 @@ from pytest import approx
 
 from cad import arm, checks, so101, twin_jaw, wrist_camera
 from cad import params as P
-from cad.finray_fit import _mesh_of, mesh_distance
+from cad.mesh_geom import _mesh_of, mesh_distance
 from cad.parts import PART_COUNTS, gripper_palm, wrist_cam_bracket
 
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())

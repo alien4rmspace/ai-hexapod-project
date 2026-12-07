@@ -26,7 +26,7 @@ import functools
 
 from build123d import Axis, Location, Part
 
-from cad import arm, finray_fit, twin_jaw
+from cad import arm, mesh_geom, twin_jaw
 from cad import params as P
 from cad.part import BuiltPart
 
@@ -41,7 +41,7 @@ SCREWS = [20, 20, 20, 20]  # the blades' four M3x20 (two each), into the centre 
 @functools.cache
 def build() -> BuiltPart:
     stock = arm.step_solid(twin_jaw.MOVING_MESH)
-    seat = finray_fit.HORN_SEAT_MM
+    seat = mesh_geom.HORN_SEAT_MM
     half, least, z_lo, z_hi = twin_jaw.carrier_extent()
     band_lo, band_hi = twin_jaw.band_mesh_z()
     cut_y = P.TWIN_HUB_CUT_Y

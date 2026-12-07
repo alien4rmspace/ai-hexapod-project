@@ -715,15 +715,15 @@ def _union(shapes):
 @functools.cache
 def _stock_hub():
     """stock_hub's solid (the cache's own: never handed out)."""
-    from cad import arm, finray_fit
+    from cad import arm, mesh_geom
     stock = arm.step_solid(MOVING_MESH)
     bb = stock.bounding_box()
-    return stock & about_z(finray_fit.HORN_SEAT_MM, bb.min.Z - 1, bb.max.Z + 1)
+    return stock & about_z(mesh_geom.HORN_SEAT_MM, bb.min.Z - 1, bb.max.Z + 1)
 
 
 def stock_hub():
     """The stock moving jaw's STEP solid (cad.arm.step_solid(MOVING_MESH), in the jaws' mesh frame) within
-    cad.finray_fit.HORN_SEAT_MM of the hinge: its horn seat on the servo's side, its back pivot and the horn screws'
+    cad.mesh_geom.HORN_SEAT_MM of the hinge: its horn seat on the servo's side, its back pivot and the horn screws'
     holes, which jaw A keeps (spec G4). A copy of the cached solid, as sector_solid's."""
     return copy.copy(_stock_hub())
 
@@ -807,7 +807,7 @@ def _servo_keepout(jaw: str):
     from build123d import Location, Polyline, extrude, make_face
     from scipy.spatial import ConvexHull
 
-    from cad import finray_fit
+    from cad import mesh_geom
     servo = stock_solid(SERVO).moved(location(mesh_frames(0.0)[jaw]).inverse())
     points = np.array([(v.X, v.Y) for v in servo.tessellate(*KEEPOUT_TESS)[0]])
     grow = (P.SERVO_CLEAR + KEEPOUT_TESS[0]) / math.cos(math.pi / KEEPOUT_SIDES)    # the circle's outside polygon
@@ -827,11 +827,11 @@ def _servo_keepout(jaw: str):
     most = np.array([reach[np.abs((fine - c + 180.0) % 360.0 - 180.0) <= step + 1e-9].max() for c in corners])
     r = most / math.cos(math.radians(step))
     c = np.radians(corners)
-    case = servo - about_z(finray_fit.HORN_SEAT_MM, -100.0, 100.0)
+    case = servo - about_z(mesh_geom.HORN_SEAT_MM, -100.0, 100.0)
     z0, z1 = case.bounding_box().min.Z - P.SERVO_CLEAR, band_mesh_z()[0]
     face = make_face(Polyline(*zip(r * np.cos(c), r * np.sin(c)), close=True))
     room = extrude(face, amount=z1 - z0).moved(Location((0, 0, z0)))
-    return room - about_z(finray_fit.HORN_SEAT_MM, z0 - 1, z1 + 1)
+    return room - about_z(mesh_geom.HORN_SEAT_MM, z0 - 1, z1 + 1)
 
 
 def servo_keepout(jaw: str):
@@ -1062,7 +1062,7 @@ def _meshes() -> dict:
     the palm's solid placed at palm_location), "gripper_jaw_a" and "gripper_jaw_b" (mesh frames), "blade" (the
     Fin-Ray blade's own frame)."""
     from cad import arm
-    from cad.finray_fit import _mesh_of
+    from cad.mesh_geom import _mesh_of
     out = {"servo": _mesh_of(_stock_solid(SERVO)), "palm": _mesh_of(_built()["gripper_palm"].solid, palm_location()),
            "blade": _mesh_of(arm.mesh_solid(BLADE))}
     out.update({jaw: _mesh_of(_built()[jaw].solid) for jaw in JAWS})
@@ -1085,7 +1085,7 @@ def _blade_frames(deg: float) -> dict[str, list[np.ndarray]]:
 def gripper_tris(deg: float) -> dict[str, list[np.ndarray]]:
     """The gripper's meshes at gripper angle deg, triangles (n, 3, 3) in the gripper frame, mm: "palm" is the gripper
     STS3215 then the palm; "gripper_jaw_a" and "gripper_jaw_b" are the jaw, then its two blades. The tessellations are
-    cached (0.05 mm, as cad.finray_fit's); only the placement changes."""
+    cached (0.05 mm, as cad.mesh_geom's); only the placement changes."""
     mesh = _meshes()
     frames, blades = mesh_frames(deg), _blade_frames(deg)
     out = {"palm": [mesh["servo"], mesh["palm"]]}
@@ -1117,18 +1117,18 @@ def _boxes_meet(lo_a, hi_a, lo_b, hi_b, rows: np.ndarray, cols: np.ndarray) -> t
 
 
 def _touch(a: np.ndarray, b: np.ndarray, gap: float = 0.0) -> bool:
-    """Whether two triangle meshes (n, 3, 3) touch or cross: cad.finray_fit.mesh_distance(a, b) == 0, but quicker on the
+    """Whether two triangle meshes (n, 3, 3) touch or cross: cad.mesh_geom.mesh_distance(a, b) == 0, but quicker on the
     servo's and palm's tens of thousands of facets, and as exact. With a gap (mm), whether they come nearer than it:
     mesh_distance(a, b) < gap (or touch). Facets that near lie inside the overlap of the meshes' boxes grown by the gap,
     so each mesh is first cut to the facets whose boxes, grown so, meet the other's (a few rounds, the boxes
     shrinking). Then such a pair of facets has its centroids within the sum of their circumradii (centroid to farthest
     corner) and the gap: the small facets (SMALL_R_MM) are paired by a cKDTree search of their centroids at twice that
     radius plus the gap, then cut to those pairs' own sums; a big facet is paired with every facet of the other mesh
-    whose box, grown by the gap, meets its own. The pairs left are measured with cad.finray_fit._tri_distance, 0 where
+    whose box, grown by the gap, meets its own. The pairs left are measured with cad.mesh_geom._tri_distance, 0 where
     they touch."""
     from scipy.spatial import cKDTree
 
-    from cad.finray_fit import _tri_distance
+    from cad.mesh_geom import _tri_distance
     for _ in range(4):
         lo_a, hi_a, lo_b, hi_b = a.min(1), a.max(1), b.min(1), b.max(1)
         a = a[((lo_a <= hi_b.max(0) + gap) & (hi_a >= lo_b.min(0) - gap)).all(1)]
@@ -1167,9 +1167,9 @@ def _touch(a: np.ndarray, b: np.ndarray, gap: float = 0.0) -> bool:
 
 
 def finger_gap_mm(deg: float) -> float:
-    """mm: the least mesh_distance (cad.finray_fit) from jaw A's blades to jaw B's at gripper angle deg: 0 where they
+    """mm: the least mesh_distance (cad.mesh_geom) from jaw A's blades to jaw B's at gripper angle deg: 0 where they
     touch or cross."""
-    from cad.finray_fit import mesh_distance
+    from cad.mesh_geom import mesh_distance
     a, b = _fingers(deg)
     return min(mesh_distance(x, y) for x in a for y in b)
 
@@ -1178,7 +1178,7 @@ def finger_gap_mm(deg: float) -> float:
 def _band_pieces(jaw: str) -> tuple[np.ndarray, np.ndarray]:
     """The jaw with its two blades (triangles, its mesh frame) cut to the parts outside the gear band (band_mesh_z():
     the band is fixed in the jaws' mesh z at every angle): the part below it and the part above, each cut once."""
-    from cad.finray_fit import _clip_z
+    from cad.mesh_geom import _clip_z
     mesh = _meshes()
     whole = np.vstack([mesh[jaw]] + [_moved(mesh["blade"], shared._pose(np.asarray(pos, dtype=float), quat))
                                      for pos, quat in P.TWIN_PLATE_POSES[jaw]])
@@ -1195,10 +1195,10 @@ def _outside_band(jaw: str, deg: float) -> np.ndarray:
 @functools.cache
 def jaw_clash(deg: float) -> str:
     """What touches at gripper angle deg (mesh_distance 0, R14): '' when clear. Either jaw with its blades against the
-    "palm" (the STS3215 and the palm): jaw A's facets within finray_fit.HORN_SEAT_MM of its hinge sit on the servo's
+    "palm" (the STS3215 and the palm): jaw A's facets within mesh_geom.HORN_SEAT_MM of its hinge sit on the servo's
     horn at every angle and are left out of the pair against the servo; and jaw A, with its blades, against jaw B outside
     the gear band (the teeth are G2's: teeth_overlap_mm2). Names the first pair found, 'jaw A/palm' style."""
-    from cad.finray_fit import HORN_SEAT_MM
+    from cad.mesh_geom import HORN_SEAT_MM
     tris = gripper_tris(deg)
     jaw_a = _meshes()[JAWS[0]]
     seat = np.linalg.norm(jaw_a[:, :, :2], axis=2).min(axis=1) >= HORN_SEAT_MM      # in the mesh frame: hinge on z
@@ -1217,23 +1217,23 @@ def jaw_clash(deg: float) -> str:
 
 def gripper_range_deg() -> tuple[float, float]:
     """The gripper joint's (closed, open) range in degrees, measured by the Fin-Ray gripper's rule (spec F3), on the
-    twin jaws. Closed: the angle where the finger_gap_mm first reaches 0, bisected on the finray_fit.RANGE_STEP_DEG grid,
-    the first angle on the clear side. Open: finray_fit.OPEN_DEG, unless jaw_clash finds something touching at a whole
+    twin jaws. Closed: the angle where the finger_gap_mm first reaches 0, bisected on the mesh_geom.RANGE_STEP_DEG grid,
+    the first angle on the clear side. Open: mesh_geom.OPEN_DEG, unless jaw_clash finds something touching at a whole
     degree from 0 to OPEN_DEG: then the last clear whole degree before the first."""
-    from cad import finray_fit as ff
-    lo, hi = ff.SEARCH_DEG
-    k_touch, k_clear = round(lo / ff.RANGE_STEP_DEG), round(hi / ff.RANGE_STEP_DEG)
-    if finger_gap_mm(k_touch * ff.RANGE_STEP_DEG) > 0 or finger_gap_mm(k_clear * ff.RANGE_STEP_DEG) == 0:
+    from cad import mesh_geom
+    lo, hi = mesh_geom.SEARCH_DEG
+    k_touch, k_clear = round(lo / mesh_geom.RANGE_STEP_DEG), round(hi / mesh_geom.RANGE_STEP_DEG)
+    if finger_gap_mm(k_touch * mesh_geom.RANGE_STEP_DEG) > 0 or finger_gap_mm(k_clear * mesh_geom.RANGE_STEP_DEG) == 0:
         raise ValueError(f"the blades don't first touch between {lo} and {hi} deg")
     while k_clear - k_touch > 1:
         mid = (k_touch + k_clear) // 2
-        if finger_gap_mm(mid * ff.RANGE_STEP_DEG) == 0:
+        if finger_gap_mm(mid * mesh_geom.RANGE_STEP_DEG) == 0:
             k_touch = mid
         else:
             k_clear = mid
-    closed = round(k_clear * ff.RANGE_STEP_DEG, 1)
-    open_ = ff.OPEN_DEG
-    for whole in range(0, int(ff.OPEN_DEG) + 1):     # whole degrees up from 0 (not assumed monotonic): the first clash
+    closed = round(k_clear * mesh_geom.RANGE_STEP_DEG, 1)
+    open_ = mesh_geom.OPEN_DEG
+    for whole in range(0, int(mesh_geom.OPEN_DEG) + 1):     # whole degrees up from 0 (not assumed monotonic): the first clash
         if jaw_clash(float(whole)):
             open_ = float(whole - 1)
             break
@@ -1262,9 +1262,9 @@ def _tip_point(deg: float, jaw: str) -> np.ndarray:
 def jaw_gaps_mm(deg: float, back: float) -> tuple[float, float]:
     """(the tip gap, the slab gap) at gripper angle deg, mm. The tip gap: the distance between the fingers' tip points
     (_tip_point). The slab gap: the shortest distance between jaw A's blades and jaw B's within SLAB_HALF_MM either side
-    of `back` mm up (+z) from tip_z_mm(), the blades' facets clipped to that slab (finray_fit._clip_z) then
+    of `back` mm up (+z) from tip_z_mm(), the blades' facets clipped to that slab (mesh_geom._clip_z) then
     mesh_distance; math.inf where a finger has nothing in the slab (the opened finger has swung out of it)."""
-    from cad.finray_fit import SLAB_HALF_MM, _clip_z, mesh_distance
+    from cad.mesh_geom import SLAB_HALF_MM, _clip_z, mesh_distance
     tip_gap = float(np.linalg.norm(_tip_point(deg, JAWS[0]) - _tip_point(deg, JAWS[1])))
     z = tip_z_mm() + back
     cut = [[c for c in (_clip_z(t, z - SLAB_HALF_MM, z + SLAB_HALF_MM) for t in group) if len(c)]
@@ -1275,11 +1275,11 @@ def jaw_gaps_mm(deg: float, back: float) -> tuple[float, float]:
 def pick_open_deg() -> float:
     """The scripted pick's opening (hexapod.arm.PICK_OPEN; spec F8, R24, G5), deg: the Fin-Ray gripper's rule (spec F8)
     on the twin jaws: the smallest whole degree, up from the closed end of P.TWIN_GRIPPER_RANGE_DEG, at which
-    jaw_gaps_mm's slab gap, sampled every finray_fit.PICK_DEPTH_STEP_MM from P.FINRAY_GRIP_DEPTH back from the tip
+    jaw_gaps_mm's slab gap, sampled every mesh_geom.PICK_DEPTH_STEP_MM from P.FINRAY_GRIP_DEPTH back from the tip
     and at the item's top level, is at least E + 2 PICK_JAW_MARGIN at every sample (E the item's largest extent along
     the closing axis over hexapod.arm.pick_targets()). ValueError if a target has no IK, if the first such degree
     qualifies only because a finger has left the whole span (every gap inf), or if none does up to the open end."""
-    from cad.finray_fit import PICK_DEPTH_STEP_MM
+    from cad.mesh_geom import PICK_DEPTH_STEP_MM
     extents, tops = [], []
     for target in shared.pick_targets():
         ik = shared.grasp_ik(target)
@@ -1320,7 +1320,7 @@ def _wrist_meshes() -> dict[str, np.ndarray]:
     """The wrist link's solids (cad.arm._placed: the wrist-roll STS3215's STEP and the bracket's), tessellated as
     _meshes' (0.05 mm), by label, in the gripper frame at wrist roll 0 (mm)."""
     from cad import arm
-    from cad.finray_fit import _mesh_of
+    from cad.mesh_geom import _mesh_of
     return {label: _moved(_mesh_of(solid), _wrist_frame(0.0)) for label, solid in arm._placed(_official(WRIST))}
 
 
@@ -1351,13 +1351,13 @@ def wrist_clash(roll: float, degs: Sequence[float], gap: float = P.TWIN_WRIST_CL
     when nothing does.
     - The gripper link's parts (gripper_tris' "palm" list: the gripper STS3215, then the palm) touching the wrist
       link's meshes (_wrist_at). The wrist-roll STS3215's shaft stands in the palm's horn seat at every roll, so its
-      facets within cad.finray_fit.HORN_SEAT_MM of the roll axis are left out of these pairs (as jaw_clash leaves jaw
+      facets within cad.mesh_geom.HORN_SEAT_MM of the roll axis are left out of these pairs (as jaw_clash leaves jaw
       A's seat out against the gripper's servo).
     - Each jaw link's meshes (the jaw, then its two blades) nearer the wrist link's than gap (_touch's; by default
       P.TWIN_WRIST_CLEAR). The wrist's lowest point bounds the search: the jaw's facets wholly below it by more than
       the gap are cut.
     Names the first found, "jaw A blade within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.8" style."""
-    from cad.finray_fit import HORN_SEAT_MM
+    from cad.mesh_geom import HORN_SEAT_MM
     wrist = _wrist_at(roll)
     for label, theirs in wrist.items():
         if label.startswith(WRIST_SERVO):
@@ -1403,11 +1403,11 @@ WRIST_REACH_MM = 5.0       # mm: wrist_clearance_mm is exact up to this (it meas
 
 
 def wrist_clearance_mm(roll: float, deg: float) -> float:
-    """mm: the least mesh_distance (cad.finray_fit) from either jaw link's meshes (the jaw and its blades) to the wrist
+    """mm: the least mesh_distance (cad.mesh_geom) from either jaw link's meshes (the jaw and its blades) to the wrist
     link's at wrist roll `roll` and gripper angle `deg` (deg): 0 where they touch. Exact up to WRIST_REACH_MM: each
     side's facets more than that below the wrist's lowest point, or above the jaws' highest, are cut first (a pair that
     near has a facet in both slabs); past it the result is some distance over WRIST_REACH_MM, inf if nothing is left."""
-    from cad.finray_fit import mesh_distance
+    from cad.mesh_geom import mesh_distance
     tris, wrist = gripper_tris(deg), _wrist_at(roll)
     jaws = [t for jaw in JAWS for t in tris[jaw]]
     floor = min(float(t[:, :, 2].min()) for t in wrist.values()) - WRIST_REACH_MM
@@ -1533,8 +1533,8 @@ def fit_collision() -> dict[str, tuple[tuple, ...]]:
       _jaw_mesh_pose), then its finger (_finger): one box over both blades, turned to lie along their ridged faces, as
       the Fin-Ray gripper's fit (spec F6), so its inner face, toward the mirror plane, is the crests' supporting
       plane.
-    cad.finray_fit._box rounds each box: its centre to 0.1 mm, its half sizes up to the 0.1 that still covers."""
-    from cad.finray_fit import _box
+    cad.mesh_geom._box rounds each box: its centre to 0.1 mm, its half sizes up to the 0.1 that still covers."""
+    from cad.mesh_geom import _box
     mesh, pose = _meshes(), _jaw_mesh_pose()
     out = {GRIPPER: (P.ARM_COLLISION[GRIPPER][0], _box(_vertices(mesh["palm"]), np.eye(3)))}
     for jaw in JAWS:

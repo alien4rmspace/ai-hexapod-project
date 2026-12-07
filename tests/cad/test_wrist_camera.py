@@ -12,7 +12,7 @@ from pytest import approx
 
 from cad import params as P
 from cad import so101, wrist_camera
-from cad.finray_fit import _point_tri, mesh_distance
+from cad.mesh_geom import _point_tri, mesh_distance
 from hexapod import arm as shared
 
 needs_camera_step = pytest.mark.skipif(not wrist_camera.verified(), reason=wrist_camera.FETCH)

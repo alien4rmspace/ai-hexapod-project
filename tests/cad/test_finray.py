@@ -198,22 +198,22 @@ def test_circle_fit_and_axes():
 
 
 def test_quat_of_known_turns():
-    """finray_fit._quat: a rotation matrix as MuJoCo's quaternion, w >= 0 (and where w is 0, its first non-zero part
+    """mesh_geom._quat: a rotation matrix as MuJoCo's quaternion, w >= 0 (and where w is 0, its first non-zero part
     positive): known turns, half turns about each axis (each of its four branches), and seeded random turns back
     through hexapod.arm's matrix."""
-    from cad import finray_fit
+    from cad import mesh_geom
     from hexapod.arm import _quat_matrix
     c = np.cos(np.pi / 4)
-    assert finray_fit._quat(np.eye(3)) == approx((1.0, 0.0, 0.0, 0.0))
-    assert finray_fit._quat(np.diag([1.0, -1.0, -1.0])) == approx((0.0, 1.0, 0.0, 0.0))     # half turn about x
-    assert finray_fit._quat(np.diag([-1.0, 1.0, -1.0])) == approx((0.0, 0.0, 1.0, 0.0))     # about y (or -y)
-    assert finray_fit._quat(np.diag([-1.0, -1.0, 1.0])) == approx((0.0, 0.0, 0.0, 1.0))     # about z
-    assert finray_fit._quat(np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])) == approx((c, 0, 0, c))
+    assert mesh_geom._quat(np.eye(3)) == approx((1.0, 0.0, 0.0, 0.0))
+    assert mesh_geom._quat(np.diag([1.0, -1.0, -1.0])) == approx((0.0, 1.0, 0.0, 0.0))     # half turn about x
+    assert mesh_geom._quat(np.diag([-1.0, 1.0, -1.0])) == approx((0.0, 0.0, 1.0, 0.0))     # about y (or -y)
+    assert mesh_geom._quat(np.diag([-1.0, -1.0, 1.0])) == approx((0.0, 0.0, 0.0, 1.0))     # about z
+    assert mesh_geom._quat(np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])) == approx((c, 0, 0, c))
     rng = np.random.default_rng(3)
     turns = [_quat_matrix(q) for q in rng.normal(size=(20, 4))]
     turns += [_quat_matrix((np.cos(1.48), *(np.sin(1.48) * np.eye(3)[i]))) for i in range(3)]   # 170 deg turns
     for r in turns:
-        q = finray_fit._quat(r)
+        q = mesh_geom._quat(r)
         assert q[0] >= 0 and np.linalg.norm(q) == approx(1.0) and _quat_matrix(q) == approx(r, abs=1e-12)
 
 
@@ -221,13 +221,13 @@ def test_plate_rotation_turns_the_plate_onto_its_jaw():
     """finray_fit.plate_rotation: a proper turn whose z (the plate's tip) is TIP's and whose -x (its ridged edge) is
     FACING's, per jaw; P.FINRAY_PLATE_POSES' quaternions are those turns (plate_poses writes _quat of them; params
     keeps 8 places)."""
-    from cad import finray_fit
+    from cad import finray_fit, mesh_geom
     for jaw in JAWS:
         r = finray_fit.plate_rotation(jaw)
         assert r.T @ r == approx(np.eye(3), abs=1e-12) and np.linalg.det(r) == approx(1.0)
         assert r[:, 2] == approx(finray_fit.TIP[jaw]) and -r[:, 0] == approx(finray_fit.FACING[jaw])
         for _, quat in P.FINRAY_PLATE_POSES[jaw]:
-            assert quat == approx(finray_fit._quat(r), abs=1e-8), jaw
+            assert quat == approx(mesh_geom._quat(r), abs=1e-8), jaw
 
 
 @needs_finray

@@ -325,7 +325,7 @@ def camera_rotation(side: int, port: int, tilt_deg: float) -> np.ndarray:
 
 def make_pose(side: int, port: int, tilt_deg: float, pos) -> CameraPose:
     """The CameraPose at pos (mm, gripper frame) turned by camera_rotation(side, port, tilt_deg)."""
-    from cad.finray_fit import _quat
+    from cad.mesh_geom import _quat
     return CameraPose(int(side), int(port), float(tilt_deg), tuple(float(v) for v in pos),
                       _quat(camera_rotation(side, port, tilt_deg)))
 
@@ -533,7 +533,7 @@ def plug_tris(pose: CameraPose) -> tuple[np.ndarray, np.ndarray]:
 def _bracket_tris() -> np.ndarray:
     """The built bracket (cad.parts.wrist_cam_bracket) tessellated, triangles (n, 3, 3) in the gripper frame, mm.
     Cached."""
-    from cad.finray_fit import _mesh_of
+    from cad.mesh_geom import _mesh_of
     from cad.parts import wrist_cam_bracket
     return _frozen(_mesh_of(wrist_cam_bracket.build().solid))
 
@@ -581,10 +581,10 @@ def camera_package(pose: CameraPose, bracket: str = "slab", cable: bool = True) 
 def fit_collision_box() -> tuple:
     """The camera package's collision boxes (P.CAMERA_COLLISION; spec C7), two ARM_COLLISION entries ("box", half
     sizes, centre, quaternion) in the gripper frame, mm: (the hull with the bracket and its screws' heads, the plug's
-    head with the cable's run). Each is cad.finray_fit's fit (`_box`) over its vertices of
+    head with the cable's run). Each is cad.mesh_geom's fit (`_box`) over its vertices of
     camera_package(stored_pose(), "part"), in the camera's axes: the centre to the nearest 0.1, the half sizes up to
     the 0.1 that still covers. One box over all of it has empty corners that the forearm meets in the pick."""
-    from cad.finray_fit import _box
+    from cad.mesh_geom import _box
     pose = stored_pose()
     axes = pose_matrix(pose)[:3, :3]
     head, run = _plug_boxes()
@@ -654,8 +654,8 @@ def _box_gap(lo_a, hi_a, lo_b, hi_b):
 def _about(tris: np.ndarray, axis: np.ndarray) -> tuple[np.ndarray, ...]:
     """Per triangle, its extent along `axis` (unit, through the origin) and its distance from it: (along lo, along hi,
     radius lo, radius hi), the same at every turn about the axis. Radius lo is the distance from the origin to the
-    triangle projected square to the axis (finray_fit._point_tri), 0 where that projection is degenerate."""
-    from cad.finray_fit import _point_tri
+    triangle projected square to the axis (mesh_geom._point_tri), 0 where that projection is degenerate."""
+    from cad.mesh_geom import _point_tri
     along = tris @ axis
     flat = tris - along[..., None] * axis
     with np.errstate(all="ignore"):
@@ -664,11 +664,11 @@ def _about(tris: np.ndarray, axis: np.ndarray) -> tuple[np.ndarray, ...]:
 
 
 def _least(a: np.ndarray, b: np.ndarray, best: float) -> float:
-    """The least distance between triangles a and b (n, 3, 3) if it is under best, exactly (finray_fit._tri_distance,
+    """The least distance between triangles a and b (n, 3, 3) if it is under best, exactly (mesh_geom._tri_distance,
     0 where they cross; a pair it gives no number for, NaN, counts as 0, the safe side); else best. Only the pairs
     whose boxes lie nearer than best are measured: each side is first cut to the triangles whose boxes come nearer than
     best to the other side's whole box (twice, the boxes shrinking)."""
-    from cad.finray_fit import _tri_distance
+    from cad.mesh_geom import _tri_distance
     lo_a, hi_a, lo_b, hi_b = a.min(axis=1), a.max(axis=1), b.min(axis=1), b.max(axis=1)
     for _ in range(2):
         keep_a = _box_gap(lo_a, hi_a, lo_b.min(axis=0), hi_b.max(axis=0)) < best
@@ -699,19 +699,19 @@ def _finger_about(link: str) -> tuple[np.ndarray, tuple[np.ndarray, ...], tuple[
 
 def jaw_clearance_mm(tris: np.ndarray, cap: float | None = None) -> tuple[float, float, str]:
     """(mm, deg, finger): the least distance from tris (n, 3, 3, gripper frame, mm) to either finger (finger_tris'
-    meshes) over gripper_degrees(), exact (finray_fit._tri_distance), with the gripper angle and the finger where it
+    meshes) over gripper_degrees(), exact (mesh_geom._tri_distance), with the gripper angle and the finger where it
     falls (on a tie, the first in that order); (inf, nan, "") for no triangles. Each finger is taken in its link's
     frame, where it stands still and tris turn about the joint's axis: a triangle's extent along that axis and its
     distance from it don't change, so the pairs that can't come nearer than the best found at the first degree are
     dropped once, and the degrees are taken in the order of their boxes' gap (each skipped once that gap reaches the
-    best). The first degree is measured whole, with finray_fit.mesh_distance.
+    best). The first degree is measured whole, with mesh_geom.mesh_distance.
 
     With a cap (ruling P16), the cap is the first best: only pairs nearer than it are measured, at every degree (none
     whole), so a least under the cap is exact, with its degree and finger, and otherwise the result is (cap, nan, "").
     A check against a threshold (camera_pose_search's step 5) passes and fails as it would uncapped; a clearance
     that is reported is measured uncapped."""
     from cad import twin_jaw
-    from cad.finray_fit import mesh_distance
+    from cad.mesh_geom import mesh_distance
     tris = _tris(tris)
     best = (math.inf if cap is None else float(cap), math.nan, "")
     if not len(tris):
@@ -1185,7 +1185,7 @@ def _faces(tris: np.ndarray) -> np.ndarray:
 
 def _apart(fingers: dict[str, np.ndarray]) -> bool:
     """Whether the two fingers (finger_tris') are apart (rulings P8, P12): their faces (_faces) at least APART_MM
-    apart by finray_fit.mesh_distance. Exact: two face centroids nearer than APART_MM settle it as no (each lies on its
+    apart by mesh_geom.mesh_distance. Exact: two face centroids nearer than APART_MM settle it as no (each lies on its
     face); else cad.twin_jaw._touch decides it with that gap (only the facet pairs whose boxes come within it are
     measured). A finger with no faces is apart from the other."""
     from scipy.spatial import cKDTree
@@ -1256,9 +1256,9 @@ def grasp_rays(pose: CameraPose) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _meets(tris: np.ndarray, box) -> bool:
-    """Whether a finger's triangles meet the item box: a vertex inside it, or finray_fit.mesh_distance 0 between them
+    """Whether a finger's triangles meet the item box: a vertex inside it, or mesh_geom.mesh_distance 0 between them
     and its faces (taken on the triangles whose boxes, in the item's axes, touch it: no other can touch it)."""
-    from cad.finray_fit import mesh_distance
+    from cad.mesh_geom import mesh_distance
     if not len(tris):
         return False
     _, centre, axes, half = box

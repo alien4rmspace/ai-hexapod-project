@@ -809,10 +809,10 @@ def test_tip_points_mirror_through_the_plane():
 # --- the wrist roll's window (rulings S30, S31) ---
 
 def test_touch_with_a_gap():
-    """_touch(a, b, gap), which wrist_clash uses: whether the meshes come nearer than gap, as finray_fit.mesh_distance
+    """_touch(a, b, gap), which wrist_clash uses: whether the meshes come nearer than gap, as mesh_geom.mesh_distance
     says. A big facet (paired by its box) and a small one (by its centroid), each 1.5 mm across z from its shifted
     copy: not touching, nor within 1 or 1.5 mm, but within 1.6."""
-    from cad.finray_fit import mesh_distance
+    from cad.mesh_geom import mesh_distance
     for size in (10.0, 0.5):     # mm: over and under SMALL_R_MM
         a = np.array([[[0.0, 0.0, 0.0], [size, 0.0, 0.0], [0.0, size, 0.0]]])
         b = a + (size / 5, size / 5, 1.5)
@@ -935,7 +935,7 @@ def test_finger_box_faces_lie_on_the_crests():
     blade's crest line (finray_fit.crest_line, at the blade's mid-thickness, placed where so101.twin_meshes() puts the
     blade) has both its ends within CREST_FACE_MM of the face's plane, and every point of the face over the line
     (sampled every 0.25 mm) lies within CREST_FACE_MM of the blade's surface (the 3MF's facets, finray.triangles)."""
-    from cad import finray_fit
+    from cad import finray_fit, mesh_geom
     base, tip = finray_fit.crest_line()
     tris = np.array(finray.triangles(twin_jaw.BLADE))
     frames, x0 = twin_jaw.jaw_frames(0.0), twin_jaw.mirror_x()
@@ -958,7 +958,7 @@ def test_finger_box_faces_lie_on_the_crests():
             face = [e + d * normal for e, d in zip(ends, below)]
             n = int(np.ceil(np.linalg.norm(face[1] - face[0]) / 0.25)) + 1
             placed = tris @ r.T + pos
-            worst = max(float(np.linalg.norm(finray_fit._point_tri(np.broadcast_to(p, (len(placed), 3)), placed) - p,
+            worst = max(float(np.linalg.norm(mesh_geom._point_tri(np.broadcast_to(p, (len(placed), 3)), placed) - p,
                                              axis=1).min())
                         for p in np.linspace(face[0], face[1], n))
             assert worst <= CREST_FACE_MM, (

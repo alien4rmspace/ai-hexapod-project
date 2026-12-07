@@ -1044,24 +1044,24 @@ def _cube(x0: float) -> np.ndarray:
 
 
 def test_mesh_distance_on_known_shapes():
-    """finray_fit.mesh_distance against answers known without the 3MF."""
-    from cad import finray_fit
-    assert finray_fit.mesh_distance(_cube(0.0), _cube(2.5)) == pytest.approx(1.5)
-    assert finray_fit.mesh_distance(_cube(0.0), _cube(1.0)) == pytest.approx(0.0, abs=1e-9)     # faces touching
-    assert finray_fit.mesh_distance(_cube(0.0), _cube(0.5)) == 0.0                              # overlapping: edges cross
+    """mesh_geom.mesh_distance against answers known without the 3MF."""
+    from cad import mesh_geom
+    assert mesh_geom.mesh_distance(_cube(0.0), _cube(2.5)) == pytest.approx(1.5)
+    assert mesh_geom.mesh_distance(_cube(0.0), _cube(1.0)) == pytest.approx(0.0, abs=1e-9)     # faces touching
+    assert mesh_geom.mesh_distance(_cube(0.0), _cube(0.5)) == 0.0                              # overlapping: edges cross
     a = np.array([[(0, 0, 0), (2, 0, 0), (0, 2, 0)]], dtype=float)
     b = np.array([[(0.5, 0.5, -1), (0.5, 0.5, 1), (1.5, 1.5, 1)]], dtype=float)     # stands through a
-    assert finray_fit.mesh_distance(a, b) == 0.0
+    assert mesh_geom.mesh_distance(a, b) == 0.0
     # only the facet maths decides these: the corners and centroids (the kd-tree's bound) are 5.1 apart
     skew_a = np.array([[(-5, 0, 0), (5, 0, 0), (5, 0.1, 0)]], dtype=float)
     skew_b = np.array([[(0, -5, 1), (0, 5, 1), (0, 5, 1.1)]], dtype=float)         # edge to edge: 1.0
-    assert finray_fit.mesh_distance(skew_a, skew_b) == pytest.approx(1.0)
+    assert mesh_geom.mesh_distance(skew_a, skew_b) == pytest.approx(1.0)
     # a facet with a repeated vertex (a zero-length edge) is not allowed to drop the rest
     flat = np.array([[(0, 0, 0), (2, 0, 0), (0, 2, 0)]], dtype=float)
     hover = np.array([[(0, 0, 1), (2, 0, 1), (0, 2, 1)], [(0.2, 0.2, 1.5), (0.2, 0.2, 1.5), (0.5, 0.2, 1.5)]])
-    assert finray_fit.mesh_distance(flat, hover) == pytest.approx(1.0)
-    assert finray_fit.mesh_distance(flat, hover[::-1]) == pytest.approx(1.0)
+    assert mesh_geom.mesh_distance(flat, hover) == pytest.approx(1.0)
+    assert mesh_geom.mesh_distance(flat, hover[::-1]) == pytest.approx(1.0)
     # a mesh wholly inside another is not 0: the surfaces' distance (here 0.75 mm: the small cube centred in the big)
     big = _cube(0.0) * 2.0
     small = _cube(0.0) * 0.5 + 0.75
-    assert finray_fit.mesh_distance(big, small) == pytest.approx(0.75)
+    assert mesh_geom.mesh_distance(big, small) == pytest.approx(0.75)

@@ -25,13 +25,13 @@ import functools
 
 from build123d import Axis, Location, Part
 
-from cad import finray_fit, twin_jaw
+from cad import mesh_geom, twin_jaw
 from cad import params as P
 from cad.part import BuiltPart
 from cad.parts import gripper_jaw_a
 
 NAME = twin_jaw.JAWS[1]
-HUB_R = finray_fit.HORN_SEAT_MM  # mm, 11: the hub disc's radius about the pin, jaw A's pivot's (the stock hub's), so
+HUB_R = mesh_geom.HORN_SEAT_MM  # mm, 11: the hub disc's radius about the pin, jaw A's pivot's (the stock hub's), so
                                  # the two hubs take the same room in the band
 WEB_R_IN = HUB_R - 1.0     # mm: the band web's inner radius about the pin, inside the hub disc, so the two fuse
 FAR = gripper_jaw_a.FAR    # mm: past anything of the jaw, for the cuts' boxes

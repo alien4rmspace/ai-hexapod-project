@@ -9,7 +9,7 @@ import pytest
 from build123d import Axis, Box, GeomType, Location, Vector
 from pytest import approx
 
-from cad import arm, finray, finray_fit, so101, twin_jaw
+from cad import arm, finray, finray_fit, mesh_geom, so101, twin_jaw
 from cad import params as P
 from cad.fasteners import NutSlot
 from cad.parts import gripper_jaw_a, gripper_jaw_b, gripper_palm
@@ -257,7 +257,7 @@ def _travel(step: int) -> list[float]:
 def test_jaw_a_band_clears_the_servo():
     """S23: the jaw in the band, less the stock pivot (HORN_SEAT_MM about the hinge), revolved a full turn about the
     hinge (twin_jaw.band_envelope: a superset of every angle) stays SERVO_CLEAR off the placed servo."""
-    envelope = twin_jaw.band_envelope(gripper_jaw_a.build().solid, finray_fit.HORN_SEAT_MM)
+    envelope = twin_jaw.band_envelope(gripper_jaw_a.build().solid, mesh_geom.HORN_SEAT_MM)
     placed = envelope.moved(twin_jaw.location(twin_jaw.mesh_frames(0.0)[A]))
     gap = placed.distance_to(twin_jaw.stock_solid(twin_jaw.SERVO))
     assert gap >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL, gap
@@ -267,7 +267,7 @@ def test_jaw_a_band_clears_the_servo():
 def test_jaw_a_keeps_out_of_the_peg_relief():
     """S19: nothing of jaw A but the stock pivot enters the peg relief's ring: r under TWIN_RELIEF_R about the hinge,
     from the band's servo face (TWIN_GEAR_Y -18.1: mesh z 18.0) to TWIN_RELIEF_Y (-19.8: mesh z 19.7)."""
-    ring = twin_jaw.about_z(P.TWIN_RELIEF_R, 18.0, 19.7) - twin_jaw.about_z(finray_fit.HORN_SEAT_MM, 17.0, 20.7)
+    ring = twin_jaw.about_z(P.TWIN_RELIEF_R, 18.0, 19.7) - twin_jaw.about_z(mesh_geom.HORN_SEAT_MM, 17.0, 20.7)
     assert (twin_jaw.mesh_z(P.TWIN_GEAR_Y), twin_jaw.mesh_z(P.TWIN_RELIEF_Y)) == approx((18.0, 19.7), abs=1e-6)
     assert _vol(gripper_jaw_a.build().solid & ring) <= 1e-3
 
@@ -277,7 +277,7 @@ def test_jaw_a_clears_the_servo_outside_its_pivot():
     """Outside the stock pivot (HORN_SEAT_MM about the hinge) jaw A stays SERVO_CLEAR off the gripper servo across
     TWIN_TRAVEL_DEG: at both ends and every 10 deg between (twin_jaw.servo_keepout carves the hub; the carrier
     clears on its own, S24)."""
-    outside = gripper_jaw_a.build().solid - twin_jaw.about_z(finray_fit.HORN_SEAT_MM, -30.0, 30.0)
+    outside = gripper_jaw_a.build().solid - twin_jaw.about_z(mesh_geom.HORN_SEAT_MM, -30.0, 30.0)
     servo = twin_jaw.stock_solid(twin_jaw.SERVO)
     gaps = {d: outside.moved(twin_jaw.location(twin_jaw.mesh_frames(d)[A])).distance_to(servo)
             for d in _travel(10)}

@@ -247,7 +247,7 @@ def test_rest_box_is_params():
 @needs_steps
 def test_rest_box_covers_the_pad():
     """Every vertex of the pad's tessellation lies inside ARM_REST_COLLISION's boxes."""
-    from cad.finray_fit import _mesh_of
+    from cad.mesh_geom import _mesh_of
     from tests.arm_meshes import primitive_distance
     v = _mesh_of(_pad().solid).reshape(-1, 3)
     out = np.min([primitive_distance(b, v) for b in P.ARM_REST_COLLISION], axis=0)
