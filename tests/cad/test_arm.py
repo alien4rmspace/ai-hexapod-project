@@ -394,27 +394,46 @@ def test_screen_poses_point_forward():
         assert wrist_camera.look_axis_ok(arm.look_axis(p.q)), p
 
 
-def test_screen_rest_ok_is_rest_hold():
+def test_screen_rest_ok_is_rest_hold(monkeypatch):
     """A screen pose's rest_ok is rule 5 exactly (cad.arm_rest.rest_hold(q).ok) and its pitch look_pitch_deg's: 20
     sampled poses (seed 0), and the first that fails rule 5, if any. The screen's poses may all pass (with the claws
-    they do), so the vectorised rule (_rest_ok_many) is also held to rest_hold on seated poses with the jaws closed at
-    roll -90, the lift -15 and the wrist flex 55 to 95 (the approach 51.7 to 11.7 deg down, pointing back), where the
-    elbow's push into the rest falls under ARM_STOW_SEAT_MIN_NM from flex 75 on (0.043 N*m there). Pre-flight
-    section 4's case (the lift -80, the approach 0.3 to 40.3 deg down, where the blades' wrist went over its cap)
-    passes with the claws: seated, their wrist holds 0.957 of its cap at most (cad.arm_rest.rest_hold over the
-    screen's grid)."""
+    they do), so the vectorised rule (_rest_ok_many) is also held to rest_hold, row by row, on seated poses with the
+    jaws closed at roll -90 that fail each of rule 5's two ways:
+    - the push: the lift -15 and the wrist flex 55 to 95 (the approach 51.7 to 11.7 deg down, pointing back), where
+      the elbow's push into the rest falls under ARM_STOW_SEAT_MIN_NM from flex 75 on (0.043 N*m there) while some
+      F >= 0 keeps every joint within its cap;
+    - the caps: pre-flight section 4's case, the lift -80 and the flex -8 to 32 (the approach 0.3 to 40.3 deg down),
+      where the blades' wrist went over its cap. The claws' wrist holds 0.90 to 0.96 of it there (the pad's force at
+      f_seat), and no seated pose fails on the caps alone (no F >= 0 with the push at ARM_STOW_SEAT_MIN_NM or more:
+      none at pan 0 with the lift and the flex every 2.5 deg, the roll every 7 and the gripper every 10). So the rows
+      are read twice: at the stow caps, then with ARM_STOW_TORQUE_FRAC patched to 0.2 in this test alone (both
+      functions read the caps through hexapod.arm.stow_torque_limits). There the lift -80 rows have no F >= 0 that
+      keeps the wrist within its cap, and their push is 0.78 N*m.
+    Both kinds must appear: a cap failure (no F >= 0, the push enough) and a push failure (some F, the push short)."""
     from cad import arm_rest
+
+    def held_to_rest_hold(q):
+        got = arm._rest_ok_many(q, arm_screen.link_transforms_many(np.radians(q)))
+        holds = [arm_rest.rest_hold(row) for row in q]
+        assert list(got) == [h.ok for h in holds], (P.ARM_STOW_TORQUE_FRAC, list(got))
+        return holds
+
     poses = arm.stow_screen()
     picked = [poses[k] for k in np.random.default_rng(0).choice(len(poses), size=min(20, len(poses)), replace=False)]
     picked += [p for p in poses if not p.rest_ok][:1]
     for p in picked:
         assert p.rest_ok == arm_rest.rest_hold(p.q).ok, p
         assert p.pitch == pytest.approx(arm.look_pitch_deg(p.q), abs=1e-9), p
-    q = np.array([(0.0, -15.0, P.ARM_REST_SEAT_DEG, flex, -90.0, arm.closed_gripper_deg())
-                  for flex in np.arange(55.0, 96.0, 5.0)])
-    got = arm._rest_ok_many(q, arm_screen.link_transforms_many(np.radians(q)))
-    want = [arm_rest.rest_hold(row).ok for row in q]
-    assert list(got) == want and not all(want), want
+    closed = arm.closed_gripper_deg()
+    q = np.array([(0.0, -15.0, P.ARM_REST_SEAT_DEG, flex, -90.0, closed) for flex in np.arange(55.0, 96.0, 5.0)]
+                 + [(0.0, -80.0, P.ARM_REST_SEAT_DEG, flex, -90.0, closed) for flex in np.arange(-8.0, 33.0, 5.0)])
+    holds = held_to_rest_hold(q)
+    with monkeypatch.context() as m:
+        m.setattr(P, "ARM_STOW_TORQUE_FRAC", 0.2)
+        holds += held_to_rest_hold(q)
+    cap_fails = [h for h in holds if h.f_range is None and h.push_nm >= P.ARM_STOW_SEAT_MIN_NM]
+    push_fails = [h for h in holds if h.f_range is not None and h.push_nm < P.ARM_STOW_SEAT_MIN_NM]
+    assert cap_fails and push_fails, (len(cap_fails), len(push_fails))
 
 
 # --- the look-ahead view (spec C4 of the wrist-camera design) ---
