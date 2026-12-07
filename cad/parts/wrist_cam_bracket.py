@@ -1,7 +1,8 @@
 """The wrist camera's bracket (Task C4 of the 2026-12-03 wrist-camera plan; spec C2, C5, [M6], [M8]): the printed
 part that holds the Orbbec Gemini 336 at its stored pose (cad.wrist_camera.stored_pose) on the twin-jaw gripper's palm,
 screwed to the palm's two bosses (cad.parts.gripper_palm.camera_bosses, P.CAMERA_BOSSES). Built in the `gripper`
-link's frame, mm, so its mesh pose is the identity; PETG at the palm's print class (ruling R10).
+link's frame, mm, so its mesh pose is the identity; ASA at the palm's print class (the user printed it in ASA,
+2026-12-07; PETG until then, ruling R10).
 
 The solid, three pieces in one:
 - the plate, P.CAMERA_PLATE_T thick on the camera's back face (the face toward the wrist), over the two back holes
@@ -24,7 +25,7 @@ The solid, three pieces in one:
 Clearances, rays and strength are the tests' (tests/cad/test_wrist_cam_bracket.py): ARM_STOW_CLEAR from both jaws over
 the gripper's range and from the wrist over the roll's (ruling P2), no ray hidden, the colour frame clear when open
 ([M8]), the plug's head and cable run untouched (P14), under the slab package's top, and the root (ROOT_PLANE) within
-PETG_YIELD_MPA / 2 at P.CAMERA_BRACKET_G_LOAD (root_stress_mpa).
+ASA_STRENGTH_MPA / 2 at P.CAMERA_BRACKET_G_LOAD (root_stress_mpa).
 
 Print pose: on the plate's top face, the camera's -z down (up is the camera's +z): the web rises from the bed beside
 the housing, its lower edge 32.5 deg off vertical, its top edge 5 deg; the foot's wings either side of the web overhang
@@ -178,7 +179,7 @@ def build() -> BuiltPart:
     datums.update({f"boss_{k}": Axis(tuple(b), (0.0, 1.0, 0.0)) for k, b in enumerate(P.CAMERA_BOSSES)})
     boss = gripper_palm.camera_boss_screw()
     return BuiltPart(
-        name=NAME, solid=solid, material="PETG", print_class="link",
+        name=NAME, solid=solid, material="ASA", print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn, datums=datums,
         screws=[camera_screw(), camera_screw(), boss, boss], nuts=0, nut_pockets=[])
 

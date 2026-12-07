@@ -479,6 +479,22 @@ An Orbbec Gemini 336 (99 g) on a printed bracket on the gripper. Its STEP was do
   40.9 MPa (40.8; 47 hard) and the collar 253 N (252, its reported row still about 1 % over its 250). The
   sim's stowed numbers in §10 were not re-run for the 2.5 g. The build: 167 of 167 hard checks pass.
 
+**The bracket in ASA (2026-12-07).** The user printed the 46 mm bracket with its 5 mm plate in ASA, 8 g out of their
+slicer, and asked for the CAD to say ASA. `wrist_cam_bracket` is now ASA at the palm's print class (5 walls, 40 %):
+11.09 g by the mass model (12.46 in PETG). Their 8 g print used lighter settings than the class; the model keeps the
+class's, so it reads about 3 g heavy, the safe side for the arm's servos. The geometry is unchanged.
+- **My call: the root's limit.** The check was `PETG_YIELD_MPA / 2`, 23.5 MPa: PETG's in-layer yield, halved for
+  loading across the layers. The params have no in-layer figure for ASA; `ASA_STRENGTH_MPA` (30) is already its
+  across-the-layers (Z) strength at the low end. I hold the root to `ASA_STRENGTH_MPA / 2`, 15 MPa, keeping the half
+  as margin on a part the camera hangs from. At 5 g the root takes 4.26 MPa (4.30 in PETG). *Otherwise:*
+  `ASA_STRENGTH_MPA` itself, 30 MPa, the like-for-like rule.
+- **What changed with it:** the camera with its bracket, screws and nuts 112.93 g (114.30, `CAMERA_INERTIAL`
+  re-measured), the gripper link 215.97 g (217.34), the arm on the pan 708 g (709). On the pan, at 2× the worst
+  pick's tipping, the tower's rear ribs take 40.8 MPa (40.9) and the collar's near end 27.1 (27.2); the collar's
+  253 N is unchanged. The filament: PETG 1557 g (1569), ASA 479 g (468, with the parts sheet's deck). The pose, the
+  clearances, the rays and `CAMERA_COLLISION` are untouched. The sim's stowed numbers in §10 were not re-run. The
+  build: 165 of 165 hard checks pass.
+
 ---
 
 ## 9. The folded stow (2026-12-04 to 2026-12-06)

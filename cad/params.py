@@ -127,9 +127,10 @@ PETG_DENSITY = 1.27           # g/cm^3
 TPU_DENSITY = 1.21            # g/cm^3
 ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (Polymaker ASA row; read 2026-12-04),
                               # https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
-# The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04). The legs, the arm's
-# printed parts and arm_base stay PETG, the feet TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the
-# body material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
+# The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04), and so does the wrist
+# camera's bracket (the user's print, 2026-12-07). The legs, the arm's other printed parts and arm_base stay PETG, the
+# feet TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the body material's figures; the legs' beam
+# check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
                    "battery_cap", "deck", "adapter_frame")     # cad.parts names: the torso's printed parts
@@ -874,7 +875,8 @@ CAMERA_BOSS_H = 12.0       # mm: the bosses' height out of the palm's +y face. E
                            # (x 13.5) lies past the stem's end (x 8.5): its head hangs from the one head across both,
                            # with nothing under it
 CAMERA_BRACKET_G_LOAD = 5.0  # g (multiples of gravity): the bracket holds the camera and itself at this, in its worst
-                           # direction, within PETG_YIELD_MPA / 2 at its root (spec C2's 5 g, [M6])
+                           # direction, within ASA_STRENGTH_MPA / 2 at its root (spec C2's 5 g, [M6]; PETG_YIELD_MPA / 2
+                           # until it went ASA, 2026-12-07)
 CAMERA_STANDOFF_Y = 65.0   # mm: chosen, not measured: the camera's inner face (its hull's least y) stands this far from
                            # the wrist-roll axis along the gripper's y (spec C2, M3). 55.0 first, the spot the user was
                            # first shown and approved (2026-12-05); then 65.0, the user's choice (ruling P17): there,
@@ -1233,14 +1235,14 @@ CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6
                            # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in the `gripper` link's
                            # frame, SI like TWIN_INERTIALS. The wrist camera's parts, each once: the Gemini 336 (VENDOR's
                            # 99 g spread through its STEP's solids, at CAMERA_POSE), its bracket (cad.parts.wrist_cam_bracket
-                           # at the palm's printed density), its four screws (M3_SCREW_G_PER_MM per mm: two M3x6 into the
+                           # in ASA at the palm's print class), its four screws (M3_SCREW_G_PER_MM per mm: two M3x6 into the
                            # camera, two M3x8 into the bosses; point masses at their mid-lengths) and the two boss nuts
                            # (M3_NUT_MASS_G, at their slots' middles). The palm's bosses are in TWIN_INERTIALS' palm, not
                            # here. cad.so101.links() adds it to `gripper`'s TWIN_INERTIALS (so101._combine).
                            # test_camera_inertial_is_params re-measures it
-    0.114298843,
-    (-1.93186121e-05, 0.0780445424, 0.0264779842),
-    (2.98970751e-05, 8.10873879e-05, 7.90967174e-05, 1.54099326e-06, 1.04326935e-06, -7.46372323e-06))
+    0.112925427,
+    (-5.54780712e-05, 0.0781580998, 0.0264448811),
+    (2.88674724e-05, 8.03076705e-05, 7.83997256e-05, 1.43559167e-06, 9.8273424e-07, -7.10226643e-06))
 CAMERA_COLLISION = (("box", (44.8, 21.5, 37.4), (-0.5, 65.9, 13.9), (0.0, 0.0, 0.9848078, -0.1736482)),
                     ("box", (6.0, 6.1, 29.3), (-39.0, 92.1, 59.7), (0.0, 0.0, 0.9848078, -0.1736482)))
                            # measured (cad.wrist_camera.fit_collision_box; spec C7 of the 2026-12-03 wrist-camera design,

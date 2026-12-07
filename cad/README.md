@@ -132,8 +132,9 @@ ignored for the box; the build warns, naming the file.
   already in its print pose, its flat face on the bed. There are no STL files to print from. The one exception is
   the gripper's Fin-Ray blades, printed from the designer's 3MF (below).
 - **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
-  the battery rail, latch and caps, the deck and the adapter frame (`BODY_MATERIAL`, `BODY_PART_NAMES`). The legs (coxa
-  bracket, femur, tibia), the arm base with its collar, the gripper's palm and jaws and the camera bracket stay PETG.
+  the battery rail, latch and caps, the deck and the adapter frame (`BODY_MATERIAL`, `BODY_PART_NAMES`). So does the
+  camera bracket (`wrist_cam_bracket`, as you printed it, 2026-12-07). The legs (coxa bracket, femur, tibia), the arm
+  base with its collar and the gripper's palm and jaws stay PETG.
   The six foot caps, the arm's rest pad and the gripper's four blades are TPU. ASA's figures (`params.py`, from
   Polymaker's technical data sheet and its "Technical Data at a Glance" page, read 2026-12-04): density 1.13 g/cm³
   (`ASA_DENSITY`), Young's modulus 1965 MPa (`ASA_E`, the Z direction's: the walls print upright, and the shell model
@@ -160,9 +161,9 @@ ignored for the box; the build warns, naming the file.
   - **The blades** come from the designer's 3MF, not from our STEPs. Open `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf`
     in Bambu Studio and print its four blade plates with its own profile (6 walls, 25 % infill) in 95A TPU. Softer
     TPU grips better, but it is harder to feed. Don't print the 3MF's two jaws: our three parts replace them.
-- **The camera bracket,** `wrist_cam_bracket`, PETG at 5 walls and 40 %. It prints on its plate's top face, so the
-  plate's two screw holes stand upright and print round. Their head recesses open on the bed: each recess's floor
-  is a short bridge 2 mm up.
+- **The camera bracket,** `wrist_cam_bracket`, ASA at 5 walls and 40 % (PETG until 2026-12-07). It prints on its
+  plate's top face, so the plate's two screw holes stand upright and print round. Their head recesses open on the
+  bed: each recess's floor is a short bridge 2 mm up.
 - **The rest pad,** `arm_rest_pad`, TPU at the feet's class. One print holds both of its pads.
 - **Supports.** Every part outside the gripper and the camera bracket is posed to print without supports. Holes
   lying along the bed, 6 mm and up, have a teardrop roof. What is left is bridges and short overhangs; the longest
@@ -225,7 +226,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_base | 1 | PETG | 4 walls, 20% infill | 66.0 x 52.0 x 28.2 | 22.3 | `arm/arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 4 walls, 20% infill | 53.7 x 44.6 x 18.0 | 14.5 | `arm/arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 4 walls, 20% infill | 49.0 x 39.6 x 13.0 | 10.4 | `fuse_panel_x1.step` |
-| wrist_cam_bracket | 1 | PETG | 5 walls, 40% infill | 57.8 x 36.3 x 73.7 | 12.5 | `arm/wrist_cam_bracket_x1.step` |
+| wrist_cam_bracket | 1 | ASA | 5 walls, 40% infill | 57.8 x 36.3 x 73.7 | 11.1 | `arm/wrist_cam_bracket_x1.step` |
 | gripper_palm | 1 | PETG | 5 walls, 40% infill | 65.2 x 64.0 x 38.5 | 45.7 | `arm/gripper_palm_x1.step` |
 | gripper_jaw_a | 1 | PETG | 5 walls, 40% infill | 35.4 x 52.9 x 48.0 | 20.4 | `arm/gripper_jaw_a_x1.step` |
 | gripper_jaw_b | 1 | PETG | 5 walls, 40% infill | 37.2 x 52.9 x 45.0 | 19.7 | `arm/gripper_jaw_b_x1.step` |
@@ -245,7 +246,7 @@ Print the blades from `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf` in Bambu Stu
 
 The blade's mass is the committed `FINRAY_PART_MASSES_G` (measured from the 3MF at the designer's profile, `cad.finray_fit.part_masses_g`). The twin-jaw gripper comes to 132.5 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 4 blades, 8 M3 x 20 and jaw B's pin; not its servo), against the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1569 g of PETG, 64 g of TPU (the 4 blade plates' 31.6 g among it), 468 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1557 g of PETG, 64 g of TPU (the 4 blade plates' 31.6 g among it), 479 g of ASA; add some for brims and purging.
 
 ### Fasteners
 
@@ -299,7 +300,7 @@ Counted as the CAD places them, plus the arm's parts that it doesn't place: five
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
 | gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | 99 | Orbbec STEP (`cad.wrist_camera`) | Orbbec's store and Seeed's wiki: 90 x 25 x 30.7 mm, 99 g; geometry from Orbbec's STEP, read by cad.wrist_camera |
 | USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a Jetson USB-A port: at least 1.6 m (its route along the arm with a slack loop at each joint, `wrist_camera.cable_length_mm`, is 1570 mm), its C end a right-angle plug (ruling P14) whose head is at most 5 mm thick, to fit the camera's +x notch (C1), its cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long enough cable (the adapter adds the cable's straight plug to the head's length) |
-| so101 | 1 | 709 | official meshes, the twin-jaw gripper's with its Fin-Ray blades, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper links rebuilt as the twin-jaw gripper with Fin-Ray blades (F5), with the wrist camera and its bracket. 709 g is the links with their five servos (official inertials, the STS3250 added), the gripper's printed parts, blades, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `wrist_cam_bracket`, `arm_rest_pad`, the blade plates and the `gemini_336` row are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
+| so101 | 1 | 708 | official meshes, the twin-jaw gripper's with its Fin-Ray blades, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper links rebuilt as the twin-jaw gripper with Fin-Ray blades (F5), with the wrist camera and its bracket. 708 g is the links with their five servos (official inertials, the STS3250 added), the gripper's printed parts, blades, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `wrist_cam_bracket`, `arm_rest_pad`, the blade plates and the `gemini_336` row are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
 <!-- BOM:END -->
 
 The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links,
@@ -702,9 +703,9 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   blades, the camera on its bracket, and the rest pad. The other 92 g is the base with its pan servo.
 - **The pan servo's grip (G1).** Crush ribs in the tower and the collar hold the pan servo with no play, so the
   arm's tipping goes into the printed walls, not into its two far-end screws.
-  - At 2× the worst pick's tipping (1.59 N·m pitch, 0.40 roll), the ribs' bearing stress is at most 40.9 MPa, on
+  - At 2× the worst pick's tipping (1.59 N·m pitch, 0.40 roll), the ribs' bearing stress is at most 40.8 MPa, on
     the tower's rear ribs, within PETG's in-layer yield of 47 (`PETG_YIELD_MPA`; hard). The collar's near end takes
-    27.2 MPa, the tower's sides 20.4 and the collar's sides 6.8.
+    27.1 MPa, the tower's sides 20.4 and the collar's sides 6.8.
   - The pan servo's own twist at its stall (2.94 N·m) puts at most 40.4 MPa on the tower's side ribs, 125 N a side
     over the 23.5 mm between the collar's side ribs and the tower's. Reported: it is an upper bound, since the end
     ribs and the servo's case screws share that twist.
@@ -732,7 +733,7 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   - **Its mass** is 132.5 g: the palm 45.7 g, the jaws 20.4 and 19.7 g, the four blades 31.6 g, the eight blade
     screws 12.8 g and jaw B's pin with its nut and washers 2.3 g. Not its servo. The Fin-Ray gripper's printed parts
     and screws it replaced weighed 114.6 g. Its row reports the difference and reads FAIL; that is not a stop.
-- **The wrist camera:** an Orbbec Gemini 336 (99 g), 114.3 g with its bracket, screws and nuts.
+- **The wrist camera:** an Orbbec Gemini 336 (99 g), 112.9 g with its ASA bracket, screws and nuts.
   - **Where it sits.** On a printed bracket (`wrist_cam_bracket`) raised off the palm's +y face, the side away from
     the gears, like the LeRobot SO-101's wrist-camera mount. Its 90 mm length runs across the jaws, its two depth
     imagers centred over the jaws' mirror plane (the colour lens is 11 mm off it). Its inner face stands 65 mm from
@@ -1020,7 +1021,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The arm's collar slip:** the collar takes 253 N sideways at worst, against its two bolts' friction, about 250 N
   from two estimates: about 1 % over, on a reported row. If it slips on the real arm, the fix is a locating step
   between the collar and the tower. Whether to add it now is your call.
-- **The pan servo's tower ribs** take 40.9 MPa at twice the worst pick's tipping, of PETG's 47: the grip's thinnest
+- **The pan servo's tower ribs** take 40.8 MPa at twice the worst pick's tipping, of PETG's 47: the grip's thinnest
   margin.
 - **The stowed wrist flex** holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m.
 - **The stowed elbow in the sim** carries about 0.120 N·m, 49 % of its stow cap, where the CAD's statics give 0. The

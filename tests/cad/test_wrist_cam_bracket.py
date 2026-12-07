@@ -34,10 +34,11 @@ def _on_axis(axis: Axis, point) -> float:
 # --- the part's record ---
 
 def test_bracket_is_a_printed_part():
-    """cad.build builds it and lists it in the BOM: one, PETG, one solid; its nuts are the palm's."""
+    """cad.build builds it and lists it in the BOM: one, ASA (the user's print, 2026-12-07), one solid; its nuts are
+    the palm's."""
     part = wrist_cam_bracket.build()
     assert PART_COUNTS["wrist_cam_bracket"] == 1
-    assert (part.name, part.material) == ("wrist_cam_bracket", "PETG")
+    assert (part.name, part.material) == ("wrist_cam_bracket", "ASA")
     assert part.solid.is_valid and len(part.solid.solids()) == 1
     assert part.nuts == 0 and part.nut_pockets == []
 
@@ -239,10 +240,11 @@ def test_section_stress_by_hand():
 
 @needs_camera
 def test_bracket_holds_5g():
-    """[M6]: at P.CAMERA_BRACKET_G_LOAD the root's worst stress is within PETG_YIELD_MPA / 2 (the half for loading
-    across the layers); the bosses lie on ROOT_PLANE's -normal side, the camera's holes on its +normal side."""
+    """[M6]: at P.CAMERA_BRACKET_G_LOAD the root's worst stress is within ASA_STRENGTH_MPA / 2 (ASA across its layers,
+    halved again for margin: the PETG rule was its in-layer yield halved); the bosses lie on ROOT_PLANE's -normal
+    side, the camera's holes on its +normal side."""
     stress = wrist_cam_bracket.root_stress_mpa()
-    assert stress <= P.PETG_YIELD_MPA / 2, f"the bracket's root: {stress:.2f} MPa at {P.CAMERA_BRACKET_G_LOAD:g} g"
+    assert stress <= P.ASA_STRENGTH_MPA / 2, f"the bracket's root: {stress:.2f} MPa at {P.CAMERA_BRACKET_G_LOAD:g} g"
     point, normal = (np.asarray(v, dtype=float) for v in wrist_cam_bracket.ROOT_PLANE)
     assert np.linalg.norm(normal) == approx(1.0, abs=1e-12)
     datums = wrist_cam_bracket.build().datums
