@@ -1179,3 +1179,63 @@ solid skin.
 
 **Cost if wrong:** `PRINT_SETTINGS` back to 3 frame walls, the old `effective_density`, the baselines back to their
 2026-12-03 values, and a rebuild.
+
+## 10. The deck carries what the parts sheet buys (R69)
+
+### 10.1 Your call: the deck's parts from the parts sheet, the URT-2s stacked (R69)
+
+**Why:** the deck was laid out from the first CAD brief (2026-11-24): an ESP32, a servo buck and a Jetson buck, a
+Waveshare servo adapter with a reserved box for the arm's, and a kill switch in a printed cradle. Your parts sheet, the
+real shopping list, has none of them. The Jetson drives both servo buses over two Feetech FE-URT-2 USB adapters; a
+Matek PDB-XPW feeds the legs, the arm and the Jetson straight from the pack, the Jetson's feed through an XL0401 ideal
+diode and a 1000 µF capacitor; and the robot switches on and off at the XT60 ("we also don't have any kill switches",
+2026-12-06). The design: `docs/superpowers/specs/2026-12-06-deck-electronics-design.md`.
+
+**What changed** (your answers of 2026-12-06: update it, no kill switch, approach B, stacked):
+- Out: the ESP32, both bucks, the Waveshare adapter and its reserved box, the kill switch and its cradle
+  (`kill_cradle`), and the deck's rear part over the battery bay, which carried the Jetson's buck and the kill switch
+  (its 89 mm overhang was never analysed). Three hard rows went with them ("ESP32 near the Jetson", "kill switch
+  reachable", "kill switch strapped down").
+- In, from the listings: `pdb` (58 × 36 × 10.5 mm, 11 g, with its XT60PW) on the Jetson's left, 2 mm off it, its
+  socket end `PDB_PLUG_ROOM` (16 mm) short of the deck's front edge; `jetson_diode` (28 × 13 × 25 mm, 8 g, an
+  estimate) behind it. Both are strapped down, as the old boards were.
+- Two URT-2s (`urt2`: 55.8 × 36.6 × 11.5 mm, 12.5 g, M3 holes 48.8 × 28.8). The legs' (`urt2_legs`) lies on the deck on
+  the Jetson's right, where the Waveshare was, its ports forward by the lead notch. The arm's (`urt2_arm`) sits one
+  hole pitch back, `ADAPTER_STACK_GAP` (5 mm) over it, on a printed `adapter_frame` (ASA, 3.7 g), so the two boards
+  share two bolts. The bolts go up from under the deck, their heads in the `M3_HEAD_H` room `DECK_Z` already keeps
+  over the pack: two M3 × 8 through the legs' board's front holes, and four M3 × 25 through the frame's tubes and the
+  arm's board (two of them through the legs' board too). Their six nuts sit loose on the boards
+  (`BuiltPart.loose_nuts`, in the BOM's hex nut row).
+- The deck keeps the front part, from the web behind the Jetson forward, and a tab behind that web under the arm
+  board's rear bolts, to x −65.9. It is 36.4 g (was 43.5).
+- "adapter ports have room" covers both URT-2s; "airflow over the Jetson" keeps the air over it; the `COMPONENT_POS`
+  rules give the URT-2s' places (`component_pos_targets`).
+
+**What it moved:**
+- The torso: 1844.1 g (was 1952.6 in main's mass file), 108.5 g lighter: 156.2 g off (ESP32 10, Waveshare 20,
+  bucks 60 and 25, kill switch 20, cradle 14.1, and the deck 7.1 net: its rear part off, the tab on) and 47.7 g on
+  (URT-2s 25, PDB 11, diode box 8, frame 3.7). The robot is 4085.9 g without the arm (4194.4) and 4884.5 g with it.
+  The sim reads these from `cad/out/mass_properties.json`.
+- The CoM moves forward: (−8.24, −0.25, 29.73) mm without the arm, (17.39, −0.12, 52.00) with it stowed. The battery
+  rail would now need the pack at x −170 mm to centre it (was −163), past the rail's −86. The tripod margins are 114.6
+  mm without the arm and 106.7 mm with it (were 113.7 and 107.8).
+- All 164 hard rows pass (167 less the three that went).
+
+**My calls:**
+- One printed frame, not four spacers: a 6 mm tube alone stands on about 20 mm² of bed, under
+  `PRINT_FIRST_LAYER_MIN` (100). The frame stands on 758 mm².
+- The arm's board steps back one hole pitch (48.8 mm), not the reserved box's 20 mm, so its front holes line up with
+  the legs' board's rear holes.
+- The URT-2s are bolted, not strapped: no strap slots beside them.
+- The URT-2's box keeps 6.5 mm round each hole top to bottom (`BOX_HOLES`), where the frame's 6 mm tubes stand on the
+  lower board.
+
+**Left open:**
+- Where the ports are on the URT-2 (`ADAPTER_PORTS`, 6.5 mm from its +x end) and how many: an estimate, as the
+  Waveshare's were. The legs' six chains need a hub or spliced leads, which also bring the PDB's servo power in.
+- Not placed: those hubs or splices, the servo groups' and the 5 V line's capacitors, the anti-spark module and the
+  USB cables. The PDB's and the URT-2s' underside parts aren't modelled.
+- The diode box's size and mass are an estimate.
+- The frame's strength isn't analysed; it carries a 12.5 g board.
+
+**Cost if wrong:** revert R69's commits and rebuild; the old deck, its rear part and the kill cradle come back.

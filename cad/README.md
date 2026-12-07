@@ -1,8 +1,7 @@
 # Hexapod CAD
 
 A build123d model of the hexapod's printed parts: six legs (coxa bracket, femur and its belly plate, a two-piece
-tibia, TPU foot cap), a body of two ASA plates with a battery rail, an electronics deck and a kill switch cradle, and
-a two-part base (`arm_base` and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. The arm
+tibia, TPU foot cap), a body of two ASA plates with a battery rail and an electronics deck, and a two-part base (`arm_base` and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. The arm
 carries our own twin-jaw gripper, a wrist camera on a printed bracket, and a rest pad it folds onto while the robot
 walks. Every number lives in [`params.py`](params.py), which the MuJoCo sim in [`hexapod/`](../hexapod) imports too,
 so the CAD and the sim share one geometry. The build checks the design, writes a STEP file per part to print, and
@@ -133,7 +132,7 @@ ignored for the box; the build warns, naming the file.
   already in its print pose, its flat face on the bed. There are no STL files to print from. The one exception is
   the gripper's Fin-Ray blades, printed from the designer's 3MF (below).
 - **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
-  the battery rail, latch and caps, the deck and the kill cradle (`BODY_MATERIAL`, `BODY_PART_NAMES`). The legs (coxa
+  the battery rail, latch and caps, the deck and the adapter frame (`BODY_MATERIAL`, `BODY_PART_NAMES`). The legs (coxa
   bracket, femur, tibia), the arm base with its collar, the gripper's palm and jaws and the camera bracket stay PETG.
   The six foot caps, the arm's rest pad and the gripper's four blades are TPU. ASA's figures (`params.py`, from
   Polymaker's technical data sheet and its "Technical Data at a Glance" page, read 2026-12-04): density 1.13 g/cm³
@@ -219,8 +218,8 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | battery_rail | 1 | ASA | 4 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.2 | `battery_rail_x1.step` |
 | battery_latch | 1 | ASA | 4 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
 | battery_cap | 2 | ASA | 4 walls, 20% infill | 7.6 x 109.6 x 55.6 | 15.6 | `battery_cap_x2.step` |
-| deck | 1 | ASA | 4 walls, 20% infill | 180.0 x 180.0 x 32.0 | 43.5 | `deck_x1.step` |
-| kill_cradle | 1 | ASA | 4 walls, 20% infill | 73.0 x 44.0 x 18.0 | 14.1 | `kill_cradle_x1.step` |
+| deck | 1 | ASA | 4 walls, 20% infill | 114.9 x 180.0 x 32.0 | 36.4 | `deck_x1.step` |
+| adapter_frame | 1 | ASA | 4 walls, 20% infill | 54.8 x 34.8 x 16.5 | 3.7 | `adapter_frame_x1.step` |
 | arm_base | 1 | PETG | 4 walls, 20% infill | 66.0 x 52.0 x 28.2 | 22.3 | `arm/arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 4 walls, 20% infill | 53.7 x 44.6 x 18.0 | 14.5 | `arm/arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 4 walls, 20% infill | 49.0 x 39.6 x 13.0 | 10.4 | `fuse_panel_x1.step` |
@@ -244,7 +243,7 @@ Print the blades from `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf` in Bambu Stu
 
 The blade's mass is the committed `FINRAY_PART_MASSES_G` (measured from the 3MF at the designer's profile, `cad.finray_fit.part_masses_g`). The twin-jaw gripper comes to 132.5 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 4 blades, 8 M3 x 20 and jaw B's pin; not its servo), against the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1567 g of PETG, 64 g of TPU (the 4 blade plates' 31.6 g among it), 483 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1567 g of PETG, 64 g of TPU (the 4 blade plates' 31.6 g among it), 465 g of ASA; add some for brims and purging.
 
 ### Fasteners
 
@@ -253,15 +252,16 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 | Item | Count | Goes in |
 |---|---|---|
 | M3 x 6 | 8 | belly_plate 6, wrist_cam_bracket 2 |
-| M3 x 8 | 2 | wrist_cam_bracket 2 |
-| M3 x 10 | 60 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 34, battery_rail 4, kill_cradle 4 |
+| M3 x 8 | 4 | deck 2, wrist_cam_bracket 2 |
+| M3 x 10 | 56 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 34, battery_rail 4 |
 | M3 x 12 | 9 | battery_latch 1, arm_base 4, fuse_panel 4 |
 | M3 x 16 | 12 | tibia 12 |
 | M3 x 20 | 8 | Fin-Ray gripper: its finger plates into the jaws' centre ribs (no nuts) |
 | M3 x 20 (jaw B's pin) | 1 | gripper_palm: the gripper's pin, through its two bosses and jaw B's hub into the nyloc |
+| M3 x 25 | 4 | adapter_frame 4 |
 | M3 x 35 | 2 | arm_base 2 |
 | M3 x 40 | 4 | deck 4 |
-| M3 hex nut | 89 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 34, battery_rail 5, kill_cradle 4, arm_base 2, gripper_palm 2 |
+| M3 hex nut | 91 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 34, battery_rail 5, deck 2, adapter_frame 4, arm_base 2, gripper_palm 2 |
 | M3 washer | 12 | tibia 12 |
 | M3 heat-set insert, OD 5 x 4 mm | 6 | femur 6 |
 | M3 nyloc nut (ISO 10511) | 1 | gripper_palm: the gripper's pin |
@@ -289,12 +289,10 @@ Counted as the CAD places them, plus the arm's parts that it doesn't place: five
 | sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
 | battery | 1 | 690 | datasheet box: no STEP | brief |
 | jetson | 1 | 175 | datasheet box: jetson_orin_nano_devkit.step isn't in cad/vendor/ | estimate until the NVIDIA STEP and NVIDIA's mass figure |
-| esp32 | 1 | 10 | datasheet box: no STEP | estimate |
-| servo_adapter | 1 | 20 | datasheet box: no STEP | estimate |
-| buck_servo | 1 | 60 | datasheet box: no STEP | estimate |
-| buck_jetson | 1 | 25 | datasheet box: no STEP | estimate |
+| urt2 | 2 | 12.5 | datasheet box: no STEP | Evelta listing (Feetech FE-URT-2): 55.8 x 36.6 x 11.5 mm and 12.5 g; M3 holes 48.8 x 28.8 |
+| pdb | 1 | 11 | datasheet box: no STEP | GetFPV and Flymod listings (Matek PDB-XPW): 36 x 58 x 10.5 mm and 11 g with its XT60PW socket; M3 holes 30.5 x 30.5 |
+| jetson_diode | 1 | 8 | datasheet box: no STEP | estimate: the XL0401 ideal diode (15 x 12.8 x 3.4, an OnBuy listing) beside its 1000 uF 35 V capacitor standing; the parts sheet's Weight tab gives 5 to 10 g |
 | bno085 | 1 | 3 | datasheet box: no STEP | estimate |
-| kill_switch | 1 | 20 | datasheet box: no STEP | estimate |
 | fuse | 1 | 10 | datasheet box: no STEP | estimate |
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
 | gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | 99 | Orbbec STEP (`cad.wrist_camera`) | Orbbec's store and Seeed's wiki: 90 x 25 x 30.7 mm, 99 g; geometry from Orbbec's STEP, read by cad.wrist_camera |
@@ -317,8 +315,8 @@ everything that turns on the pan:
 
 So when you add up the weights, don't add those five servos again, nor the rows for the gripper's parts, the
 bracket, the pad, the blades and the camera; but do count the pan servo's 55 g. The arm's own screws and leads come
-with its servos. The arm's servo adapter, a second Waveshare board in the room the deck
-keeps for it over the first, isn't counted yet (see [Electronics](#electronics)).
+with its servos. The arm's URT-2, on the adapter frame over the legs' board, is in the *urt2* row with the legs' (see
+[Electronics](#electronics)).
 
 ## Assembly
 
@@ -333,7 +331,7 @@ under the deck.
 **Before you start:**
 
 - **Give each servo its bus ID.** Every Feetech servo ships as ID 1, and the 18 on the bus need one each. Connect them
-  one at a time to the servo adapter and set the ID with Feetech's software (FD) or your own tool, then label the
+  one at a time to a URT-2 and set the ID with Feetech's software (FD) or your own tool, then label the
   servo. Number them in the sim's order, `LEG_NAMES` × `JOINT_NAMES` in `hexapod/config.py` (the MuJoCo actuators'
   order), plus one:
 
@@ -440,9 +438,9 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      - Stand the fuse on the panel's plug and strap it down with a zip tie through the slot either side of it. The
        strap runs across the channel under the panel.
      - Offer the panel up from below into the opening and fit four M3 × 12 up through it into the nuts.
-     - Its leads go to the socket and to the kill switch. Leave both 30 mm of slack, so the panel can drop out with
-       the fuse on it (see [Changing the fuse](#changing-the-fuse)), and give the socket's lead slack for the rail's
-       travel too.
+     - Its leads go to the socket and up to the PDB on the deck. Leave both 30 mm of slack, so the panel can drop
+       out with the fuse on it (see [Changing the fuse](#changing-the-fuse)), and give the socket's lead slack for the
+       rail's travel too.
 3. **Each hip.** Set a servo pad where the coxa servo's far end goes. Stand the coxa STS3215 on it, its connector
    over the plate's window, and fit its two far-end bottom case screws from below, through the plate and the pad.
 4. **Body bus leads.** Plug each from below through the window (the leg's +y plug) and lay it inward in its groove
@@ -464,24 +462,26 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    - Under the plate, each hip has a cradle: two cheeks that hang either side of the coxa servo's output end, a crush
      rib on each. They slide down over the housing's flat sides as the plate goes on, so press it down evenly.
    - Thread each body lead's free plug up through its opening as it goes: the middle legs' through their risers in
-     the main box, the corner legs' through the openings in the side boxes. The fuse's lead to the kill switch and
-     the bucks' leads go up through the battery leads' pass beside the fuse.
+     the main box, the corner legs' through the openings in the side boxes. The fuse's lead to the PDB goes up
+     through the battery leads' pass beside the fuse.
    - No bolts go in from above. Fit the walls' 26 foot bolts up from below, M3 × 10 through the bottom plate's
      counterbored holes into the nuts. Leave them a little loose until the legs are on (step 11).
    - Fit each servo's two far-end top case screws.
 7. **Coxa horns** onto their splines through the top plate, servos centred, no centre screws.
 8. **Deck, on the bench.**
-   - The kill switch's cradle: four M3 × 10 up through the deck into its foot's nut pockets (drop the nuts in from
-     above).
-   - The kill switch in its cradle; its strap goes over the switch, down outside each wall, through the slots, and
-     across under the deck.
-   - Strap the ESP32 under the deck and the boards beside the Jetson (servo adapter, servo buck) before the Jetson
-     goes on: their straps pass under its edge. Then the Jetson, and the Jetson's buck. The deck has four M3
-     clearance holes (3.4 mm) for the Jetson on the estimated pattern (`JETSON_HOLE_PITCH`).
+   - The two URT-2s. Set the legs' board on the deck on the Jetson's right (-y), its ports forward by the notch, over
+     its four holes, and fit two M3 × 8 up from under the deck through its front holes, nuts on top. Stand the
+     adapter frame's two front tubes on the legs' board over its rear holes, its two rear tubes on the deck's tab
+     behind, and set the arm's board on the frame's rails. Fit four M3 × 25 up from under the deck through the tubes
+     and the arm's board (the front two through the legs' board too), nuts on top. Every head sits under the deck, in
+     the room it keeps over the pack.
+   - Strap the PDB (its XT60PW to the front) and the Jetson's diode box (the XL0401 and its 1000 µF capacitor) on
+     the Jetson's left (+y): each strap runs along its board, through the slots at its ends. Then the Jetson. The
+     deck has four M3 clearance holes (3.4 mm) for the Jetson on the estimated pattern (`JETSON_HOLE_PITCH`).
    - Screws for the Jetson: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick), or the
      board's own standoffs. Their length depends on the board's mounting thickness, which isn't known yet, so they
      aren't in the BOM. Check the pattern against your board first.
-9. **Deck onto the body.** Plug the six body leads into the servo adapter (see [Electronics](#electronics)), lay
+9. **Deck onto the body.** Plug the six body leads into the legs' URT-2 (see [Electronics](#electronics)), lay
    the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 40 from the
    top into the nuts under the top plate.
 10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
@@ -510,7 +510,7 @@ STS3250 on the shoulder lift), all but two pieces:
 `elbow_flex` 3, `wrist_flex` 4, `wrist_roll` 5, `gripper` 6, the order of the sim's arm actuators (18–23). They are on
 a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't clash with the legs' 1–18 (which also start at 1).
 
-1. **Pan servo into the base.** Plug the arm's bus lead (from the second servo adapter) into either of the pan
+1. **Pan servo into the base.** Plug the arm's bus lead (from the arm's URT-2) into either of the pan
    servo's connectors, on its underside, and lay the lead into the slot along the middle of `arm_base`'s tower, out
    of its rear face. Press the servo into the tower by hand, output shaft up and its far end to the rear, keeping it
    square: the tower's ribs drag on its housing, and it closes the slot's top. Fit its two far-end bottom case screws
@@ -527,8 +527,8 @@ a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't c
    - **the collar shifts on the tower:** its bolts' clamp isn't holding it, and more crush won't help. The fix is a
      locating step between the collar and the tower (see [The arm](#the-arm)).
 3. **Base onto the pad.** Set the base on the arm pad and fit four M3 × 12 down through the flange's counterbores
-   into the pad's nuts under the top plate. Run the lead from the base's rear face back to the second servo adapter
-   on the deck. Keep it rearward, in the slot: the shoulder's sweep was checked against the lead on that route
+   into the pad's nuts under the top plate. Run the lead from the base's rear face back to the arm's URT-2 on the
+   deck. Keep it rearward, in the slot: the shoulder's sweep was checked against the lead on that route
    (2.4 mm clear at worst).
 4. **Shoulder onto the pan horn.** Centre the pan servo, then fit the stock arm's shoulder (`Rotation_Pitch_SO101`,
    with the rest of the arm on it) onto the pan horn as the stock arm's guide says, pointing straight forward: pan 0
@@ -603,20 +603,20 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 
 ### Battery
 
-- **Out:** switch off at the kill switch (the rear edge of the deck, facing back). Set the rear legs straight out
-  (coxa 0). Lift or tip the robot, reach up through the bottom plate's window just ahead of the battery bay, on the
-  robot's right of centre, and pull the body's XT60 socket forward off the pack's plug. From behind, back the
+- **Out:** set the rear legs straight out (coxa 0) and shut the Jetson down. Lift or tip the robot, reach up through
+  the bottom plate's window just ahead of the battery bay, on the robot's right of centre, and pull the body's XT60
+  socket forward off the pack's plug: that switches the robot off (it has no kill switch). From behind, back the
   latch's pivot screw off about a turn and swing the paddle a quarter turn so it lies flat under the pack. Slide the
   pack out backwards between the rear legs. The build checks this pose: the pack clears every leg until it is behind
   the robot ("battery slides out past the rear legs"). It also slides out with the rear legs swung up to about 28°
   rearward, but not at their full 42° ("battery slides out: rear coxa limit").
-- **In:** slide it in to the rail's front stop, swing the paddle up and snug its screw, plug the XT60 from below,
-  switch on.
+- **In:** slide it in to the rail's front stop, swing the paddle up and snug its screw, plug the XT60 from below:
+  that switches the robot on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
   the 60 mm first asked for. With the arm folded, the rail cannot centre the CoM: it
-  would need the battery at x −163 mm, past the rail's −86 to −52. At −86 the CoM is at x 11.1 mm (the "CoM:
-  arm_battery_rearmost" row), and the tripod's margin is 112.1 mm.
+  would need the battery at x −170 mm, past the rail's −86 to −52. At −86 the CoM is at x 12.4 mm (the "CoM:
+  arm_battery_rearmost" row), and the tripod's margin is 111.1 mm.
 
 ## Joint ranges
 
@@ -649,12 +649,19 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 - **The bus:** each leg is a chain, body → coxa STS3215 → STS3250 → knee STS3215, so one lead crosses the hip and
   none the knee. The leads are stock Feetech leads with a plug at each end; every cable path is a slot open on one
   side, so nothing needs crimping.
-- **The servo adapter** (Waveshare) probably has about 2 bus ports for the 6 leg chains, so you'll need a bus hub
-  or spliced leads. This is unconfirmed: check your board.
-- **The arm's bus** is a second one: a second Waveshare servo adapter, in the room the deck keeps for it over the
-  first, drives the arm's six servos, IDs 1–6. Its lead runs from the base's rear face to the pan servo, and the
-  stock arm's leads chain the rest. How many ports that board has is unverified too. The second adapter isn't in the
-  BOM or the masses yet.
+- **The bus adapters:** two Feetech URT-2s on the Jetson's USB, the legs' bus on one and the arm's on the other;
+  the Jetson runs both with Feetech's SDK (nothing needs an ESP32). The legs' board lies on the deck on the Jetson's
+  right, its ports forward by the lead notch; the arm's sits on the printed adapter frame over it, one hole pitch
+  back, and the two share two bolts. Where the ports are on the board is an estimate (`ADAPTER_PORTS`): check yours.
+- **The legs' bus** has six chains for the board's ports (two in the CAD, an estimate), so you'll need a bus hub or
+  spliced leads, which also bring the PDB's servo power into each chain. Neither is placed in the CAD.
+- **The arm's bus** drives the arm's six servos, IDs 1–6. Its lead runs from the arm's URT-2 to the base's rear face
+  and the pan servo, and the stock arm's leads chain the rest.
+- **Power:** the pack feeds a Matek PDB-XPW on the deck (no buck converters). Its outputs feed the left legs, the
+  right legs, the arm and the Jetson at the pack's 12.0 to 13.8 V (the Jetson's barrel jack takes 9 to 20 V), and its
+  5 V BEC the sensors. The Jetson's feed runs through an XL0401 ideal diode and a 1000 µF capacitor, in the box behind
+  the PDB, which hold it up when the servos dip the pack. The servo groups' and the 5 V line's capacitors, the
+  anti-spark module and the USB cables aren't placed in the CAD.
 - **The arm's power:** the same 12 V servo rail as the legs (spec D3). The sim and the checks model all six arm
   servos as 12 V parts (the legs' STS3215 and, on the shoulder lift, an STS3250), and every arm torque figure
   here assumes it. Buy them as 12 V parts: 5 × STS3215-C018 and 1 × STS3250. A 7.4 V STS3215 gives about 2/3 of
@@ -664,9 +671,9 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 - **The wrist camera** runs on one USB 3 cable to one of the Jetson's USB-A ports, which also powers it (under 3 W).
   The cable must be at least 1.6 m long, with a right-angle USB-C plug at the camera (see
   [The SO-101](#the-so-101), step 15).
-- **Power:** the XT60 unplugs from below the robot; the fuse sits just ahead of it, on a panel in the floor that drops
-  out from below; the kill switch is at the rear, on the deck's back edge.
-- The ESP32 hangs under the deck, below the Jetson; the IMU sits on the floor near the centre.
+- **On and off:** at the XT60, which unplugs from below the robot (there's no kill switch since 2026-12-06); the fuse
+  sits just ahead of it, on a panel in the floor that drops out from below.
+- The IMU sits on the floor near the centre and talks I2C to the Jetson's 40-pin header.
 - **No lidar.** It came off on 2026-12-04, with its mast: the camera on the arm's wrist is to be the robot's only
   sensor, looking ahead while the arm is stowed.
 
@@ -773,9 +780,9 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (15.97, 0.28, 52.57) mm at the walk stance, and the tripod's stability margin is
-    107.8 mm (113.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 11.1 mm and the
-    margin 112.1 mm. The rail can't centre the CoM now: it would need the battery at x −163 mm, past the rail's end.
+  - **The robot's CoM** with it is at (17.39, −0.12, 52.00) mm at the walk stance, and the tripod's stability margin is
+    106.7 mm (114.6 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.4 mm and the
+    margin 111.1 mm. The rail can't centre the CoM now: it would need the battery at x −170 mm, past the rail's end.
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.42° of the stow with full limits, and 0.58° with the stow
     caps, both worst at the landing. The wrist flex's mean torque is 0.223 N·m (92 % of its cap). The elbow servo
@@ -976,10 +983,10 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   crush ribs, and the femur's hip box, are drawn from it: they are final once it is measured.
 - **Jetson Orin Nano:** a 100 × 79 × 60 mm box; its mass is an estimate; its hole pattern (`JETSON_HOLE_PITCH`) is the
   old Nano dev kit's. Check it before printing the deck.
-- **Buck converters:** no part chosen; their boxes are envelopes.
+- **The deck's boards:** the URT-2 and the PDB-XPW are their listings' sizes and masses; the diode box (the XL0401
+  beside its capacitor standing, 28 × 13 × 25 mm, 8 g) is an estimate. Their underside parts aren't modelled.
 - **The battery leads' pass** through the top plate (`BATT_LEAD_PASS`, 20 × 10 mm, beside the fuse): sized for the
-  fuse's lead to the kill switch and the bucks' leads with their plugs, which aren't chosen yet. Check your plugs
-  pass before printing the top plate.
+  fuse's lead up to the PDB with its XT60 plug. Check your plug passes before printing the top plate.
 - **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): they decide whether the
   pan's ±104° holds with its leads plugged in. Check by hand before powering ([The SO-101](#the-so-101)).
 - **The arm's servos:** modelled as 12 V parts, 5 × STS3215-C018 and 1 × STS3250 on the shoulder lift (spec D3);
@@ -987,16 +994,16 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The STS3250's housing, horn and rear shaft** are taken equal to the STS3215's. Caliper them before printing the
   motor holder and the upper arm.
 - **`FIT_CRUSH`** depends on the printer. Print the collar first and try it on the servo.
-- **Estimated masses** in `VENDOR`: the Jetson, ESP32, servo adapter, both bucks, BNO085, kill switch, fuse and
-  XT60. The servo adapter's ports, the IMU's holes and the bus plug and lead sizes are estimates too.
+- **Estimated masses** in `VENDOR`: the Jetson, the diode box, BNO085, fuse and XT60. The URT-2's ports, the IMU's
+  holes and the bus plug and lead sizes are estimates too.
 - **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths
   aren't checked. The coxa bracket's case screws have 4 mm of bracket under their heads (R65): see its assembly
   step for the length check.
 - **The torsion model** is checked against textbook sections, not against a printed part. A sideways push on the
   first printed leg (a luggage scale at the foot, a dial gauge) would confirm the 2 mm under LC2.
-- **Not analysed:** the deck's rear overhang (about 89 mm, carrying the kill switch in its cradle); the coxa leads'
-  slack loops, which hang free between their zip ties (no fan over them since 2026-12-04): whether one can drop into
-  a bracket's arm as the leg swings (their room is only kept free); and the strength of the body's cradle cheeks.
+- **Not analysed:** the coxa leads' slack loops, which hang free between their zip ties (no fan over them since
+  2026-12-04): whether one can drop into a bracket's arm as the leg swings (their room is only kept free); and the
+  strength of the body's cradle cheeks.
   The coxa bracket's is a one-off study's (R65), not a build check.
 - **The arm's collar slip:** the collar takes 252 N sideways at worst, against its two bolts' friction, about 250 N
   from two estimates: about 1 % over, on a reported row. If it slips on the real arm, the fix is a locating step
@@ -1008,9 +1015,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   sim's contact is soft, so the forearm sinks about 0.25° into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.1°. A software limit on the lift is your call.
-- **The robot's CoM** with the arm stowed is at x +16.0 mm, and the tripod's stability margin is 107.8 mm (it was
+- **The robot's CoM** with the arm stowed is at x +17.4 mm, and the tripod's stability margin is 106.7 mm (it was
   120 mm with the arm's earlier stow and gripper). The battery rail can't bring the CoM back to the centre: that
-  would need the battery at x −163 mm, past the rail's end.
+  would need the battery at x −170 mm, past the rail's end.
 - **The camera's plug and cable** aren't in its mass, and the right-angle plug's size (`CAMERA_PLUG_RA`) is an
   estimate: measure the one you buy.
 
@@ -1051,7 +1058,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   |---|---|
   | `BATT_REAR_LIMIT_X` (and with it `BATT_RAIL_TRAVEL`) | "battery rail travel and limits (R29)" (hard) |
   | `KNEE_MIN_AT_FEMUR_MIN` | "R27 boundary pose vs body" (the body sets it since R67), and "knee floor at the femur's floor (R27)" when the leg alone needs more |
-  | `COMPONENT_POS` | "components don't overlap", "body parts only touch", "airflow over the Jetson and bucks" and "arm keep-out empty" list the placements whose comments' rules now give other values; "ESP32 near the Jetson" and "IMU near the centre" say where to move them |
+  | `COMPONENT_POS` | "components don't overlap", "body parts only touch", "airflow over the Jetson" and "arm keep-out empty" list the placements whose comments' rules now give other values; "IMU near the centre" says where to move it |
 
   Other hand-set numbers (positions, sizes) are design calls: when one stops fitting, a hard row fails and names
   the part.
