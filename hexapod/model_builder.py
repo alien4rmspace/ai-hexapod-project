@@ -329,8 +329,8 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig, visuals: CadVisuals | None) ->
                           pos=_fmt(*mesh.pos), quat=_fmt(*mesh.quat), group="2",
                           rgba=_SERVO_RGBA if mesh.name.startswith("sts3215") else _ARM_RGBA, **_NO_COLLISION)
 
-    # The tool point (so101.site's gripperframe: on the twin jaws' mirror plane, midway across their blades and
-    # FINRAY_GRIP_DEPTH back from the fingertips) and the grasp point: the held item's centre, hexapod.arm.GRASP_OFFSET
+    # The tool point (so101.site's gripperframe: on the twin jaws' mirror plane, midway across their claws and
+    # CLAW_GRIP_DEPTH back from the fingertips) and the grasp point: the held item's centre, hexapod.arm.GRASP_OFFSET
     # on along the tool frame's z, the jaws' closing axis (as cad.arm.held_item_point). The offset is 0: both jaws
     # close on the item, so the grasp point is the tool point.
     link_name, pos, quat = so101.site(harm.TOOL_SITE)

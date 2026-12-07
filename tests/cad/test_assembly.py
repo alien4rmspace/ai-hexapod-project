@@ -81,10 +81,9 @@ def test_robot_parts_and_labels():
 
 def test_arm_parts_at_the_stow():
     """The SO-101's turning links' solids where the shared FK puts them at ARM_STOW_DEG, labelled "arm_<link>_<label>"
-    by cad.arm.link_solids' labels, each its own (a jaw's second blade "..._finray_blade_2"), kind "so101:<mesh>"
-    (both blades "so101:finray_blade"), link the official one (and jaw B's, "jaw_b"); none without the STEPs. The
-    twin-jaw gripper's links carry its parts: the gripper its STS3215 and the palm, each jaw link its jaw and two
-    blades."""
+    by cad.arm.link_solids' labels, each its own, kind "so101:<mesh>", link the official one (and jaw B's, "jaw_b");
+    none without the STEPs. The twin-jaw gripper's links carry its parts: the gripper its STS3215 and the palm, each
+    jaw link its jaw and its claw (both claws "so101:gripper_claw")."""
     parts = assembly.arm_parts()
     if arm.steps_missing():
         assert parts == []
@@ -98,8 +97,7 @@ def test_arm_parts_at_the_stow():
         "so101:gemini_336", "so101:gripper_palm", "so101:sts3215_03a_v1", "so101:wrist_cam_bracket"]
     for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), ("jaw_b", "gripper_jaw_b")):
         assert [(p.label, p.kind) for p in parts if p.link == link] == [
-            (f"arm_{link}_{jaw}", f"so101:{jaw}"), (f"arm_{link}_finray_blade", "so101:finray_blade"),
-            (f"arm_{link}_finray_blade_2", "so101:finray_blade")]
+            (f"arm_{link}_{jaw}", f"so101:{jaw}"), (f"arm_{link}_gripper_claw", "so101:gripper_claw")]
     for p, w in zip(parts, want):
         bb = p.solid.bounding_box()
         assert tuple(bb.min) == pytest.approx(tuple(w[3].min)) and tuple(bb.max) == pytest.approx(tuple(w[3].max))

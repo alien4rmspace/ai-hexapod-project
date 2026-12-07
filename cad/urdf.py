@@ -32,7 +32,7 @@ legs' STS3215 model on the rest). A mimic link (jaw B of the twin-jaw gripper, r
 that `<mimic>`s the joint it follows (its multiplier, offset 0; MuJoCo compiles it as a joint equality), limited to
 its own range, with the followed servo's effort and velocity.
 `arm_tool`, a frame without mass fixed to the gripper at the tool point (so101.site's `gripperframe`: on the twin
-jaws' mirror plane, midway across their blades, FINRAY_GRIP_DEPTH back from the fingertips), is the sim's arm_tool site
+jaws' mirror plane, midway across their claws, CLAW_GRIP_DEPTH back from the fingertips), is the sim's arm_tool site
 (and its arm_grasp, the held item's centre: the jaws close on it from both sides). Each link collides as its
 ARM_COLLISION boxes, as in the sim; its visuals are the official meshes (their visual-class ones, in m) copied from
 cad/vendor/so101/assets when they're there, else the same boxes. The official placements are quaternions; URDF takes

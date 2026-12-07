@@ -938,8 +938,8 @@ def _print_rows(name: str, part) -> list[CheckResult]:
 
 
 def gripper_part_rows() -> list[CheckResult]:
-    """The twin-jaw gripper's parts (cad.twin_jaw.parts: the palm and the two jaws), each's bed-fit and nut-wall rows
-    as part_checks' (R11, spec G10): GRIPPER_PART_ROWS. They are built from the official STEPs: without them each row
+    """The twin-jaw gripper's parts (cad.twin_jaw.parts: the palm, the two jaws and the claw), each's bed-fit and
+    nut-wall rows as part_checks' (R11, spec G10): GRIPPER_PART_ROWS. They are built from the official STEPs: without them each row
     fails hard, naming what's missing (arm.official_steps_missing)."""
     if not so101.official_steps_present():
         missing = arm.official_steps_missing()
@@ -1947,9 +1947,9 @@ def gripper_checks() -> list[CheckResult]:
                     f"{lo:.1f} .. {hi:.1f} deg (TWIN_GRIPPER_RANGE_DEG); the pick opens "
                     f"{math.degrees(arm.shared.PICK_OPEN):g} deg (PICK_OPEN)", False),
         CheckResult(GRIPPER_MASS_ROW, total <= P.TWIN_MASS_TARGET_G,
-                    f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts}, {P.FINRAY_BLADES} blades "
-                    f"{P.FINRAY_BLADES * P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]:.1f}, {P.FINRAY_BOLTS} bolts "
-                    f"{P.FINRAY_BOLTS * P.M3X20_MASS_G:.1f}, pin stack {twin_jaw.pin_stack_g():.2f}", False)]
+                    f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts} (two claws), {P.CLAW_SCREWS} claw "
+                    f"screws M3 x {twin_jaw.claw_screw_length()} {P.CLAW_SCREWS * twin_jaw.claw_screw_g():.1f}, pin "
+                    f"stack {twin_jaw.pin_stack_g():.2f}", False)]
 
 
 def _camera_stl_row() -> CheckResult:

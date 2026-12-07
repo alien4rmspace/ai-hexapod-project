@@ -24,8 +24,8 @@ FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, P.TWIN_GRIPPER_RANGE_DEG[0])   # the fore
 
 
 def _solids(q_deg):
-    """Every turning link's solids at q (deg), torso frame, by "<link> <label>" (link_solids' labels: a jaw's second
-    blade "finray_blade_2"), every one of them: no two share a key."""
+    """Every turning link's solids at q (deg), torso frame, by "<link> <label>" (link_solids' labels: a mesh placed
+    again on a link "<mesh>_2"), every one of them: no two share a key."""
     locs = arm.link_locations(np.radians(q_deg))
     items = [(f"{link} {label}", s.moved(locs[link])) for link, labelled in arm.link_solids().items()
              for label, s in labelled]
@@ -135,13 +135,13 @@ def test_box_lets_the_open_jaws_out_above_the_legs(monkeypatch):
     def problems(**keys):
         monkeypatch.setattr(arm, "stow_extents", lambda q: _boxed(**keys))
         return arm.stow_box_problems(P.ARM_STOW_DEG)
-    jaw = (111.9, "jaw_b finray_blade")
-    assert problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above + 0.1, "jaw_b finray_blade")) == []
-    low = problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above - 0.1, "jaw_b finray_blade"))
+    jaw = (111.9, "jaw_b gripper_claw")
+    assert problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above + 0.1, "jaw_b gripper_claw")) == []
+    low = problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above - 0.1, "jaw_b gripper_claw"))
     assert len(low) == 1 and "the legs' top" in low[0], low
-    wide = problems(jaw_max_abs_y=(120.1, "jaw_b finray_blade"), jaw_wide_min_z=(above + 0.1, "jaw_b finray_blade"))
+    wide = problems(jaw_max_abs_y=(120.1, "jaw_b gripper_claw"), jaw_wide_min_z=(above + 0.1, "jaw_b gripper_claw"))
     assert len(wide) == 1 and "ARM_STOW_JAW_HALF_Y" in wide[0], wide
-    assert problems(jaw_max_abs_y=(55.0, "jaw_b finray_blade"), jaw_wide_min_z=None) == []
+    assert problems(jaw_max_abs_y=(55.0, "jaw_b gripper_claw"), jaw_wide_min_z=None) == []
     camera = problems(max_abs_y=(60.1, "gripper gemini_336"))
     assert len(camera) == 1 and "ARM_STOW_HALF_Y" in camera[0] and "ARM_STOW_JAW_HALF_Y" not in camera[0], camera
 
@@ -227,11 +227,12 @@ def test_stow_gripper_degs():
 
 @needs_steps
 def test_closed_end_of_the_gripper_range():
-    """The arm's gripper joint closes at the twin range's closed end, -4.8 deg: jaw A's blades touch jaw B's just past
-    it, and are a hair apart at it (twin_jaw.finger_gap_mm, 0.0195 mm), opening as the gripper does."""
+    """The arm's gripper joint closes at the twin range's closed end, -4.5 deg: jaw A's claw touches jaw B's just past
+    it (the tips meet at -4.5003, cad.claw.meet_deg), and is a hair apart at it (twin_jaw.finger_gap_mm, 3e-7 mm),
+    opening as the gripper does."""
     from cad.twin_jaw import finger_gap_mm as gap
     closed = math.degrees(harm.joint_limits()[-1, 0])
-    assert closed == pytest.approx(P.TWIN_GRIPPER_RANGE_DEG[0]) == pytest.approx(-4.8)
+    assert closed == pytest.approx(P.TWIN_GRIPPER_RANGE_DEG[0]) == pytest.approx(-4.5)
     assert gap(closed - 0.1) == pytest.approx(0.0, abs=1e-6)
     assert 0 < gap(closed) <= 0.2
     assert gap(closed) < gap(closed + 1) < gap(closed + 10)
@@ -260,30 +261,29 @@ def test_link_solids_carry_the_camera():
 
 @needs_steps
 def test_link_solids_carry_the_twin_parts():
-    """The gripper link's solids are its STS3215 (the STEP) and the palm; jaw A's link, jaw A and both its blades; jaw
-    B's, jaw B and both its blades: the twin parts built from the STEPs (cad.parts), the blades from their mesh, where
-    links() places them."""
+    """The gripper link's solids are its STS3215 (the STEP) and the palm; jaw A's link, jaw A and its claw; jaw B's,
+    jaw B and its claw: the twin parts built from the STEPs (cad.parts), the claw from the params, where links()
+    places them."""
+    from cad.parts import gripper_claw
     solids = arm.link_solids()
     assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "gripper_palm", "gemini_336", "wrist_cam_bracket"]
-    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["gripper_jaw_a", "finray_blade", "finray_blade_2"]
-    assert [m for m, _ in solids["jaw_b"]] == ["gripper_jaw_b", "finray_blade", "finray_blade_2"]
-    assert arm.JAW_MESHES == ("gripper_jaw_a", "gripper_jaw_b", "finray_blade")
+    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["gripper_jaw_a", "gripper_claw"]
+    assert [m for m, _ in solids["jaw_b"]] == ["gripper_jaw_b", "gripper_claw"]
+    assert arm.JAW_MESHES == ("gripper_jaw_a", "gripper_jaw_b", "gripper_claw")
     links = {l.name: l for l in so101.links()}
     for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), ("jaw_b", "gripper_jaw_b")):
-        assert [arm.label_mesh(link, label) for label, _ in solids[link]] == [jaw, "finray_blade", "finray_blade"]
-        # the jaw and both blades stay exempt from the ground in the pick sweep (its items are "<link> <label>")
+        assert [arm.label_mesh(link, label) for label, _ in solids[link]] == [jaw, "gripper_claw"]
+        # the jaw and its claw stay exempt from the ground in the pick sweep (its items are "<link> <label>")
         assert all(arm._mesh(f"{link} {label}") in arm.JAW_MESHES for label, _ in solids[link])
         entries = [m for m in links[link].meshes if not m.collision]
-        assert len(entries) == len(solids[link]) == 3, link
+        assert len(entries) == len(solids[link]) == 2, link
         for m, (label, s) in zip(entries, solids[link]):
             assert arm.label_mesh(link, label) == m.name
             want = arm.mesh_solid(m.name).moved(arm.frame(m.pos, m.quat)).bounding_box()
             got = s.bounding_box()
             assert (got.min - want.min).length < 1e-6 and (got.max - want.max).length < 1e-6, (link, label)
-        blades = [s.bounding_box().center() for label, s in solids[link] if label.startswith("finray_blade")]
-        assert len(blades) == 2 and (blades[0] - blades[1]).length > 10.0, link     # two blades, side by side
     assert arm._mesh("gripper gripper_palm") not in arm.JAW_MESHES                   # the palm isn't a finger
-    assert arm.mesh_solid("finray_blade").volume == pytest.approx(6539.0, rel=0.005)
+    assert arm.mesh_solid("gripper_claw") is gripper_claw.build().solid
     assert arm.mesh_solid("sts3215_03a_v1") is arm.step_solid("sts3215_03a_v1")
 
 
@@ -749,7 +749,7 @@ def test_pick_report_sees_the_ground():
     ik = harm.solve_ik(np.array([0.28, 0.0, (-P.WALK_HEIGHT - 65.0) / 1000]))
     assert ik.error < 0.002
     r = arm.pick_sweep([ik.q])
-    assert any(c.b == "ground" and not any(m in c.a for m in ("gripper_jaw_a", "gripper_jaw_b", "finray_blade"))
+    assert any(c.b == "ground" and not any(m in c.a for m in ("gripper_jaw_a", "gripper_jaw_b", "gripper_claw"))
                for c in r.collisions), r
 
 

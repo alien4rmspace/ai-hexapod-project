@@ -14,7 +14,7 @@ holding_torques() stay the six servos' (its torque goes to the joint it follows)
 adjacent() counts it with the link that joint turns.
 
 The tool point is the `gripperframe` site on the gripper body, on the twin jaws' mirror plane, midway across their
-blades and `FINRAY_GRIP_DEPTH` back from the fingertips (cad.so101.site moves the official site there for the twin-jaw
+claws and `CLAW_GRIP_DEPTH` back from the fingertips (cad.so101.site moves the official site there for the twin-jaw
 gripper: P.TWIN_TOOL_POS, spec G8 of the twin-jaw design). Both jaws close on it, so a held item's centre is the tool
 point (GRASP_OFFSET is 0; the sim's arm_grasp site). The site's x axis is the approach axis: it points out of the jaws,
 along the gripper body's -z (the wrist-roll axis, toward the fingertips; test_approach_axis_runs_out_of_the_jaws). The
@@ -436,18 +436,18 @@ def stow_pose() -> np.ndarray:
 # --- the scripted pick (spec D6, D10) ---
 
 PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the fingers (at
-                           # PICK_OPEN each jaw's finger box reaches 6.9 mm past the tool point along the approach
-                           # axis, its blades 5.8: cad.twin_jaw's TWIN_COLLISION at jaw_frames, and gripper_tris) then
-                           # pass 33.1 mm over the item's top along that axis (60 - 20, the item's half height, - 6.9),
-                           # and 28.9 mm or more straight up (the zone's grasp_ik poses, unsagged: the lean drops the
+                           # PICK_OPEN each jaw's finger box reaches 9.7 mm past the tool point along the approach
+                           # axis, its claw 9.6: cad.twin_jaw's TWIN_COLLISION at jaw_frames, and _claw_frames) then
+                           # pass 30.3 mm over the item's top along that axis (60 - 20, the item's half height, - 9.7),
+                           # and 27.5 mm or more straight up (the zone's grasp_ik poses, unsagged: the lean drops the
                            # boxes' outer corners)
-PICK_OPEN = math.radians(25.0)   # measured (cad.twin_jaw.pick_open_deg; spec F8, G5, ruling R24): the gripper opened,
-                                 # the twin fingers' blades 61.9 mm apart or more all the way from the tool point's
-                                 # level up to the item's top (32.0 mm back from the blades' tips along the leaned
-                                 # approach axis, the narrowest there; 59.7 at 24 deg); the item's footprint spans up to
-                                 # 57.8 mm along the closing axis (turned 19.5 deg off its 40 mm side at the zone's near
-                                 # corners), plus PICK_JAW_MARGIN each side: 60.8. tests/test_arm_model.py
-                                 # test_pick_open_clears_the_item re-measures
+PICK_OPEN = math.radians(22.0)   # measured (cad.twin_jaw.pick_open_deg; spec F8, G5, ruling R24; the claws, K3 of the
+                                 # 2026-12-06 claw design): the gripper opened, the twin claws 62.5 mm apart or more all
+                                 # the way from the tool point's level up to the item's top (32.3 mm back from the claws'
+                                 # tips along the leaned approach axis; the narrowest 32.0 back; 60.5 at 21 deg); the
+                                 # item's footprint spans up to 57.8 mm along the closing axis (turned 19.5 deg off its
+                                 # 40 mm side at the zone's near corners), plus PICK_JAW_MARGIN each side: 60.8.
+                                 # tests/test_arm_model.py test_pick_open_clears_the_item re-measures
 PICK_JAW_MARGIN = 0.0015   # m: the open jaws come down this far clear of the item's extent along the closing axis
 PICK_SPEED = math.radians(90.0)  # rad/s: a move takes its biggest joint change at this average speed (min-jerk)
 PICK_MIN_MOVE = 0.3        # s: the shortest move

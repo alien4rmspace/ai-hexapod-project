@@ -102,10 +102,10 @@ def test_joint_limits_clip_the_pan():
 
 def test_joint_limits_leave_out_mimic_joints():
     """One row per servo: jaw B's joint, a mimic of the gripper's, isn't one; the gripper's row is the twin range
-    (-4.8, 96) deg (P.TWIN_GRIPPER_RANGE_DEG), not jaw B's mirrored (-96, 4.8)."""
+    (-4.5, 96) deg (P.TWIN_GRIPPER_RANGE_DEG), not jaw B's mirrored (-96, 4.5)."""
     lim = arm.joint_limits()
     assert lim.shape == (6, 2)
-    assert lim[5] == pytest.approx(np.radians((-4.8, 96.0)), abs=1e-12)
+    assert lim[5] == pytest.approx(np.radians((-4.5, 96.0)), abs=1e-12)
 
 
 def test_adjacent():
@@ -320,8 +320,8 @@ def _corners(prim: tuple, frame: np.ndarray) -> np.ndarray:
 
 
 def test_approach_axis_runs_out_of_the_jaws():
-    """The site's x axis (the approach axis) points out of the jaws: their primitives end FINRAY_GRIP_DEPTH - 1 to
-    FINRAY_GRIP_DEPTH + 10 mm past the tool point along it (the tool point sits FINRAY_GRIP_DEPTH back from the
+    """The site's x axis (the approach axis) points out of the jaws: their primitives end CLAW_GRIP_DEPTH - 1 to
+    CLAW_GRIP_DEPTH + 10 mm past the tool point along it (the tool point sits CLAW_GRIP_DEPTH back from the
     fingertips, spec G8). With the gripper at 0, the gap between the fingers, on the wrist-roll axis level with the
     tool point, is at least 6 mm clear of every primitive of the gripper and both jaws."""
     q = np.zeros(6)
@@ -330,7 +330,7 @@ def test_approach_axis_runs_out_of_the_jaws():
     hand = ("gripper", "moving_jaw_so101_v1", "jaw_b")
     assert all(p[0] == "box" for n in hand for p in P.ARM_COLLISION[n])
     reach = max(float(((_corners(p, frames[n]) - point) @ approach).max()) for n in hand for p in P.ARM_COLLISION[n])
-    assert P.FINRAY_GRIP_DEPTH - 1 <= reach * 1000 <= P.FINRAY_GRIP_DEPTH + 10, reach * 1000
+    assert P.CLAW_GRIP_DEPTH - 1 <= reach * 1000 <= P.CLAW_GRIP_DEPTH + 10, reach * 1000
     origin, roll_axis = frames["gripper"][:3, 3], frames["gripper"][:3, 2]
     gap = origin + ((point - origin) @ roll_axis) * roll_axis    # on the roll axis, level with the tool point
     for n in hand:

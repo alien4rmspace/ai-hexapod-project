@@ -34,7 +34,7 @@ screw bores run along z through the root on P.CLAW_MOUNT["lines"].
 
 The measures (spec K3, K4; plan P3): the claw's points come from its tessellation (`points`, mesh_geom._mesh_of, 0.05
 mm), not its B-rep vertices. `margin_mm` is how far jaw A's claw stands on its side of the mirror plane, `meet_deg`
-the angle the claws meet at (bisected as cad.twin_jaw.closing_bound_deg bisects the blades'), `tip_z_mm` its lowest z
+the angle the claws meet at (bisected; cad.twin_jaw.closing_bound_deg returns it), `tip_z_mm` its lowest z
 in the gripper frame at gripper 0, `lever_mm` its reach from the hinge and `tip_point` the point that reaches farthest.
 `hold_deg` is the gripper angle that holds the 40 mm item (P.ARM_ITEM_SIZE[1]) on the crests and `hold_face_deg` the
 faces' angle to the mirror plane there (P.CLAW_HOLD_FACE_DEG).
@@ -374,8 +374,8 @@ def margin_mm(deg: float) -> float:
 def meet_deg() -> float:
     """deg: the gripper angle at which jaw A's claw first reaches the mirror plane as the gripper closes, where jaw B's,
     its mirror image, meets it. Found by bisection to cad.twin_jaw.CLOSE_TOL_DEG between
-    cad.twin_jaw.CLOSE_SEARCH_DEG's two ends (past the plane at the first, short of it at the second), as
-    cad.twin_jaw.closing_bound_deg finds the blades'; ValueError unless they straddle it."""
+    cad.twin_jaw.CLOSE_SEARCH_DEG's two ends (past the plane at the first, short of it at the second); ValueError
+    unless they straddle it. cad.twin_jaw.closing_bound_deg returns it."""
     from cad import twin_jaw
     lo, hi = twin_jaw.CLOSE_SEARCH_DEG
     if not margin_mm(lo) < 0 <= margin_mm(hi):

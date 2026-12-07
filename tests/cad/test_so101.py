@@ -34,9 +34,9 @@ def test_arm_mass_above_the_base():
         + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
     # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g, the wrist
     # camera's 111.83 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g
-    # (ARM_REST_INERTIAL, on main's slicer skin since the merge): 0.485006 + 0.0195 + (0.103045 + 0.042651 + 0.041960)
-    # - 0.099 + 0.111828 + 0.001725 = 0.706716 (the palm with the bosses)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.706716, abs=1e-6)
+    # (ARM_REST_INERTIAL, on main's slicer skin since the merge): 0.485006 + 0.0195 + (0.103045 + 0.035389 + 0.034614)
+    # - 0.099 + 0.111828 + 0.001725 = 0.692108 (the palm with the bosses; each jaw with its claw and two M3x35)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.692108, abs=1e-6)
 
 
 def test_shoulder_carries_the_sts3250():
@@ -57,10 +57,10 @@ def test_shoulder_carries_the_sts3250():
                for n in off if n != "shoulder")
     assert all(fit[n].inertial == off[n].inertial for n in off
                if n not in ("shoulder", P.ARM_REST_LINK) and n not in P.TWIN_INERTIALS)
-    assert fit["moving_jaw_so101_v1"].range_rad == pytest.approx((math.radians(-4.8), math.radians(96.0)), abs=1e-12)
+    assert fit["moving_jaw_so101_v1"].range_rad == pytest.approx((math.radians(-4.5), math.radians(96.0)), abs=1e-12)
     assert fit["gripper"].range_rad == pytest.approx(tuple(map(math.radians, P.TWIN_WRIST_ROLL_DEG)), abs=1e-12)
     assert fit["gripper"].range_rad != pytest.approx(off["gripper"].range_rad)          # narrowed: not the XML's
-    assert P.TWIN_GRIPPER_RANGE_DEG == (-4.8, 96.0)
+    assert P.TWIN_GRIPPER_RANGE_DEG == (-4.5, 96.0)
 
 
 def test_links_in_official_order_base_first():
@@ -79,7 +79,7 @@ def test_tool_site():
     XML's, and every other site is the XML's."""
     body, pos, quat = so101.site("gripperframe")
     assert body == "gripper" and pos == pytest.approx(tuple(v / 1000 for v in P.TWIN_TOOL_POS))
-    assert pos == pytest.approx((-0.0005, -0.0001, -0.10268), abs=1e-12)
+    assert pos == pytest.approx((-0.0005, -0.0001, -0.10175), abs=1e-12)
     off_body, off_pos, off_quat = so101.official_site("gripperframe")
     assert off_body == "gripper" and quat == off_quat
     assert off_pos == pytest.approx((-0.0079, -0.000218121, -0.0981274))
@@ -174,15 +174,16 @@ def test_parses_without_assets(tmp_path, monkeypatch):
     assert len(so101.links()) == 8
     assert not so101.assets_present() and not so101.steps_present() and not so101.official_steps_present()
     missing = so101.assets_missing()
-    assert so101.FETCH in missing and finray.FETCH in missing and so101.TWIN_FETCH in missing
-    assert so101.REST_FETCH in missing
+    assert so101.FETCH in missing and so101.TWIN_FETCH in missing and so101.REST_FETCH in missing
+    assert finray.FETCH not in missing                   # no link carries a Fin-Ray mesh: the claws are TWIN_MESHES
 
 
 def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
-    """assets_present() wants every mesh links() names, the twin gripper's STLs and the Fin-Ray blade's too (the
-    official ones alone don't do), and steps_present() the Fin-Ray STLs besides the STEPs; official_steps_present()
-    the STEPs alone. assets_missing() names the way to get whichever meshes are missing: TWIN_FETCH exactly when a
-    gripper_*.stl is missing, finray.FETCH for the blade, FETCH for the official ones."""
+    """assets_present() wants every mesh links() names, the twin gripper's STLs too (its claws' among them: no link
+    carries a Fin-Ray mesh now), the official ones alone don't do; steps_present() the Fin-Ray STLs besides the STEPs
+    (until the Fin-Ray code retires); official_steps_present() the STEPs alone. assets_missing() names the way to get
+    whichever meshes are missing: TWIN_FETCH exactly when a gripper_*.stl is missing, FETCH for the official ones,
+    never finray.FETCH."""
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     for m in ET.parse(so101.XML_PATH).getroot().iter("mesh"):
         (tmp_path / m.get("file")).write_bytes(b"")
@@ -192,9 +193,6 @@ def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
     steps = all((so101.STEP_DIR / v).is_file() for v in so101.STEP_FOR_MESH.values())
     assert so101.official_steps_present() == steps                           # the gripper's STLs aren't STEPs
     missing = so101.assets_missing()
-    assert so101.TWIN_FETCH in missing and finray.FETCH in missing and so101.FETCH not in missing
-    (tmp_path / "finray_blade.stl").write_bytes(b"")
-    missing = so101.assets_missing()
     assert so101.TWIN_FETCH in missing and finray.FETCH not in missing and so101.FETCH not in missing
     for name in so101.TWIN_MESHES:
         (tmp_path / f"{name}.stl").write_bytes(b"")
@@ -203,7 +201,7 @@ def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
     for name in so101.CAMERA_MESHES:
         (tmp_path / f"{name}.stl").write_bytes(b"")
     assert so101.assets_present() and so101.assets_missing() == ""
-    for name in ("finray_fixed_jaw", "finray_moving_jaw"):                   # steps_present: the Fin-Ray STLs
+    for name in so101.FINRAY_MESHES:                                         # steps_present: the Fin-Ray STLs
         (tmp_path / f"{name}.stl").write_bytes(b"")
     assert so101.finray_present() and so101.steps_present() == steps
     for stock in STOCK_JAWS:                                                 # no link carries the stock jaws now
@@ -232,31 +230,31 @@ def _t(pos, quat):
 
 def test_gripper_meshes_are_twin():
     """The gripper's three links carry the twin-jaw gripper's meshes (twin_meshes: the palm, jaw A, and jaw B, each jaw
-    with two blades); no stock jaw and no Fin-Ray jaw is left on any link, and every other link has the XML's."""
+    with its claw); no stock jaw and no Fin-Ray part is left on any link, and every other link has the XML's."""
     ls = {l.name: l for l in so101.links()}
     camera = {n: so101.camera_meshes() if n == "gripper" else () for n in GRIPPER_LINKS}   # the wrist camera's: on gripper
     assert {n: ls[n].meshes for n in GRIPPER_LINKS} == {n: (*m, *camera[n]) for n, m in so101.twin_meshes().items()}
     assert {m.name for n in GRIPPER_LINKS for m in ls[n].meshes} == {
-        "sts3215_03a_v1", "gripper_palm", "gripper_jaw_a", "gripper_jaw_b", "finray_blade", *so101.CAMERA_MESHES}
-    jaws = set(STOCK_JAWS) | {"finray_fixed_jaw", "finray_moving_jaw"}
+        "sts3215_03a_v1", "gripper_palm", "gripper_jaw_a", "gripper_jaw_b", "gripper_claw", *so101.CAMERA_MESHES}
+    jaws = set(STOCK_JAWS) | set(so101.FINRAY_MESHES)
     assert not any(m.name in jaws for l in so101.links() for m in l.meshes)
     off = {l.name: l for l in so101.official_links()}
     assert all(ls[n].meshes == off[n].meshes for n in off if n not in (*GRIPPER_LINKS, P.ARM_REST_LINK))
     assert ls[P.ARM_REST_LINK].meshes == (*off[P.ARM_REST_LINK].meshes, *so101.rest_meshes())   # the pad's, last
 
 
-def test_plate_mesh_poses_compose():
-    """On links(), each blade entry sits at its jaw's stock moving-jaw pose (the XML's, in jaw B's own link for jaw B)
-    composed with TWIN_PLATE_POSES (mm there): the jaw's visual entry's blades, then its collision entry's. The palm
+def test_claw_mesh_poses_compose():
+    """On links(), each claw entry sits at its jaw's stock moving-jaw pose (the XML's, in jaw B's own link for jaw B)
+    composed with TWIN_CLAW_POSES (mm there): the jaw's visual entry's claw, then its collision entry's. The palm
     carries none, at the stock follower's poses."""
     off = {l.name: l for l in so101.official_links()}
     ls = {l.name: l for l in so101.links()}
     stock = [m for m in off["moving_jaw_so101_v1"].meshes if m.name == "moving_jaw_so101_v1"]
     for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), ("jaw_b", "gripper_jaw_b")):
         want = [(_t(m.pos, m.quat) @ _t(np.array(pos) / 1000, quat), m.collision)
-                for m in stock for pos, quat in P.TWIN_PLATE_POSES[jaw]]
-        got = [(_t(m.pos, m.quat), m.collision) for m in ls[link].meshes if m.name == "finray_blade"]
-        assert len(got) == len(want) == 4, link
+                for m in stock for pos, quat in P.TWIN_CLAW_POSES[jaw]]
+        got = [(_t(m.pos, m.quat), m.collision) for m in ls[link].meshes if m.name == "gripper_claw"]
+        assert len(got) == len(want) == 2, link
         for (g, gc), (w, wc) in zip(got, want):
             assert gc == wc and g == pytest.approx(w, abs=1e-12), link
         assert [(m.pos, m.quat, m.collision) for m in ls[link].meshes if m.name == jaw] == [
@@ -264,17 +262,17 @@ def test_plate_mesh_poses_compose():
     palm = [(m.pos, m.quat, m.collision) for m in ls["gripper"].meshes if m.name == "gripper_palm"]
     assert palm == [(m.pos, m.quat, m.collision) for m in off["gripper"].meshes
                     if m.name == "wrist_roll_follower_so101_v1"] and len(palm) == 2
-    assert not any(m.name == "finray_blade" for m in ls["gripper"].meshes)
+    assert not any(m.name == "gripper_claw" for m in ls["gripper"].meshes)
 
 
 def test_gripper_links_carry_the_twin_mass():
     """The three gripper links' inertials are TWIN_INERTIALS: the gripper the STS3215 (55 g), the palm (45.7) and the
-    pin stack (2.34); each jaw its jaw (20.4 for A, 19.7 for B), two blades (7.9 each) and four screws (1.6 each)."""
+    pin stack (2.34); each jaw its jaw (18.5 for A, 17.8 for B), its claw (11.2) and two M3x35 (2.8 each)."""
     by = {l.name: l for l in so101.links()}
     # the gripper link also carries the wrist camera's 111.83 g (test_gripper_mass_adds_the_camera)
     assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0457 + 0.00234 + 0.11183, abs=0.002)
-    assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0204 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
-    assert by["jaw_b"].inertial.mass == pytest.approx(0.0197 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
+    assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0185 + 0.0112 + 2 * 0.0028, abs=0.002)
+    assert by["jaw_b"].inertial.mass == pytest.approx(0.0178 + 0.0112 + 2 * 0.0028, abs=0.002)
     for name in GRIPPER_LINKS:
         if name != "gripper":       # the gripper link also carries the wrist camera (test_gripper_mass_adds_the_camera)
             assert by[name].inertial == Inertial(*P.TWIN_INERTIALS[name])
@@ -390,7 +388,7 @@ def test_jaw_b_pose_mirrors_the_moving_jaw():
 def test_jaw_b_link():
     """jaw B's link (spec G1, ruling R6) from the fitted moving jaw: on the gripper at jaw_b_pose, its own joint JAW_B
     about the moving jaw's axis, following the gripper joint at -1, so its range is the moving jaw's mirrored: the
-    twin gripper's (-4.8, 96) deg (P.TWIN_GRIPPER_RANGE_DEG) as (-96, 4.8). The inertial and meshes are the ones
+    twin gripper's (-4.5, 96) deg (P.TWIN_GRIPPER_RANGE_DEG) as (-96, 4.5). The inertial and meshes are the ones
     given; links() carries the same link, with jaw B's TWIN_INERTIALS and twin_meshes."""
     moving = next(l for l in so101.links() if l.name == "moving_jaw_so101_v1")
     inertial = Inertial(*P.TWIN_INERTIALS["jaw_b"])
@@ -398,7 +396,7 @@ def test_jaw_b_link():
     link = so101.jaw_b_link(moving, inertial, (mesh,))
     assert (link.name, link.parent, link.joint, link.axis) == ("jaw_b", "gripper", "jaw_b", (0.0, 0.0, 1.0))
     assert link.mimic == ("gripper", -1.0)
-    assert link.range_rad == pytest.approx((math.radians(-96.0), math.radians(4.8)), abs=1e-12)
+    assert link.range_rad == pytest.approx((math.radians(-96.0), math.radians(4.5)), abs=1e-12)
     assert link.pos == pytest.approx((-0.0212, 0.0188, -0.0234), abs=1e-12)
     assert link.quat == (0.707107, 0.707107, -1.85362e-08, 1.85362e-08)
     assert link.inertial == inertial and link.meshes == (mesh,)
@@ -426,9 +424,9 @@ def test_twin_lookups_name_a_missing_link(monkeypatch):
 def test_twin_meshes():
     """The twin-jaw gripper's meshes on its three links (spec G1, G4): the palm where the stock follower is, jaw A where
     the stock moving jaw is, and jaw B at that same mesh pose in its own link (so101.JAW_B, whose frame jaw_b_pose
-    mirrors); each jaw's entry followed by its two blades at its TWIN_PLATE_POSES composed with it, as the Fin-Ray jaws'
-    (test_plate_mesh_poses_compose). Every entry keeps its stock entry's class."""
-    assert so101.TWIN_MESHES == ("gripper_palm", "gripper_jaw_a", "gripper_jaw_b")
+    mirrors); each jaw's entry followed by its claw at its TWIN_CLAW_POSES composed with it
+    (test_claw_mesh_poses_compose). Every entry keeps its stock entry's class."""
+    assert so101.TWIN_MESHES == ("gripper_palm", "gripper_jaw_a", "gripper_jaw_b", "gripper_claw")
     assert so101.TWIN_FETCH.startswith("run python -m cad.twin_jaw")
     got = so101.twin_meshes()
     assert list(got) == ["gripper", "moving_jaw_so101_v1", "jaw_b"]
@@ -440,14 +438,14 @@ def test_twin_meshes():
     assert len(stock) == 2
     for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), (so101.JAW_B, "gripper_jaw_b")):
         meshes = got[link]
-        assert [m.name for m in meshes] == [jaw, "finray_blade", "finray_blade"] * 2, link
+        assert [m.name for m in meshes] == [jaw, "gripper_claw"] * 2, link
         assert [(m.pos, m.quat, m.collision) for m in meshes if m.name == jaw] == [(m.pos, m.quat, m.collision)
                                                                                   for m in stock], link
         want = [(_t(m.pos, m.quat) @ _t(np.array(pos) / 1000, quat), m.collision)
-                for m in stock for pos, quat in P.TWIN_PLATE_POSES[jaw]]
-        blades = [m for m in meshes if m.name == "finray_blade"]
-        assert [m.collision for m in blades] == [False, False, True, True], link
-        for m, (w, wc) in zip(blades, want):
+                for m in stock for pos, quat in P.TWIN_CLAW_POSES[jaw]]
+        claws = [m for m in meshes if m.name == "gripper_claw"]
+        assert [m.collision for m in claws] == [False, True], link
+        for m, (w, wc) in zip(claws, want):
             assert m.collision == wc and _t(m.pos, m.quat) == pytest.approx(w, abs=1e-12), link
 
 
@@ -459,12 +457,12 @@ def test_so101_is_stdlib_only():
 
 
 def test_every_mesh_has_a_step():
-    """Every mesh of links() has a STEP but the waveshare plate, the Fin-Ray blade (a solid from its mesh), the twin
-    gripper's parts (built from the official STEPs, cad.parts), the wrist camera's two (its hull, its bracket) and the
+    """Every mesh of links() has a STEP but the waveshare plate, the twin gripper's parts (built from the official
+    STEPs, cad.parts, and its claw from params), the wrist camera's two (its hull, its bracket) and the
     rest pad (cut from the upper arm's STEPs, cad.parts.arm_rest_pad); the stock jaws' STEPs stay listed (fetched and
     checked, and the twin parts are cut from them), though no link carries them now."""
     meshes = {m.name for l in so101.links() for m in l.meshes}
-    assert meshes == ((set(so101.STEP_FOR_MESH) - set(STOCK_JAWS)) | {WAVESHARE} | {"finray_blade"}
+    assert meshes == ((set(so101.STEP_FOR_MESH) - set(STOCK_JAWS)) | {WAVESHARE}
                       | set(so101.TWIN_MESHES) | set(so101.CAMERA_MESHES) | set(so101.REST_MESHES))
     steps = {v for k, v in so101.STEP_FOR_MESH.items() if not k.startswith("sts3215")}
     assert len(steps) == 10 == len({v for v in steps})

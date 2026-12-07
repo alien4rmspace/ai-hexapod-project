@@ -8,7 +8,7 @@ the links' frames (`link_locations`) are the sim's: hexapod.arm's forward kinema
 is in mm. A link's STEP solids sit in its frame by the official mesh poses (each STEP shares its mesh's frame:
 test_step_alignment_matches_meshes measures it), so nothing is placed by hand. The three gripper links carry the
 twin-jaw gripper in place of the stock jaws (spec G8, G9 of the 2026-12-03 twin-jaw design): its palm and jaws as
-solids built by cad.parts from the official STEPs and its Fin-Ray blades as solids built from their mesh
+solids built by cad.parts from the official STEPs and its claws (the 2026-12-06 claw design) from the params
 (`mesh_solid`), where so101.links() puts them.
 
 The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod's own: `arm_base` on the pad and
@@ -227,7 +227,7 @@ def pan_lead_bend(port: int, pan_z: float | None = None) -> Part:
     return _pan_lead_bend(port, _pan_z(pan_z))
 
 
-# --- the links' solids: the STEPs, the twin gripper's parts, and the Fin-Ray blade from its mesh ---
+# --- the links' solids: the STEPs, the twin gripper's parts (its claws among them), and the Fin-Ray's from its meshes ---
 
 def _step_path(mesh: str):
     return so101.STEP_DIR / so101.STEP_FOR_MESH[mesh]
@@ -306,9 +306,8 @@ def mesh_solid(mesh: str) -> Shape:
 def _placements(link: so101.Link) -> list[tuple[str, so101.Mesh]]:
     """The link's meshes that have a solid (a STEP, a twin gripper part, a Fin-Ray part's mesh, the wrist camera's or
     the rest pad's: mesh_solid), one per placement (the XML lists most meshes twice at one pose, as visual and as
-    collision geom; a twin jaw has its blade mesh at two), each with its label: the mesh's name, and "<mesh>_2",
-    "<mesh>_3" ... for the mesh's further placements on the link (a jaw's second blade is "finray_blade_2"), so no two
-    of a link's solids share a label."""
+    collision geom), each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for a mesh placed again on
+    the link at another pose, so no two of a link's solids share a label."""
     out, seen, count = [], set(), {}
     for m in link.meshes:
         has_solid = (m.name in so101.STEP_FOR_MESH or m.name in so101.FINRAY_MESHES or m.name in so101.TWIN_MESHES
@@ -332,7 +331,7 @@ def _label_meshes() -> dict[tuple[str, str], str]:
 
 def label_mesh(link: str, label: str) -> str:
     """The mesh (its so101 name, its STL's and STEP's key) that a solid's label on the link stands for: the label
-    itself, or "finray_blade" for "finray_blade_2"."""
+    itself, or "<mesh>" for "<mesh>_2"."""
     return _label_meshes()[(link, label)]
 
 
@@ -345,10 +344,9 @@ def _link_solids() -> tuple[tuple[str, tuple[tuple[str, Shape], ...]], ...] | No
 
 def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
     """Per SO-101 link that turns (so101.links()' names, shoulder to jaw B): its solids in the link's frame (mm), each
-    labelled by its mesh's name, a repeated mesh's later placements "<mesh>_2" ... (a jaw's second blade
-    "finray_blade_2"; `label_mesh` gives the mesh back): the STEPs, the twin gripper's parts (built from the STEPs) and
-    the Fin-Ray blades on its jaws, built from their mesh (mesh_solid). None when the STEPs aren't in cad/vendor
-    (FETCH) or the Fin-Ray STLs aren't in its assets (finray.FETCH). The base link's stock parts are left out: the
+    labelled by its mesh's name, a repeated mesh's later placements "<mesh>_2" ... (`label_mesh` gives the mesh back):
+    the STEPs and the twin gripper's parts, its claws among them (mesh_solid). None when the STEPs aren't in cad/vendor
+    (FETCH) or the Fin-Ray STLs aren't in its assets (finray.FETCH; so101.steps_present still asks for them). The base link's stock parts are left out: the
     hexapod's arm base replaces them (`stock_base` places them)."""
     solids = _link_solids()
     return None if solids is None else {name: list(items) for name, items in solids}
@@ -877,7 +875,7 @@ LOOK_LEGS = ("gait", "stance")       # the look-ahead's readings of the legs (sp
                                      # angle (stow_leg_poses, D5's), or at the walk stance alone (the looser one)
 LOOK_CAMERA = "gemini_336"           # the camera's own solid: the look-ahead's rays start at its lens, so it hides none
 GROUND_SLAB = (2000.0, 10.0)         # mm: the pick sweep's ground, a slab this wide and thick (not a part dimension)
-JAW_MESHES = ("gripper_jaw_a", "gripper_jaw_b", "finray_blade")   # the twin gripper's jaws and their blades: exempt
+JAW_MESHES = ("gripper_jaw_a", "gripper_jaw_b", "gripper_claw")   # the twin gripper's jaws and their claws: exempt
                                      # from the ground in the pick sweep (F7; their tips' height is G11's, spec F4)
 UNFOLD_STEP_DEG = 1.0                # unfold_path's samples: no joint turns more than this from one to the next
 G_PER_KG = 1000.0

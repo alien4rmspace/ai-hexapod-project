@@ -304,37 +304,6 @@ def test_plates_sit_in_the_slots():
             assert gaps == approx((0.5, 0.5), abs=0.05), (jaw, pos, gaps)
 
 
-@needs_finray
-def test_ridged_faces_face_each_other():
-    """The twin jaws' blades (spec G4, R10: the Fin-Ray blade on each jaw): in the gripper frame at gripper 0, each
-    blade's ridged edge (its local -x edge) faces the mirror plane the jaws close on (x -0.5, halfway between the jaw
-    links' hinges at x 20.2 and -21.2), its ridged face's normal pointing toward it, and lies nearer the other jaw's
-    blades than its back edge (local +x) does: halfway up the blade, its farthest points either way."""
-    v = np.unique(_tris("finray_blade").reshape(-1, 3), axis=0)
-    mid = v[np.abs(v[:, 2]) < 3.0]
-    edges = np.array([mid[mid[:, 0].argmin()], mid[mid[:, 0].argmax()]])     # ridged, back
-    links = {l.name: l for l in so101.links()}
-    jaws = ("moving_jaw_so101_v1", "jaw_b")
-    hinges = {name: _transform(np.array(links[name].pos) * 1000, links[name].quat) for name in jaws}
-    mirror_x = (hinges[jaws[0]][0, 3] + hinges[jaws[1]][0, 3]) / 2
-    assert mirror_x == approx(-0.5, abs=1e-9)
-    fingers = {}
-    for name in jaws:
-        assert links[name].parent == "gripper", name
-        fingers[name] = [hinges[name] @ _transform(np.array(m.pos) * 1000, m.quat)
-                         for m in links[name].meshes if m.name == "finray_blade" and not m.collision]
-        assert len(fingers[name]) == 2, name
-    for name, other in zip(jaws, jaws[::-1]):
-        them = np.concatenate([v @ t[:3, :3].T + t[:3, 3] for t in fingers[other]])
-        for t in fingers[name]:
-            ridged, back = edges @ t[:3, :3].T + t[:3, 3]
-            toward = np.sign(mirror_x - t[0, 3])                             # from the blade toward the plane, x
-            assert toward != 0 and (-t[0, 0]) * toward > 0.9, (name, t[:3, 0].round(3))  # the ridged face's normal
-            assert abs(ridged[0] - mirror_x) < abs(back[0] - mirror_x), (name, ridged.round(2), back.round(2))
-            near = [float(np.linalg.norm(them - e, axis=1).min()) for e in (ridged, back)]
-            assert near[0] < near[1], (name, t[:3, 3].round(2), near)
-
-
 # --- masses (spec F5) ---
 
 @needs_steps

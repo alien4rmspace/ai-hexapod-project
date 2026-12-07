@@ -1,17 +1,20 @@
 """The twin-jaw gripper (the 2026-12-03 twin-jaw design): its gears' size, jaw B's pin and the stack along it, the
 jaws' mirror, jaw B's swing room, the parts' STLs and check rows, the hold and teeth checks, the range and the finger
 gaps, the wrist roll's window, and the collision boxes and the tool point (spec G1 to G6, G8 to G10; rulings
-S30, S31)."""
+S30, S31). Since the 2026-12-06 claw design each jaw carries one TPU claw (cad.claw, cad.parts.gripper_claw) in place
+of its two Fin-Ray blades: its mount and screw stack (K2, P2), where it meets the other (K4), its finger box (K7, P4)
+and the masses (P5)."""
 import math
 import struct
 
 import numpy as np
 import pytest
-from build123d import Edge, Location, Vector
+from build123d import Edge, Location, Plane, Vector
 from pytest import approx
 
-from cad import arm, checks, finray, so101, twin_jaw, urdf
+from cad import arm, checks, claw, so101, twin_jaw, urdf
 from cad import params as P
+from cad.parts import gripper_claw
 from cad.twin_jaw import (BORE, gear_choice, gear_inner_y, gripper_torque_cap, hold_lever_mm, hold_margin,
                           housing_min_y, involute, item_friction, jaw_b_torque_nm, lewis_y, max_face_mm,
                           pin_clearance_mm, pitch_radius, profile_shift, teeth_torque_nm, tooth_stress_mpa)
@@ -20,7 +23,6 @@ from hexapod.arm import GRAVITY
 from hexapod.config import arm_servo
 
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
-needs_blade = pytest.mark.skipif(not so101.finray_present(), reason=f"no Fin-Ray STLs: {finray.FETCH}")
 
 
 # --- the gears (spec G2) ---
@@ -197,27 +199,6 @@ def _rot(quat) -> np.ndarray:
                      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
-def test_mirror_plate_pose():
-    """A blade's pose on jaw A as jaw B's (spec G1, G4): its position with the mesh x negated (MIRROR), its rotation
-    MIRROR R F, F = diag(1, -1, 1) the blade's flip through its own thickness, so the rotation stays proper.
-
-    The Fin-Ray moving jaw's first plate: R is a quarter turn about x, [[1, 0, 0], [0, 0, -1], [0, 1, 0]], so MIRROR R F
-    is [[-1, 0, 0], [0, 0, -1], [0, -1, 0]] (determinant +1): a half turn about (0, 1, -1) / sqrt 2, the quaternion
-    (0, 0, 0.70710678, -0.70710678) with its first non-zero part positive (ruling S14)."""
-    assert twin_jaw.MIRROR == approx(np.diag([-1.0, 1.0, 1.0]))
-    pos, quat = twin_jaw.mirror_plate_pose((-4.15, -55.99, -8.5), (0.70710678, 0.70710678, 0.0, 0.0))
-    assert pos == approx((4.15, -55.99, -8.5), abs=1e-8)
-    assert quat == approx((0.0, 0.0, 0.70710678, -0.70710678), abs=1e-8)
-    assert np.linalg.det(_rot(quat)) == approx(1.0, abs=1e-8)
-    assert _rot(quat) == approx(np.array([[-1, 0, 0], [0, 0, -1], [0, -1, 0]]), abs=1e-8)
-    # any pose: the rotation is MIRROR R F, and the quaternion's first non-zero part is positive
-    q = np.array([0.3, -0.5, 0.7, 0.4]) / np.linalg.norm([0.3, -0.5, 0.7, 0.4])
-    pos, quat = twin_jaw.mirror_plate_pose((1.0, -2.0, 3.0), tuple(q))
-    assert pos == approx((-1.0, -2.0, 3.0), abs=1e-12)
-    assert _rot(quat) == approx(np.diag([-1.0, 1.0, 1.0]) @ _rot(q) @ np.diag([1.0, -1.0, 1.0]), abs=1e-12)
-    assert next(c for c in quat if abs(c) > 1e-12) > 0
-
-
 def test_mirror_solid_negates_mesh_x():
     from build123d import Box
     got = twin_jaw.mirror_solid(Box(2, 4, 6).moved(Location((2.0, 1.0, 3.0))))     # x 1..3, y -1..3, z 0..6
@@ -226,26 +207,38 @@ def test_mirror_solid_negates_mesh_x():
     assert (box.min.X, box.max.X, box.min.Y, box.max.Y, box.min.Z, box.max.Z) == approx((-3, -1, -1, 3, 0, 6), abs=1e-9)
 
 
-def test_twin_plate_poses_are_measured():
-    """Jaw B's blades sit at jaw A's mirrored (mirror_plate_pose; jaw A's are the Fin-Ray moving jaw's, R10)."""
-    want = P.TWIN_PLATE_POSES["gripper_jaw_b"]
-    got = tuple(twin_jaw.mirror_plate_pose(*p) for p in P.TWIN_PLATE_POSES["gripper_jaw_a"])
-    msg = f"P.TWIN_PLATE_POSES['gripper_jaw_b'] is {want}; measured {got}"
-    assert len(want) == len(got) == 2, msg
-    for (g_pos, g_quat), (w_pos, w_quat) in zip(got, want):
-        assert np.allclose([*g_pos, *g_quat], [*w_pos, *w_quat], atol=1e-8), msg
+MIRROR_FUZZ_MM = 1e-3      # mm: the cut's fuzzy tolerance in test_jaw_b_claw_is_jaw_as_mirrored. The jaws' frames mirror
+                           # each other to about 1e-5 mm (the XML's six-digit quaternions: the claws' B-rep vertices
+                           # agree to 9.5e-6), and OCC's exact cut of two solids whose faces lie that near returns the
+                           # whole solid; at 1e-3 it reads 0, a 0.1 mm shift still leaves 200 mm^3 or more, and the
+                           # claw unturned on jaw B 5020
 
 
-@needs_blade
-def test_blade_is_symmetric_through_its_thickness():
-    """mirror_plate_pose flips each blade through its thickness (F: its local y = 0), so the blade must be the same
-    flipped: every vertex of its STL, reflected through y = 0, lies on one of its vertices (4.8e-7 mm at worst,
-    measured)."""
-    from scipy.spatial import cKDTree
-    v = np.array([(p.X, p.Y, p.Z) for p in arm.mesh_solid(twin_jaw.BLADE).vertices()])
-    assert np.ptp(v[:, 1]) > 1.0                                  # a blade's thickness, not a flat face
-    gap, _ = cKDTree(v).query(v * np.array([1.0, -1.0, 1.0]))
-    assert gap.max() <= 1e-3, gap.max()
+def _cut_volume(a, b) -> float:
+    """mm^3: a less b, the boolean run with MIRROR_FUZZ_MM's fuzzy tolerance."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    op = BRepAlgoAPI_Cut()
+    op.SetFuzzyValue(MIRROR_FUZZ_MM)
+    return a._bool_op((a,), (b,), op).volume
+
+
+@pytest.mark.parametrize("deg", [-4.0, 0.0, 25.0, 60.0, 96.0])
+def test_jaw_b_claw_is_jaw_as_mirrored(deg):                     # Review Focus 1: solids, not tessellations, which
+    claw = gripper_claw.build().solid                            # needn't be symmetric even when the solid is
+    frames = twin_jaw.mesh_frames(deg)
+    placed = {jaw: claw.moved(twin_jaw.location(frames[jaw] @ harm._pose(np.asarray(pos, dtype=float), quat)))
+              for jaw, ((pos, quat),) in P.TWIN_CLAW_POSES.items()}
+    mirrored = placed["gripper_jaw_a"].mirror(Plane.YZ.offset(twin_jaw.mirror_x()))
+    assert _cut_volume(mirrored, placed["gripper_jaw_b"]) < 1e-3 * claw.volume
+    assert _cut_volume(placed["gripper_jaw_b"], mirrored) < 1e-3 * claw.volume
+
+
+def test_claw_poses():
+    """Plan P1: one claw part per jaw, jaw A's as built (its mesh frame is the claw's) and jaw B's turned a half turn
+    about its mesh y, which, the claw being its own mirror through its mid-width, is jaw A's mirrored in x."""
+    assert P.TWIN_CLAW_POSES == {"gripper_jaw_a": (((0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)),),
+                                 "gripper_jaw_b": (((0.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0)),)}
+    assert twin_jaw.CLAW == "gripper_claw" and P.CLAW_SCREWS == 4
 
 
 def test_gear_radii():
@@ -274,22 +267,22 @@ def test_gear_radii():
     assert twin_jaw.tooth_half_angle(g["ra"]) > 0                                       # not pointed
 
 
-def _blades_least_x(deg: float) -> float:
-    """mm: the least gripper x of jaw A's two blades (P.TWIN_PLATE_POSES) at gripper angle deg, placed by build123d
-    Locations (not closing_bound_deg's own arithmetic)."""
-    blade, frame = arm.mesh_solid(twin_jaw.BLADE), twin_jaw.location(twin_jaw.mesh_frames(deg)[twin_jaw.JAWS[0]])
-    return min(blade.moved(frame * arm.frame(tuple(v / 1000 for v in pos), quat)).bounding_box().min.X
-               for pos, quat in P.TWIN_PLATE_POSES[twin_jaw.JAWS[0]])
+def _claw_least_x(deg: float) -> float:
+    """mm: the least gripper x of jaw A's claw (P.TWIN_CLAW_POSES) at gripper angle deg, placed by build123d Locations
+    (not closing_bound_deg's own arithmetic)."""
+    solid, frame = gripper_claw.build().solid, twin_jaw.mesh_frames(deg)[twin_jaw.JAWS[0]]
+    return min(solid.moved(twin_jaw.location(frame @ harm._pose(np.asarray(pos, dtype=float), quat))).bounding_box().min.X
+               for pos, quat in P.TWIN_CLAW_POSES[twin_jaw.JAWS[0]])
 
 
-@needs_blade
-def test_travel_starts_where_the_blades_meet():
-    """S24: the gripper closes no further than where jaw A's blades reach the mirror plane (x = mirror_x() in the
-    gripper frame): past it they would pass into jaw B's, their mirror image. That is at -4.820 deg (measured); the
-    travel starts at the whole degree at or below it, -5."""
+def test_travel_starts_where_the_claws_meet():
+    """S24, K4: the gripper closes no further than where jaw A's claw reaches the mirror plane (x = mirror_x() in the
+    gripper frame): past it it would pass into jaw B's, its mirror image. That is cad.claw.meet_deg(), -4.500 deg
+    (measured), inside CLAW_MEET_DEG; the travel starts at the whole degree at or below it, -5, as before."""
     bound = twin_jaw.closing_bound_deg()
-    assert bound == approx(-4.8201, abs=1e-3)
-    assert _blades_least_x(bound - 0.01) < twin_jaw.mirror_x() < _blades_least_x(bound + 0.01)
+    assert bound == claw.meet_deg()
+    assert bound == approx(-4.5003, abs=1e-3)
+    assert _claw_least_x(bound - 0.01) < twin_jaw.mirror_x() < _claw_least_x(bound + 0.01)
     assert P.TWIN_TRAVEL_DEG == (-5.0, 100.0)
     assert P.TWIN_TRAVEL_DEG[0] <= bound < P.TWIN_TRAVEL_DEG[0] + 1
 
@@ -423,7 +416,7 @@ def test_sectors_clear_the_servo():
     assert all(gap >= P.SERVO_CLEAR - twin_jaw.CLEAR_TOL for gap in gaps.values()), gaps
 
 
-# --- jaw A's makings: the stock hub, the blade carrier and its mount, the band envelope (spec G4, R10, S23) ---
+# --- jaw A's makings: the stock hub, the claw's carrier and its mount, the band envelope (spec G4, K2, S23) ---
 
 @needs_steps
 def test_stock_hub_is_the_pivot():
@@ -438,27 +431,68 @@ def test_stock_hub_is_the_pivot():
 
 
 def test_carrier_extent():
-    """MIN_WALL (3) round the ears' clearance holes (r 1.7 at x -+6, y -25.5) across x and below them: x -+10.7,
-    y down to -25.5 - 1.7 - 3 = -30.2; z between the ears' outer faces, -+21."""
+    """MIN_WALL (3) round the near ear's clearance bores (r 1.7 at x -+6, y -25.5) across x and below them: x -+10.7,
+    y down to -25.5 - 1.7 - 3 = -30.2; z between the ears' outer faces (CLAW_MOUNT["ears"]), -15.5 and 21."""
     assert P.MIN_WALL == 3.0
-    assert twin_jaw.carrier_extent() == approx((10.7, -30.2, -21.0, 21.0), abs=1e-9)
+    assert twin_jaw.carrier_extent() == approx((10.7, -30.2, -15.5, 21.0), abs=1e-9)
 
 
-def test_mount_cuts_are_the_blade_mount():
-    """The six bores along mesh z and the two slots, open through the carrier's -y face and its sides, up to the roof
-    (y -22, where each plate's base seats)."""
+def test_carrier_reaches_the_band():                             # P2: it fuses with the band arm as today
+    assert twin_jaw.carrier_extent()[3] == P.CLAW_MOUNT["ears"][1] == 21.0
+
+
+def test_claw_screw_stack():                                     # Review Focus 3
+    L = twin_jaw.claw_screw_length()
+    lo, hi = P.CLAW_MOUNT["ears"]
+    slot_hi = P.CLAW_MOUNT["slot"][1]
+    assert L in P.M3_LENGTHS
+    assert lo + L - slot_hi >= P.CLAW_THREAD_MIN
+    assert hi - (lo + L) >= P.CLAW_THREAD_FLOOR
+
+
+def test_claw_screw_is_the_shortest_that_threads():
+    """P2: an M3x35 from the near ear's face (z -15.5) reaches z 19.5: 9.0 into the far ear past the slot (z 10.5),
+    and 1.5 short of its face (21). An M3x30 would thread 4.0, under CLAW_THREAD_MIN 6; with no stocked length that
+    both threads and stops short, a ValueError names the stack."""
+    assert twin_jaw.claw_screw_length() == 35
+    assert P.M3_LENGTHS[P.M3_LENGTHS.index(35) - 1] == 30 and -15.5 + 30 - 10.5 < P.CLAW_THREAD_MIN
+
+
+def test_claw_screw_length_names_the_stack(monkeypatch):
+    monkeypatch.setattr(P, "M3_LENGTHS", (30, 40))       # 30 threads 4.0; 40 reaches 24.5, past the far face at 21
+    with pytest.raises(ValueError, match=r"ears \(-15\.5, 21\.0\).*slot \(-10\.5, 10\.5\)"):
+        twin_jaw.claw_screw_length()
+
+
+def test_claw_bores_follow_the_stack():
+    """P2: on each screw line (CLAW_MOUNT["lines"], x -+6, y -25.5), a CLAW_CLEAR_R bore through the near ear, from its
+    outer face to the slot (z -15.5 to -10.5), then a CLAW_TAP_R tapped bore in the far ear from the slot's +z face to
+    0.5 past the M3x35's tip (z 10.5 to 20.0): ((x, y), radius, (z0, z1)) each, exact (sums of the params)."""
+    assert twin_jaw.claw_bores() == (
+        ((-6.0, -25.5), 1.7, (-15.5, -10.5)), ((-6.0, -25.5), 1.2645, (10.5, 20.0)),
+        ((6.0, -25.5), 1.7, (-15.5, -10.5)), ((6.0, -25.5), 1.2645, (10.5, 20.0)))
+
+
+def test_mount_cuts_are_the_claw_mount():
+    """The claw's mount (P2): its bores along mesh z (claw_bores), each open where it meets a face and the tapped one
+    blind, its far end 0.5 past the screw's tip with the far ear whole past it out to its face at 21 (the tip into
+    nothing: Review Focus 3); and the one slot (CLAW_MOUNT["slot"]), open through the carrier's -y face and its sides,
+    up to the roof (y -22, where the claw's root seats)."""
     cuts = twin_jaw.mount_cuts()
-    for (x, y), r, (z0, z1) in P.FINRAY_BLADE_MOUNT["bores"]:
+    tip = P.CLAW_MOUNT["ears"][0] + twin_jaw.claw_screw_length()
+    for (x, y), r, (z0, z1) in twin_jaw.claw_bores():
         mid = (z0 + z1) / 2
         assert cuts.is_inside(Vector(x + r - 0.05, y, mid)), (x, y, z0)
-        if abs(mid) > 14.0:                                       # an ear's hole: the ear is all round it
-            assert not cuts.is_inside(Vector(x + r + 0.05, y, mid)), (x, y, z0)
-    for lo, hi in P.FINRAY_BLADE_MOUNT["slots"]:
-        mid = (lo + hi) / 2
-        assert cuts.is_inside(Vector(0.0, -22.1, mid)) and not cuts.is_inside(Vector(0.0, -21.9, mid))
-        assert cuts.is_inside(Vector(0.0, -30.5, mid))           # open through the -y face (y -30.2)
-        assert cuts.is_inside(Vector(-10.9, -26.0, mid)) and cuts.is_inside(Vector(10.9, -26.0, mid))  # and the sides
-        assert not cuts.is_inside(Vector(0.0, -26.0, lo - 0.1)) and not cuts.is_inside(Vector(0.0, -26.0, hi + 0.1))
+        assert not cuts.is_inside(Vector(x + r + 0.05, y, mid)), (x, y, z0)     # an ear's bore: the ear all round it
+    for x, y in P.CLAW_MOUNT["lines"]:
+        assert cuts.is_inside(Vector(x, y, tip + 0.4)) and not cuts.is_inside(Vector(x, y, tip + 0.6)), (x, y)
+        assert not cuts.is_inside(Vector(x, y, P.CLAW_MOUNT["ears"][1] - 0.1)), (x, y)
+    lo, hi = P.CLAW_MOUNT["slot"]
+    mid = (lo + hi) / 2
+    assert cuts.is_inside(Vector(0.0, -22.1, mid)) and not cuts.is_inside(Vector(0.0, -21.9, mid))
+    assert cuts.is_inside(Vector(0.0, -30.5, mid))               # open through the -y face (y -30.2)
+    assert cuts.is_inside(Vector(-10.9, -26.0, mid)) and cuts.is_inside(Vector(10.9, -26.0, mid))  # and the sides
+    assert not cuts.is_inside(Vector(0.0, -26.0, lo - 0.1)) and not cuts.is_inside(Vector(0.0, -26.0, hi + 0.1))
     cuts.move(Location((0.0, 40.0, 0.0)))                        # a copy: the cache stays put
     assert twin_jaw.mount_cuts().bounding_box().max.Y <= -22.0 + 1e-6
 
@@ -545,7 +579,7 @@ def test_swept_least_turns_with_the_jaw():
 
 
 def test_swing_room_holds_jaw_bs_carrier():
-    """Jaw B's swing room (swing_room, in its mesh frame at gripper 0): its blade carrier (carrier_extent) grown by
+    """Jaw B's swing room (swing_room, in its mesh frame at gripper 0): its claw's carrier (carrier_extent) grown by
     SERVO_CLEAR, turned with the jaw (JAW_SIGN: -1 deg a gripper degree) to every whole degree of the travel and both
     ends, lies inside it. It comes no nearer the pin than the carrier's near face (TWIN_HUB_CUT_Y, 15 from it) less
     SERVO_CLEAR: 14.5 (to the chords' 1.4e-4); and it reaches no farther than the grown carrier's far corners,
@@ -658,7 +692,7 @@ def test_gripper_stls_are_current():
 def test_gripper_part_row_names():
     assert checks.GRIPPER_PART_ROWS == (
         "bed fit: gripper_palm", "nut walls: gripper_palm", "bed fit: gripper_jaw_a", "nut walls: gripper_jaw_a",
-        "bed fit: gripper_jaw_b", "nut walls: gripper_jaw_b")
+        "bed fit: gripper_jaw_b", "nut walls: gripper_jaw_b", "bed fit: gripper_claw", "nut walls: gripper_claw")
     assert set(checks.GRIPPER_PART_ROWS) <= set(checks.ARM_OFFICIAL_STEP_ROWS) <= set(checks.ARM_STEP_ROWS)
 
 
@@ -710,9 +744,11 @@ def test_gripper_torque_cap_is_the_actuators():
     assert gripper_torque_cap() == approx(arm_servo("gripper").stall_torque)
 
 
-@needs_blade
 def test_hold_lever_is_measured():
+    """R7, K5: the lever is jaw A's claw's farthest point from its hinge (claw.lever_mm), rounded up to 0.1."""
+    assert hold_lever_mm() == claw.lever_mm()
     assert hold_lever_mm() == approx(P.TWIN_HOLD_LEVER, abs=0.1)
+    assert P.TWIN_HOLD_LEVER == math.ceil(round(hold_lever_mm() * 10, 6)) / 10
 
 
 def test_hold_margin_at_least_two(monkeypatch):
@@ -728,8 +764,7 @@ def test_hold_margin_at_least_two(monkeypatch):
 
 # --- the range, the finger gaps and the pick opening (spec G5) ---
 
-needs_all = pytest.mark.skipif(not (so101.official_steps_present() and so101.finray_present()),
-                               reason=f"{arm.official_steps_missing()} / {finray.FETCH}")
+needs_all = needs_steps         # the claws build from params and the jaws from the official STEPs: no Fin-Ray file
 
 
 @needs_all
@@ -739,16 +774,16 @@ def test_gripper_range_is_measured():
     assert got == approx(P.TWIN_GRIPPER_RANGE_DEG, abs=0.1), \
         f"P.TWIN_GRIPPER_RANGE_DEG is {P.TWIN_GRIPPER_RANGE_DEG}, gripper_range_deg() measures {got}"
     assert P.TWIN_TRAVEL_DEG[0] <= got[0] < got[1] <= P.TWIN_TRAVEL_DEG[1]
-    assert got == (-4.8, 96.0)        # the palm's top plate stops jaw B at 97 (96.63 deg, G5's measure)
+    assert got == (-4.5, 96.0)        # the claws meet at -4.5003 (K4); the palm's top plate stops jaw B at 97 (G5)
     assert twin_jaw.jaw_clash(97.0) == "jaw B against the palm"
 
 
 @needs_all
-def test_closed_end_is_the_blades_touching():
+def test_closed_end_is_the_claws_touching():
     c = P.TWIN_GRIPPER_RANGE_DEG[0]
     assert twin_jaw.finger_gap_mm(c - 0.1) == approx(0, abs=1e-6)
     assert 0 < twin_jaw.finger_gap_mm(c) <= 0.2
-    assert twin_jaw.finger_gap_mm(c) == approx(0.0195, abs=0.002)
+    assert twin_jaw.finger_gap_mm(c) == approx(3.2e-7, abs=1e-7)   # the tips meet at -4.5003 (claw.meet_deg)
     assert twin_jaw.finger_gap_mm(c) < twin_jaw.finger_gap_mm(c + 1) < twin_jaw.finger_gap_mm(c + 10)
 
 
@@ -787,13 +822,14 @@ def test_jaw_gaps_open_with_the_gripper():
 
 @needs_all
 def test_tip_height_and_gaps_are_the_measured():
-    """The blades' lowest z at gripper 0, and the tip gap and the slab gap 5.6 mm back, pinned to the measured: at 0 deg
-    the tips stand 25.657 mm apart, at 10 deg 57.145 (each tip the midpoint of its blades' tip edges, so the gap is the
-    tips' distance across x alone: it reads 0 where they meet, not 10 mm)."""
-    assert twin_jaw.tip_z_mm() == approx(-113.375, abs=0.01)
-    assert twin_jaw.jaw_gaps_mm(0.0, 5.6)[0] == approx(25.657, abs=0.01)
+    """The claws' lowest z at gripper 0 (claw.tip_z_mm's, jaw A's), and the tip gap and the slab gap 5.6 mm back, pinned
+    to the measured: at 0 deg the tips stand 13.936 mm apart, at 10 deg 45.385 (each tip claw.tip_point, the claw's
+    farthest point from its hinge at its mid-width, so the gap is the tips' distance across x alone)."""
+    assert twin_jaw.tip_z_mm() == approx(claw.tip_z_mm(), abs=1e-9)
+    assert twin_jaw.tip_z_mm() == approx(-112.751, abs=0.01)
+    assert twin_jaw.jaw_gaps_mm(0.0, 5.6)[0] == approx(13.936, abs=0.01)
     tip, slab = twin_jaw.jaw_gaps_mm(10.0, 5.6)
-    assert (tip, slab) == approx((57.145, 48.015), abs=0.01)
+    assert (tip, slab) == approx((45.385, 44.494), abs=0.01)
 
 
 @needs_all
@@ -801,7 +837,7 @@ def test_tip_points_mirror_through_the_plane():
     """Each finger's tip point is the other's reflected through x = mirror_x(), at every angle: nothing along the hinge
     axis (y) or the approach axis separates them."""
     x0 = twin_jaw.mirror_x()
-    for deg in (-4.8, 0.0, 10.0, 37.5, 96.0):
+    for deg in (-4.5, 0.0, 10.0, 37.5, 96.0):
         a, b = (twin_jaw._tip_point(deg, jaw) for jaw in twin_jaw.JAWS)
         assert b == approx(a * (-1, 1, 1) + (2 * x0, 0, 0), abs=0.01), deg
 
@@ -841,10 +877,10 @@ def test_wrist_roll_range_is_measured():
     within P.TWIN_WRIST_CLEAR of the wrist bracket: jaw A at 98, jaw B at -93."""
     lo, hi = P.TWIN_WRIST_ROLL_DEG
     degs = twin_jaw.grip_degs()
-    assert len(degs) == 102 and degs[:2] == [-4.8, -4.0] and degs[-2:] == [95.0, 96.0]
+    assert len(degs) == 102 and degs[:2] == [-4.5, -4.0] and degs[-2:] == [95.0, 96.0]
     assert twin_jaw.wrist_clash(lo, degs) == "" and twin_jaw.wrist_clash(hi, degs) == ""
-    assert twin_jaw.wrist_clash(hi + 1, degs) == "jaw A within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.8"
-    assert twin_jaw.wrist_clash(lo - 1, degs) == "jaw B within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.8"
+    assert twin_jaw.wrist_clash(hi + 1, degs) == "jaw A within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.5"
+    assert twin_jaw.wrist_clash(lo - 1, degs) == "jaw B within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.5"
 
 
 @needs_all
@@ -863,9 +899,10 @@ def test_wrist_clearance_is_the_measured():
 
 # --- the collision boxes and the tool point (spec G8, G9) ---
 
-needs_3mf = pytest.mark.skipif(not finray.verified(), reason=f"no Fin-Ray 3MF (finray_fit.crest_line reads it): "
-                                                             f"{finray.FETCH}")
-CREST_FACE_MM = 1.0        # spec F6: each finger box's inner face lies within this of its blades' ridge crests
+FACE_ROUND_MM = 0.25       # mm: a finger box's inner face from its crests by the box's rounding alone (mesh_geom._box):
+                           # its centre to 0.1 in its own axes (0.05) and its half sizes up to the 0.1 that covers (under
+                           # 0.1 more), then the centre to 0.1 in each of the link's axes (0.05 each, 0.087 along any one
+                           # direction): 0.24 at most out, 0.087 at most in
 
 
 def _box_corners(prim: tuple) -> np.ndarray:
@@ -901,18 +938,7 @@ def test_finger_boxes_mirror():
     assert np.linalg.norm(b[:, None] - a[None], axis=2).min(axis=1).max() <= 1e-5
 
 
-def test_finger_needs_blades_of_one_orientation(monkeypatch):
-    """A finger box lies along both blades' crests at once only if they share an orientation: ValueError, naming the
-    jaw, if they don't."""
-    (pos, quat), second = P.TWIN_PLATE_POSES["gripper_jaw_a"]
-    turned = {**P.TWIN_PLATE_POSES, "gripper_jaw_a": ((pos, (1.0, 0.0, 0.0, 0.0)), second)}
-    monkeypatch.setattr(P, "TWIN_PLATE_POSES", turned)
-    with pytest.raises(ValueError, match="gripper_jaw_a: want two blades of one orientation"):
-        twin_jaw._finger("gripper_jaw_a")
-
-
 @needs_all
-@needs_3mf
 def test_collision_fit_is_params():
     """P.TWIN_COLLISION is fit_collision()'s, every number to 1e-9 (the fit rounds its centres and half sizes to 0.1 mm
     and its quaternions to 1e-7)."""
@@ -927,17 +953,12 @@ def test_collision_fit_is_params():
             assert np.allclose([*h[1], *h[2], *h[3]], [*f[1], *f[2], *f[3]], rtol=0.0, atol=1e-9), msg
 
 
-@needs_all
-@needs_3mf
 def test_finger_box_faces_lie_on_the_crests():
-    """test_finray's test of the name, for both twin jaws (spec F6): each jaw's finger box in P.TWIN_COLLISION (its
-    link's second) has its inner face, the one toward the mirror plane at gripper 0, on its blades' ridge crests. Each
-    blade's crest line (finray_fit.crest_line, at the blade's mid-thickness, placed where so101.twin_meshes() puts the
-    blade) has both its ends within CREST_FACE_MM of the face's plane, and every point of the face over the line
-    (sampled every 0.25 mm) lies within CREST_FACE_MM of the blade's surface (the 3MF's facets, finray.triangles)."""
-    from cad import finray_fit, mesh_geom
-    base, tip = finray_fit.crest_line()
-    tris = np.array(finray.triangles(twin_jaw.BLADE))
+    """P4, K7: each jaw's finger box in P.TWIN_COLLISION (its link's second) has its inner face, the one toward the
+    mirror plane at gripper 0, on its claw's ridge crests (claw.crest_points, placed where so101.twin_meshes() puts the
+    claw): every crest within CLAW_CREST_FLAT behind the face, the innermost on it, to the box's rounding
+    (FACE_ROUND_MM)."""
+    crests = claw.crest_points()
     frames, x0 = twin_jaw.jaw_frames(0.0), twin_jaw.mirror_x()
     for link in (twin_jaw.MOVING, so101.JAW_B):
         _, half, centre, quat = P.TWIN_COLLISION[link][1]
@@ -946,36 +967,25 @@ def test_finger_box_faces_lie_on_the_crests():
         gx = at[0, :3] @ axes                                            # each box axis's gripper x
         f = int(np.argmax(np.abs(gx)))
         normal = axes[:, f] * np.sign(gx[f]) * toward                    # the inner face's, in the link
-        blades = [m for m in so101.twin_meshes()[link] if m.name == twin_jaw.BLADE and m.collision]
-        assert len(blades) == 2, link
-        for m in blades:
-            r, pos = _rot(m.quat), np.array(m.pos) * 1000
-            ends = [r @ e + pos for e in (base, tip)]
-            below = [float(half[f] - (e - centre) @ normal) for e in ends]   # each end's depth under the face
-            assert max(map(abs, below)) <= CREST_FACE_MM, (
-                f"P.TWIN_COLLISION[{link!r}][1]'s inner face stands {below} mm off the crest line's ends of the "
-                f"blade at {pos.round(2)}: rerun twin_jaw.fit_collision()")
-            face = [e + d * normal for e, d in zip(ends, below)]
-            n = int(np.ceil(np.linalg.norm(face[1] - face[0]) / 0.25)) + 1
-            placed = tris @ r.T + pos
-            worst = max(float(np.linalg.norm(mesh_geom._point_tri(np.broadcast_to(p, (len(placed), 3)), placed) - p,
-                                             axis=1).min())
-                        for p in np.linspace(face[0], face[1], n))
-            assert worst <= CREST_FACE_MM, (
-                f"P.TWIN_COLLISION[{link!r}][1]'s inner face stands {worst:.2f} mm off the ridge crests of the "
-                f"blade at {pos.round(2)}: rerun twin_jaw.fit_collision()")
+        (m,) = [m for m in so101.twin_meshes()[link] if m.name == twin_jaw.CLAW and m.collision]
+        placed = crests @ _rot(m.quat).T + np.array(m.pos) * 1000
+        below = half[f] - (placed - centre) @ normal                      # each crest's depth under the face
+        assert below.min() >= -FACE_ROUND_MM and below.max() <= P.CLAW_CREST_FLAT, (
+            f"P.TWIN_COLLISION[{link!r}][1]'s inner face stands {below.min():.3f} to {below.max():.3f} mm off its "
+            f"claw's crests: rerun twin_jaw.fit_collision()")
+        assert below.min() <= FACE_ROUND_MM, (link, below.min())
 
 
 @needs_all
 def test_tool_point_is_measured():
-    """Spec G8: on the mirror plane (x -0.5: the hinge's 20.2 less TWIN_PITCH_R 20.7), midway across the four blades
-    (each 10 mm thick about its mid-thickness at mesh z -+8.5, TWIN_PLATE_POSES, and the gripper's y is -0.1 less the
-    jaws' mesh z, test_band: they span y -13.6 to -3.6 and 3.4 to 13.4, so -0.1) and FINRAY_GRIP_DEPTH 10.7 up from the
-    fingertips (tip_z_mm, -113.375): -102.675."""
-    got = twin_jaw.tool_pos_mm(P.FINRAY_GRIP_DEPTH)
+    """Spec G8, K3: on the mirror plane (x -0.5: the hinge's 20.2 less TWIN_PITCH_R 20.7), midway across the claws (each
+    CLAW_WIDTH 20 about mesh z 0, and the gripper's y is -0.1 less the jaws' mesh z, test_band: they span y -10.1 to
+    9.9, so -0.1) and CLAW_GRIP_DEPTH up from the fingertips (tip_z_mm)."""
+    got = twin_jaw.tool_pos_mm(P.CLAW_GRIP_DEPTH)
     assert got == approx(P.TWIN_TOOL_POS, abs=0.01), (
-        f"P.TWIN_TOOL_POS is {P.TWIN_TOOL_POS}; twin_jaw.tool_pos_mm({P.FINRAY_GRIP_DEPTH}) measures {got}")
-    assert got == approx((-0.5, -0.1, -102.675), abs=1e-3)
+        f"P.TWIN_TOOL_POS is {P.TWIN_TOOL_POS}; twin_jaw.tool_pos_mm({P.CLAW_GRIP_DEPTH}) measures {got}")
+    assert got[:2] == approx((-0.5, -0.1), abs=1e-3)
+    assert got[2] == approx(twin_jaw.tip_z_mm() + P.CLAW_GRIP_DEPTH, abs=1e-9)
 
 
 def test_tool_point_on_the_mirror_plane():
@@ -985,13 +995,13 @@ def test_tool_point_on_the_mirror_plane():
 
 @needs_all
 def test_tips_clear_the_ground():
-    """Spec F4's rule on the twin fingers (spec G8): at every pick pose the lower fingertip clears the ground by
-    P.ARM_TIP_CLEAR, to 0.1 mm: the lowest of both jaws' blades and of each jaw link's finger box in P.ARM_COLLISION
+    """Spec F4's rule on the twin fingers (spec G8, K3): at every pick pose the lower fingertip clears the ground by
+    P.ARM_TIP_CLEAR, to 0.1 mm: the lowest of both jaws' claws and of each jaw link's finger box in P.ARM_COLLISION
     (its last: the sim's contact shape), the gripper at the poses' 0 (R13)."""
     c = twin_jaw.tip_clearance_mm()          # clears cad.arm's and hexapod.arm's pose caches first (its docstring)
     assert c == approx(P.ARM_TIP_CLEAR, abs=0.1), (
-        f"P.FINRAY_GRIP_DEPTH ({P.FINRAY_GRIP_DEPTH}) and P.TWIN_TOOL_POS ({P.TWIN_TOOL_POS}) are stale: clearance "
-        f"{c:.3f} mm, want P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) to 0.1. Take the Newton step in FINRAY_GRIP_DEPTH's "
+        f"P.CLAW_GRIP_DEPTH ({P.CLAW_GRIP_DEPTH}) and P.TWIN_TOOL_POS ({P.TWIN_TOOL_POS}) are stale: clearance "
+        f"{c:.3f} mm, want P.ARM_TIP_CLEAR ({P.ARM_TIP_CLEAR}) to 0.1. Take the Newton step in CLAW_GRIP_DEPTH's "
         f"comment, depth += (clearance - ARM_TIP_CLEAR) / cos(hexapod.arm.IK_LEAN_DEG), until within 0.1, then set "
         f"P.TWIN_TOOL_POS = twin_jaw.tool_pos_mm(depth)")
 
@@ -1039,20 +1049,14 @@ def test_mass_target_is_what_it_replaces():
     assert P.TWIN_MASS_TARGET_G == approx(114.6, abs=0.05)
 
 
-def test_finray_slicer_baseline_is_measured():
-    """K6: the Fin-Ray twin gripper on R68's rule, recorded before the blades go (rounded down: the stricter)."""
-    from cad.part import effective_density
-    printed = sum(effective_density(p) * p.solid.volume * 1e-6 for p in twin_jaw._built().values())
-    total = (printed + P.FINRAY_BLADES * P.FINRAY_PART_MASSES_G["finray_blade"]
-             + P.FINRAY_BOLTS * P.M3X20_MASS_G + twin_jaw.pin_stack_g())
-    assert P.TWIN_FINRAY_SLICER_G == math.floor(total * 10) / 10
-    assert 110.0 < P.TWIN_FINRAY_SLICER_G < 125.0          # the design's "about 120.8"
+def test_finray_slicer_baseline_is_recorded():          # replaces Task 1's measuring test: the blades are gone
+    assert P.TWIN_FINRAY_SLICER_G == 120.9
 
 
 def test_link_masses_add_up():
-    """The three links hold the three parts, four blades, the bolts and the pin stack, and the STS3215. The params
-    round each part to 0.1 g, so the sums can differ by about 0.35 g; a missing bolt set (6.4 g) or the pin stack
-    (about 3.5 g) still fails."""
+    """The three links hold the palm, the two jaws and their two claws, the claws' screws and the pin stack, and the
+    STS3215. The params round each part to 0.1 g, so the sums can differ by about 0.25 g; a missing screw set (5.6 g),
+    claw (about 11 g) or the pin stack (about 2.3 g) still fails."""
     total = sum(P.TWIN_INERTIALS[link][0] for link in P.TWIN_INERTIALS)
     assert total == approx((twin_jaw.gripper_mass_g() + P.STS3215_MASS_G) / 1000, abs=5e-4)
 
@@ -1064,23 +1068,26 @@ def test_pin_stack_mass_is_the_hardware():
     assert twin_jaw.pin_stack_g() == approx(2.34, abs=1e-9)
 
 
-@needs_all
-def test_bolt_points_mirror():
-    """The G6 lesson: jaw B's blades sit at mirrored poses, so a 'first of two' hole pick can land on the other side.
-    At gripper 0, in the gripper frame, jaw B's four bolt points are jaw A's mirrored through x = mirror_x(), to
-    1e-5 mm (as sets: each jaw's holes are found by their own pose, not by order). The ruling said 1e-6; the data
-    allow 2.7e-6: the XML's quaternion is 0.707107 and the plate poses' 0.70710678, a rotation error of about 5e-8 rad
-    over the 50 mm lever. A wrong-side pick is 12 mm out."""
-    frames = twin_jaw.jaw_frames(0.0)
+def test_claw_screw_points_mirror():
+    """The G6 lesson: jaw B's carrier is jaw A's mirrored, so its screws must be too. At gripper 0, in the gripper
+    frame, jaw B's two claw screw points are jaw A's mirrored through x = mirror_x(), to 1e-5 mm (as sets), and each
+    is its screw's middle on its line: CLAW_MOUNT["lines"] (jaw B's with x negated) at z ears[0] + L / 2, L the
+    stack's (claw_screw_length), in the jaw's mesh frame."""
+    frames, pose = twin_jaw.jaw_frames(0.0), twin_jaw._jaw_mesh_pose()
     mx = twin_jaw.mirror_x()
+    z = P.CLAW_MOUNT["ears"][0] + twin_jaw.claw_screw_length() / 2
+    for jaw, sign in zip(twin_jaw.JAWS, (1.0, -1.0)):
+        mesh = np.array([np.linalg.inv(pose)[:3] @ np.append(p, 1.0) for p in twin_jaw.claw_screw_points(jaw)])
+        want = np.array([(sign * x, y, z) for x, y in P.CLAW_MOUNT["lines"]])
+        assert mesh.shape == want.shape and np.abs(mesh - want).max() < 1e-9, (jaw, mesh, want)
 
     def placed(jaw):
         t = frames[twin_jaw.JAW_LINK[jaw]]
-        return [t[:3, :3] @ p + t[:3, 3] for p in twin_jaw.bolt_points(jaw)]
+        return [t[:3, :3] @ p + t[:3, 3] for p in twin_jaw.claw_screw_points(jaw)]
 
     a = [np.array([2 * mx - p[0], p[1], p[2]]) for p in placed("gripper_jaw_a")]
     b = placed("gripper_jaw_b")
-    assert len(a) == len(b) == 4
+    assert len(a) == len(b) == P.CLAW_SCREWS // 2 == 2
     for p in a:
         assert min(np.linalg.norm(p - q) for q in b) < 1e-5, (p, b)
     for q in b:
@@ -1089,13 +1096,12 @@ def test_bolt_points_mirror():
 
 @needs_all
 def test_link_inertials_literals():
-    """Pinned literals (ruling S15), not the formulas: each jaw link holds its jaw (about 20 g), two TPU blades
-    (7.9 g each: 15.8) and four 1.6 g bolts (6.4 g); the gripper link the STS3215's 55 g, the palm (about 45.7 g) and
-    the pin stack (about 2.2 g)."""
+    """Pinned literals (ruling S15), not the formulas: each jaw link holds its jaw, its TPU claw and two M3x35 (2.8 g
+    each, M3_SCREW_G_PER_MM); the gripper link the STS3215's 55 g, the palm and the pin stack (about 2.3 g)."""
     got = twin_jaw.link_inertials()
     assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 45.7 + 2.2, abs=1.0)
-    assert got[twin_jaw.MOVING].mass * 1000 == approx(20.4 + 15.8 + 6.4, abs=1.0)
-    assert got[so101.JAW_B].mass * 1000 == approx(19.7 + 15.8 + 6.4, abs=1.0)
+    assert got[twin_jaw.MOVING].mass * 1000 == approx(18.5 + 11.2 + 2 * 2.8, abs=1.0)
+    assert got[so101.JAW_B].mass * 1000 == approx(17.8 + 11.2 + 2 * 2.8, abs=1.0)
 
 
 # --- the checks rows and the mass report's line (spec G6, G7, G10) ---
@@ -1116,9 +1122,10 @@ def test_gripper_rows():
     assert list(rows) == list(names)
     assert [rows[n].hard for n in names] == [True, True, False, False]
     assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok
-    assert "-4.8" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 25 deg" in rows[names[2]].value
-    assert not rows[names[3]].ok            # reported, not a stop (G7): 132.54 g is over the 114.6 g it replaces
-    assert "132.5 g" in rows[names[3]].value and "114.6" in rows[names[3]].value
+    assert "-4.5" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 22 deg" in rows[names[2]].value
+    assert not rows[names[3]].ok            # reported, not a stop (G7): 117.94 g is over the 114.6 g it replaces
+    assert "117.9 g" in rows[names[3]].value and "114.6" in rows[names[3]].value
+    assert "two claws" in rows[names[3]].value and f"M3 x {twin_jaw.claw_screw_length()}" in rows[names[3]].value
 
 
 def test_teeth_row_reports_the_share():

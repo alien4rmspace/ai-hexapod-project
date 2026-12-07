@@ -69,9 +69,9 @@ ARM_STEP_PARTS: dict[str, int] = {name: 1 for name in (*so101.TWIN_MESHES, *so10
 """The arm's printed parts cut from the SO-101's official STEPs, with the copies printed per robot: the twin-jaw
 gripper's palm and two jaws, and the rest pad (one print of its two pads). Out of PART_COUNTS, so build_all works on a
 fresh clone (twin-jaw plan D1); arm_step_parts builds them when the STEPs are here."""
-BLADE_SCREW_PARTS = tuple(P.TWIN_PLATE_POSES)    # the jaws that carry the Fin-Ray blades: their screws
-                                                 # (BuiltPart.screws) are the blades' M3 x 20, the BOM's Fin-Ray row
-                                                 # (P.FINRAY_BOLTS)
+CLAW_SCREW_PARTS = tuple(P.TWIN_CLAW_POSES)     # the jaws that carry the claws: their screws (BuiltPart.screws)
+                                                 # are the claws' (twin_jaw.claw_screw_length), on a row of their own
+                                                 # (P.CLAW_SCREWS)
 PIN_PART = "gripper_palm"                        # carries jaw B's pin: its pin bolt and nyloc are the pin's own BOM
                                                  # rows (pin_hardware); its other nuts, the camera bosses', are hex nuts
 CAMERA = "gemini_336"                            # the wrist camera's VENDOR key: cad.wrist_camera reads its STEP
@@ -115,10 +115,10 @@ def pin_hardware() -> dict[str, int]:
 
 def plain_fasteners(name: str, part: BuiltPart) -> tuple[list[int], int]:
     """The part's socket screws by length and hex nuts for the BOM's general rows: BuiltPart.screws and .nuts, less
-    those on rows of their own: the blades' screws (BLADE_SCREW_PARTS, the Fin-Ray row) and jaw B's pin bolt and nyloc
-    (PIN_PART, pin_hardware)."""
+    those on rows of their own: the claws' screws (CLAW_SCREW_PARTS) and jaw B's pin bolt and nyloc (PIN_PART,
+    pin_hardware)."""
     screws = list(part.screws)
-    if name in BLADE_SCREW_PARTS:
+    if name in CLAW_SCREW_PARTS:
         return [], part.nuts
     if name == PIN_PART:
         pin, bolt = pin_hardware(), twin_jaw.pin_bolt_length()
@@ -132,7 +132,7 @@ def plain_fasteners(name: str, part: BuiltPart) -> tuple[list[int], int]:
 
 def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
     """The robot's M3 socket screws by length and its M3 hex nuts: each part's own (plain_fasteners: BuiltPart.screws,
-    .nuts but the blades' screws and jaw B's pin, which have rows of their own) times its count (part_count). The
+    .nuts but the claws' screws and jaw B's pin, which have rows of their own) times its count (part_count). The
     servos' supplied horn and case screws aren't in any part's list."""
     screws: Counter[int] = Counter()
     nuts = 0
@@ -145,12 +145,12 @@ def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
     return screws, nuts
 
 
-def blade_screw(parts: Mapping[str, BuiltPart]) -> int:
-    """The blades' screw length: the jaws' (BLADE_SCREW_PARTS) screws, which must be P.FINRAY_BOLTS of one length,
-    so the Fin-Ray row's count (P.FINRAY_BOLTS) is what the parts hold."""
-    listed = [n for name in BLADE_SCREW_PARTS for n in parts[name].screws]
-    if len(listed) != P.FINRAY_BOLTS or len(set(listed)) != 1:
-        raise ValueError(f"the jaws list {listed}, not FINRAY_BOLTS ({P.FINRAY_BOLTS}) screws of one length")
+def claw_screw(parts: Mapping[str, BuiltPart]) -> int:
+    """The claws' screw length: the jaws' (CLAW_SCREW_PARTS) screws, which must be P.CLAW_SCREWS of one length, so the
+    claws' row's count (P.CLAW_SCREWS) is what the parts hold."""
+    listed = [n for name in CLAW_SCREW_PARTS for n in parts[name].screws]
+    if len(listed) != P.CLAW_SCREWS or len(set(listed)) != 1:
+        raise ValueError(f"the jaws list {listed}, not CLAW_SCREWS ({P.CLAW_SCREWS}) screws of one length")
     return listed[0]
 
 
@@ -232,15 +232,15 @@ def vendor_status() -> dict[str, str]:
 
 def so101_status() -> str:
     """What this build models the SO-101 with (its committed XML always gives the links, joints and inertials): its
-    meshes (the URDF's visuals, cad.urdf: the official ones and the twin-jaw gripper's, its parts and Fin-Ray blades)
+    meshes (the URDF's visuals, cad.urdf: the official ones and the twin-jaw gripper's, its parts and claws)
     or its collision boxes in their place, and its STEPs (the arm's checks, the robot's STEP and renders, cad.arm),
     each with what is missing and how to get it: the official files from the fetch, the twin gripper's STLs from
-    so101.TWIN_FETCH, the Fin-Ray STLs from the user's 3MF (cad.finray.FETCH; so101.assets_missing,
-    arm.steps_missing). With every mesh here it names them: the official ones, the twin-jaw gripper's with its Fin-Ray
-    blades, the wrist camera's and the rest pad's."""
+    so101.TWIN_FETCH, the Fin-Ray STLs from the user's 3MF where the STEPs still ask for them (cad.finray.FETCH;
+    so101.assets_missing, arm.steps_missing). With every mesh here it names them: the official ones, the twin-jaw
+    gripper's with its claws, the wrist camera's and the rest pad's."""
     no_meshes = so101.assets_missing()
     meshes = (f"collision boxes in the URDF: {no_meshes}" if no_meshes else
-              "official meshes, the twin-jaw gripper's with its Fin-Ray blades, the wrist camera's and the rest pad's "
+              "official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's "
               "in the URDF")
     missing = arm.steps_missing()
     return f"{meshes}; " + (f"STEPs: {missing}" if missing else "official STEPs in the checks, STEP and renders")
@@ -309,9 +309,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
 
     walls, infill = P.PRINT_SETTINGS["finray"]
     blades = sum(len(poses) for poses in P.TWIN_PLATE_POSES.values())
-    blade_g = P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]
+    blade_g = P.FINRAY_PART_MASSES_G["finray_blade"]
     grams["TPU"] += blades * blade_g
-    jaws = ", ".join(f"`{n}`" for n in so101.TWIN_MESHES[:-1]) + f" and `{so101.TWIN_MESHES[-1]}`"
+    ours = [n for n in so101.TWIN_MESHES if n != twin_jaw.CLAW]          # the palm and jaws: the 3MF's jaws' stand-ins
+    jaws = ", ".join(f"`{n}`" for n in ours[:-1]) + f" and `{ours[-1]}`"
     lines += ["", "### Fin-Ray gripper (printed from the designer's 3MF)", "",
               f"Print the blades from `cad/vendor/finray/{finray.THREE_MF.name}` in Bambu Studio with its own profile, "
               f"in TPU 95A. Our {jaws} replace the 3MF's two jaws, so don't print those. These blades are not in "
@@ -321,8 +322,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "The blade's mass is the committed `FINRAY_PART_MASSES_G` (measured from the 3MF at the designer's "
               f"profile, `cad.finray_fit.part_masses_g`). The twin-jaw gripper comes to "
               f"{twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the {blades} "
-              f"blades, {P.FINRAY_BOLTS} M3 x "
-              f"{blade_screw(parts)} and jaw B's pin; not its servo), against the {P.TWIN_MASS_TARGET_G:.1f} g of the "
+              f"blades, {P.CLAW_SCREWS} M3 x "
+              f"{claw_screw(parts)} and jaw B's pin; not its servo), against the {P.TWIN_MASS_TARGET_G:.1f} g of the "
               "Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).", "",
               "Filament for one robot, from the mass model: " +
               ", ".join(f"{g:.0f} g of {m}" + (f" (the {blades} blade plates' {blades * blade_g:.1f} g among it)"
@@ -336,10 +337,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     nut_in = {name: k * part_count(name) for name, (_, k) in plain.items()}
     washer_in = {name: part.washers * part_count(name) for name, part in parts.items()}
     insert_in = {name: part.inserts * part_count(name) for name, part in parts.items()}
-    pin, bolt, blade = pin_hardware(), twin_jaw.pin_bolt_length(), blade_screw(parts)
+    pin, bolt, claw = pin_hardware(), twin_jaw.pin_bolt_length(), claw_screw(parts)
     rows = [(n, f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |") for n in screws]
-    rows += [(blade, f"| M3 x {blade} | {P.FINRAY_BOLTS} | Fin-Ray gripper: its finger plates into the jaws' centre "
-                     "ribs (no nuts) |"),
+    rows += [(claw, f"| M3 x {claw} | {P.CLAW_SCREWS} | twin gripper: its claws, through the jaws' near ears into "
+                    "the far ears' tapped bores (no nuts) |"),
              (bolt, f"| M3 x {bolt} (jaw B's pin) | {pin['bolt']} | {PIN_PART}: the gripper's pin, through its two "
                     "bosses and jaw B's hub into the nyloc |")]
     from cad.parts import gripper_palm, wrist_cam_bracket

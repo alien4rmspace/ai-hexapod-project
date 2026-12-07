@@ -368,7 +368,7 @@ def test_export_without_the_meshes(urdf_path, monkeypatch, tmp_path):
 
 def test_mimic_joint_in_the_urdf(urdf_path, monkeypatch, tmp_path):
     """jaw B's link on its own joint, arm_jaw_b, a <mimic> of arm_gripper at -1 (R6): limited to its own range, the
-    twin gripper's (-4.8, 96) deg mirrored, with the gripper servo's effort and velocity.
+    twin gripper's (-4.5, 96) deg mirrored, with the gripper servo's effort and velocity.
     MuJoCo compiles the mimic as one joint equality, and write_mjcf excludes the two jaws' contact (siblings that one
     joint turns: MuJoCo's parent-child filter doesn't see them) and the wrist's with each (S30, S31). Without the
     SO-101 meshes, the URDF's own copied beside it (as test_export_without_the_meshes)."""
@@ -384,7 +384,7 @@ def test_mimic_joint_in_the_urdf(urdf_path, monkeypatch, tmp_path):
     assert joint.find("mimic").attrib == {"joint": "arm_gripper", "multiplier": "-1", "offset": "0"}
     assert (joint.find("parent").get("link"), joint.find("child").get("link")) == ("arm_gripper", "arm_jaw_b")
     lim, servo = joint.find("limit"), arm_servo("gripper")
-    assert (float(lim.get("lower")), float(lim.get("upper"))) == pytest.approx(np.radians((-96.0, 4.8)), abs=1e-11)
+    assert (float(lim.get("lower")), float(lim.get("upper"))) == pytest.approx(np.radians((-96.0, 4.5)), abs=1e-11)
     assert float(lim.get("effort")) == pytest.approx(servo.stall_torque)
     assert float(lim.get("velocity")) == pytest.approx(servo.no_load_speed)
     m = mujoco.MjModel.from_xml_path(str(path))
