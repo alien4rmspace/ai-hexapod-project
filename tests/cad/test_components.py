@@ -91,6 +91,23 @@ def test_power_parts_from_the_parts_sheet():
     assert dy0 == pytest.approx(jy1 + 2.0) and dx1 < x0
 
 
+def test_no_strap_across_the_pdb_plug():
+    """The pack's XT60 plug goes into the PDB's XT60PW from the front (PDB_PLUG_ROOM, to the deck's front edge): no
+    strap slot lies in that room, so no strap runs down over the socket's face (final review, 2026-12-07). Every
+    slot keeps MIN_WALL of deck round it."""
+    x0, x1, y0, y1 = deck.footprint("pdb")
+    for slot in deck.tie_slots():
+        bb = slot.bounding_box()
+        assert bb.max.X <= x1 + 1e-6 or bb.min.Y >= y1 - 1e-6 or bb.max.Y <= y0 + 1e-6, (bb.min, bb.max)
+    d = deck.build().solid
+    z = P.DECK_Z + P.DECK_T / 2
+    for slot in deck.tie_slots():
+        bb = slot.bounding_box()
+        for x, y in ((bb.min.X - P.MIN_WALL + 0.1, bb.center().Y), (bb.max.X + P.MIN_WALL - 0.1, bb.center().Y),
+                     (bb.center().X, bb.min.Y - P.MIN_WALL + 0.1), (bb.center().X, bb.max.Y + P.MIN_WALL - 0.1)):
+            assert d.is_inside(Vector(x, y, z)), (x, y)
+
+
 def test_arm_keepout_empty():
     """Nothing but the pad (the top plate) inside ARM_KEEPOUT standing on the pad's top face: no component,
     printed part or Task 12 keep-out."""
@@ -221,6 +238,16 @@ def test_deck_on_posts_over_the_top_plate():
     tip = P.DECK_Z + P.DECK_T - P.M3_HEAD_H - screw_length(grip)
     for x, y in P.DECK_POSTS:
         assert not top.solid.is_inside(Vector(x, y, tip + 0.2)), (x, y)                    # room for its end
+
+
+def test_post_screws_go_in_from_above():
+    """Each deck post's M3 x 40 goes in from above along its axis, its head's way clear of every body solid but the
+    deck, unless the post is in DECK_POST_PRELOAD: its screw is dropped in before the board over it goes on (the
+    arm's URT-2 overhangs the rear-right one's head, final review 2026-12-07), and a 2.5 mm hex key (HEX_KEY_D)
+    still reaches the head past that board. A hard row in run_all."""
+    assert body.post_screw_problems() == []
+    assert P.DECK_POST_PRELOAD == ((-42.0, -80.0),)
+    assert body.post_screw_hits((-42.0, -80.0)) == ["urt2_arm"]
 
 
 def test_deck_bridges_the_bay(solids):

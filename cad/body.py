@@ -1217,6 +1217,43 @@ def latch_key_hits(battery_x: float) -> list[str]:
             if label != "battery_latch" and _overlap(key, s) >= P.CLEAR_VOL]
 
 
+def post_screw_hits(post: tuple[float, float]) -> list[str]:
+    """The body solids but the deck in a deck post's M3's way in from above: a rod M3_HEAD_D across from its head's
+    seat (cad.parts.deck.post_screw) up the screw's length and its head (the head's sweep while the screw goes in)."""
+    from cad.parts import deck
+    seat, length = deck.post_screw()
+    rod = Cylinder(P.M3_HEAD_D / 2, length + P.M3_HEAD_H, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    rod = rod.moved(Location((post[0], post[1], seat)))
+    return [label for label, s, _ in body_solids() if label != "deck" and _overlap(rod, s) >= P.CLEAR_VOL]
+
+
+def post_key_hits(post: tuple[float, float]) -> list[str]:
+    """The body solids in a hex driver's way down to a deck post's M3 head: a rod HEX_KEY_D across, _REACH up from the
+    head's top."""
+    from cad.parts import deck
+    seat, _ = deck.post_screw()
+    rod = Cylinder(P.HEX_KEY_D / 2, _REACH, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    rod = rod.moved(Location((post[0], post[1], seat + P.M3_HEAD_H)))
+    return [label for label, s, _ in body_solids() if label != "deck" and _overlap(rod, s) >= P.CLEAR_VOL]
+
+
+def post_screw_problems() -> list[str]:
+    """Each deck post's M3 goes in from above (post_screw_hits empty) or its post is in DECK_POST_PRELOAD (the screw
+    dropped in before what blocks it goes on: listed only if blocked), and a hex driver reaches every head
+    (post_key_hits). What is wrong, if anything."""
+    out = [f"DECK_POST_PRELOAD ({x:g}, {y:g}) isn't a post"
+           for x, y in P.DECK_POST_PRELOAD if (x, y) not in P.DECK_POSTS]
+    for x, y in P.DECK_POSTS:
+        hits, pre = post_screw_hits((x, y)), (x, y) in P.DECK_POST_PRELOAD
+        if hits and not pre:
+            out.append(f"post ({x:g}, {y:g}): its M3 can't go in from above past {', '.join(hits)} (DECK_POST_PRELOAD)")
+        elif pre and not hits:
+            out.append(f"post ({x:g}, {y:g}) is in DECK_POST_PRELOAD but its M3 goes in from above")
+        if keys := post_key_hits((x, y)):
+            out.append(f"post ({x:g}, {y:g}): no hex driver to its head past {', '.join(keys)}")
+    return out
+
+
 def hip_problems() -> list[str]:
     """The leg frames come from the sim's leg_mounts (metres -> mm): each hip at the sim's hip xy and z = 0, its x
     along the sim's yaw, its z up. What is off, if anything."""
@@ -1329,7 +1366,7 @@ def component_pos_targets() -> dict[tuple[str, int], float]:
         ("urt2_arm", 1): P.COMPONENT_POS["urt2_legs"][1],                                   # at its y
         ("pdb", 0): pdb_x0 + size["pdb"][0] / 2,                                            # its plug's room ahead
         ("pdb", 1): jy + jw / 2 + _PLACEMENT_GAP + size["pdb"][1] / 2,                      # beside it, other side
-        ("jetson_diode", 0): pdb_x0 - 2 * slot - P.MIN_WALL - size["jetson_diode"][1] / 2,  # behind the PDB, turned 90
+        ("jetson_diode", 0): pdb_x0 - P.MIN_WALL - slot - size["jetson_diode"][1] / 2,      # behind the PDB, turned 90
         ("jetson_diode", 1): jy + jw / 2 + _PLACEMENT_GAP + size["jetson_diode"][0] / 2,    # beside the Jetson
         ("fuse", 0): math.ceil(P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0]               # ahead of the body's
                                + P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP + size["fuse"][0] / 2),   # XT60 (pack forward)

@@ -218,7 +218,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | battery_rail | 1 | ASA | 4 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.2 | `battery_rail_x1.step` |
 | battery_latch | 1 | ASA | 4 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
 | battery_cap | 2 | ASA | 4 walls, 20% infill | 7.6 x 109.6 x 55.6 | 15.6 | `battery_cap_x2.step` |
-| deck | 1 | ASA | 4 walls, 20% infill | 114.9 x 180.0 x 32.0 | 36.4 | `deck_x1.step` |
+| deck | 1 | ASA | 4 walls, 20% infill | 114.9 x 180.0 x 32.0 | 38.7 | `deck_x1.step` |
 | adapter_frame | 1 | ASA | 4 walls, 20% infill | 54.8 x 34.8 x 16.5 | 3.7 | `adapter_frame_x1.step` |
 | arm_base | 1 | PETG | 4 walls, 20% infill | 66.0 x 52.0 x 28.2 | 22.3 | `arm/arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 4 walls, 20% infill | 53.7 x 44.6 x 18.0 | 14.5 | `arm/arm_base_collar_x1.step` |
@@ -243,7 +243,7 @@ Print the blades from `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf` in Bambu Stu
 
 The blade's mass is the committed `FINRAY_PART_MASSES_G` (measured from the 3MF at the designer's profile, `cad.finray_fit.part_masses_g`). The twin-jaw gripper comes to 132.5 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 4 blades, 8 M3 x 20 and jaw B's pin; not its servo), against the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1567 g of PETG, 64 g of TPU (the 4 blade plates' 31.6 g among it), 465 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1567 g of PETG, 64 g of TPU (the 4 blade plates' 31.6 g among it), 468 g of ASA; add some for brims and purging.
 
 ### Fasteners
 
@@ -472,18 +472,24 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    - The two URT-2s. Set the legs' board on the deck on the Jetson's right (-y), its ports forward by the notch, over
      its four holes, and fit two M3 × 8 up from under the deck through its front holes, nuts on top. Stand the
      adapter frame's two front tubes on the legs' board over its rear holes, its two rear tubes on the deck's tab
-     behind, and set the arm's board on the frame's rails. Fit four M3 × 25 up from under the deck through the tubes
-     and the arm's board (the front two through the legs' board too), nuts on top. Every head sits under the deck, in
-     the room it keeps over the pack.
+     behind. Before the arm's board goes on, drop an M3 × 40 into the rear-right deck post, head up in its
+     counterbore, and tape over the head to keep it in: the arm's board overhangs that head by 0.85 mm, so it can't
+     go in afterwards (`DECK_POST_PRELOAD`). Set the arm's board on the frame's rails. Fit four M3 × 25 up from
+     under the deck through the tubes and the arm's board (the front two through the legs' board too), nuts on top.
+     Every head sits under the deck, in the room it keeps over the pack.
    - Strap the PDB (its XT60PW to the front) and the Jetson's diode box (the XL0401 and its 1000 µF capacitor) on
-     the Jetson's left (+y): each strap runs along its board, through the slots at its ends. Then the Jetson. The
+     the Jetson's left (+y). The PDB's strap goes across its middle, through a slot either side, clear of the
+     XT60PW's face (the plug goes in from the front); the inner slot is in the 2 mm gap by the Jetson, so strap it
+     first. The diode box's strap runs along it, through the slots at its ends. Then the Jetson. The
      deck has four M3 clearance holes (3.4 mm) for the Jetson on the estimated pattern (`JETSON_HOLE_PITCH`).
    - Screws for the Jetson: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick), or the
      board's own standoffs. Their length depends on the board's mounting thickness, which isn't known yet, so they
      aren't in the BOM. Check the pattern against your board first.
 9. **Deck onto the body.** Plug the six body leads into the legs' URT-2 (see [Electronics](#electronics)), lay
-   the bundle into the notch in the deck's front edge, lower the deck onto its posts and fit four M3 × 40 from the
-   top into the nuts under the top plate.
+   the bundle into the notch in the deck's front edge and lower the deck onto its posts; the rear-right post's
+   M3 × 40, already in, finds the top plate's hole and leads the deck down. Fit the other three M3 × 40 from the top
+   into the nuts under the top plate, then drive the rear-right one through the tape with a 2.5 mm hex driver, down
+   past the arm board's edge (it clears it by about 0.3 mm: check yours, the board's size is its listing's).
 10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
     below, through the window. Bring it out onto the plate beside the servo's -y side, run it along the servo and tie it
     through the pair past the servo's near end (the strap runs in the channel under the plate). The rest is the
@@ -780,8 +786,8 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (17.39, −0.12, 52.00) mm at the walk stance, and the tripod's stability margin is
-    106.7 mm (114.6 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.4 mm and the
+  - **The robot's CoM** with it is at (17.39, −0.09, 52.01) mm at the walk stance, and the tripod's stability margin is
+    106.7 mm (114.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.4 mm and the
     margin 111.1 mm. The rail can't centre the CoM now: it would need the battery at x −170 mm, past the rail's end.
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.42° of the stow with full limits, and 0.58° with the stow

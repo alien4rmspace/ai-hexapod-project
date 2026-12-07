@@ -106,7 +106,8 @@ What stays in the tests of Tasks 4-12, and why:
   test_wall_bolts_clear_of_the_idler_arms, test_component_positions, test_heights_match_the_yaw_stack,
   test_battery_follows_battery_x, test_rail_fixing_slots_in_the_floor,
   test_latch_holds_the_pack_and_releases_from_the_rear, test_deck_on_posts_over_the_top_plate,
-  test_deck_bridges_the_bay, test_urt2_stack, test_adapter_frame_holds_the_arm_board, test_top_plate_nuts_counted).
+  test_deck_bridges_the_bay, test_urt2_stack, test_adapter_frame_holds_the_arm_board, test_no_strap_across_the_pdb_plug,
+  test_top_plate_nuts_counted).
 """
 from __future__ import annotations
 
@@ -1268,6 +1269,9 @@ def body_checks() -> list[CheckResult]:
     ok, text = _each({n: body.deck_lead_problems(n) for n in LEG_NAMES})
     out.append(CheckResult("bus leads reach the adapter", ok, text, True))
     out.append(CheckResult("adapter ports have room", not (h := body.adapter_port_problems()), _listed(h), True))
+    out.append(CheckResult("deck post screws go in", not (h := body.post_screw_problems()),
+                           _listed(h) if h else "from above, or dropped in first (DECK_POST_PRELOAD: "
+                           + ", ".join(f"({x:g}, {y:g})" for x, y in P.DECK_POST_PRELOAD) + ")", True))
     r = body.imu_centre_offset()
     out.append(CheckResult("IMU near the centre", r <= P.IMU_CENTRE_MAX,
                            f"{r:.1f} mm off in plan (IMU_CENTRE_MAX {P.IMU_CENTRE_MAX:g})" + (

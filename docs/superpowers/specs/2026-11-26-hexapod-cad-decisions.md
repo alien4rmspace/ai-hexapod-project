@@ -1198,7 +1198,7 @@ diode and a 1000 µF capacitor; and the robot switches on and off at the XT60 ("
   reachable", "kill switch strapped down").
 - In, from the listings: `pdb` (58 × 36 × 10.5 mm, 11 g, with its XT60PW) on the Jetson's left, 2 mm off it, its
   socket end `PDB_PLUG_ROOM` (16 mm) short of the deck's front edge; `jetson_diode` (28 × 13 × 25 mm, 8 g, an
-  estimate) behind it. Both are strapped down, as the old boards were.
+  estimate) behind it. Both are strapped down: the PDB across its middle, the diode box along it (see 10.2).
 - Two URT-2s (`urt2`: 55.8 × 36.6 × 11.5 mm, 12.5 g, M3 holes 48.8 × 28.8). The legs' (`urt2_legs`) lies on the deck on
   the Jetson's right, where the Waveshare was, its ports forward by the lead notch. The arm's (`urt2_arm`) sits one
   hole pitch back, `ADAPTER_STACK_GAP` (5 mm) over it, on a printed `adapter_frame` (ASA, 3.7 g), so the two boards
@@ -1207,19 +1207,21 @@ diode and a 1000 µF capacitor; and the robot switches on and off at the XT60 ("
   arm's board (two of them through the legs' board too). Their six nuts sit loose on the boards
   (`BuiltPart.loose_nuts`, in the BOM's hex nut row).
 - The deck keeps the front part, from the web behind the Jetson forward, and a tab behind that web under the arm
-  board's rear bolts, to x −65.9. It is 36.4 g (was 43.5).
+  board's rear bolts, to x −65.9. It is 38.7 g (was 43.5; 36.4 before 10.2's strap slots took some of its
+  windows).
 - "adapter ports have room" covers both URT-2s; "airflow over the Jetson" keeps the air over it; the `COMPONENT_POS`
   rules give the URT-2s' places (`component_pos_targets`).
 
 **What it moved:**
-- The torso: 1844.1 g (was 1952.6 in main's mass file), 108.5 g lighter: 156.2 g off (ESP32 10, Waveshare 20,
-  bucks 60 and 25, kill switch 20, cradle 14.1, and the deck 7.1 net: its rear part off, the tab on) and 47.7 g on
-  (URT-2s 25, PDB 11, diode box 8, frame 3.7). The robot is 4085.9 g without the arm (4194.4) and 4884.5 g with it.
+- The torso: 1846.3 g (was 1952.6 in main's mass file), 106.3 g lighter: 153.9 g off (ESP32 10, Waveshare 20,
+  bucks 60 and 25, kill switch 20, cradle 14.1, and the deck 4.8 net: its rear part off, the tab on) and 47.7 g on
+  (URT-2s 25, PDB 11, diode box 8, frame 3.7), to rounding. The robot is 4088.2 g without the arm (4194.4) and 4886.7
+  g with it.
   The sim reads these from `cad/out/mass_properties.json`.
-- The CoM moves forward: (−8.24, −0.25, 29.73) mm without the arm, (17.39, −0.12, 52.00) with it stowed. The battery
-  rail would now need the pack at x −170 mm to centre it (was −163), past the rail's −86. The tripod margins are 114.6
+- The CoM moves forward: (−8.23, −0.22, 29.75) mm without the arm, (17.39, −0.09, 52.01) with it stowed. The battery
+  rail would now need the pack at x −170 mm to centre it (was −163), past the rail's −86. The tripod margins are 114.7
   mm without the arm and 106.7 mm with it (were 113.7 and 107.8).
-- All 164 hard rows pass (167 less the three that went).
+- All 165 hard rows pass: 167, less the three that went, and 10.2's "deck post screws go in".
 
 **My calls:**
 - One printed frame, not four spacers: a 6 mm tube alone stands on about 20 mm² of bed, under
@@ -1239,3 +1241,32 @@ diode and a 1000 µF capacitor; and the robot switches on and off at the XT60 ("
 - The frame's strength isn't analysed; it carries a 12.5 g board.
 
 **Cost if wrong:** revert R69's commits and rebuild; the old deck, its rear part and the kill cradle come back.
+
+### 10.2 The final review's two fixes (R69, 2026-12-07)
+
+The whole-branch review found two things a builder would hit; both are fixed, each with a test that failed first.
+
+**The PDB's strap crossed its plug.** Strapped along its length, the PDB's front strap ran down over the XT60PW's
+face, 1 mm ahead of it, where the pack's plug goes in. Now:
+- The strap goes across the PDB's middle (`cad.parts.deck.TIED`: "y"), through a slot either side. The inner slot sits
+  in the 2 mm gap by the Jetson, half under its edge, so the README straps the PDB before the Jetson goes on.
+- The diode box comes 3 mm forward (x −37.5, was −40.5): its front strap slot `MIN_WALL` behind the PDB's rear edge,
+  since the PDB has no slot there now.
+- `test_no_strap_across_the_pdb_plug`: no strap slot in the plug's room, and `MIN_WALL` of deck round every slot.
+
+**A post screw couldn't go in.** The arm's URT-2 overhangs the rear-right deck post's M3 head by 0.85 mm, 16.5 mm up,
+so in the README's order that M3 × 40 couldn't reach its post. Now:
+- `DECK_POST_PRELOAD` lists that post. README step 8 drops its screw in, taped, before the arm's board goes on, and
+  step 9 lets it lead the deck onto the top plate and drives it past the board's edge with a 2.5 mm hex driver.
+- `cad.body.post_screw_problems`, the hard row "deck post screws go in": every post's screw head has a clear way in
+  from above, or the post is listed; a listed post must really be blocked; and a hex driver (`HEX_KEY_D` across)
+  reaches every head.
+
+**My calls:**
+- The strap across the PDB, not bolts on its 30.5 mm holes (the CAD doesn't know where they sit on the board) or
+  slots behind the XT60PW.
+- The screw dropped in first, not the URT-2 stack moved (0.85 mm toward the Jetson leaves 1.15 mm by it) or the post
+  moved (the boss under the top plate that takes its M3 would move with it).
+
+**Cost if wrong:** if the strap can't pass the gap by the Jetson, the PDB moves 1 mm further out. The driver clears
+the board's edge by about 0.3 mm on the listing's size; a bigger board needs a ball-end driver at an angle.

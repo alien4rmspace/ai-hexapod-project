@@ -1571,6 +1571,10 @@ DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # pos
                            # plate's side strips over W5 and W6, whose bosses take their M3s (cad.body_walls), clear of
                            # every horn arm's sweep
 DECK_POST_D = float(math.ceil(M3_CLEAR + 2 * MIN_WALL))
+DECK_POST_PRELOAD = ((-42.0, -80.0),)  # posts whose M3 can't go in from above once the deck's boards are on: the
+                           # arm's URT-2 overhangs the rear-right one's head (0.85 mm), so its M3 x 40 is dropped into
+                           # the post before that board goes on (cad/README.md, step 8) and driven past the board's
+                           # edge with a 2.5 mm hex driver (cad.body.post_screw_problems, final review 2026-12-07)
                            # = 10: post diameter: M3_CLEAR + 2 MIN_WALL, rounded up; a counterbore at its top takes the
                            # M3 head flush with the deck's top face
 DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
@@ -1652,8 +1656,9 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # the adapter frame ADAPTER_STACK_GAP over it
     "pdb": (4.0, 59.5, _DECK_TOP, 0.0),                     # beside the Jetson, 2 mm off its other side; its XT60PW
                                                             # end forward, PDB_PLUG_ROOM short of the deck's front edge
-    "jetson_diode": (-40.5, 55.5, _DECK_TOP, 90.0),         # beside the Jetson, 2 mm off, behind the PDB: MIN_WALL
-                                                            # between their strap slots
+    "jetson_diode": (-37.5, 55.5, _DECK_TOP, 90.0),         # beside the Jetson, 2 mm off, behind the PDB: its front
+                                                            # strap slot MIN_WALL behind the PDB's rear edge (the PDB's
+                                                            # strap goes across it, cad.parts.deck.TIED)
 }
 COMPONENT_PART = {"urt2_legs": "urt2", "urt2_arm": "urt2"}  # COMPONENT_POS names that aren't VENDOR names: their part
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,

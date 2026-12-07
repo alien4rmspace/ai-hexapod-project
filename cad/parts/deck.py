@@ -33,7 +33,8 @@ from cad.part import BuiltPart
 from cad.parts.coxa_bracket import _zcyl
 from cad.parts.femur import _EPS, _OVER
 
-TIED = {"pdb": "x", "jetson_diode": "x"}  # boards strapped to the deck, the strap along x or y (the URT-2s are bolted)
+TIED = {"pdb": "y", "jetson_diode": "x"}  # boards strapped to the deck, the strap along x or y (the URT-2s are bolted;
+                                          # the PDB's strap goes across it, clear of its XT60PW's plug)
 
 
 def footprint(name: str) -> tuple[float, float, float, float]:
