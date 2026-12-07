@@ -457,6 +457,28 @@ An Orbbec Gemini 336 (99 g) on a printed bracket on the gripper. Its STEP was do
 - 111.83 g with the bracket, four screws and two nuts, the plug and cable left out; the gripper link 214.87 g;
 - the cable's route 1570 mm, in 13 legs, so a cable of at least 1.6 m (Fin-Ray R39).
 
+**The user's camera and a stronger plate (2026-12-07).** The user test-printed the bracket's plate on its own:
+- **The holes 46 mm apart.** On the user's camera the back holes sit farther apart than Orbbec's STEP and drawing
+  give (45.0). A test plate at 46 mm fitted ("the 46mm apart worked"), so `CAMERA_HOLE_SPACING` is 46.0 and
+  `CAMERA_BACK_HOLES` keeps the STEP's y and z, 46 apart about the STEP's holes' middle. `test_features_are_params`
+  still reads 45 off the STEP and checks the params against it.
+- **The plate 5 mm.** The user asked for a thicker plate so the web joins it on more and the bracket doesn't break
+  there. Of three ways, they chose `CAMERA_PLATE_T` 5.0 with the camera screws' heads sunk `CAMERA_HEAD_SINK` (2.0)
+  into counterbores (`cad.fasteners.counterbore`). Plate and heads stand 6 mm off the back face as before, so the
+  search's slab and `CAMERA_POSE` don't change. Not chosen: a plain 5 mm plate (the camera 2 mm lower, its pose and
+  all that follows re-measured), or one thicker only at the web (its 3 mm ends 2 mm off the bed in the print). The
+  foot stays `CAMERA_BRACKET_T` (3.0), and the camera screws M3 × 6 (3 mm under each head, 3 into the thread).
+- **My call:** the plate reaches 5.9 mm past each hole's axis (`_PLATE_HALF`, 4.7 before), so MIN_WALL rings each
+  counterbore: it is 57.8 × 18.9 × 5 mm (54.4 × 17.7 × 3). Its section where the web joins it bends about 3 times
+  less (w t² 18.9 × 25 against 17.7 × 9). *Otherwise:* keep 4.7 and name a thin-wall exception, a 1.8 mm wall
+  round each counterbore at the plate's end.
+- **What changed with it:** the bracket 12.46 g (9.99), the camera with its bracket, screws and nuts 114.30 g
+  (111.83, `CAMERA_INERTIAL` re-measured), the gripper link 217.34 g (214.87), the arm on the pan 709 g (707). At
+  5 g the root takes 4.30 MPa (4.18; 23.5 allowed). The clearances (the wrist 3.75 mm, the jaws 12.10 mm), the rays
+  and `CAMERA_COLLISION` are unchanged. On the pan, at 2× the worst pick's tipping, the tower's rear ribs take
+  40.9 MPa (40.8; 47 hard) and the collar 253 N (252, its reported row still about 1 % over its 250). The
+  sim's stowed numbers in §10 were not re-run for the 2.5 g. The build: 167 of 167 hard checks pass.
+
 ---
 
 ## 9. The folded stow (2026-12-04 to 2026-12-06)

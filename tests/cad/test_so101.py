@@ -33,10 +33,10 @@ def test_arm_mass_above_the_base():
         0.485006 + 0.0195 + sum(P.TWIN_INERTIALS[n][0] for n in P.TWIN_INERTIALS) - 0.087 - 0.012
         + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
     # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g, the wrist
-    # camera's 111.83 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g
+    # camera's 114.30 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g
     # (ARM_REST_INERTIAL, on main's slicer skin since the merge): 0.485006 + 0.0195 + (0.103045 + 0.042651 + 0.041960)
-    # - 0.099 + 0.111828 + 0.001725 = 0.706716 (the palm with the bosses)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.706716, abs=1e-6)
+    # - 0.099 + 0.114299 + 0.001725 = 0.709187 (the palm with the bosses; the camera's plate 5 mm since 2026-12-07)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.709187, abs=1e-6)
 
 
 def test_shoulder_carries_the_sts3250():
@@ -271,8 +271,8 @@ def test_gripper_links_carry_the_twin_mass():
     """The three gripper links' inertials are TWIN_INERTIALS: the gripper the STS3215 (55 g), the palm (45.7) and the
     pin stack (2.34); each jaw its jaw (20.4 for A, 19.7 for B), two blades (7.9 each) and four screws (1.6 each)."""
     by = {l.name: l for l in so101.links()}
-    # the gripper link also carries the wrist camera's 111.83 g (test_gripper_mass_adds_the_camera)
-    assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0457 + 0.00234 + 0.11183, abs=0.002)
+    # the gripper link also carries the wrist camera's 114.30 g (test_gripper_mass_adds_the_camera)
+    assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0457 + 0.00234 + 0.11430, abs=0.002)
     assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0204 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
     assert by["jaw_b"].inertial.mass == pytest.approx(0.0197 + 2 * 0.0079 + 4 * 0.0016, abs=0.002)
     for name in GRIPPER_LINKS:

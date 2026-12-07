@@ -66,9 +66,46 @@ def test_bracket_holes_on_the_camera():
         assert tuple(axis.direction) == approx((0.0, 1.0, 0.0), abs=1e-9), k
 
 
+def test_holes_fit_the_users_camera():
+    """The user's camera: its back holes 46 mm apart (their test plate fitted at 46 on 2026-12-07; Orbbec's STEP and
+    drawing say 45)."""
+    assert P.CAMERA_HOLE_SPACING == approx(46.0)
+    assert P.CAMERA_BACK_HOLES[1][0] - P.CAMERA_BACK_HOLES[0][0] == approx(P.CAMERA_HOLE_SPACING, abs=1e-9)
+
+
+def _camera_point(m: np.ndarray, x: float, y: float, z: float) -> Vector:
+    """A camera-frame point (mm) in the gripper frame, at the pose matrix m."""
+    return Vector(*(m[:3, :3] @ np.array([x, y, z]) + m[:3, 3]))
+
+
+def test_plate_is_thick_with_sunk_heads():
+    """The user's call (2026-12-07): the plate CAMERA_PLATE_T (5 mm) thick, so the web joins it on more, and the camera
+    screws' heads sunk CAMERA_HEAD_SINK into it, so the plate and the heads stand no taller than the search's slab
+    (CAMERA_BRACKET_T + M3_HEAD_H) and the camera keeps its pose. Each head seats on its counterbore's floor,
+    CAMERA_BRACKET_T off the camera's back face; the plate is whole across its thickness between the holes."""
+    assert P.CAMERA_PLATE_T == approx(5.0)
+    assert P.CAMERA_HEAD_SINK == approx(P.CAMERA_PLATE_T - P.CAMERA_BRACKET_T)
+    assert P.CAMERA_PLATE_T <= P.CAMERA_BRACKET_T + P.M3_HEAD_H
+    solid = wrist_cam_bracket.build().solid
+    m = wrist_camera.pose_matrix(wrist_camera.stored_pose())
+    back = P.CAMERA_BACK_HOLES[0][2]
+    cb = (P.M3_HEAD_D + P.FIT_SLIP) / 2
+    sink = back - P.CAMERA_BRACKET_T - P.CAMERA_HEAD_SINK / 2          # camera z: halfway down the counterbore
+    under = back - P.CAMERA_BRACKET_T / 2                             # camera z: halfway through the plate under it
+    for x, y, _ in P.CAMERA_BACK_HOLES:
+        r = (P.M3_CLEAR / 2 + cb) / 2                                 # between the hole's wall and the counterbore's
+        assert not solid.is_inside(_camera_point(m, x + r, y, sink)), ("counterbore open", x)
+        assert solid.is_inside(_camera_point(m, x + r, y, under)), ("seat under the head", x)
+        assert not solid.is_inside(_camera_point(m, x, y, under)), ("hole open", x)
+        assert solid.is_inside(_camera_point(m, x + cb + 0.25, y, sink)), ("counterbore walled", x)
+    for z in (back - 0.25, back - P.CAMERA_PLATE_T + 0.25):
+        assert solid.is_inside(_camera_point(m, 0.0, P.CAMERA_BACK_HOLES[0][1], z)), ("plate between the holes", z)
+    assert not solid.is_inside(_camera_point(m, 0.0, P.CAMERA_BACK_HOLES[0][1], back - P.CAMERA_PLATE_T - 0.25))
+
+
 def test_camera_screws_never_bottom_out():
-    """Two M3 x 6 into the camera's threads, no longer than the plate and the thread; the two boss screws reach
-    through the foot and the boss's top wall into the nut (cad.fasteners.screw_length)."""
+    """Two M3 x 6 into the camera's threads, no longer than the plate under the head and the thread; the two boss
+    screws reach through the foot and the boss's top wall into the nut (cad.fasteners.screw_length)."""
     part = wrist_cam_bracket.build()
     assert sorted(part.screws)[:2] == [6, 6] and 6 - P.CAMERA_BRACKET_T <= P.CAMERA_HOLE_THREAD
     assert len(part.screws) == 4 and sorted(part.screws)[2:] == [gripper_palm.camera_boss_screw()] * 2
