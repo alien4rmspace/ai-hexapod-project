@@ -1215,14 +1215,16 @@ diode and a 1000 µF capacitor; and the robot switches on and off at the XT60 ("
 **What it moved:**
 - The torso: 1846.3 g (was 1952.6 in main's mass file), 106.3 g lighter: 153.9 g off (ESP32 10, Waveshare 20,
   bucks 60 and 25, kill switch 20, cradle 14.1, and the deck 4.8 net: its rear part off, the tab on) and 47.7 g on
-  (URT-2s 25, PDB 11, diode box 8, frame 3.7), to rounding. The robot is 4088.2 g without the arm (4194.4) and 4887.8
-  g with it (4886.7 before `main`'s 46 mm camera bracket, 2.5 g heavier, was merged in; 4889.2 until that bracket
-  went ASA, 1.4 g lighter, 2026-12-07).
+  (URT-2s 25, PDB 11, diode box 8, frame 3.7), to rounding. The robot is 4088.2 g without the arm (4194.4) and 4862.2
+  g with it since the claw gripper, 25.6 g lighter, was merged in (2026-12-07; the SO-101 arm decisions, §12).
+  With the Fin-Ray blades it was 4887.8 g (4886.7 before `main`'s 46 mm camera bracket, 2.5 g heavier, was merged
+  in; 4889.2 until that bracket went ASA, 1.4 g lighter, 2026-12-07).
   The sim reads these from `cad/out/mass_properties.json`.
-- The CoM moves forward: (−8.23, −0.22, 29.75) mm without the arm, (17.42, −0.09, 52.06) with it stowed
-  ((17.47, −0.09, 52.11) before the ASA bracket). The battery rail would now need the pack at x −170 mm to centre it
-  (was −163), past the rail's −86. The tripod margins are 114.7 mm without the arm and 106.7 mm with it (were 113.7
-  and 107.8; 106.6 before the ASA bracket).
+- The CoM moves forward: (−8.23, −0.22, 29.75) mm without the arm, (16.25, −0.12, 51.40) with it stowed,
+  with the claws ((17.42, −0.09, 52.06) with the Fin-Ray blades; (17.47, −0.09, 52.11) before the ASA bracket). The
+  battery rail would now need the pack at x −161.8 mm to centre it (−170 with the Fin-Ray blades; −163 before the
+  deck), past the rail's −86. The tripod margins are 114.7 mm without the arm and 107.7 mm with it, with the claws
+  (113.7 and 107.8 before the deck; 106.7 with the Fin-Ray blades, 106.6 before the ASA bracket).
 - All 165 hard rows pass: 167, less the three that went, and 10.2's "deck post screws go in".
 
 **My calls:**
