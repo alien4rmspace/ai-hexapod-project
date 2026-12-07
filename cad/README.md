@@ -736,9 +736,15 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   - **The plug.** A right-angle USB-C plug, its cable turned along the camera's back (see
     [The SO-101](#the-so-101), step 15). With it, the stowed camera stays within 48.3 mm of the centre line. A
     straight plug would put it past the 60 mm band.
-- **Stowed (D5, as the fold design amends it):** `ARM_STOW_DEG` (0, −70, 88.28, −18, −90, 96)° (`shoulder_pan` to
+- **Stowed (D5, as the fold design amends it):** `ARM_STOW_DEG` (0, −83, 88.28, −5, −90, 96)° (`shoulder_pan` to
   `gripper`). The arm folds, its forearm lying on a TPU rest pad, and the gripper is fully open. The robot walks with
   it so.
+  - **The lift, −83°, is the user's choice (2026-12-07, `ARM_STOW_LIFT_DEG`).** The search's own pick was −70°: at one
+    camera pitch it takes the lowest CoM, and lowering the fold raises the gripper's end a little. −83° is the lowest
+    whole degree that keeps 3 mm from the Jetson's 10 mm air gap (−84° comes 1.83 mm near). It lays the fold 13°
+    flatter and the elbow 23 mm lower, and eases the shoulder from 0.260 to 0.219 N·m. The wrist flex follows the lift
+    (lift + flex stays −88°), so the gripper and camera point as they did. The search ranks the user's lift first and
+    leaves its clearance to the exact rule: the screen's boxes come 2.95 mm from the air gap there, the solids 3.05.
   - **The fold:** the elbow sits at 88.28° (`ARM_REST_SEAT_DEG`), where the forearm's wrist-servo holder lands on the
     pad. The camera looks ahead and down, and the elbow's weight goes into the pad. Bare, the holder would meet the
     upper arm at 90.72°.
@@ -747,15 +753,16 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     So 15° is out of reach, and the user accepted about 20° on 2026-12-06. The approach axis points ahead, 0.28° down.
     The weight row ("grams off the gripper for a 15 deg camera") reads "no 15 deg pose" with the least pitch, 20.3°.
     That line is permanent while the tilt is 20°.
-  - **The reach:** the gripper ends 28.1 mm past the front feet (x 261.0 mm, the feet at 232.9). 80 mm is allowed
+  - **The reach:** the gripper ends 21.1 mm past the front feet (x 254.0 mm, the feet at 232.9). 80 mm is allowed
     (`ARM_STOW_FRONT_REACH`). Every other part stays behind the front feet.
   - **The open jaws** stand out to |y| 111.9 mm, past the 60 mm band (`ARM_STOW_HALF_Y`) every other part keeps to
     (the widest is the camera, at 48.3 mm). The user chose this on 2026-12-06. Past 60 mm, the jaws' lowest point
-    is 153.6 mm high, over the legs' top (136.0 mm) plus 3 mm, and the exact sweep holds them clear of the legs over
+    is 160.5 mm high, over the legs' top (136.0 mm) plus 3 mm, and the exact sweep holds them clear of the legs over
     the gait. The limit is `ARM_STOW_JAW_HALF_Y` (120 mm). Mind what rides beside the robot.
   - **Clearances:** the arm clears the body, deck, Jetson and the legs over the walk gait by at least 3 mm
-    (`ARM_STOW_CLEAR`). The forearm touches the pad and nothing else: its nearest other solid is 3.58 mm away, the
-    forearm's `under_arm` against the upper arm.
+    (`ARM_STOW_CLEAR`). The nearest is the upper arm, 3.05 mm over the Jetson's 10 mm air gap (`AIRFLOW_GAP`). The
+    forearm touches the pad and nothing else: its nearest other solid is 3.58 mm away, the forearm's `under_arm`
+    against the upper arm.
   - **The rest pad** (`cad/parts/arm_rest_pad.py`, TPU, the foot class): two cheek pads on the upper arm, printed as one
     part and bought as one set. Each is 4 mm thick (`ARM_REST_PAD_T`, over `MIN_WALL`): 20.5 × 9.2 mm and 20.5 × 11.3
     mm. Their backs are cut from the upper arm's own cheeks, and they are bonded with a flexible polyurethane adhesive
@@ -764,26 +771,26 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
       pads may take a set, and printed outer face down those edges are the first layer's and may flare.
     - With the shoulder lift above 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of the shoulder. It touches the
       shoulder's lift-servo holder from 91°. No pick goes above 61.1°. A software lift limit is the user's call.
-  - **The torque with the rest:** the elbow's gravity torque is 0.798 N·m, and the pad pushes back with 8.7 N (6.1 to
-    11.3 N would keep every servo inside its cap). So the elbow holds nothing at the seat. The other servos hold
-    `shoulder_lift` 0.260 N·m (53 % of its cap of 0.490), `wrist_flex` 0.221 N·m (91 % of 0.2426, the thinnest), and
+  - **The torque with the rest:** the elbow's gravity torque is 0.821 N·m, and the pad pushes back with 8.9 N (6.3 to
+    11.6 N would keep every servo inside its cap). So the elbow holds nothing at the seat. The other servos hold
+    `shoulder_lift` 0.219 N·m (45 % of its cap of 0.490), `wrist_flex` 0.221 N·m (91 % of 0.2426, the thinnest), and
     `wrist_roll`, `gripper` and `shoulder_pan` almost nothing. The caps are 25 % of each servo's sustained torque
     (`ARM_STOW_TORQUE_FRAC`).
   - **On the robot:** while stowed, set each arm servo's torque limit to `stow_torque_fractions()` of its stall
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (15.97, 0.28, 52.57) mm at the walk stance, and the tripod's stability margin is
-    107.8 mm (113.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 11.1 mm and the
-    margin 112.1 mm. The rail can't centre the CoM now: it would need the battery at x −163 mm, past the rail's end.
+  - **The robot's CoM** with it is at (15.13, 0.28, 52.66) mm at the walk stance, and the tripod's stability margin is
+    108.6 mm (113.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 10.2 mm and the
+    margin 112.9 mm. The rail can't centre the CoM now: it would need the battery at x −157 mm, past the rail's end.
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.42° of the stow with full limits, and 0.58° with the stow
     caps, both worst at the landing. The wrist flex's mean torque is 0.223 N·m (92 % of its cap). The elbow servo
-    carries about 0.120 N·m (49 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into the
+    carries about 0.123 N·m (51 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into the
     pad.
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
-    path from the stow to the pick clears the robot by 8.0 mm at worst (the shoulder's bracket to the top plate), and
-    its closest arm-to-arm pair is 3.01 mm, at the stow.
+    paths from the stow to the pick clear over the whole zone. Their closest box gap is at the stow itself: the upper
+    arm's box 2.95 mm from the Jetson's air gap (the solids 3.05 mm).
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
   at the walk stance with all six feet down.
   - All 25 points of a 5 × 5 grid over it are reachable, the tool point 20 mm over the ground and the gripper
@@ -1004,13 +1011,13 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The pan servo's tower ribs** take 40.8 MPa at twice the worst pick's tipping, of PETG's 47: the grip's thinnest
   margin.
 - **The stowed wrist flex** holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m.
-- **The stowed elbow in the sim** carries about 0.120 N·m, 49 % of its stow cap, where the CAD's statics give 0. The
+- **The stowed elbow in the sim** carries about 0.123 N·m, 51 % of its stow cap, where the CAD's statics give 0. The
   sim's contact is soft, so the forearm sinks about 0.25° into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.1°. A software limit on the lift is your call.
-- **The robot's CoM** with the arm stowed is at x +16.0 mm, and the tripod's stability margin is 107.8 mm (it was
+- **The robot's CoM** with the arm stowed is at x +15.1 mm, and the tripod's stability margin is 108.6 mm (it was
   120 mm with the arm's earlier stow and gripper). The battery rail can't bring the CoM back to the centre: that
-  would need the battery at x −163 mm, past the rail's end.
+  would need the battery at x −157 mm, past the rail's end.
 - **The camera's plug and cable** aren't in its mass, and the right-angle plug's size (`CAMERA_PLUG_RA`) is an
   estimate: measure the one you buy.
 

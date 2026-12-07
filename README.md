@@ -105,18 +105,20 @@ The arm folds with its forearm lying on a printed rest. The arm stows this way s
 its wrist camera looks ahead and down, and so that the elbow rests on the pad instead of
 holding the forearm up.
 
-- **The pose** (`ARM_STOW_DEG` in `cad/params.py`): pan 0°, shoulder lift −70°, elbow
-  88.28°, wrist flex −18°, wrist roll −90°, gripper 96° (fully open).
+- **The pose** (`ARM_STOW_DEG` in `cad/params.py`): pan 0°, shoulder lift −83°, elbow
+  88.28°, wrist flex −5°, wrist roll −90°, gripper 96° (fully open). The −83° lift was
+  chosen on 2026-12-07 (`ARM_STOW_LIFT_DEG`): it lays the fold flatter, with the elbow
+  23 mm lower and 3 mm above the Jetson's 10 mm air gap.
 - **Where the camera looks:** 20.3° below horizontal, straight ahead. The gripper's
   approach axis points ahead and 0.28° down. The camera sits at 20° to that axis, so
   15° down is out of reach with this camera mount. The 20° was accepted on 2026-12-06.
   The CAD's "no 15 deg pose" line is a permanent report, not a fault, while that
   mount tilt is 20°.
-- **How far it reaches:** the gripper ends 28 mm past the front feet (x 261 mm, the feet
+- **How far it reaches:** the gripper ends 21 mm past the front feet (x 254 mm, the feet
   at 232.9 mm). Up to 80 mm is allowed. Every other part stays behind the front feet.
 - **The open jaws:** they stand out sideways to |y| 111.9 mm, past the 60 mm band that
   the rest of the arm keeps to. This was chosen on 2026-12-06. The lowest jaw part past
-  60 mm is 153.6 mm high, above the legs' top (136.0 mm) and its 3 mm clearance, so the
+  60 mm is 160.5 mm high, above the legs' top (136.0 mm) and its 3 mm clearance, so the
   jaws ride above the legs. Keep that in mind for anything mounted beside the robot.
 - **The rest pad:** two small cheek pads, printed as one part and one set, in TPU (the
   foot class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
@@ -153,7 +155,7 @@ In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seate
 pad in every step after the first second, and touches nothing else. With full limits it
 stays within 0.42° of the stow; with the stow limits, within 0.58°. Both worst cases are
 the landing at the start. The wrist flex's mean torque is 0.223 N·m, 92 % of its cap.
-The elbow servo carries about 0.120 N·m (49 % of its cap) while seated, because the
+The elbow servo carries about 0.123 N·m (51 % of its cap) while seated, because the
 sim's contact is soft: the forearm sinks about 0.25° into the pad.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`

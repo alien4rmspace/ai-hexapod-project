@@ -630,3 +630,32 @@ looks in MuJoCo). Build log: `.superpowers/sdd/2026-12-03-arm-finray-gripper/tas
   (`BOX_ONLY_TOUCHES`), and a test checks that the meshes clear it. *Otherwise:* refit jaw B's box, or drop the arm
   at 0 from those leg poses. *Cost:* a new box changes the sim's gripper; dropping the poses checks less.
 - **The lidar's constants** (`LIDAR_SCAN_Z`, `LIDAR_XY`) went with the merge: nothing reads them now.
+
+## 11. The stow's lift at −83° (2026-12-07)
+
+**Your decision (2026-12-07):** "lets move the shoulder angle during stow to -83 degrees". The stow is now
+`ARM_STOW_DEG` (0, −83, 88.28, −5, −90, 96)°; the search's own pick was −70°.
+
+**Before it, what was measured and set aside:**
+- **Lowering the lift** only eases the shoulder: 0.260 → 0.219 N·m at −83°. The elbow stays on its pad (0), and the
+  wrist flex stays at 0.221 N·m (91 % of its cap): its load is the gripper and camera held level for the camera's
+  view, which no lift changes.
+- **A shelf under the stowed wrist**, on the shoulder bracket, would bring the wrist and the shoulder to 10–15 % of
+  their caps with 4–5 N on it, but it stands where the forearm and upper arm pass at every pick. A prop swung aside
+  clears the pick (5.5 mm or more); you set it aside.
+- **The upper arm resting on a taller motor holder**, as the stock SO-101 rests: it fits (a block about 15 mm over the
+  holder; the pick clears it by 8.8 mm or more), but the folded arm's CoM is 38 mm ahead of the lift axis at −83°
+  (45 at −70, 29 at the joint's −100), so gravity lifts the upper arm off it.
+- **The Jetson's air gap** is the 10 mm you asked for (`AIRFLOW_GAP`, already so). −83° keeps `ARM_STOW_CLEAR` from it.
+
+**My calls:**
+- **The wrist flex follows the lift** (lift + flex stays −88°), so the gripper and camera point as before: the
+  approach 0.28° down, the camera 20.3° down.
+- **The search keeps measuring the stow.** `ARM_STOW_LIFT_DEG` (−83) is screened beside the 5° grid, ranked first after
+  the opening, and left to the exact clearance rule: the screen's boxes come 2.95 mm from the air gap there (the
+  solids 3.05), under its 3 mm, so the box screen alone would have dropped it. `test_stow_is_the_search_result` still
+  re-runs the search.
+
+**What moved** (−70° → −83°): the elbow 23 mm lower; the gripper 21.1 mm past the front feet (28.1); the open jaws'
+lowest point past 60 mm 160.5 mm high (153.6); the nearest robot item the Jetson's air gap, 3.05 mm; the pad's force
+8.9 N (8.7); the robot's CoM x 15.1 mm (16.0), the tripod margin 108.6 mm (107.8). Build: 167 of 167 hard checks.

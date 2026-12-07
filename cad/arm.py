@@ -54,7 +54,8 @@ isn't held to the base (the shoulder sweep is). Joint angles are in degrees but 
   the wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper fully open and closed, `stow_gripper_degs`) screened on the
   ARM_COLLISION boxes and the approach and camera axes, each pose flagged by rule 5's statics (`stow_screen`, its
   vectorised kernel in cad.arm_screen), then the exact rules on the solids (`stow_passes`) in the ranking's order
-  (`_rank_key`: open first, the camera's pitch nearest ARM_STOW_LOOK_DEG, the lowest CoM). `stow_weight_gap` gives the
+  (`_rank_key`: open first, the user's lift ARM_STOW_LIFT_DEG, the camera's pitch nearest ARM_STOW_LOOK_DEG, the
+  lowest CoM). `stow_weight_gap` gives the
   grams off the gripper for a 15 deg camera, or that no pose reaches it.
 - The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
   `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
@@ -1412,9 +1413,11 @@ class ScreenPose(NamedTuple):
 
 def _rank_key(pose: ScreenPose) -> tuple:
     """The search's ranking (the fold design's; F9): the opening's place in stow_gripper_degs (every open pose first,
-    SR10), then the camera's pitch nearest ARM_STOW_LOOK_DEG (|pitch - ARM_STOW_LOOK_DEG| to RANK_DIGITS decimals, so
-    float noise doesn't rank), then the lowest CoM, then q."""
-    return (stow_gripper_degs().index(pose.q[-1]), round(abs(pose.pitch - P.ARM_STOW_LOOK_DEG), RANK_DIGITS),
+    SR10), then the user's lift (P.ARM_STOW_LIFT_DEG, when set) before every other, then the camera's pitch nearest
+    ARM_STOW_LOOK_DEG (|pitch - ARM_STOW_LOOK_DEG| to RANK_DIGITS decimals, so float noise doesn't rank), then the
+    lowest CoM, then q."""
+    other_lift = P.ARM_STOW_LIFT_DEG is not None and abs(pose.q[1] - P.ARM_STOW_LIFT_DEG) > 1e-9
+    return (stow_gripper_degs().index(pose.q[-1]), other_lift, round(abs(pose.pitch - P.ARM_STOW_LOOK_DEG), RANK_DIGITS),
             pose.com_z, pose.q)
 
 
@@ -1439,9 +1442,9 @@ def _rest_ok_many(q_deg: np.ndarray, frames: dict[str, np.ndarray]) -> np.ndarra
 
 @functools.cache
 def stow_screen() -> tuple[ScreenPose, ...]:
-    """The stow search's cheap screen (the 2026-12-04 fold design's search; spec D5). The poses: stow_grid's lift and
-    wrist flex, the pan at STOW_PAN_DEG, the elbow at the seat (ARM_REST_SEAT_DEG itself: rest_hold counts the forearm
-    seated only within 0.05 deg of it), the gripper at each of stow_gripper_degs (SR10) and the wrist roll at each of
+    """The stow search's cheap screen (the 2026-12-04 fold design's search; spec D5). The poses: stow_grid's lift (and
+    the user's, P.ARM_STOW_LIFT_DEG, when set) and wrist flex, the pan at STOW_PAN_DEG, the elbow at the seat
+    (ARM_REST_SEAT_DEG itself: rest_hold counts the forearm seated only within 0.05 deg of it), the gripper at each of stow_gripper_degs (SR10) and the wrist roll at each of
     STOW_ROLLS_DEG. A ScreenPose is kept for each whose ARM_COLLISION boxes (each round its link's meshes) keep the box
     (rule 4, F1: above the top plate; the gripper links', so101.GRIPPER_LINKS, up to ARM_STOW_FRONT_REACH past the
     front feet, the others' behind them; the jaw links', so101.JAW_LINKS, within ARM_STOW_JAW_HALF_Y of the centre line
@@ -1452,11 +1455,16 @@ def stow_screen() -> tuple[ScreenPose, ...]:
     boxes) or to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't share a joint and aren't
     excluded), by the separating axes. The boxes hold the solids, so a pose it keeps may still fail the exact rules
     (stow_passes), and one it drops breaks them or comes within the boxes' slack of breaking them. The shoulder's boxes
-    aren't held to the robot (they don't move: the exact report has them). rest_ok is rule 5 exactly (_rest_ok_many:
+    aren't held to the robot (they don't move: the exact report has them), and neither are the user's lift's
+    (P.ARM_STOW_LIFT_DEG): the exact rule 1 (stow_report) alone holds its clearance to the robot, so the boxes' slack
+    can't drop the lift the user chose (at -83 the upper arm's box comes 2.95 mm from the Jetson's air gap, its solids
+    3.05 mm). rest_ok is rule 5 exactly (_rest_ok_many:
     the statics need no solids), a flag, not a filter: stow_weight_gap reads the poses that fail it. Sorted by
     _rank_key."""
     from cad import body, wrist_camera
     lift, flex = stow_grid()
+    if P.ARM_STOW_LIFT_DEG is not None:                  # the user's lift, screened beside the grid's (_rank_key)
+        lift = np.union1d(lift, [P.ARM_STOW_LIFT_DEG])
     clear, front = P.ARM_STOW_CLEAR, stow_front_x()
     olo, ohi, oc, oa, oh = _screen_obstacles()
     boxes = arm_screen.collision_boxes()
@@ -1485,8 +1493,9 @@ def stow_screen() -> tuple[ScreenPose, ...]:
             continue
         lo, hi = corners[idx].min(2), corners[idx].max(2)
         good = np.ones(len(idx), dtype=bool)
+        users = P.ARM_STOW_LIFT_DEG is not None and abs(a - P.ARM_STOW_LIFT_DEG) < 1e-9   # left to the exact rule 1
         for b, (link, _, half, _) in enumerate(boxes):
-            if link == SHOULDER:
+            if link == SHOULDER or users:
                 continue
             d = np.maximum(0.0, np.maximum(lo[:, b, None, :] - ohi[None], olo[None] - hi[:, b, None, :]))
             near = np.argwhere(np.sqrt((d * d).sum(-1)) <= clear)
