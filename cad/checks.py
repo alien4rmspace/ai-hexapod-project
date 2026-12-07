@@ -865,15 +865,17 @@ PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
 GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed fit", "nut walls"))
-"""The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11): built from the
-official STEPs, so they fail without them."""
+"""The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11). The palm and the
+two jaws are cut from the official STEPs; the claw is drawn from params, but its rows are read with theirs, so all of
+them fail without the STEPs."""
 ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW,
                  PICK_CLEAR_ROW, PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
 without the STEPs or the camera's STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
 ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
-"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder) and the gripper's parts built from
-them: they need the official STEPs (arm.official_steps_missing), not the camera's STLs."""
+"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder) and the gripper's parts (the palm and
+jaws cut from them, the claw read with them): they need the official STEPs (arm.official_steps_missing), not the
+camera's STLs."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
@@ -940,8 +942,9 @@ def _print_rows(name: str, part) -> list[CheckResult]:
 
 def gripper_part_rows() -> list[CheckResult]:
     """The twin-jaw gripper's parts (cad.twin_jaw.parts: the palm, the two jaws and the claw), each's bed-fit and
-    nut-wall rows as part_checks' (R11, spec G10): GRIPPER_PART_ROWS. They are built from the official STEPs: without them each row
-    fails hard, naming what's missing (arm.official_steps_missing)."""
+    nut-wall rows as part_checks' (R11, spec G10): GRIPPER_PART_ROWS. The palm and the jaws are cut from the official
+    STEPs; the claw is drawn from params and builds without them, but its rows are read with theirs: without the STEPs
+    each row, the claw's too, fails hard, naming what's missing (arm.official_steps_missing)."""
     if not so101.official_steps_present():
         missing = arm.official_steps_missing()
         return [CheckResult(name, False, missing, True) for name in GRIPPER_PART_ROWS]
@@ -1954,9 +1957,9 @@ def gripper_checks() -> list[CheckResult]:
                     f"{lo:.1f} .. {hi:.1f} deg (TWIN_GRIPPER_RANGE_DEG); the pick opens "
                     f"{math.degrees(arm.shared.PICK_OPEN):g} deg (PICK_OPEN)", False),
         CheckResult(GRIPPER_LIGHTER_ROW, total < P.TWIN_FINRAY_SLICER_G,
-                    f"{total:.1f} g against {P.TWIN_FINRAY_SLICER_G:g} g (TWIN_FINRAY_SLICER_G: palm, two jaws, four "
-                    f"blades, eight M3x20, pin stack, all at effective_density); our palm, two jaws and two claws: {parts}, "
-                    f"{hardware}", True),
+                    f"{total:.1f} g against {P.TWIN_FINRAY_SLICER_G:g} g (TWIN_FINRAY_SLICER_G: the palm and two jaws "
+                    f"at effective_density, the four blades at their recorded designer-profile figure, the eight M3x20 "
+                    f"and the pin stack as hardware); our palm, two jaws and two claws: {parts}, {hardware}", True),
         CheckResult(GRIPPER_MASS_ROW, total <= P.TWIN_MASS_TARGET_G,
                     f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts}, {hardware}", False)]
 

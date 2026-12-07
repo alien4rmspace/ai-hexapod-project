@@ -1155,6 +1155,7 @@ def test_gripper_rows():
     assert f"{twin_jaw.gripper_mass_g():.1f} g" in light and "120.9 g" in light and "two claws" in light
     assert "palm 38.3" in light and "jaw a 17.8" in light and "jaw b 14.9" in light and "claw 11.2 x 2" in light
     assert "pin stack" in light and f"M3 x {twin_jaw.claw_screw_length()}" in light
+    assert "the palm and two jaws at effective_density" in light and "all at effective_density" not in light
     assert "-4.5" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 22 deg" in rows[names[2]].value
     mass = rows[names[4]]                   # reported against the 114.6 g target (G7): the claws bring it under
     assert mass.ok and "106.9 g" in mass.value and "114.6" in mass.value

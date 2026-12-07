@@ -7,8 +7,9 @@ bill of materials.
 
 In order:
 1. Every printed part (cad.parts.build_all; the part modules cache their builds for what follows) and, with the
-   SO-101's official STEPs, the arm's parts cut from them (`arm_step_parts`: the twin-jaw gripper's three and the rest
-   pad). Without those STEPs the gripper's part rows fail hard in step 3, so the build writes nothing.
+   SO-101's official STEPs, the arm's parts (`arm_step_parts`): the twin-jaw gripper's four (the palm and two jaws, cut
+   from those STEPs, and the claw, drawn from params) and the rest pad, cut from them too. Without those STEPs the
+   gripper's part rows fail hard in step 3, so the build writes nothing.
 2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box, and
    the SO-101's meshes and STEPs (`so101_status`). A missing STEP that printed parts are trimmed to
    (vendor_parts.STEP_SHAPED_PRINTS, R47) gets a loud line naming the print STEPs that differ from the validated
@@ -269,8 +270,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     raises FileNotFoundError naming them and the fetch, so the README never depends on a fresh clone's files):
     - the printed parts (count, material, print settings, print-pose size, mass each, STEP; the twin gripper's masses
       P.TWIN_PART_MASSES_G; the claw's count is its two prints), the rest pad's two pads and bond on a line under
-      them, then the claw gripper's table, its total against P.TWIN_FINRAY_SLICER_G and P.TWIN_MASS_TARGET_G, and the
-      filament;
+      them, then the claw gripper's print note (no table of its own: its row is the printed parts'), the gripper's
+      total against P.TWIN_FINRAY_SLICER_G and P.TWIN_MASS_TARGET_G, and the filament;
     - the M3 screws by length and the hex nuts with the parts they go in (fastener_bom), and the washers (washer_count
       and jaw B's pin's two, one row) and heat-set inserts when a part has any (insert_count); the claws' screws
       (P.CLAW_SCREWS) and jaw B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the arm base's collar bolts and the camera
@@ -311,15 +312,11 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"`{P.ARM_REST_LINK}` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, "
               f"{P.ARM_REST_PAD_BOND}."]
 
-    walls, infill = P.PRINT_SETTINGS[parts[claw].print_class]
-    claw_g = P.TWIN_PART_MASSES_G[claw]
     ours = [n for n in so101.TWIN_MESHES if n != claw]          # the palm and the two jaws
     mine = ", ".join(f"`{n}`" for n in ours[:-1]) + f" and `{ours[-1]}`"
-    lines += ["", "### Claw gripper (our own TPU claws)", "",
+    lines += ["", "### Claw gripper (our own TPU claws)", "",      # its print row is the printed parts' table's, once
               f"`{claw}` is printed twice, one claw per jaw, in TPU 95A lying on its side with no supports: slice "
               f"`cad/out/step/{print_step_name(claw)}` as it lies. Our {mine} are PETG.", "",
-              "| Part | Count | Material | Print settings | Mass each (g) |", "|---|---|---|---|---|",
-              f"| {claw} | {claws} | TPU 95A | {walls} walls, {infill:.0%} infill | {claw_g:.1f} |", "",
               f"The twin-jaw gripper comes to {twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`: the palm, "
               f"the two jaws, the {claws} claws, {P.CLAW_SCREWS} M3 x {claw_screw(parts)} and jaw B's pin; not its "
               f"servo), against {P.TWIN_FINRAY_SLICER_G:g} g for the Fin-Ray gripper it replaces on the same slicer "

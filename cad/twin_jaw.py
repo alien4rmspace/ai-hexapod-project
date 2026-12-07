@@ -1,7 +1,8 @@
-"""The twin-jaw gripper (the 2026-12-03 twin-jaw design): both jaws turn. Jaw A turns on the gripper STS3215's shaft,
-where the Fin-Ray moving jaw does today; jaw B turns on an M3 pin in the palm (the gripper body), 2R along -x from the
-shaft, and a 1:1 pair of spur-gear sectors of pitch radius R ties them, so jaw B turns by jaw A's angle the other way
-and the two mirror each other about the plane x = hinge x - R (spec G1). This module measures the mechanism.
+"""The twin-jaw gripper (the 2026-12-03 twin-jaw design), each jaw carrying a TPU claw (cad.claw): both jaws turn.
+Jaw A turns on the gripper STS3215's shaft, where the Fin-Ray design's moving jaw turned (§6 of the arm decisions);
+jaw B turns on an M3 pin in the palm (the gripper body), 2R along -x from the shaft, and a 1:1 pair of spur-gear
+sectors of pitch radius R ties them, so jaw B turns by jaw A's angle the other way and the two mirror each other about
+the plane x = hinge x - R (spec G1). This module measures the mechanism.
 
 The gears and the pin (spec G2):
 - R (`pitch_radius`, P.TWIN_PITCH_R): from the hinge's own x (the mirror plane on the wrist's twist axis) up in

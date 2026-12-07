@@ -61,7 +61,7 @@ the same.
      reported row (Fin-Ray ruling R36). If the collar shifts on the real arm, the fix is a locating step between the
      collar and the tower. Adding it now is your call.
    - **A software limit on the shoulder lift.** Above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) the rest pad comes
-     within 2 mm of the shoulder, and from 91° it touches it. No pick goes above 61.1°, and the joint keeps its
+     within 2 mm of the shoulder, and from 91° it touches it. No pick goes above 61.4°, and the joint keeps its
      official ±100° (S2-3). Whether to cap the lift at 65° in software is your call.
    - **The stowed wrist flex.** It holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m: the
      thinnest margin of the stow. Whether that is enough on the real arm is your call.
@@ -844,11 +844,15 @@ than the Fin-Ray twin gripper on the same rule, and it builds on a fresh clone: 
 - **The claw's bend isn't modelled.** The sim's fingers are rigid boxes over the claws, and the CAD's checks treat the
   claw as rigid. Print one claw first and squeeze-test it on a 150 g item before printing the pair; the claw's bend
   isn't modelled.
-- **The zone hold's sag rose, though the gripper is lighter.** Holding 150 g over the zone, the arm sags 2.4–2.7 mm at
-  x 260 and up to 7.1 mm at x 340, against the 1.8 and 5.7 recorded before. The finger boxes' clear air over the ground
-  at x 260 fell from about 1.4 mm to 0.93–1.30 mm. Measured, and unexplained (the old figures may predate `main`'s
-  servo model; that wasn't checked). No limit or test depends on it: `ARM_TIP_CLEAR` still covers it, and the hold test
-  passes.
+- **The zone hold's sag: no like-for-like figure from before.** With the claws, holding 150 g over the zone, the arm
+  sags 2.4–2.7 mm at x 260 and up to 7.1 mm at x 340 (the `arm_grasp` site under where its targets put it, in the torso
+  frame; Task 7's probe, on this tree), and the finger boxes clear the ground at x 260 by 0.93–1.30 mm. These stand as
+  measured. The 1.8 and 5.7 mm (and about 1.4 mm of clear air) quoted before come from another scratch probe, on the
+  twin jaws with the blades (twin-jaw Task G11, 2026-12-04), before the wrist camera (§8) and before the merge of
+  `main` (§10) changed the body, the legs and the servo model; the Fin-Ray gripper's own figures (1.6–4.9 mm) were a
+  third probe, the finger box's drop less the torso's settle. Neither probe was committed, so the old and new figures
+  aren't like for like, and a rise with the lighter gripper isn't established. No limit or test depends on them:
+  `ARM_TIP_CLEAR` covers the claws' sag, and the hold test passes.
 - **The gripper servo's hold share in the sim** rose from 4–5 % to 8 % of stall, under the 33 % sustained limit.
 - **One test bends a cap.** With the claws, no seated pose fails rule 5 on the stow caps alone (about 1.9 million
   scanned), so `test_screen_rest_ok_is_rest_hold` lowers `ARM_STOW_TORQUE_FRAC` to 0.2 inside the test only, to keep

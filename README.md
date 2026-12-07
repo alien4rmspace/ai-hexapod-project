@@ -127,7 +127,7 @@ holding the forearm up.
     The load is a few newtons on TPU. The pads may take a set, and printed with their
     outer face down, those edges are the first layer's and may flare.
   - With the shoulder lift above 65°, a pad comes within 2 mm of the shoulder. It
-    touches the shoulder from 91°. No pick goes above 61.1°. Whether to limit the lift
+    touches the shoulder from 91°. No pick goes above 61.4°. Whether to limit the lift
     in software is your call.
 - **The weight on the servos while stowed:** the elbow's gravity torque is 0.75 N·m. The
   pad takes it, with a push of about 8.1 N, so the elbow servo holds nothing in the CAD's

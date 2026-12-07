@@ -275,19 +275,22 @@ def test_bom_claw_screws_row(all_parts, bom):
 
 @needs_steps
 def test_bom_claw_print_row_and_no_finray(bom):
-    """The claws print from our STL: one row, `gripper_claw` x2 in TPU 95A at the "claw" class's walls and infill, its
-    mass TWIN_PART_MASSES_G's; no blade, Fin-Ray or 3MF row, and no M3 x 20 for the gripper; the gripper's total
-    against the Fin-Ray's recorded slicer figure and the replaced parts' target."""
+    """The claws print from our STL: one row, `gripper_claw` x2 in TPU at the "claw" class's walls and infill, its
+    mass TWIN_PART_MASSES_G's, in the printed parts' table only (the claw gripper's section names TPU 95A in prose and
+    has no table, so the claw can't be counted twice: final review M6); no blade, Fin-Ray or 3MF row, and no M3 x 20
+    for the gripper; the gripper's total against the Fin-Ray's recorded slicer figure and the replaced parts' target."""
     walls, infill = P.PRINT_SETTINGS["claw"]
     assert build.ARM_STEP_PARTS[twin_jaw.CLAW] == 2
     assert sum(len(poses) for poses in P.TWIN_CLAW_POSES.values()) == 2
     assert (f"| {twin_jaw.CLAW} | 2 | TPU | {walls} walls, {infill:.0%} infill |") in bom
     assert f"`arm/{twin_jaw.CLAW}_x2.step`" in bom
     lines = bom.splitlines()
+    claw_rows = [line for line in lines if line.startswith(f"| {twin_jaw.CLAW} |")]
+    assert len(claw_rows) == 1 and claw_rows[0].endswith(
+        f"| {P.TWIN_PART_MASSES_G[twin_jaw.CLAW]:.1f} | `arm/{twin_jaw.CLAW}_x2.step` |")
     head = lines.index("### Claw gripper (our own TPU claws)")
-    table = [line for line in lines[head:lines.index("### Fasteners")] if line.startswith("|")]
-    assert table[2:] == [f"| {twin_jaw.CLAW} | 2 | TPU 95A | {walls} walls, {infill:.0%} infill | "
-                         f"{P.TWIN_PART_MASSES_G[twin_jaw.CLAW]:.1f} |"]
+    assert not [line for line in lines[head:lines.index("### Fasteners")] if line.startswith("|")]
+    assert f"`{twin_jaw.CLAW}` is printed twice, one claw per jaw, in TPU 95A" in bom
     for word in ("blade", "Blade", "3mf", "3MF", "finray_", "Fixed Jaw", "Moving Jaw", "FINRAY_PART_MASSES_G"):
         assert word not in bom, word
     assert not [l for l in lines if l.startswith("|") and "Fin-Ray" in l]       # the Fin-Ray is named in prose only

@@ -999,8 +999,9 @@ FINRAY_PART_MASSES_G = {   # a recorded figure (measured from the Fin-Ray grippe
     "finray_moving_jaw": 14.7,
     "finray_blade": 7.9}
 # --- The twin-jaw gripper (the 2026-12-03 twin-jaw design; cad.twin_jaw) ---
-# Both jaws turn: jaw A on the gripper STS3215's shaft (the gripper joint, as the Fin-Ray moving jaw today), jaw B on an
-# M3 pin in the palm, 2 TWIN_PITCH_R along -x from the shaft, and a 1:1 pair of spur-gear sectors ties them (spec G1).
+# Both jaws turn: jaw A on the gripper STS3215's shaft (the gripper joint, where the Fin-Ray design's moving jaw turned,
+# §6 of the arm decisions), jaw B on an M3 pin in the palm, 2 TWIN_PITCH_R along -x from the shaft, and a 1:1 pair of
+# spur-gear sectors ties them (spec G1). Each jaw carries a TPU claw (cad.claw, TWIN_CLAW_POSES).
 # Gripper frame, mm. cad.so101.links() carries it (G10 of its plan).
 TWIN_PITCH_R = 20.7        # measured (cad.twin_jaw.pitch_radius; spec G2): mm, each gear sector's pitch radius. Jaw B's
                            # pin is at x 20.2 - 2R = -21.2 and the jaws mirror about x 20.2 - R = -0.5, 0.5 mm off the
@@ -1097,7 +1098,7 @@ TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7, spec K5 o
                            # (15.49 with the faces' V counted: mu cos 15.3 - sin 15.3 for mu, CLAW_HOLD_FACE_DEG).
                            # test_hold_lever_is_measured re-measures, test_hold_margin_at_least_two checks
 TWIN_HUB_CUT_Y = -15.0     # mm, in jaw A's mesh frame (my call; spec G4): jaw A keeps the stock moving jaw from this y
-                           # up (its horn seat and back pivot, the U's two side plates) and builds its blade carrier
+                           # up (its horn seat and back pivot, the U's two side plates) and builds its claw carrier
                            # below it. The stock jaw's bridge, which joins the side plates, has its top here (it runs
                            # y -15 to -22), so the cut keeps the side plates whole and drops the bridge and fingers,
                            # which the carrier replaces. Jaw B mirrors the carrier, so its carrier starts 15 from its pin,
@@ -1509,7 +1510,9 @@ CLAW_MOUNT = {             # mm, jaw A's mesh frame (spec K2): where the claw's 
     "ears": (-15.5, 21.0),  # the carrier's outer z faces: the near ear's under the screws' heads (my call: 5.0 thick,
                            # so an M3x35 threads 9.0 into the far ear, 6 needed, and stops 1.5 short of its face, 1.0
                            # needed; at -13.5, 3.0 thick, an M3x30 would thread exactly 6.0), the far ear's 21, as in
-                           # the Fin-Ray mount, where it fuses with the band arm (plan P2)
+                           # the Fin-Ray mount, where it fuses with the band arm (plan P2). The screws' heads stand
+                           # M3_HEAD_H proud of the near ear (z -15.5 to -18.5) and are in no clash mesh: they sit inside
+                           # the Fin-Ray carrier's envelope (to z -21), which cleared. Move the near ear and re-check them
     "lines": ((-6.0, -25.5), (6.0, -25.5)),   # the two screws' (x, y), along z: the Fin-Ray mount's bore lines
 }
 TWIN_CLAW_POSES = {        # the claw's pose on each twin jaw, ((x, y, z) mm, (w, x, y, z)) in its mesh frame, one each

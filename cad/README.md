@@ -238,10 +238,6 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 `gripper_claw` is printed twice, one claw per jaw, in TPU 95A lying on its side with no supports: slice `cad/out/step/arm/gripper_claw_x2.step` as it lies. Our `gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b` are PETG.
 
-| Part | Count | Material | Print settings | Mass each (g) |
-|---|---|---|---|---|
-| gripper_claw | 2 | TPU 95A | 4 walls, 25% infill | 11.2 |
-
 The twin-jaw gripper comes to 106.9 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
 Filament for one robot, from the mass model: 1552 g of PETG, 55 g of TPU, 483 g of ASA; add some for brims and purging.
@@ -725,7 +721,8 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     (`ARM_TIP_CLEAR`): 5.07 mm, the sim's finger boxes the lowest (the claws themselves 6.43).
   - **The hold.** With the sim's friction (1.0) and gripper torque cap (2.94 N·m), the 150 g item is held 22.1 times
     over at the claw's 90.4 mm lever (`TWIN_HOLD_MARGIN` asks 2; hard). Counting the faces' 15.3° V, which tends to
-    push the item out toward the tips, it is 15.49 times (reported).
+    push the item out toward the tips, it is 15.49 times: worked out in `TWIN_HOLD_LEVER`'s comment, and no build row
+    checks it.
   - **The opening.** The widest item it can grip at the tool point's depth is about 132 mm across, with the gripper
     at 39°. Past that the claws swing up out of that level. Fully open, the fingertips are 222 mm apart, and the
     claws' nearest points 82.9 mm.
@@ -782,7 +779,7 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     - The forearm's rounded edges land on the pads' inner corners, not on their faces. That is a few newtons on TPU. The
       pads may take a set, and printed outer face down those edges are the first layer's and may flare.
     - With the shoulder lift above 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of the shoulder. It touches the
-      shoulder's lift-servo holder from 91°. No pick goes above 61.1°. A software lift limit is the user's call.
+      shoulder's lift-servo holder from 91°. No pick goes above 61.4°. A software lift limit is the user's call.
   - **The torque with the rest:** the elbow's gravity torque is 0.745 N·m, and the pad pushes back with 8.1 N (5.5 to
     10.8 N would keep every servo inside its cap). So the elbow holds nothing at the seat. The other servos hold
     `shoulder_lift` 0.231 N·m (47 % of its cap of 0.490), `wrist_flex` 0.200 N·m (82 % of 0.2426, the thinnest), and
@@ -1033,7 +1030,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The stowed elbow in the sim** carries about 0.115 N·m, 47 % of its stow cap, where the CAD's statics give 0. The
   sim's contact is soft, so the forearm sinks a little into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
-  the shoulder, and from 91° it touches it. No pick goes above 61.1°. A software limit on the lift is your call.
+  the shoulder, and from 91° it touches it. No pick goes above 61.4°. A software limit on the lift is your call.
 - **The robot's CoM** with the arm stowed is at x +14.8 mm, and the tripod's stability margin is 108.8 mm (107.8 mm
   with the Fin-Ray blades, 120 mm with the arm's earlier stow and gripper). The battery rail can't bring the CoM back
   to the centre: that would need the battery at x −154.4 mm, past the rail's end.
