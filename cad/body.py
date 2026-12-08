@@ -43,8 +43,9 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
 
 Components (Task 12, COMPONENT_POS): the battery on its rail on the bay floor with its latch and its XT60s
 (`battery_location`, moving with battery_x), the BNO085 and the fuse on the floor, the deck on posts over the
-top plate carrying the Jetson in its case and the two URT-2 bus adapters beside it (the arm's on the adapter frame
-over the legs'), with the power board (PDB) and the Jetson's ideal diode with its capacitor hung under it.
+top plate carrying the Jetson in its case (the kit in the deck's recess, the case's cover a body solid: the user's
+mesh, or a stand-in without it, cad.jetson_case) and the two URT-2 bus adapters beside it (the arm's on the adapter
+frame over the legs'), with the power board (PDB) and the Jetson's ideal diode with its capacitor hung under it.
 `component_keep_outs` reserves the room to plug both URT-2s' ports, the Jetson's ports and the PDB's XT60, the air
 over the Jetson and the bus leads' runs. `leg_max_z` is the legs' highest point over the
 gait. (The lidar and its mast came off 2026-12-04.)
@@ -781,20 +782,27 @@ def urt2_case_gap() -> float:
     return -P.CASE_OUTER[1] / 2 - edge
 
 
+def jetson_air() -> Part:
+    """The air over the Jetson's fan face, the case cover's top (its fan window): the cover's plan (CASE_PLAN at
+    (CASE_X, 0)), AIRFLOW_GAP tall from its top (CASE_OUTER[2] over the deck's top, where its rim stands)."""
+    z = P.DECK_Z + P.DECK_T + P.CASE_OUTER[2]
+    hx, hy = P.CASE_PLAN[0] / 2, P.CASE_PLAN[1] / 2
+    return _box(P.CASE_X - hx, P.CASE_X + hx, -hy, hy, z, z + P.AIRFLOW_GAP)
+
+
 @functools.cache
 def component_keep_outs() -> tuple[KeepOut, ...]:
-    """Task 12's keep-outs (link "body", body frame): the air over the Jetson's fan face (AIRFLOW_GAP); the room off
-    its case's port face (+y) to plug its ports (CASE_PORT_SPAN along x, out to the deck's edge, the case's height);
-    the room at the PDB's XT60PW end to plug the pack's XT60 in (PDB_PLUG_ROOM); each body bus lead's run from its
-    groove exit (it continues Task 11's lead) to the bundle that takes the leads up to the legs' URT-2's ports (leads,
-    bundle and ports are each other's mates); the room to plug both URT-2s' ports."""
-    bb = vendor_parts.load("jetson").solid.moved(component_location("jetson")).bounding_box()
-    air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
-    out = [KeepOut("jetson_airflow", "body", air, ())]
+    """Task 12's keep-outs (link "body", body frame): the air over the Jetson's fan face (`jetson_air`; the cover
+    under it is its mate); the room off its case's port face (+y) to plug its ports (CASE_PORT_SPAN along x, out to
+    the deck's edge, the case's height; the cover's ears reach into its ends); the room at the PDB's XT60PW end to
+    plug the pack's XT60 in (PDB_PLUG_ROOM); each body bus lead's run from its groove exit (it continues Task 11's
+    lead) to the bundle that takes the leads up to the legs' URT-2's ports (leads, bundle and ports are each other's
+    mates); the room to plug both URT-2s' ports."""
+    out = [KeepOut("jetson_airflow", "body", jetson_air(), ("jetson_cover",))]
     top = P.DECK_Z + P.DECK_T
     ports = _box(P.CASE_X + P.CASE_PORT_SPAN[0], P.CASE_X + P.CASE_PORT_SPAN[1], P.CASE_OUTER[1] / 2, P.DECK_HALF_W,
                  top, top + P.CASE_OUTER[2])
-    out.append(KeepOut("jetson_ports", "body", ports, ("jetson",)))
+    out.append(KeepOut("jetson_ports", "body", ports, ("jetson", "jetson_cover")))
     pdb = vendor_parts.load("pdb").solid.moved(component_location("pdb")).bounding_box()   # its XT60PW end toward -y
     w, h = P.VENDOR["xt60"].size[:2]                  # the plug: 16 across x, 8 tall
     zc, xc = (pdb.min.Z + pdb.max.Z) / 2, (pdb.min.X + pdb.max.X) / 2
@@ -849,8 +857,10 @@ def leg_max_z() -> float:
 
 def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Location | None, str]]:
     """(label, solid, placement, kind) for every body solid: the part's own solid (a printed part's build frame, a
-    bought part's VENDOR frame) and where it goes in the body frame (None: built in place). `body_solids` places
+    bought part's VENDOR frame, the Jetson case's cover in the case frame: the user's mesh or its stand-in,
+    cad.jetson_case.cover_or_box) and where it goes in the body frame (None: built in place). `body_solids` places
     them; the sweeps (cad.checks) place them without copying, so the six coxa servos share one solid."""
+    from cad import jetson_case
     from cad.parts import (adapter_frame, battery_latch, battery_rail, body_bottom,  # they import this module
                            body_servo_pad, body_top, deck, deck_post, fuse_panel)
     out: list[tuple[str, Shape, Location | None, str]] = [
@@ -868,7 +878,8 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
             ("deck", deck.build().solid, None, "printed:deck")]
     post = deck_post.build().solid
     out += [(f"deck_post_{i}", post, Location((x, y, 0)), "printed:deck_post") for i, (x, y) in enumerate(P.DECK_POSTS)]
-    out += [("adapter_frame", adapter_frame.build().solid, None, "printed:adapter_frame")]
+    out += [("adapter_frame", adapter_frame.build().solid, None, "printed:adapter_frame"),
+            ("jetson_cover", jetson_case.cover_or_box()[0], jetson_case.cover_location(), "printed:jetson_cover")]
     for name in P.COMPONENT_POS:
         loc = component_location(name, battery_x)
         part = component_part(name)
@@ -884,23 +895,30 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
 def body_solids(battery_x: float | None = None) -> list[tuple[str, Shape, str]]:
     """(label, solid, kind) in the body frame: the plates (the top one with its walls), at each hip a coxa STS3215
     and its pad; the pack on its rail with the latch closed and its XT60s (the pack's plug, the body's socket mated
-    ahead of it) at battery_x (default BATT_X), the deck and every other bought part at COMPONENT_POS."""
+    ahead of it) at battery_x (default BATT_X), the deck, the Jetson case's cover on it and every other bought part at
+    COMPONENT_POS."""
     return [(label, s if loc is None else s.moved(loc), kind) for label, s, loc, kind in body_parts(battery_x)]
 
 
 # --- Task 12's checks (tests/cad/test_components.py and cad.checks.run_all call them) ---
 
+_SOLID_MATES = {frozenset({"jetson", "jetson_cover"})}  # body solids that may overlap, which the overlap checks skip:
+# the kit's box (VENDOR "jetson": the case's inside at the rim, to its ceiling) meets the cover's walls where they step
+# inward over the rim and its ledges, ribs and dividers hang into it
+
+
 def component_overlaps(battery_x: float | None = None) -> list[tuple[str, str, float]]:
     """(a, b, volume) for every two body solids or keep-outs overlapping by more than COLLISION_VOL, but mates (a
-    plug on its servo, a lead on the lead it continues and the adapter it plugs into). Task 11's own keep-outs join
-    each other by design (the coxa lead runs into its loop), so only pairs with a solid or a Task 12 keep-out count."""
+    plug on its servo, a lead on the lead it continues and the adapter it plugs into, the solids in _SOLID_MATES).
+    Task 11's own keep-outs join each other by design (the coxa lead runs into its loop), so only pairs with a solid or
+    a Task 12 keep-out count."""
     task11 = {k.name for k in keep_out_parts()}
     items = [(label, s, ()) for label, s, _ in body_solids(battery_x)]
     items += [(k.name, k.shape, k.mates) for k in keep_out_parts() + component_keep_outs()]
     out = []
     for i, (la, sa, ma) in enumerate(items):
         for lb, sb, mb in items[i + 1:]:
-            if la in task11 and lb in task11 or lb in ma or la in mb:
+            if la in task11 and lb in task11 or lb in ma or la in mb or frozenset({la, lb}) in _SOLID_MATES:
                 continue
             v = _overlap(sa, sb)
             if v > P.COLLISION_VOL:
@@ -909,14 +927,14 @@ def component_overlaps(battery_x: float | None = None) -> list[tuple[str, str, f
 
 
 def body_solid_overlaps() -> list[tuple[str, str, float]]:
-    """(a, b, volume) for every two body solids sharing CLEAR_VOL or more: the body's parts only touch, never overlap
-    (component_overlaps counts collisions, over COLLISION_VOL, with the keep-outs too). The top plate without its crush
-    ribs (body_top.without_ribs): they stand into the coxa servos by design (R48), and body_top.cradle_problems checks
-    them."""
+    """(a, b, volume) for every two body solids sharing CLEAR_VOL or more, but the pairs in _SOLID_MATES: the body's
+    parts only touch, never overlap (component_overlaps counts collisions, over COLLISION_VOL, with the keep-outs too).
+    The top plate without its crush ribs (body_top.without_ribs): they stand into the coxa servos by design (R48), and
+    body_top.cradle_problems checks them."""
     from cad.parts import body_top                       # it imports this module
     items = [(label, body_top.without_ribs() if label == "body_top" else s, kind) for label, s, kind in body_solids()]
     return [(la, lb, round(v, 3)) for i, (la, sa, _) in enumerate(items) for lb, sb, _ in items[i + 1:]
-            if (v := _overlap(sa, sb)) >= P.CLEAR_VOL]
+            if frozenset({la, lb}) not in _SOLID_MATES and (v := _overlap(sa, sb)) >= P.CLEAR_VOL]
 
 
 def battery_slide_hits(battery_x: float | None = None) -> list[tuple[float, str]]:
@@ -1040,11 +1058,11 @@ def xt60_reach_hits(battery_x: float | None = None) -> list[str]:
 
 
 def airflow_hits() -> list[tuple[str, str]]:
-    """("jetson", solid) for every body solid in the AIRFLOW_GAP of air over the Jetson's fan face (its top)."""
-    items = body_solids()
-    bb = next(s for label, s, _ in items if label == "jetson").bounding_box()
-    air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
-    return [("jetson", label) for label, o, _ in items if _overlap(air, o) > P.CLEAR_VOL]
+    """("jetson", solid) for every body solid in the AIRFLOW_GAP of air over the Jetson's fan face (`jetson_air`, over
+    the case cover's top), but the cover it stands on."""
+    air = jetson_air()
+    return [("jetson", label) for label, o, _ in body_solids()
+            if label != "jetson_cover" and _overlap(air, o) > P.CLEAR_VOL]
 
 
 def arm_keepout_hits() -> list[str]:
@@ -1491,7 +1509,7 @@ _COLOURS = {"printed:body_bottom": (0.55, 0.65, 0.8, 1.0), "printed:body_top": (
             "printed:fuse_panel": (0.35, 0.45, 0.65, 1.0), "printed:body_servo_pad": _ORANGE,
             "printed:battery_rail": _ORANGE, "printed:battery_latch": (0.85, 0.2, 0.2, 1.0),
             "printed:deck": (0.6, 0.75, 0.6, 1.0), "printed:deck_post": (0.6, 0.75, 0.6, 1.0),
-            "printed:adapter_frame": (0.6, 0.75, 0.6, 1.0),
+            "printed:adapter_frame": (0.6, 0.75, 0.6, 1.0), "printed:jetson_cover": (0.3, 0.3, 0.33, 1.0),
             "vendor:sts3215": _DARK,
             "vendor:battery": (0.3, 0.45, 0.85, 1.0), "vendor:jetson": (0.2, 0.5, 0.25, 1.0),
             "vendor:xt60": (0.95, 0.85, 0.2, 1.0)}

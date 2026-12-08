@@ -115,6 +115,7 @@ def _sources(monkeypatch, stale, same, built, here):
 
 STEP, BOX = {"sts3215": "step", "jetson": "box"}, {"sts3215": "box", "jetson": "box"}
 MORE = {"sts3215": "step", "jetson": "step"}
+MESH, NO_MESH = {"sts3215": "step", "jetson_cover": "mesh"}, {"sts3215": "step", "jetson_cover": "box"}
 
 
 @pytest.mark.parametrize("stale, same, built, here, rewrite", [
@@ -124,6 +125,8 @@ MORE = {"sts3215": "step", "jetson": "step"}
     ([], False, STEP, STEP, True),          # the CAD changed outside params.py
     ([], False, STEP, MORE, True),          # a vendor STEP added to cad/vendor/
     ([], False, None, STEP, False),         # sources unrecorded: only the hash decides
+    ([], False, MESH, NO_MESH, False),      # a clone without the Jetson case's mesh: leave it
+    ([], False, NO_MESH, MESH, True),       # the case's mesh added to cad/vendor/orin_case/
 ])
 def test_mass_file_rewritten_only_when_stale_or_changed(monkeypatch, stale, same, built, here, rewrite):
     _sources(monkeypatch, stale, same, built, here)

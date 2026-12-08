@@ -15,8 +15,10 @@ the camera and its hardware on the gripper link, and the rest pad on the upper a
 the triangle its three feet's contact points make, negative outside; the support margin is the same to the six feet's
 polygon (`support_margin`, the pick's CoM rule, spec D6).
 
-The JSON also records `vendor_sources`, which bought parts came from a vendor STEP and which from a datasheet box: the
-STEPs aren't in git, so a clone without them computes other numbers from the same params.py (`json_numbers`).
+The JSON also records `vendor_sources`, which bought parts came from a vendor STEP and which from a datasheet box, and
+whether the Jetson case's cover came from the user's mesh or its stand-in: the STEPs and the mesh aren't in git, so a
+clone without them computes other numbers from the same params.py (`json_numbers`). The cover weighs its measured
+CASE_COVER_MASS_G and its magnets either way.
 
 Units: this module and hexapod.config are where the CAD's mm and g become SI. An Inertial is kg, m and kg m^2: the
 inertia about the CoM in the frame's axes, as the tensor's terms (Ixy = -sum(m x y)), which is MuJoCo's fullinertia.
@@ -35,7 +37,7 @@ from build123d import Location, Shape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 
-from cad import arm, assembly, body, leg, so101, twin_jaw, vendor_parts
+from cad import arm, assembly, body, jetson_case, leg, so101, twin_jaw, vendor_parts
 from cad import params as P
 from cad.part import effective_density          # R1: it lives in cad.part (the render CLI uses it); used from here
 from cad.parts import PART_COUNTS, build_all
@@ -74,10 +76,14 @@ def solid_inertial(solid: Shape, density_kg_m3: float) -> Inertial:
 
 
 def _density(name: str) -> float:
-    """kg/m^3 of a printed part (a cad.parts name: its effective density) or a bought one (a VENDOR key: its mass_g
-    spread through its solid)."""
+    """kg/m^3 of a printed part (a cad.parts name: its effective density), the Jetson case's cover ("jetson_cover":
+    CASE_COVER_MASS_G and its 2 CASE_MAGNETS magnets spread through its solid, the mesh or its stand-in,
+    jetson_case.cover_or_box) or a bought part (a VENDOR key: its mass_g spread through its solid)."""
     if name in PART_COUNTS:
         return effective_density(build_all()[name])
+    if name == "jetson_cover":
+        g = P.CASE_COVER_MASS_G + 2 * P.CASE_MAGNETS * P.MAGNET_MASS_G
+        return g * KG_PER_G / (jetson_case.cover_or_box()[0].volume * M_PER_MM ** 3)
     vp = vendor_parts.load(name)
     return vp.mass_g * KG_PER_G / (vp.solid.volume * M_PER_MM ** 3)
 
@@ -319,8 +325,12 @@ def _numbers(p: CadMassProperties) -> list[float]:
 
 def vendor_sources() -> dict[str, str]:
     """Where each bought part's solid comes from here: "step" (its vendor STEP in cad/vendor/, which git doesn't carry)
-    or "box" (the datasheet stand-in). The masses don't change, their CoMs and inertias do."""
-    return {name: "step" if vendor_parts.load(name).from_step else "box" for name in P.VENDOR}
+    or "box" (the datasheet stand-in); and the Jetson case's cover's ("jetson_cover"): "mesh" (the user's 3MF in
+    cad/vendor/orin_case/, never in git) or "box" (its stand-in, jetson_case.cover_or_box). The masses don't change,
+    their CoMs and inertias do."""
+    out = {name: "step" if vendor_parts.load(name).from_step else "box" for name in P.VENDOR}
+    out["jetson_cover"] = "mesh" if jetson_case.cover_or_box()[1] else "box"
+    return out
 
 
 def json_vendor_sources(path: Path = MASS_PROPS_PATH) -> dict[str, str] | None:
@@ -333,8 +343,9 @@ def json_vendor_sources(path: Path = MASS_PROPS_PATH) -> dict[str, str] | None:
 def _sources_text(sources: dict[str, str] | None) -> str:
     if sources is None:
         return "unrecorded"
-    names = {kind: [n for n, s in sources.items() if s == kind] for kind in ("step", "box")}
-    return f"STEP: {', '.join(names['step']) or 'none'}; box: {', '.join(names['box']) or 'none'}"
+    names = {kind: [n for n, s in sources.items() if s == kind] for kind in ("step", "mesh", "box")}
+    return (f"STEP: {', '.join(names['step']) or 'none'}; mesh: {', '.join(names['mesh']) or 'none'}; "
+            f"box: {', '.join(names['box']) or 'none'}")
 
 
 def json_stale(path: Path = MASS_PROPS_PATH) -> list[str]:
@@ -397,8 +408,8 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         "print pose, infill inside), bought parts at their `VENDOR` "
         f"masses, and `MASS_WIRING_ALLOWANCE_G` ({P.MASS_WIRING_ALLOWANCE_G:g} g: wiring, fasteners, bearings) spread "
         "over the body's bounding box. Inertia about each link's CoM in its frame's axes.", "",
-        f"Bought parts' solids ({_sources_text(sources)}): a vendor STEP where `cad/vendor/` has it (gitignored), "
-        "else its datasheet box.", "",
+        f"Bought parts' solids and the Jetson case's cover ({_sources_text(sources)}): a vendor STEP or the user's "
+        "case mesh where `cad/vendor/` has it (gitignored), else its datasheet box or stand-in.", "",
         "| Link | Mass (g) | CoM x, y, z (mm) | Ixx, Iyy, Izz (kg m^2) | Frame |",
         "|---|---|---|---|---|",
         _row("torso", props.torso, f"body, battery at BATT_X {P.BATT_X:g}"),

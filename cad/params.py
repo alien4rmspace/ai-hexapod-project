@@ -280,6 +280,11 @@ CASE_COVER_MASS_G = 67.6   # measured (cover_mass_g()): the printed magnet cover
                            # slicer-like skin), without its magnets
 CASE_KIT_CLEAR = 0.3       # the kit's clearance a side inside the case at the rim (CASE_INNER: its footprint plus about
                            # this): VENDOR's "jetson" box is the inside less it
+CASE_RECESS_D = 1.0        # the deck's recess for the kit (the spec): CASE_INNER at the case's place, corners
+                           # CASE_INNER_R, this deep; the kit's flat bottom drops into it, the cover's rim stands on the
+                           # deck round it
+BOX_CORNER_R = {"jetson": CASE_INNER_R - CASE_KIT_CLEAR}  # datasheet boxes with their vertical corners rounded
+                           # (cad.vendor_parts): the kit's, concentric with the recess's, CASE_KIT_CLEAR inside them
 
 
 # --- Bought parts (Task 6) ---
@@ -1723,8 +1728,6 @@ PDB_PCB_T = 1.6            # ESTIMATE: its PCB
 PDB_SPACER = M3_NUT_H      # the PDB hangs under the deck on its four screws, a nut on each between the deck and the board
 DECK_TIE_GAP = 1.0         # tie slot to the component's edge: the fuse panel's tie slots, off the fuse's long sides
                            # (cad.parts.fuse_panel.tie_slots, FUSE_PANEL_NOTCH)
-JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
-                                  # holes await its STEP; M3_CLEAR through the deck, the kit's own screws
 CASE_X = DECK_FRONT_X - CASE_PLAN[0] / 2   # = -9.165: the Jetson's case's centre (x; centred on y = 0, its ports
                            # toward +y), its ears' front on the deck's front edge
 # Body bus leads (R25, R28): from each hip's groove exit (BODY_LEAD_EXIT_X) on edge along the floor to a riser,
@@ -1789,8 +1792,9 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
     "bno085": (5.0, 13.0, BODY_FLOOR_TOP_Z, 0.0),           # on the bottom plate 13.9 off the centre, 1.5 ahead of W3
                                                             # (BODY_WALLS), its floor zone left of the y = 0 web (the
                                                             # XT60's reach is right of it)
-    "jetson": (CASE_X, 0.0, _DECK_TOP, 0.0),                # in its case, the case's front (its ears) on the deck's
-                                                            # front edge, 1 mm behind the arm pad's keep-out
+    "jetson": (CASE_X, 0.0, _DECK_TOP - CASE_RECESS_D, 0.0),  # in its case, the case's front (its ears) on the deck's
+                                                            # front edge, 1 mm behind the arm pad's keep-out; the kit
+                                                            # in the deck's recess (cad.parts.deck.recess)
     "urt2_legs": (10.0, -70.9, _DECK_TOP, 0.0),             # the legs' URT-2: beside the case, 2 mm off its -y face or
                                                             # with its outer holes MIN_WALL in from the deck's edge,
                                                             # whichever is nearer the case; its ports open upward at its

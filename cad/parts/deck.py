@@ -5,15 +5,17 @@ the bay), so the pack slides out under it.
 - Plan: inside the plates' outline (out of every leg's sweep) and behind the arm pad's keep-out (DECK_FRONT_X):
   |y| <= DECK_HALF_W from the web behind the Jetson's case forward (its rear part over the bay, which carried the
   Jetson's buck and the kill switch, came off 2026-12-06). Lightening windows inside DECK_WEB webs (along y = 0, over
-  the posts' lines and behind the case), clear of every fixing and of the diode's pad; a window that would leave a
-  fixing's pad as an island is split by a web through it.
+  the posts' lines and behind the case), clear of every fixing, of the diode's pad and of the band under the case's
+  cover and round its magnets; a window that would leave a fixing's pad as an island is split by a web through it.
 - Posts (DECK_POSTS) stand on the top plate's side strips over W5 and W6, outside every horn arm's sweep. Each is a
   separate printed tube (cad.parts.deck_post, DECK_POST_D) under the deck's underside, so the deck's underside is flat.
   An M3 from the deck's top (its head in a DECK_HEAD_SINK counterbore, the rest of the head proud of the top face)
   runs through the deck, the tube and the top plate into a NutSlot in its column's boss in the wall under the plate
   (`post_screw`, cad.parts.body_top; BR24).
-- On top: the Jetson in its case (cad.jetson_case), centred on y = 0 at CASE_X, its ports toward +y (four M3_CLEAR
-  holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws); the legs' URT-2 beside the case's -y face (its ports open
+- On top: the Jetson in its case (cad.jetson_case), centred on y = 0 at CASE_X, its ports toward +y: the kit's flat
+  bottom in a CASE_RECESS_D recess the shape of the case's inside at the rim (`recess`), nothing passing through it;
+  the cover's rim on the deck's top round it, held by four magnets glued into CASE_DECK_POCKET pockets under its own
+  (`magnet_pockets`), standing proud into them. The legs' URT-2 beside the case's -y face (its ports open
   upward) and the arm's on the adapter frame over it (cad.parts.adapter_frame), bolted through the deck: M3 up from
   under it, heads in the room DECK_Z keeps over the pack, nuts on the boards. The tab behind the web for the arm
   board's rear bolts (`_sheet`) falls inside the deck's front part since the case moved the web back.
@@ -23,14 +25,14 @@ the bay), so the pack slides out under it.
   footprint: no strap.
 - The bus leads gather under the deck and rise as one bundle through a notch in its front edge
   (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the legs' URT-2's ports.
-Print pose: as built, on its flat underside.
+Print pose: as built, on its flat underside (the recess and the pockets open upward).
 """
 from __future__ import annotations
 
 import functools
 import math
 
-from build123d import Face, Location, Part
+from build123d import Align, Cylinder, Face, Kind, Location, Part, RectangleRounded, offset
 
 from cad import body
 from cad import params as P
@@ -56,10 +58,16 @@ def lead_notch() -> Face:
     return body._rect(x0, P.DECK_FRONT_X + _OVER, y0, y1)
 
 
-def jetson_holes() -> list[tuple[float, float]]:
-    x, y, *_ = P.COMPONENT_POS["jetson"]
-    hx, hy = P.JETSON_HOLE_PITCH[0] / 2, P.JETSON_HOLE_PITCH[1] / 2
-    return [(x + sx * hx, y + sy * hy) for sx in (-1, 1) for sy in (-1, 1)]
+def recess() -> Face:
+    """The Jetson kit's recess (plan): the case's inside at the rim (CASE_INNER, corners CASE_INNER_R) where the case
+    stands, at (CASE_X, 0)."""
+    return RectangleRounded(*P.CASE_INNER, P.CASE_INNER_R).face().moved(Location((P.CASE_X, 0.0, 0.0)))
+
+
+def magnet_pockets() -> list[tuple[float, float]]:
+    """The deck magnets' pockets (x, y), under the cover's (CASE_POCKET_XY about the case's centre)."""
+    px, py = P.CASE_POCKET_XY
+    return [(P.CASE_X + sx * px, sy * py) for sx in (-1, 1) for sy in (-1, 1)]
 
 
 def urt2_bolts() -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
@@ -109,14 +117,20 @@ def _bridged(windows: list[Face]) -> list[Face]:
 
 
 def _windows() -> list[Face]:
-    """Lightening windows (plan) inside DECK_WEB of the edges, clear of every fixing's pad (posts, the Jetson's
-    holes, the URT-2s' bolts, the PDB's countersinks, the lead notch) and of the diode's pad (its footprint, where the
-    tape goes), split by webs along y = 0, behind the Jetson's case and over the posts' lines."""
+    """Lightening windows (plan) inside DECK_WEB of the edges, clear of every fixing's pad (posts, the URT-2s' bolts,
+    the PDB's countersinks, the lead notch), of the diode's pad (its footprint, where the tape goes) and of the band
+    under the Jetson's cover (its plan box less the recess shrunk by DECK_WEB: the rim's seat and DECK_WEB of the
+    recess's floor round its edge) with a disc DECK_WEB round each magnet pocket; split by webs along y = 0, behind the
+    case and over the posts' lines. Windows may stay in the recess's floor."""
     web = P.DECK_WEB
     pad = P.M3_CLEAR / 2 + P.MIN_WALL
     keep = [body._rect(x - P.DECK_POST_D / 2 - web, x + P.DECK_POST_D / 2 + web,
                        y - P.DECK_POST_D / 2 - web, y + P.DECK_POST_D / 2 + web) for x, y in P.DECK_POSTS]
-    keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in jetson_holes() + sum(urt2_bolts(), [])]
+    keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in sum(urt2_bolts(), [])]
+    hx, hy = P.CASE_PLAN[0] / 2, P.CASE_PLAN[1] / 2
+    floor = body._one(offset(recess(), amount=-web, kind=Kind.ARC))
+    keep.append(body._one(body._rect(P.CASE_X - hx, P.CASE_X + hx, -hy, hy).cut(floor)))      # under the cover
+    keep += [body._disc(P.CASE_DECK_POCKET[0] / 2 + web, x, y) for x, y in magnet_pockets()]
     csk = (P.M3_CSK_D + P.FIT_SLIP) / 2 + P.MIN_WALL
     keep += [body._rect(x - csk, x + csk, y - csk, y + csk) for x, y in body.pdb_holes()]
     keep.append(body._rect(*footprint("jetson_diode")))
@@ -149,8 +163,13 @@ def build() -> BuiltPart:
         solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
         solid -= counterbore(P.DECK_HEAD_SINK + _OVER).moved(Location((x, y, z1 - P.DECK_HEAD_SINK)))
     own, frame = urt2_bolts()
-    for x, y in jetson_holes() + own + frame:
+    for x, y in own + frame:
         solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
+    solid -= body.prism(recess(), z1 - P.CASE_RECESS_D, z1 + _OVER)               # the kit's recess
+    d, deep = P.CASE_DECK_POCKET
+    for x, y in magnet_pockets():                                  # the deck magnets, glued in, standing proud
+        solid -= Cylinder(d / 2, deep + _OVER, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(
+            Location((x, y, z1 - deep)))
     pdb = body.pdb_holes()
     for x, y in pdb:                                               # the PDB's flush screws, from the top face
         solid -= countersink(P.DECK_T + _OVER).moved(Location((x, y, z0 - _OVER)))

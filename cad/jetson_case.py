@@ -13,6 +13,8 @@ tests/cad/test_jetson_case.py re-measures them when the file is there.
   `measure()` finds. It returns 1, printing FETCH, when the file is absent, and 2 when it isn't the verified file
   (nothing is written).
 - The 3MF is read with zipfile and xml.etree only: nothing in it runs.
+- On the deck (cad.body's solid "jetson_cover"): `cover_or_box` gives the cover, or without the file a stand-in box
+  of its plan size, and `cover_location` places the case frame on the deck's top at CASE_X.
 
 The case frame (mm, every function here): the origin at the outer box's plan centre on the rim's plane, +z from the
 rim to the cover's top, +y toward the port face: the long face whose openings, 2 mm above the rim, span more. The
@@ -37,7 +39,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
-from build123d import Align, Cone, Cylinder, Location, Part, Shell, Solid
+from build123d import Align, Box, Cone, Cylinder, Location, Part, Shape, Shell, Solid
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Sewing
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_SHELL
@@ -344,6 +346,34 @@ def cover() -> Solid:
     if len(solids) != 1 or not solids[0].is_valid:
         raise ValueError(f"the magnet cover is {len(solids)} solids, or not valid")
     return solids[0]
+
+
+@functools.cache
+def _stand_in() -> Solid:
+    """What takes the cover's place without its file (the case frame): the outer box (CASE_OUTER) on the rim's plane,
+    with a post at each pocket centre (CASE_POCKET_XY) as tall as an ear and its cone, out to the plan's edge: its box
+    is CASE_PLAN x CASE_OUTER[2]. Like the cover it reaches past the outer box only at the ears; a whole CASE_PLAN box
+    would stand 0.015 mm into the URT-2s, 1.1 mm off the case's -y face."""
+    (px, py), (w, h) = P.CASE_POCKET_XY, P.CASE_PLAN
+    r = max(w / 2 - px, h / 2 - py)                       # the posts reach the plan's edge both ways, clipped to it
+    tall = P.CASE_COVER_POCKET[1] + P.CASE_EAR_PAST + P.CASE_COVER_POCKET[0] / 2 + P.CASE_POCKET_WALL
+    posts = [Cylinder(r, tall, align=_MIN_Z).moved(Location((sx * px, sy * py, 0))) for sx in (-1, 1) for sy in (-1, 1)]
+    plan = Box(w, h, P.CASE_OUTER[2], align=_MIN_Z)
+    return (Box(*P.CASE_OUTER, align=_MIN_Z).fuse(*posts) & plan).solids()[0]
+
+
+def cover_or_box() -> tuple[Shape, bool]:
+    """The cover in the case frame, and whether it is the user's mesh: (cover(), True) when verified(), else the
+    stand-in box (`_stand_in`) and False, as cad.vendor_parts does for a missing STEP. verified() is read on every
+    call."""
+    if verified():
+        return cover(), True
+    return _stand_in(), False
+
+
+def cover_location() -> Location:
+    """Where the case frame goes in the body frame: its rim on the deck's top at (CASE_X, 0), the ports toward +y."""
+    return Location((P.CASE_X, 0.0, P.DECK_Z + P.DECK_T))
 
 
 def edit_zones() -> Part:

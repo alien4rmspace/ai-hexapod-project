@@ -462,7 +462,8 @@ def write_assembly_step(path: Path, stance: str = ASSEMBLY_STANCE) -> Path:
 
 
 def _steps(sources: Mapping[str, str]) -> set[str]:
-    return {name for name, kind in sources.items() if kind == "step"}
+    """The vendor_sources names built from files git doesn't carry: the vendor STEPs and the Jetson case's mesh."""
+    return {name for name, kind in sources.items() if kind in ("step", "mesh")}
 
 
 def mass_json_reason(path: Path = MASS_PROPS_PATH) -> str:

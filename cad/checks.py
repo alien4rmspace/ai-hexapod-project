@@ -132,8 +132,8 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import (arm, assembly, body, body_stiffness, leg, loads, mass_report, so101, stiffness, twin_jaw, urdf,
-                 vendor_parts, wrist_camera)
+from cad import (arm, assembly, body, body_stiffness, jetson_case, leg, loads, mass_report, so101, stiffness,
+                 twin_jaw, urdf, vendor_parts, wrist_camera)
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
@@ -1289,6 +1289,8 @@ def body_checks() -> list[CheckResult]:
                                "; set COMPONENT_POS['bno085'] x, y within it of (0, 0)"), True))
     out.append(CheckResult("airflow over the Jetson", not (h := body.airflow_hits()), _listed(h) + (hint if h else ""),
                            True))
+    out.append(CheckResult("Jetson case cover", True, "the user's mesh" if jetson_case.cover_or_box()[1] else
+                           f"stand-in box (no case 3MF: {jetson_case.FETCH})", False))
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
                            _listed(h) + (hint if h else ""), True))
     travel = P.BATT_X_MAX - P.BATT_X_MIN

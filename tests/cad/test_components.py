@@ -5,7 +5,7 @@ import math
 import pytest
 from build123d import Location, Vector
 
-from cad import body, body_walls, parts
+from cad import body, body_walls, jetson_case, parts
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs, print_bbox
@@ -234,6 +234,35 @@ def test_deck_prints_on_its_underside():
     d = deck.build()
     assert print_bbox(d).size.Z == pytest.approx(P.DECK_T)
     assert first_layer_area(d) >= P.PRINT_FIRST_LAYER_MIN and overhangs(d) == []
+
+
+def test_deck_recess_and_magnet_pockets():
+    d, top = deck.build().solid, P.DECK_Z + P.DECK_T
+    edge = P.CASE_INNER[1] / 2
+    assert not d.is_inside(Vector(P.CASE_X, edge - 2.0, top - 0.5))                 # the recess
+    assert d.is_inside(Vector(P.CASE_X, edge - 2.0, top - P.CASE_RECESS_D - 0.5))    # its floor, in the web band
+    assert d.is_inside(Vector(P.CASE_X, edge + 1.5, top - 0.5))                      # under the rim
+    for x, y in deck.magnet_pockets():
+        assert not d.is_inside(Vector(x, y, top - 0.5))
+        assert d.is_inside(Vector(x, y, top - P.CASE_DECK_POCKET[1] - 0.5))
+        assert d.is_inside(Vector(x + P.CASE_DECK_POCKET[0] / 2 + 0.5, y, top - 0.5))
+
+
+def test_case_on_the_deck(solids):
+    s, top = _by_label(solids), P.DECK_Z + P.DECK_T
+    c, k = s["jetson_cover"].bounding_box(), s["jetson"].bounding_box()
+    assert c.min.Z == pytest.approx(top) and c.max.X == pytest.approx(P.DECK_FRONT_X, abs=0.05)
+    assert c.center().Y == pytest.approx(0, abs=0.05) and k.min.Z == pytest.approx(top - P.CASE_RECESS_D)
+    assert (k.center().X, k.center().Y) == (pytest.approx(P.CASE_X), pytest.approx(0, abs=1e-6))
+    assert body._SOLID_MATES == {frozenset({"jetson", "jetson_cover"})}
+
+
+def test_body_without_the_case_mesh(monkeypatch, tmp_path):
+    monkeypatch.setattr(jetson_case, "THREE_MF", tmp_path / "absent.3MF")
+    jetson_case.cover.cache_clear()
+    shape, from_mesh = jetson_case.cover_or_box()
+    bb = shape.bounding_box()
+    assert not from_mesh and (bb.size.X, bb.size.Y, bb.size.Z) == pytest.approx((*P.CASE_PLAN, P.CASE_OUTER[2]))
 
 
 def test_post_screws_go_in_from_above(monkeypatch):

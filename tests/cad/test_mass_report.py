@@ -2,7 +2,7 @@
 import pytest
 from build123d import Box, Location, Vector
 
-from cad import arm, assembly, body, checks, mass_report, vendor_parts
+from cad import arm, assembly, body, checks, jetson_case, mass_report, vendor_parts
 from cad import params as P
 from cad.mass_report import (combine, com_report, effective_density, link_inertials, robot_inertial, solid_inertial,
                              vendor_inertial)
@@ -108,6 +108,13 @@ def test_products_of_inertia_are_the_tensors():
     assert i.inertia[4] == pytest.approx(0.0, abs=1e-12) and i.inertia[5] == pytest.approx(0.0, abs=1e-12)
 
 
+def test_cover_mass_is_the_constant():
+    shape, _ = jetson_case.cover_or_box()
+    g = mass_report.solid_inertial(shape, mass_report._density("jetson_cover")).mass / mass_report.KG_PER_G
+    assert g == pytest.approx(P.CASE_COVER_MASS_G + 2 * P.CASE_MAGNETS * P.MAGNET_MASS_G, abs=0.01)
+    assert mass_report.vendor_sources()["jetson_cover"] in ("mesh", "box")
+
+
 def test_vendor_part_at_its_mass():
     vp = vendor_parts.load("battery")
     i = vendor_inertial(vp, Location((10, 20, 30)))
@@ -131,14 +138,18 @@ def _wiring() -> list:
 def test_robot_inertial_matches_the_posed_solids():
     """Brute force: every solid of the robot at the walk stance (cad.assembly), measured where it stands, plus the
     wiring allowance, against the link inertials moved to the stance. The arm's base and its links are the arm's
-    (cad.arm.arm_inertial, with the arm only), not the robot's."""
+    (cad.arm.arm_inertial, with the arm only), not the robot's. The Jetson case's cover isn't a cad.parts part: its
+    measured mass and its magnets through its solid."""
     parts = build_all()
     items = _wiring()
     for p in assembly.robot("walk"):
         if p.label in arm.BASE_LABELS or p.kind.startswith("so101:"):
             continue
         what, name = p.kind.split(":")
-        if what == "printed":
+        if name == "jetson_cover":
+            g = P.CASE_COVER_MASS_G + 2 * P.CASE_MAGNETS * P.MAGNET_MASS_G
+            items.append(solid_inertial(p.solid, g / 1000 / (p.solid.volume * 1e-9)))
+        elif what == "printed":
             items.append(solid_inertial(p.solid, effective_density(parts[name])))
         else:
             vp = vendor_parts.load(name)
