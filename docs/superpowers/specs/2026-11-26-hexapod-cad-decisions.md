@@ -1399,6 +1399,12 @@ left strip doesn't have.
   The frame's four M3 × 25 go up through the deck on the bench, each held there by a nut run down onto the deck (or
   the legs' board), and the frame's tube feet rise a nut's height to sit on them (8 loose nuts, was 4). If a top nut
   turns its bolt, tighten the lower nut first, or swap to M3 hex standoffs.
+- **The PDB and the diode box go on at the bench,** with the legs' URT-2 and the frame's bolts and their lower nuts:
+  the PDB on its nut spacers with its countersunk screws, the diode box taped under the deck. The deck's magnets are
+  glued there too. A fitted deck leaves only 29 mm under it. The deck goes down straight, so the boards under it pass
+  only through the room above their own places, which is the deck's own; the PDB passes 2 mm from the (42, 80) post's
+  tube. The fuse's lead is plugged into the PDB just before the deck goes down, as the body leads are into the legs'
+  board.
 - **Tight spots:** the frame's inner rear tube, at about (−63.2, −56.5), stands about 0.89 mm off the cover's rear
   right ear, and its lower nut about 0.7 mm (nuts aren't modelled). The two left post screws' heads, at (±42, 80),
   stand 2 mm proud inside the plan of the ports' keep-out, 26 to 31 mm off the port face: a 2 mm bump under the

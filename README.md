@@ -154,7 +154,8 @@ pad in every step after the first second, and touches nothing else. With full li
 stays within 0.38° of the stow; with the stow limits, within 0.43°. Both worst cases are
 the wrist flex, at the landing at the start. The wrist flex's mean torque is 0.201 N·m,
 83 % of its cap. The elbow servo carries about 0.116 N·m (48 % of its cap) while seated,
-because the sim's contact is soft: the forearm sinks a little into the pad.
+because the sim's contact is soft: the forearm sinks a little into the pad. These runs
+were measured before R70 added the Jetson's case (77.8 g), and haven't been re-run.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. The gripper's, the camera's and the rest pad's meshes are made on your

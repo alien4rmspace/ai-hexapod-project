@@ -509,8 +509,9 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      counterbored holes into the nuts. Leave them a little loose until the legs are on (step 11).
    - Fit each servo's two far-end top case screws.
 7. **Coxa horns** onto their splines through the top plate, servos centred, no centre screws.
-8. **Deck, on the bench.** Only the legs' URT-2 and the adapter frame's bolts go on here: the arm's URT-2 and its
-   frame cover the rear-right post's screw head, so they go on after the deck is screwed down (step 9).
+8. **Deck, on the bench.** The legs' URT-2, the adapter frame's bolts, the boards that hang under the deck and the
+   deck's magnets go on here: a fitted deck leaves only 29 mm under it. The arm's URT-2 and its frame wait: they cover
+   the rear-right post's screw head, so they go on after the deck is screwed down (step 9).
    - **The legs' URT-2.** Set it on the deck beside the Jetson case's place, on the robot's right (-y), its ports
      forward by the notch, over its four holes. Fit two M3 × 8 up from under the deck through its front holes, nuts
      on top.
@@ -518,33 +519,35 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      board's rear holes, the rear two through the deck alone. Run a nut down each onto the deck's top (the front two
      onto the legs' board) and tighten it firmly: it holds the bolt in the deck until the frame goes on. Every head
      sits under the deck, in the room it keeps over the pack.
-9. **The deck onto the body, then its boards and the Jetson,** in this order:
+   - **The PDB** hangs under the deck, behind the left front post's tube, turned with its XT60PW toward the middle
+     (-y). Fit its four M3 × 10 countersunk screws (ISO 10642) down through the deck's countersinks, a nut on each
+     under the deck as a spacer, then the board on the four screws and a nut under it on each. The heads sit flush
+     with the deck's top, at the edge of the cover's rim. Check the hole pattern against your board first: where the
+     holes sit on it is an estimate.
+   - **The diode box** (the XL0401 and its 1000 µF capacitor, lying down) is taped under the deck with double-sided
+     foam tape, on the solid pad just right of the centre line, ahead of the battery bay. It is taped, not screwed:
+     it sits under the case's recess, which nothing may pass through.
+   - **The deck's magnets.** Glue the four 6 × 2 mm magnets into the deck's pockets with epoxy, all the same way up:
+     take each from the same end of one stack. Each stands 1 mm proud. Let them cure before the deck goes on.
+9. **The deck onto the body, then the arm's board and the Jetson,** in this order:
    1. **Tubes and deck.** Stand the four post tubes on the top plate over the posts' holes. Plug the six body leads
-      into the legs' URT-2 (see [Electronics](#electronics)), lay the bundle into the notch in the deck's front edge
-      and lower the deck onto the tubes. Fit the four M3 × 40 from the top, through the counterbores, the tubes and
-      the top plate, into the nuts under it, and drive them all now. Each head sits 1 mm down in its counterbore and
-      stands 2 mm proud of the deck. The two on the left (+y) stand in the room kept for the Jetson's port plugs,
-      26 to 31 mm off the case's port face: a 2 mm bump under the plugs' cables (heads aren't modelled).
+      into the legs' URT-2 (see [Electronics](#electronics)) and the fuse's lead into the PDB's XT60PW from the
+      middle (16 mm along the board is kept free for the plug, `PDB_PLUG_ROOM`). Lay the bundle into the notch in the
+      deck's front edge and lower the deck straight down onto the tubes: the boards under it clear the tubes only on
+      the way straight down, and the PDB passes 2 mm from the left front post's tube. Fit the four M3 × 40 from the
+      top, through the counterbores, the tubes and the top plate, into the nuts under it, and drive them all now.
+      Each head sits 1 mm down in its counterbore and stands 2 mm proud of the deck. The two on the left (+y) stand
+      in the room kept for the Jetson's port plugs, 26 to 31 mm off the case's port face: a 2 mm bump under the
+      plugs' cables (heads aren't modelled).
    2. **The arm's URT-2.** Set the adapter frame over the four bolt tips, its tubes down onto the lower nuts, then the
       arm's URT-2 on the frame's rails, and fit the four nuts on top. If a top nut turns its bolt, tighten that
       bolt's lower nut first; if that doesn't hold, swap the bolts and lower nuts for M3 hex standoffs.
-   3. **The PDB** hangs under the deck, behind the left front post's tube, turned with its XT60PW toward the middle
-      (-y). Fit its four M3 × 10 countersunk screws (ISO 10642) down through the deck's countersinks, a nut on each
-      under the deck as a spacer, then the board on the four screws and a nut under it on each. The heads sit flush
-      with the deck's top, at the edge of the cover's rim. Check the hole pattern against your board first: where
-      the holes sit on it is an estimate. Plug the fuse's lead into the XT60PW from the middle: 16 mm along the board
-      is kept free for the plug (`PDB_PLUG_ROOM`).
-   4. **The diode box** (the XL0401 and its 1000 µF capacitor, lying down) is taped under the deck with double-sided
-      foam tape, on the solid pad just right of the centre line, ahead of the battery bay. It is taped, not screwed:
-      it sits under the case's recess, which nothing may pass through.
-   5. **The deck's magnets.** Glue the four 6 × 2 mm magnets into the deck's pockets with epoxy, all the same way up:
-      take each from the same end of one stack. Each stands 1 mm proud. Let them cure.
-   6. **The cover's magnets.** Stand a loose magnet on each deck magnet: it flips to attract. Put a little epoxy on the
+   3. **The cover's magnets.** Stand a loose magnet on each deck magnet: it flips to attract. Put a little epoxy on the
       floor of each of the cover's four pockets, not enough to run down onto the deck magnet. Lower the cover onto the
       deck, the proud magnets into its pockets and its rim flat on the deck, and let it cure. Each cover magnet is
       then glued in the right way round, touching its deck magnet. Lower it straight down: its rear right (-x, -y)
       ear passes about 0.9 mm from the adapter frame's inner rear tube, and about 0.7 mm from that tube's lower nut.
-   7. **The Jetson.** Lift the cover off, set the kit's flat bottom in the deck's 1 mm recess with its ports to the
+   4. **The Jetson.** Lift the cover off, set the kit's flat bottom in the deck's 1 mm recess with its ports to the
       left (+y), plug its leads in and put the cover back on: the magnets pull it down and locate it. If the kit
       rattles in the case, put a 1 mm foam pad between its top and the cover's ceiling, clear of the fan.
 10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
@@ -752,7 +755,7 @@ shape. Its stock base is replaced by `arm_base` and `arm_base_collar`, and its s
 twin-jaw gripper. It also carries a wrist camera and a rest pad. The gripper's, the camera's and the pad's masses are
 measured from their parts (`TWIN_INERTIALS`, `CAMERA_INERTIAL`, `ARM_REST_INERTIAL`). The numbers below are the
 build's: hard rows must hold, the others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the
-[root README](../README.md#the-arm)).
+[root README](../README.md#the-arm)), measured before R70 added the Jetson's case (77.8 g): they haven't been re-run.
 
 - **Base (D2).** The pan output is 54.2 mm over the pad (`ARM_BASE_PAN_Z`; the stock base's is 64.8), the lowest at
   which the shoulder's sweep clears the base's flange by 2 mm (`ARM_SWEEP_CLEAR`) over the pan's ±104°. The pan
@@ -873,11 +876,11 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   - **The robot's CoM** with it is at (15.73, −0.28, 51.02) mm at the walk stance, and the tripod's stability margin is
     108.0 mm (114.4 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 10.8 mm and the
     margin 112.4 mm. The rail can't centre the CoM now: it would need the battery at x −160.0 mm, past the rail's end.
-  - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
-    second and touches nothing else. Its joints stay within 0.38° of the stow with full limits, and 0.43° with the stow
-    caps, both the wrist flex at the landing. The wrist flex's mean torque is 0.201 N·m (83 % of its cap). The elbow
-    servo carries about 0.116 N·m (48 % of its cap) because the sim's contact is soft: the forearm sinks a little into
-    the pad.
+  - In the sim, measured before R70 added the Jetson's case (77.8 g), at the tripod's top speed (0.16 m/s), the stowed
+    arm sits on its rest in every step after the first second and touches nothing else. Its joints stay within 0.38°
+    of the stow with full limits, and 0.43° with the stow caps, both the wrist flex at the landing. The wrist flex's
+    mean torque is 0.201 N·m (83 % of its cap). The elbow servo carries about 0.116 N·m (48 % of its cap) because the
+    sim's contact is soft: the forearm sinks a little into the pad.
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
     path from the stow to the pick clears the robot by 8.0 mm at worst (the shoulder's bracket to the top plate), and
     its closest arm-to-arm pair is 3.01 mm, at the stow.
@@ -892,9 +895,10 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     limited by `shoulder_lift`.
   - The CoM stays 193.0 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
     and of itself (2 required; only the jaws may touch the ground). The closest pair is the wrist and jaw B.
-  - In the sim, the scripted pick at the zone's centre and two opposite corners lifts the item 79.8 to 79.9 mm. The
-    body drifts 0.73 mm at most and tilts less than 0.1° (5 mm and 2° allowed). The sim's fingers are rigid boxes
-    over the claws, and they pinch the item's top edges (spec F8); the claws' bend isn't simulated.
+  - In the sim, measured before R70 added the Jetson's case (77.8 g), the scripted pick at the zone's centre and two
+    opposite corners lifts the item 79.8 to 79.9 mm. The body drifts 0.73 mm at most and tilts less than 0.1° (5 mm
+    and 2° allowed). The sim's fingers are rigid boxes over the claws, and they pinch the item's top edges (spec F8);
+    the claws' bend isn't simulated.
 
 ## Strength and stiffness
 
@@ -1083,7 +1087,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The Jetson Orin Nano dev kit:** a box the size of its case's inside at the rim less 0.3 mm a side (103.0 × 90.5
   mm, `CASE_KIT_CLEAR`), its corners rounded like the recess's. Its height, 32.77 mm, is the case's inside ceiling
   plus the 1 mm recess: the kit's own height isn't measured. Its mass (175 g) is an estimate. If it rattles in the
-  case, see [Body](#body), step 9.7.
+  case, see [Body](#body), step 9.4.
 - **The deck's boards:** the URT-2 and the PDB-XPW are their listings' sizes and masses. The PDB's board (taken as
   36 mm square, `PDB_BOARD`, with a 1.6 mm PCB, `PDB_PCB_T`) and where its four holes sit on it are estimates: check
   them against your board before printing the deck. The diode box (the XL0401 beside its capacitor lying down,
@@ -1092,7 +1096,8 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   otherwise leave less than `MIN_WALL` of deck outside its outer bolts (the "URT-2s beside the case" row reports the
   gap). The adapter frame's inner rear tube stands about 0.9 mm off the cover's rear right ear, and that tube's lower
   nut about 0.7 mm (nuts aren't modelled). The two left post screws' heads stand 2 mm proud in the room kept for the
-  Jetson's port plugs.
+  Jetson's port plugs. The PDB hangs 2 mm off the left front post's tube, so the deck goes down straight (see
+  [Body](#body), step 9.1).
 - **Six calls made while planning the Jetson's case,** for you to check (each with its reason in
   [the decisions](../docs/superpowers/specs/2026-11-26-hexapod-cad-decisions.md#112-calls-made-while-planning-r70),
   R70):
@@ -1133,9 +1138,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The pan servo's tower ribs** take 39.4 MPa at twice the worst pick's tipping, of PETG's 47: the grip's thinnest
   margin.
 - **The stowed wrist flex** holds 0.201 N·m while the robot walks in the sim, 83 % of its stow cap of 0.243 N·m
-  (0.199 N·m, 82 %, in the CAD's statics).
+  (0.199 N·m, 82 %, in the CAD's statics). The sim's figure was measured before R70 added the Jetson's case (77.8 g).
 - **The stowed elbow in the sim** carries about 0.116 N·m, 48 % of its stow cap, where the CAD's statics give 0. The
-  sim's contact is soft, so the forearm sinks a little into the pad.
+  sim's contact is soft, so the forearm sinks a little into the pad. This too was measured before R70's 77.8 g.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.4°. A software limit on the lift is your call.
 - **The robot's CoM** with the arm stowed is at x +15.7 mm, and the tripod's stability margin is 108.0 mm (107.7 mm
