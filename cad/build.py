@@ -51,7 +51,7 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import (arm, assembly, checks, mass_report, sim_visuals, so101, stiffness, twin_jaw, urdf,
+from cad import (arm, assembly, checks, magnet_coupon, mass_report, sim_visuals, so101, stiffness, twin_jaw, urdf,
                  vendor_parts, wrist_camera)
 from cad import params as P
 from cad.checks import CheckResult
@@ -148,6 +148,16 @@ def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
             screws[n] += k
         nuts += n_nuts * k
     return screws, nuts
+
+
+def countersunk_bom(parts: Mapping[str, BuiltPart]) -> Counter[int]:
+    """The robot's M3 countersunk (ISO 10642) screws by length: each part's own (BuiltPart.countersunk) times its count
+    (part_count)."""
+    screws: Counter[int] = Counter()
+    for name, part in parts.items():
+        for n in part.countersunk:
+            screws[n] += part_count(name)
+    return screws
 
 
 def claw_screw(parts: Mapping[str, BuiltPart]) -> int:
@@ -311,7 +321,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "(`cad.claw`), so it needs none. The gripper's masses are `TWIN_PART_MASSES_G`.", "",
               f"`{rest}` is one print of its {len(parts[rest].solid.solids())} pads, one per cheek of "
               f"`{P.ARM_REST_LINK}` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, "
-              f"{P.ARM_REST_PAD_BOND}."]
+              f"{P.ARM_REST_PAD_BOND}.", "",
+              "Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print "
+              "`cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf`, made by `python -m cad.jetson_case` from the "
+              f"case download, in ASA, {P.CASE_COVER_MASS_G:g} g without its magnets. The case's base isn't printed."]
 
     ours = [n for n in so101.TWIN_MESHES if n != claw]          # the palm and the two jaws
     mine = ", ".join(f"`{n}`" for n in ours[:-1]) + f" and `{ours[-1]}`"
@@ -335,6 +348,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     insert_in = {name: part.inserts * part_count(name) for name, part in parts.items()}
     pin, bolt, claw_len = pin_hardware(), twin_jaw.pin_bolt_length(), claw_screw(parts)
     rows = [(n, f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |") for n in screws]
+    csk = countersunk_bom(parts)
+    rows += [(n, f"| M3 x {n} countersunk (ISO 10642) | {k} | "
+                 f"{_used_in({name: part.countersunk.count(n) * part_count(name) for name, part in parts.items()})} |")
+             for n, k in csk.items()]
     rows += [(claw_len, f"| M3 x {claw_len} | {P.CLAW_SCREWS} | twin gripper: its claws, through the jaws' near ears into "
                     "the far ears' tapped bores (no nuts) |"),
              (bolt, f"| M3 x {bolt} (jaw B's pin) | {pin['bolt']} | {PIN_PART}: the gripper's pin, through its two "
@@ -343,8 +360,9 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     cam, boss = wrist_cam_bracket.camera_screw(), gripper_palm.camera_boss_screw()
     lines += ["### Fasteners", "",
               f"M3 only: socket head cap screws (ISO 4762, {P.M3_HEAD_D:g} mm head) and hex nuts (ISO 4032, "
-              f"{P.M3_NUT_H:g} mm), plain washers (ISO 7089) and heat-set inserts where listed, and for the gripper's "
-              f"pin a nyloc nut ({P.M3_NYLOC_H:g} mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each "
+              f"{P.M3_NUT_H:g} mm), plain washers (ISO 7089), countersunk screws (ISO 10642) and heat-set inserts where "
+              f"listed, and for the gripper's pin a nyloc nut ({P.M3_NYLOC_H:g} mm). Lengths are the stocked ones "
+              "(`M3_LENGTHS`) that span each "
               "joint.", "",
               "| Item | Count | Goes in |", "|---|---|---|"]
     lines += [row for _, row in sorted(rows, key=lambda r: r[0])]
@@ -354,7 +372,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     if insert_count(parts):
         lines.append(f"| M3 heat-set insert, OD {P.HEAT_SET_INSERT_OD:g} x {P.HEAT_SET_INSERT_L:g} mm | "
                      f"{insert_count(parts)} | {_used_in(insert_in)} |")    # the OD the femur's hole is sized for
-    lines += [f"| M3 nyloc nut (ISO 10511) | {pin['nyloc']} | {PIN_PART}: the gripper's pin |", "",
+    lines += [f"| M3 nyloc nut (ISO 10511) | {pin['nyloc']} | {PIN_PART}: the gripper's pin |",
+              f"| {P.MAGNET_D:g} x {P.MAGNET_T:g} mm N52 disc magnet | {2 * P.CASE_MAGNETS} | deck {P.CASE_MAGNETS} "
+              f"(glued, {P.MAGNET_T - P.CASE_DECK_POCKET[1]:g} mm proud), Jetson case cover {P.CASE_MAGNETS} (glued "
+              "at assembly) |", "",
               f"`{PIN_PART}`'s {pin['washers']} washers are the gripper's pin's, one each side of jaw B's hub.", "",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
               f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange. `arm_base_collar`'s "
@@ -364,7 +385,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"{len(P.CAMERA_BOSSES)} M3 x {boss} down into the nuts in `{PIN_PART}`'s bosses ({len(P.CAMERA_BOSSES)} "
               "of the hex nuts).", "",
               "Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, "
-              "wiring, medium threadlocker.", ""]
+              "wiring, medium threadlocker, two-part epoxy for the magnets, double-sided foam tape for the diode box, "
+              "the kit's optional 1 mm foam pad.", ""]
 
     seats = {name: bearing_seats(part) * part_count(name) for name, part in parts.items()}
     lines += ["### Bearings", "", "| Item | Count | Goes in |", "|---|---|---|",
@@ -551,6 +573,8 @@ def _write_all(parts: Mapping[str, BuiltPart], results: list[CheckResult], clock
     step_dir = OUT_DIR / "step"
     steps = write_part_steps(parts, step_dir)
     clock.log(f"print STEPs in {step_dir}: " + ", ".join(_size(p) for p in steps))
+    coupons = magnet_coupon.write_steps(step_dir / "test")
+    clock.log("magnet coupons (print to test the magnet fit): " + ", ".join(_size(p) for p in coupons))
     clock.log("assembly STEP: " + _size(write_assembly_step(step_dir / f"hexapod_{ASSEMBLY_STANCE}.step")))
     if assembly.arm_note():
         clock.log(assembly.arm_note() + ": the assembly STEP and the renders go without them")

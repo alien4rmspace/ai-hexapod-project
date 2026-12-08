@@ -10,7 +10,9 @@ import pytest
 from build123d import Vector
 from pytest import approx
 
-from cad import jetson_case
+from cad import jetson_case, magnet_coupon
+from cad.part import first_layer_area, overhangs
+from cad.parts import PART_COUNTS
 from cad import params as P
 
 REPO = Path(__file__).resolve().parents[2]
@@ -127,3 +129,29 @@ def test_main_without_the_file(tmp_path, monkeypatch, capsys):
 def test_case_mesh_never_in_git():
     r = subprocess.run(["git", "check-ignore", "-q", "cad/vendor/orin_case/x.3mf"], cwd=REPO)
     assert r.returncode == 0
+
+
+# --- the magnet coupons ---
+
+@pytest.mark.parametrize("make, pocket, thick", [
+    (magnet_coupon.deck_coupon, P.CASE_DECK_POCKET, P.DECK_T),
+    (magnet_coupon.cover_coupon, P.CASE_COVER_POCKET, P.CASE_COVER_POCKET[1] + 1.0)])
+def test_coupons_match_the_joint(make, pocket, thick):
+    part = make()
+    d, depth = pocket
+    s = part.solid
+    assert len(s.solids()) == 1 and s.is_valid
+    bb = s.bounding_box()
+    assert (bb.size.X, bb.size.Y, bb.size.Z) == approx((16.0, 16.0, thick), abs=0.01)
+    assert (part.material, part.print_class) == ("ASA", "frame") and part.name not in PART_COUNTS
+    assert first_layer_area(part) >= P.PRINT_FIRST_LAYER_MIN and overhangs(part) == []
+    c, top = bb.center(), bb.max.Z
+    assert not s.is_inside(Vector(c.X, c.Y, top - 0.5))                      # open under the top
+    assert s.is_inside(Vector(c.X, c.Y, top - depth - 0.5))                  # closed below its depth
+    assert s.is_inside(Vector(c.X + d / 2 + 0.5, c.Y, top - 0.5))            # solid outside its rim
+
+
+def test_coupon_steps_are_written(tmp_path):
+    paths = magnet_coupon.write_steps(tmp_path)
+    assert sorted(p.name for p in paths) == ["magnet_cover_coupon.step", "magnet_deck_coupon.step"]
+    assert all(p.stat().st_size > 0 for p in paths)

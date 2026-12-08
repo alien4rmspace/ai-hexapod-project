@@ -1,6 +1,7 @@
 """Task 17: the build (python -m cad.build): checks, print STEPs, the mass file (R45), the BOM in the README."""
 import json
 import math
+from dataclasses import replace
 from collections import Counter
 from unittest.mock import patch
 
@@ -304,8 +305,9 @@ def test_bom_claw_print_row_and_no_finray(bom):
     head = lines.index("### Claw gripper (our own TPU claws)")
     assert not [line for line in lines[head:lines.index("### Fasteners")] if line.startswith("|")]
     assert f"`{twin_jaw.CLAW}` is printed twice, one claw per jaw, in TPU 95A" in bom
-    for word in ("blade", "Blade", "3mf", "3MF", "finray_", "Fixed Jaw", "Moving Jaw", "FINRAY_PART_MASSES_G"):
+    for word in ("blade", "Blade", "finray_", "Fixed Jaw", "Moving Jaw", "FINRAY_PART_MASSES_G"):
         assert word not in bom, word
+    assert not [l for l in lines if l.startswith("|") and "3mf" in l.lower()]   # the case cover's 3MF is prose only
     assert not [l for l in lines if l.startswith("|") and "Fin-Ray" in l]       # the Fin-Ray is named in prose only
     assert not [l for l in lines if l.startswith("| M3 x 20 |") and "gripper" in l]
     assert (f"{twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`" in bom
@@ -567,3 +569,34 @@ def test_the_build_warns_loudly_without_the_trim_step(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "WARNING, print geometry: STS3215_03a.step isn't in cad/vendor/" in out
     assert "femur_x6.step" in out and "body_top_x1.step" in out and "body_servo_pad_x6.step" in out
+
+
+# --- the Jetson case's magnet mount (2026-12-06 jetson-case design) ---
+
+@needs_steps
+def test_bom_lists_the_magnet_mount(all_parts, bom):
+    """The BOM holds the 8 magnets (deck 4 and cover 4), the deck's countersunk M3 x 10s, the deck posts, the cover's
+    print line and what isn't listed; the hex nuts include the deck's and the adapter frame's loose nuts."""
+    lines = bom.splitlines()
+    assert "| 6 x 2 mm N52 disc magnet | 8 | deck 4 (glued, 1 mm proud), Jetson case cover 4 (glued at assembly) |" in lines
+    assert "| M3 x 10 countersunk (ISO 10642) | 4 | deck 4 |" in lines
+    assert f"| deck_post | 4 | ASA |" in bom and PART_COUNTS["deck_post"] == 4
+    cover = next(l for l in lines if "Orin_nano_case_main_magnets.3mf" in l)
+    assert "python -m cad.jetson_case" in cover and f"{P.CASE_COVER_MASS_G:g} g" in cover and "base" in cover
+    not_listed = next(l for l in lines if l.startswith("Not listed:"))
+    assert "epoxy" in not_listed and "foam tape" in not_listed
+    assert "countersunk screws (ISO 10642)" in bom
+
+    deck, frame = all_parts["deck"], all_parts["adapter_frame"]
+    assert (deck.loose_nuts, frame.loose_nuts) == (10, 8)
+    without = {**all_parts, "deck": replace(deck, loose_nuts=0)}
+    assert fastener_bom(all_parts)[1] - fastener_bom(without)[1] == deck.loose_nuts * PART_COUNTS["deck"]
+    assert f"| M3 hex nut | {fastener_bom(all_parts)[1]} |" in bom
+    assert build.countersunk_bom(all_parts) == Counter({10: 4})
+
+
+def test_countersunk_bom_multiplies_by_counts():
+    part = fake_part(name="deck")
+    part.countersunk = [10, 10, 12]
+    with patch.dict(PART_COUNTS, {"deck": 2}, clear=True):
+        assert build.countersunk_bom({"deck": part}) == Counter({10: 4, 12: 2})
