@@ -79,14 +79,12 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 18 minutes, most
 It ends with a PASS/FAIL table. **Hard** rows must pass; the others report a number. If a hard check fails, the
 build names it (the row names the part), stops after the checks and exits with 1, writing nothing but the URDF and
 MJCF the URDF row wrote into `cad/urdf/`. A part that can't be built, or a check that raises, is a failing hard row
-too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Seven
-reported rows read FAIL today and don't stop anything (see [The arm](#the-arm) for the arm's four):
+too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Six
+reported rows read FAIL today and don't stop anything (see [The arm](#the-arm) for the arm's three):
 - the battery's travel against the first 60 mm target;
 - the ground clearance in the low stance;
 - the arm's pan servo plugs against its shoulder, which rest on an unmeasured plug size;
 - the arm's collar against slipping on its tower, about 1 % over an estimate of its bolts' grip;
-- the grams the gripper would need to lose for the stowed camera to look 15° down: no pose reaches 15°, so this row
-  stays FAIL;
 - the gripper's mass against the parts it replaced;
 - the body's structure mass against its 15 % cut, which the user traded for twist (see
   [Strength and stiffness](#strength-and-stiffness)).
@@ -564,7 +562,7 @@ gripper servo. See [The arm](#the-arm) for how it works.
     about 96.6°.
 11. **Set the wrist roll's limits** to −92° and 97° in the servo (`TWIN_WRIST_ROLL_DEG`). A degree past either end, a
     closed jaw comes within 1 mm of the wrist's bracket, and further on its gear sector hits it. The camera's
-    clearance to the wrist was also checked only between them. The stow's −90° and the picks' −87.2° are inside.
+    clearance to the wrist was also checked only between them. The stow's and the picks' −87.2° are inside.
 
 **The wrist camera** (an Orbbec Gemini 336) rides on the palm's +y face, the side away from the gears.
 
@@ -728,36 +726,44 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     item. The item is 112.9 mm from the colour lens, past the depth imagers' 100 mm minimum.
   - **The open view.** With the jaws fully open, nothing of the gripper or the wrist shows in the colour lens's
     frame, at any wrist roll. The depth imagers see 3.1 % of their frames covered.
-  - **The look-ahead, stowed.** The camera looks straight ahead, 20.3° below horizontal. It sees all 112 points of a
-    100 mm grid on the ground from 0.5 to 2 m past the front feet, within 300 mm of the centre line.
+  - **The look-ahead, stowed.** The camera looks straight ahead, 30.3° below horizontal, its frame level. It sees all
+    112 points of a 100 mm grid on the ground from 0.5 to 2 m past the front feet, within 300 mm of the centre line,
+    and the ground from 206 mm past them (its frame's far edge 7.5 m out).
   - **Clearances.** With its bracket, its plug, the cable's first 30 mm and the screw heads, it clears the wrist by
     3.75 mm over the roll's −92° to 97°, and the jaws by 12.1 mm (3 mm required, `ARM_STOW_CLEAR`). The camera
     with its plug and cable, without the bracket, clears the wrist by 26.5 mm.
   - **The plug.** A right-angle USB-C plug, its cable turned along the camera's back (see
-    [The SO-101](#the-so-101), step 15). With it, the stowed camera stays within 48.3 mm of the centre line. A
+    [The SO-101](#the-so-101), step 15). With it, the stowed camera stays within 45.0 mm of the centre line. A
     straight plug would put it past the 60 mm band.
-- **Stowed (D5, as the fold design amends it):** `ARM_STOW_DEG` (0, −83, 88.28, −5, −90, 96)° (`shoulder_pan` to
+- **Stowed (D5, as the fold design amends it):** `ARM_STOW_DEG` (0, −83, 88.28, 5, −87.21, 96)° (`shoulder_pan` to
   `gripper`). The arm folds, its forearm lying on a TPU rest pad, and the gripper is fully open. The robot walks with
   it so.
   - **The lift, −83°, is the user's choice (2026-12-07, `ARM_STOW_LIFT_DEG`).** The search's own pick was −70°: at one
     camera pitch it takes the lowest CoM, and lowering the fold raises the gripper's end a little. −83° is the lowest
     whole degree that keeps 3 mm from the Jetson's 10 mm air gap (−84° comes 1.83 mm near). It lays the fold 13°
-    flatter and the elbow 23 mm lower, and eases the shoulder from 0.260 to 0.219 N·m. The wrist flex follows the lift
-    (lift + flex stays −88°), so the gripper and camera point as they did. The search ranks the user's lift first and
-    leaves its clearance to the exact rule: the screen's boxes come 2.95 mm from the air gap there, the solids 3.05.
+    flatter and the elbow 23 mm lower, and eases the shoulder from 0.260 to 0.219 N·m (at the 20° camera). The search
+    ranks the user's lift first and leaves its clearance to the exact rule: the screen's boxes come 2.95 mm from the
+    air gap there, the solids 3.05.
   - **The fold:** the elbow sits at 88.28° (`ARM_REST_SEAT_DEG`), where the forearm's wrist-servo holder lands on the
     pad. The camera looks ahead and down, and the elbow's weight goes into the pad. Bare, the holder would meet the
     upper arm at 90.72°.
-  - **The camera:** it looks 20.3° below horizontal at the stow. The ranking aims at 15° (`ARM_STOW_LOOK_DEG`), but at
-    wrist roll −90° the camera is 20° (`CAMERA_TILT_DEG`) below the gripper's approach, and the approach points down.
-    So 15° is out of reach, and the user accepted about 20° on 2026-12-06. The approach axis points ahead, 0.28° down.
-    The weight row ("grams off the gripper for a 15 deg camera") reads "no 15 deg pose" with the least pitch, 20.3°.
-    That line is permanent while the tilt is 20°.
-  - **The reach:** the gripper ends 21.1 mm past the front feet (x 254.0 mm, the feet at 232.9). 80 mm is allowed
+  - **The camera:** it looks 30.3° below horizontal at the stow, straight ahead, nearest the ranking's aim of 30°
+    (`ARM_STOW_LOOK_DEG`, the user's choice of 2026-12-07, so it sees what the robot walks up to). The ground shows
+    from 206 mm past the front feet (304 mm at 20°), and the 0.5–2 m look-ahead holds, its frame's far edge 7.5 m
+    out. The steepest that passes every rule is about 34°, where the open jaws come down to the legs' top + 3 mm; the
+    look-ahead alone would allow 37°. The pick zone (27–107 mm past the feet) needs about 45° or more: the pick's
+    unfold sees it. The approach axis points ahead, 10.3° down. The aim was 15°, out of reach (the camera is 20°,
+    `CAMERA_TILT_DEG`, below the approach, which must point down), and the user took about 20° on 2026-12-06; the
+    weight row ("grams off the gripper for a 30 deg camera") now passes, 0 g.
+  - **The wrist roll:** −87.21°, the level root nearest −90° (`cad.arm.stow_rolls_deg`, as the picks' −87.2°). The
+    official SO-101 model's wrist_roll joint turns the gripper 2.79° about the roll axis at 0, so at a bare −90° the
+    jaws and the camera sat rolled about 3° (its frame tilted, its aim 1° off ahead). The search's rolls are ±90° and 0
+    from the level gripper; the user chose it on 2026-12-07.
+  - **The reach:** the gripper ends 16.2 mm past the front feet (x 249.1 mm, the feet at 232.9). 80 mm is allowed
     (`ARM_STOW_FRONT_REACH`). Every other part stays behind the front feet.
-  - **The open jaws** stand out to |y| 111.9 mm, past the 60 mm band (`ARM_STOW_HALF_Y`) every other part keeps to
-    (the widest is the camera, at 48.3 mm). The user chose this on 2026-12-06. Past 60 mm, the jaws' lowest point
-    is 160.5 mm high, over the legs' top (136.0 mm) plus 3 mm, and the exact sweep holds them clear of the legs over
+  - **The open jaws** stand out to |y| 111.3 mm, past the 60 mm band (`ARM_STOW_HALF_Y`) every other part keeps to
+    (the widest is the camera, at 45.0 mm). The user chose this on 2026-12-06. Past 60 mm, the jaws' lowest point
+    is 148.6 mm high (160.5 at the 20° camera), over the legs' top (136.0 mm) plus 3 mm, and the exact sweep holds them clear of the legs over
     the gait. The limit is `ARM_STOW_JAW_HALF_Y` (120 mm). Mind what rides beside the robot.
   - **Clearances:** the arm clears the body, deck, Jetson and the legs over the walk gait by at least 3 mm
     (`ARM_STOW_CLEAR`). The nearest is the upper arm, 3.05 mm over the Jetson's 10 mm air gap (`AIRFLOW_GAP`). The
@@ -771,21 +777,22 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
       pads may take a set, and printed outer face down those edges are the first layer's and may flare.
     - With the shoulder lift above 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of the shoulder. It touches the
       shoulder's lift-servo holder from 91°. No pick goes above 61.1°. A software lift limit is the user's call.
-  - **The torque with the rest:** the elbow's gravity torque is 0.821 N·m, and the pad pushes back with 8.9 N (6.3 to
-    11.6 N would keep every servo inside its cap). So the elbow holds nothing at the seat. The other servos hold
-    `shoulder_lift` 0.219 N·m (45 % of its cap of 0.490), `wrist_flex` 0.221 N·m (91 % of 0.2426, the thinnest), and
+  - **The torque with the rest:** the elbow's gravity torque is 0.832 N·m, and the pad pushes back with 9.1 N (6.4 to
+    11.7 N would keep every servo inside its cap). So the elbow holds nothing at the seat. The other servos hold
+    `shoulder_lift` 0.230 N·m (47 % of its cap of 0.490), `wrist_flex` 0.232 N·m (96 % of 0.2426, the thinnest; 91 %
+    at the 20° camera, as the camera tipped down sits further ahead of the wrist), and
     `wrist_roll`, `gripper` and `shoulder_pan` almost nothing. The caps are 25 % of each servo's sustained torque
     (`ARM_STOW_TORQUE_FRAC`).
   - **On the robot:** while stowed, set each arm servo's torque limit to `stow_torque_fractions()` of its stall
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (15.13, 0.28, 52.66) mm at the walk stance, and the tripod's stability margin is
-    108.6 mm (113.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 10.2 mm and the
-    margin 112.9 mm. The rail can't centre the CoM now: it would need the battery at x −157 mm, past the rail's end.
+  - **The robot's CoM** with it is at (15.36, 0.37, 51.86) mm at the walk stance, and the tripod's stability margin is
+    108.3 mm (113.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 10.5 mm and the
+    margin 112.6 mm. The rail can't centre the CoM now: it would need the battery at x −158.6 mm, past the rail's end.
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
-    second and touches nothing else. Its joints stay within 0.42° of the stow with full limits, and 0.58° with the stow
-    caps, both worst at the landing. The wrist flex's mean torque is 0.223 N·m (92 % of its cap). The elbow servo
+    second and touches nothing else. Its joints stay within 0.44° of the stow with full limits, and 0.69° with the stow
+    caps, both the wrist flex at the landing. The wrist flex's mean torque is 0.233 N·m (96 % of its cap). The elbow servo
     carries about 0.123 N·m (51 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into the
     pad.
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
@@ -1010,14 +1017,15 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   between the collar and the tower. Whether to add it now is your call.
 - **The pan servo's tower ribs** take 40.8 MPa at twice the worst pick's tipping, of PETG's 47: the grip's thinnest
   margin.
-- **The stowed wrist flex** holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m.
+- **The stowed wrist flex** holds 0.232 N·m while the robot walks, 96 % of its stow cap of 0.243 N·m (91 % with the
+  camera at 20°: the 30° look costs it).
 - **The stowed elbow in the sim** carries about 0.123 N·m, 51 % of its stow cap, where the CAD's statics give 0. The
   sim's contact is soft, so the forearm sinks about 0.25° into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.1°. A software limit on the lift is your call.
-- **The robot's CoM** with the arm stowed is at x +15.1 mm, and the tripod's stability margin is 108.6 mm (it was
+- **The robot's CoM** with the arm stowed is at x +15.4 mm, and the tripod's stability margin is 108.3 mm (it was
   120 mm with the arm's earlier stow and gripper). The battery rail can't bring the CoM back to the centre: that
-  would need the battery at x −157 mm, past the rail's end.
+  would need the battery at x −158.6 mm, past the rail's end.
 - **The camera's plug and cable** aren't in its mass, and the right-angle plug's size (`CAMERA_PLUG_RA`) is an
   estimate: measure the one you buy.
 

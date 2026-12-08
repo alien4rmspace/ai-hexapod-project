@@ -51,12 +51,12 @@ isn't held to the base (the shoulder sweep is). Joint angles are in degrees but 
   axis `look_axis` down and ahead, its pitch `look_pitch_deg`, the ground ahead, `look_ground_points`, in its view and
   hidden by nothing of the robot, `_look_blockers`). `stow_search` measures
   ARM_STOW_DEG: a grid (the elbow at the seat, ARM_REST_SEAT_DEG; STOW_STEP_DEG on the lift, STOW_FLEX_STEP_DEG on
-  the wrist flex, STOW_ROLLS_DEG, the pan ahead, the gripper fully open and closed, `stow_gripper_degs`) screened on the
+  the wrist flex, the wrist rolls `stow_rolls_deg` (STOW_ROLLS_DEG from the level gripper), the pan ahead, the gripper fully open and closed, `stow_gripper_degs`) screened on the
   ARM_COLLISION boxes and the approach and camera axes, each pose flagged by rule 5's statics (`stow_screen`, its
   vectorised kernel in cad.arm_screen), then the exact rules on the solids (`stow_passes`) in the ranking's order
   (`_rank_key`: open first, the user's lift ARM_STOW_LIFT_DEG, the camera's pitch nearest ARM_STOW_LOOK_DEG, the
   lowest CoM). `stow_weight_gap` gives the
-  grams off the gripper for a 15 deg camera, or that no pose reaches it.
+  grams off the gripper for the ARM_STOW_LOOK_DEG camera, or that no pose reaches it.
 - The pick (D6): `pick_poses` (hexapod.arm.grasp_ik at each pick target: the poses PickScript holds an item in),
   `pick_clearance_report` (the robot at the walk stance, itself and, but for the jaws, the ground; ARM_SWEEP_CLEAR),
   the path out of the stow and back (`unfold_path`: stow, the unfold waypoint, "above"; `unfold_path_clears`: its
@@ -863,8 +863,10 @@ def plug_sweep(pan_z: float | None = None, range_deg: float | None = None) -> Pl
 STOW_STEP_DEG = 5.0                  # the stow search's grid step on the lift (spec D5; ruling SR3)
 STOW_FLEX_STEP_DEG = 1.0             # its grid step on the wrist flex (ruling SR3), so the camera's pitch can land
                                      # within half of it of the ranking's aim (ARM_STOW_LOOK_DEG); the elbow is the seat
-STOW_ROLLS_DEG = (-90.0, 0.0, 90.0)  # the wrist roll angles it tries: it must hold +-90, the rolls at which the camera
-                                     # (its right-angle plug) keeps D5's |y| band (rulings P14, SR3)
+STOW_ROLLS_DEG = (-90.0, 0.0, 90.0)  # the wrist roll angles it tries, measured from the level gripper (stow_rolls_deg):
+                                     # it must hold +-90, the rolls at which the camera (its right-angle plug) keeps
+                                     # D5's |y| band (rulings P14, SR3)
+STOW_ROLL_DIGITS = 2                 # stow_rolls_deg rounds its rolls to this many decimals (ARM_STOW_DEG's are)
 STOW_PAN_DEG = 0.0                   # the stowed pan: straight ahead
 WEIGHT_GAP_MAX_G = 500.0             # g: stow_weight_gap takes up to this off the gripper's tool point (ruling SR5)
 WEIGHT_GAP_STEP_G = 1.0              # g: it scans the grams up from 0 by this (ruling S5-4: too much off fails rule 5
@@ -1390,6 +1392,21 @@ def _grid(lo: float, hi: float, step: float) -> np.ndarray:
     return np.arange(math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9) + 1) * step
 
 
+@functools.cache
+def stow_rolls_deg() -> tuple[float, ...]:
+    """The wrist rolls the stow search tries (deg, STOW_ROLL_DIGITS decimals): STOW_ROLLS_DEG, each moved by the roll
+    that levels the gripper. The official SO-101's wrist_roll joint turns the gripper 2.79 deg about the roll axis at
+    roll 0 (its URDF origin's 0.0487 rad), so at a bare -90 the jaws' closing axis and the camera sit rolled ~3 deg (the
+    camera's frame tilted, its aim ~1 deg off ahead). The level root nearest -90 (hexapod.arm._level_roll, the picks'
+    -87.2, with the pan ahead and the other joints at 0: the pan ahead keeps every flex axis along y, so the root is
+    the same at any lift, elbow and wrist flex) less -90 is the move; the user's choice (2026-12-07)."""
+    q = np.zeros(len(shared.ARM_JOINTS))
+    roll = shared.ARM_JOINTS.index("wrist_roll")
+    q[roll] = math.radians(STOW_ROLLS_DEG[0])
+    move = math.degrees(shared._level_roll(q)) - STOW_ROLLS_DEG[0]
+    return tuple(round(r + move, STOW_ROLL_DIGITS) for r in STOW_ROLLS_DEG)
+
+
 def stow_grid() -> tuple[np.ndarray, np.ndarray]:
     """The search's angles (deg): the lift every STOW_STEP_DEG and the wrist flex every STOW_FLEX_STEP_DEG over their
     ranges (ruling SR3). The elbow isn't gridded: the screen's is the seat."""
@@ -1445,7 +1462,7 @@ def stow_screen() -> tuple[ScreenPose, ...]:
     """The stow search's cheap screen (the 2026-12-04 fold design's search; spec D5). The poses: stow_grid's lift (and
     the user's, P.ARM_STOW_LIFT_DEG, when set) and wrist flex, the pan at STOW_PAN_DEG, the elbow at the seat
     (ARM_REST_SEAT_DEG itself: rest_hold counts the forearm seated only within 0.05 deg of it), the gripper at each of stow_gripper_degs (SR10) and the wrist roll at each of
-    STOW_ROLLS_DEG. A ScreenPose is kept for each whose ARM_COLLISION boxes (each round its link's meshes) keep the box
+    stow_rolls_deg. A ScreenPose is kept for each whose ARM_COLLISION boxes (each round its link's meshes) keep the box
     (rule 4, F1: above the top plate; the gripper links', so101.GRIPPER_LINKS, up to ARM_STOW_FRONT_REACH past the
     front feet, the others' behind them; the jaw links', so101.JAW_LINKS, within ARM_STOW_JAW_HALF_Y of the centre line
     and past ARM_STOW_HALF_Y only with their lowest corner at the legs' top, cad.body.leg_max_z, + ARM_STOW_CLEAR or
@@ -1474,7 +1491,7 @@ def stow_screen() -> tuple[ScreenPose, ...]:
     half_y, above_legs = np.where(jaw, P.ARM_STOW_JAW_HALF_Y, P.ARM_STOW_HALF_Y), body.leg_max_z() + clear
     cam_link, _, cam_quat = so101.wrist_cam()
     cam_axis = shared._quat_matrix(cam_quat)[:, 2]          # the optical axis in its link's frame
-    w, r, g = np.meshgrid(flex, np.array(STOW_ROLLS_DEG), np.array(stow_gripper_degs()), indexing="ij")
+    w, r, g = np.meshgrid(flex, np.array(stow_rolls_deg()), np.array(stow_gripper_degs()), indexing="ij")
     rest = np.stack([w.ravel(), r.ravel(), g.ravel()], 1)
     out = []
     for a in lift:
@@ -1627,8 +1644,8 @@ def stow_weight_gap() -> WeightGap:
       passing every stow rule but "rule 5 torque" (stow_rules, F8), the one that needs the least off the tool point
       (_grams_off): (grams, that pose, least);
     - (None, None, least) where there is no such pose, or none passes within WEIGHT_GAP_MAX_G: never an infinite gap.
-    least is the least camera pitch among the screen's poses at ARM_STOW_DEG's opening (F2: at roll -90 the camera is
-    about 20 deg down at the least, whatever the gripper weighs). The rules need the STEPs (FETCH) where a pose is that
+    least is the least camera pitch among the screen's poses at ARM_STOW_DEG's opening (F2: at the roll near -90 the
+    camera is about 20 deg down at the least, whatever the gripper weighs). The rules need the STEPs (FETCH) where a pose is that
     near ARM_STOW_LOOK_DEG."""
     stow = tuple(P.ARM_STOW_DEG)
     same = [p for p in stow_screen() if p.q[-1] == stow[-1]]

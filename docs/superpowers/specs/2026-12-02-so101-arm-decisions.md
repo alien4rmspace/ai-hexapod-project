@@ -54,13 +54,14 @@ their own design, plan and build log, and use those logs' labels.
    - **A software limit on the shoulder lift.** Above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) the rest pad comes
      within 2 mm of the shoulder, and from 91° it touches it. No pick goes above 61.1°, and the joint keeps its
      official ±100° (S2-3). Whether to cap the lift at 65° in software is your call.
-   - **The stowed wrist flex.** It holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m: the
-     thinnest margin of the stow. Whether that is enough on the real arm is your call.
+   - **The stowed wrist flex.** It holds 0.232 N·m while the robot walks, 96 % of its stow cap of 0.243 N·m: the
+     thinnest margin of the stow (91 % before the camera went to 30°, §12). Whether that is enough on the real arm is
+     your call.
    - **The stowed elbow in the sim.** It carries about 0.120 N·m, 49 % of its stow cap, where the CAD's statics give
      0. The sim's contact is soft: the forearm sinks about 0.25° into the pad. Whether that matters is your call.
-   - **The robot's CoM.** With the arm stowed it is at x +16.0 mm, and the tripod's stability margin is 107.8 mm (it
-     was 120 mm with the old stow, 109.8 mm before the merge of `main`, §10). The battery rail can't re-centre it:
-     that needs the battery at x −163 mm, and the rail runs from −86 to −52 mm.
+   - **The robot's CoM.** With the arm stowed it is at x +15.4 mm, and the tripod's stability margin is 108.3 mm (it
+     was 120 mm with the old stow, 109.8 mm before the merge of `main`, §10; §11 and §12 moved it). The battery rail
+     can't re-centre it: that needs the battery at x −158.6 mm, and the rail runs from −86 to −52 mm.
    - **On the real arm, before powering:** set the wrist roll's limits to −92° and 97° (`TWIN_WRIST_ROLL_DEG`; S31,
      S34). Past them a jaw's gear sector reaches the wrist's bracket, and the camera's clearance was checked only
      inside them. While stowed, set the stow torque limits (§9).
@@ -659,3 +660,51 @@ looks in MuJoCo). Build log: `.superpowers/sdd/2026-12-03-arm-finray-gripper/tas
 **What moved** (−70° → −83°): the elbow 23 mm lower; the gripper 21.1 mm past the front feet (28.1); the open jaws'
 lowest point past 60 mm 160.5 mm high (153.6); the nearest robot item the Jetson's air gap, 3.05 mm; the pad's force
 8.9 N (8.7); the robot's CoM x 15.1 mm (16.0), the tripod margin 108.6 mm (107.8). Build: 167 of 167 hard checks.
+
+## 12. The stowed camera 30° down, its frame level (2026-12-07)
+
+**Your decisions (2026-12-07):** "yes, set to 30 degrees down", after "should we angle it down a little so it can see
+what it's walking up to?"; and, asked why the camera's render looked lopsided, "Level it too". The stow is now
+`ARM_STOW_DEG` (0, −83, 88.28, 5, −87.21, 96)°: the camera 30.28° down (20.26 before), straight ahead, its frame
+level.
+
+**Before it, what was measured** (the wrist flex alone, the lift at −83 and the elbow on its pad):
+- **How near it sees:** the ground shows from 304 mm past the front feet at 20°, 206 mm at 30°, 174 mm at 34° and
+  152 mm at 37°. Nothing of the robot hides any of it at these pitches.
+- **The look-ahead (C4)** holds up to 37.3° (its frame's far edge then 2.06 m out); at 38.3° the far points leave
+  the frame.
+- **The open jaws** set the steepest stow: tipping the gripper down lowers them toward the legs. At 34° (wrist flex
+  +9) their lowest point past 60 mm is 0.7 mm over the legs' top + 3; at 35° it fails rule 4, and from about 50° the
+  jaws meet the RF femur over the gait.
+- **The pick zone** (27–107 mm past the feet) needs about 45° to show at all and 65° to show whole: no stowed pitch
+  sees it with the 2 m look-ahead. The pick's unfold sees it; the near ground the walk passes over was in view a few
+  steps before.
+- **The wrist's load rises, not falls:** 0.221 N·m (91 % of its cap) at 20°, 0.232 (96 %) at 30°, 0.234 (97 %) at
+  34°. The camera rides above the gripper's axis, so tipping it down moves its weight further ahead of the wrist.
+
+**Why the render looked lopsided:** the official SO-101 model's wrist_roll joint turns the gripper 2.79° about the roll
+axis at 0 (its URDF origin's 0.0487 rad). At a bare −90° the jaws and the camera sat rolled that much: the camera's
+frame tilted 3.0° and its aim 1.0° off ahead (the 1.02° yaw of the −83 stow). The picks already level it
+(`hexapod.arm._level_roll`, −87.2°); the stow didn't.
+
+**My calls:**
+- **30° is the aim, not a fixed flex:** `ARM_STOW_LOOK_DEG` goes from 15 to 30, and the search takes the pose nearest
+  it, +5° of wrist flex (30.28°; +4 gives 29.3). 30 over the 34° limit keeps 7 mm of the jaws' room over the legs
+  (9.7 mm with the level roll).
+- **The search's rolls are measured from the level gripper:** `cad.arm.stow_rolls_deg` moves `STOW_ROLLS_DEG` (±90, 0)
+  by the level root nearest −90 (`_level_roll` with the pan ahead, the same at any lift and flex), rounded to 0.01°:
+  −87.21, 2.79, 92.79, all inside the roll's −92 to 97 window. The frame is level to 0.001°.
+- **The weight row** is named for the aim ("grams off the gripper for a 30 deg camera") and now passes, 0 g; the
+  ranking tests that use made-up pitches round 15° pin the aim at 15 (`look15`).
+- **The self-contact test (FOLDED)** checks it at the grid's roll near 0 (2.79) as well, so the screen's drop of it
+  still means something.
+
+**What moved** (20° → 30°, −90 → −87.21 roll): the gripper 16.2 mm past the front feet (21.1); the
+open jaws' lowest point past 60 mm 148.6 mm high (160.5), their |y| 111.3 mm (111.9); the camera within 45.0 mm of the
+centre line (48.3); the wrist flex 0.232 N·m, 96 % of its cap (0.221, 91 %); the shoulder lift 0.230 N·m (0.219); the
+pad's force 9.1 N (8.9); the robot's CoM (15.36, 0.37, 51.86) mm ((15.13, 0.28, 52.66)), the tripod margin 108.3 mm
+(108.6), the battery to centre it at x −158.6 mm (−157). Unchanged: the nearest robot item, the Jetson's air gap at
+3.05 mm, and the fold's 3.58 mm. The sim at 0.16 m/s: seated after the first second, touching nothing else; the joints
+within 0.44° of the stow on full limits and 0.69° on the caps (0.42 and 0.58), both the wrist flex at the landing; the
+wrist flex's mean 0.233 N·m, 96 % (0.223, 92 %); the elbow's 0.123 N·m, 51 % (the same). Build: 167 of 167 hard
+checks, and 36 of 42 reported rows (35: the weight row now passes).
