@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from build123d import Align, Cylinder, Location, Plane, Vector
 
-from cad import arm, checks, finray, paths, so101, vendor_parts
+from cad import arm, checks, paths, so101, vendor_parts
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs
@@ -182,12 +182,12 @@ def test_rib_row_without_steps(monkeypatch):
 
 
 @needs_official_steps
-def test_stock_parts_need_no_finray_stls(tmp_path, monkeypatch):
-    """A clone without the user's 3MF (no Fin-Ray STLs) still checks the stock parts, which need only the official
+def test_stock_parts_need_only_the_official_steps(tmp_path, monkeypatch):
+    """A clone without the arm's STLs (the camera's here) still checks the stock parts, which need only the official
     STEPs: the stock base, the shoulder at a pan angle, the pan servo's fit and its crush ribs. The whole arm's
     solids name the missing STLs."""
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
-    assert arm.official_steps_missing() == "" and finray.FETCH in arm.steps_missing()
+    assert arm.official_steps_missing() == "" and so101.CAMERA_FETCH in arm.steps_missing()
     assert set(arm.stock_base()) == {"base_so101_v2", "base_motor_holder_so101_v1", arm.PAN_SERVO}
     assert arm.pan_angle_clears(0.5)
     rows = {r.name: r for r in checks.arm_fit_rows()}
@@ -338,7 +338,7 @@ def test_step_alignment_matches_meshes():
     placed: list[tuple[str, object, Location]] = []
     for link, items in arm.link_solids().items():
         meshes = {m.name: m for m in next(l for l in so101.links() if l.name == link).meshes}
-        # the Fin-Ray solids are built from their own meshes, so they align by construction: only the STEPs here
+        # only the STEPs are placed against their meshes here: the rest are built in their frames
         placed += [(name, s, arm.frame(meshes[name].pos, meshes[name].quat)) for name, s in items
                    if name in so101.STEP_FOR_MESH]
     base = {m.name: m for m in so101.links()[0].meshes}

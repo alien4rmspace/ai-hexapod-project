@@ -39,9 +39,11 @@ TWIN_JAWS = ("arm_jaw_b", "arm_moving_jaw_so101_v1")     # siblings the gripper 
 WRIST_JAWS = {("arm_moving_jaw_so101_v1", "arm_wrist"), ("arm_jaw_b", "arm_wrist")}   # boxes overlap, meshes clear
 ARM_EXCLUDED = {BASE_SHOULDER, TWIN_JAWS} | WRIST_JAWS   # (rulings S30, S31): the MJCF's arm excludes
 # R44's one box-only touch (Task 10, the merge of main): the arm at 0, its jaws stretched ahead, and the RF leg at the
-# low stance swung forward to coxa 42 with its knee folded to 160. Main's 210 mm tibia lifts the foot 0.28 mm into
-# jaw B's collision box; jaw B's meshes clear the foot by 3.7 mm (test_box_only_touch_meshes_clear). The mirror pose
-# clears (LF, 1.84 mm: jaw B sits off the mirror plane), and the stow touches nothing in any pose.
+# low stance swung forward to coxa 42 with its knee folded to 160. Main's 210 mm tibia lifts the foot 0.31 mm into
+# jaw B's collision box (its first, the jaw's; 0.28 with the blades); jaw B's meshes, its claw's among them, clear
+# the foot by 3.7 mm (test_box_only_touch_meshes_clear; mujoco.mj_geomDistance on the MJCF). The mirror pose clears
+# (LF at coxa -42, 3.91 mm, 1.84 with the blades: jaw B sits off the mirror plane), and the stow touches nothing in
+# any pose.
 BOX_ONLY_TOUCHES = {("low coxa 42 knee 160", None): [("RF_foot", "arm_jaw_b")]}
 needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 
@@ -368,7 +370,7 @@ def test_export_without_the_meshes(urdf_path, monkeypatch, tmp_path):
 
 def test_mimic_joint_in_the_urdf(urdf_path, monkeypatch, tmp_path):
     """jaw B's link on its own joint, arm_jaw_b, a <mimic> of arm_gripper at -1 (R6): limited to its own range, the
-    twin gripper's (-4.8, 96) deg mirrored, with the gripper servo's effort and velocity.
+    twin gripper's (-4.5, 96) deg mirrored, with the gripper servo's effort and velocity.
     MuJoCo compiles the mimic as one joint equality, and write_mjcf excludes the two jaws' contact (siblings that one
     joint turns: MuJoCo's parent-child filter doesn't see them) and the wrist's with each (S30, S31). Without the
     SO-101 meshes, the URDF's own copied beside it (as test_export_without_the_meshes)."""
@@ -384,7 +386,7 @@ def test_mimic_joint_in_the_urdf(urdf_path, monkeypatch, tmp_path):
     assert joint.find("mimic").attrib == {"joint": "arm_gripper", "multiplier": "-1", "offset": "0"}
     assert (joint.find("parent").get("link"), joint.find("child").get("link")) == ("arm_gripper", "arm_jaw_b")
     lim, servo = joint.find("limit"), arm_servo("gripper")
-    assert (float(lim.get("lower")), float(lim.get("upper"))) == pytest.approx(np.radians((-96.0, 4.8)), abs=1e-11)
+    assert (float(lim.get("lower")), float(lim.get("upper"))) == pytest.approx(np.radians((-96.0, 4.5)), abs=1e-11)
     assert float(lim.get("effort")) == pytest.approx(servo.stall_torque)
     assert float(lim.get("velocity")) == pytest.approx(servo.no_load_speed)
     m = mujoco.MjModel.from_xml_path(str(path))

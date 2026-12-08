@@ -225,9 +225,14 @@ def test_recomputation_noise_is_not_softer(monkeypatch):
 
 
 def test_the_pad_rows(monkeypatch):
+    """Each pad row states its margin as the hips' and the battery floor's do: its multiple of its baseline and the
+    goal, 1.00 or less (R54 of the Fin-Ray plan, settled in the claw plan's Task 8)."""
     rows = _rows()
     assert rows["body stiffness: arm pad stowed"].hard is False and "BR14" in rows[
         "body stiffness: arm pad stowed"].value
+    for name in ("arm pad", "arm pad stowed"):
+        assert re.search(r"[\d.]+ of its baseline [\d.]+ \(1\.00 or less is the goal\)",
+                         rows[f"body stiffness: {name}"].value), rows[f"body stiffness: {name}"].value
     soft = [c._replace(deg_per_nm=P.BODY_BASELINE_PAD_DEG_PER_NM[c.pose] * (1.5 if c.pose == "stowed" else 1.0))
             for c in body_stiffness.pad_cases()]
     monkeypatch.setattr(body_stiffness, "pad_cases", lambda: soft)

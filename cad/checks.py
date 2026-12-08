@@ -51,8 +51,9 @@ servos, plugs, lay-ins, riders, insertions), robot_checks (the sweeps above), ar
 shoulder sweep over its pan range on the arm base, the pan servo's lead among its obstacles, and its plugs reported,
 spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4),
 arm_pick_checks (the pick zone, spec D6: reach, clearance, the item's torque, the CoM and the heaviest item),
-gripper_checks (the twin-jaw gripper, spec G6, G7, G10: the hold's friction margin and the teeth's stress, hard; its
-range and its mass against the Fin-Ray parts it replaces, reported; all from params and cad.twin_jaw's functions, no
+gripper_checks (the twin-jaw gripper, spec G6, G7, G10, K6: the hold's friction margin and the teeth's stress, and
+its mass under the Fin-Ray gripper's on the slicer rule, hard; its range and its mass against the Fin-Ray parts it
+replaces, reported; all from params and cad.twin_jaw's functions, no
 files), camera_checks (the wrist camera, spec C3, C5, C8: its grasp view, its clearances to the jaws and over the
 wrist roll, the STLs those read current), mass_checks (cad.mass_report: mass, CoM, tripod margins, the committed JSON),
 stiffness_checks (cad.stiffness: the foot's deflection), body_stiffness_checks (cad.body_stiffness: the body's shell
@@ -106,7 +107,8 @@ What stays in the tests of Tasks 4-12, and why:
   test_wall_bolts_clear_of_the_idler_arms, test_component_positions, test_heights_match_the_yaw_stack,
   test_battery_follows_battery_x, test_rail_fixing_slots_in_the_floor,
   test_latch_holds_the_pack_and_releases_from_the_rear, test_deck_on_posts_over_the_top_plate,
-  test_deck_bridges_the_bay, test_kill_cradle_on_the_deck, test_top_plate_nuts_counted).
+  test_deck_bridges_the_bay, test_urt2_stack, test_adapter_frame_holds_the_arm_board, test_no_strap_across_the_pdb_plug,
+  test_top_plate_nuts_counted).
 """
 from __future__ import annotations
 
@@ -864,15 +866,17 @@ PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
 GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed fit", "nut walls"))
-"""The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11): built from the
-official STEPs, so they fail without them."""
+"""The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11). The palm and the
+two jaws are cut from the official STEPs; the claw is drawn from params, but its rows are read with theirs, so all of
+them fail without the STEPs."""
 ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW,
                  PICK_CLEAR_ROW, PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
-without the STEPs or the Fin-Ray STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
+without the STEPs or the camera's STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
 ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
-"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder) and the gripper's parts built from
-them: they need the official STEPs (arm.official_steps_missing), not the Fin-Ray STLs."""
+"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder) and the gripper's parts (the palm and
+jaws cut from them, the claw read with them): they need the official STEPs (arm.official_steps_missing), not the
+camera's STLs."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
@@ -938,9 +942,10 @@ def _print_rows(name: str, part) -> list[CheckResult]:
 
 
 def gripper_part_rows() -> list[CheckResult]:
-    """The twin-jaw gripper's parts (cad.twin_jaw.parts: the palm and the two jaws), each's bed-fit and nut-wall rows
-    as part_checks' (R11, spec G10): GRIPPER_PART_ROWS. They are built from the official STEPs: without them each row
-    fails hard, naming what's missing (arm.official_steps_missing)."""
+    """The twin-jaw gripper's parts (cad.twin_jaw.parts: the palm, the two jaws and the claw), each's bed-fit and
+    nut-wall rows as part_checks' (R11, spec G10): GRIPPER_PART_ROWS. The palm and the jaws are cut from the official
+    STEPs; the claw is drawn from params and builds without them, but its rows are read with theirs: without the STEPs
+    each row, the claw's too, fails hard, naming what's missing (arm.official_steps_missing)."""
     if not so101.official_steps_present():
         missing = arm.official_steps_missing()
         return [CheckResult(name, False, missing, True) for name in GRIPPER_PART_ROWS]
@@ -1268,22 +1273,15 @@ def body_checks() -> list[CheckResult]:
     ok, text = _each({n: body.deck_lead_problems(n) for n in LEG_NAMES})
     out.append(CheckResult("bus leads reach the adapter", ok, text, True))
     out.append(CheckResult("adapter ports have room", not (h := body.adapter_port_problems()), _listed(h), True))
-    d, r, gaps = body.esp32_jetson_distance(), body.imu_centre_offset(), body.buck_gaps()
-    jx, jy = P.COMPONENT_POS["jetson"][:2]
-    out.append(CheckResult("ESP32 near the Jetson", d <= P.ESP32_JETSON_MAX,
-                           f"{d:.1f} mm between centres (ESP32_JETSON_MAX {P.ESP32_JETSON_MAX:g})" + (
-                               "" if d <= P.ESP32_JETSON_MAX else
-                               f"; set COMPONENT_POS['esp32'] x, y within it of the Jetson's ({jx:g}, {jy:g})"), True))
+    out.append(CheckResult("deck post screws go in", not (h := body.post_screw_problems()),
+                           _listed(h) if h else "from above, or dropped in first (DECK_POST_PRELOAD: "
+                           + ", ".join(f"({x:g}, {y:g})" for x, y in P.DECK_POST_PRELOAD) + ")", True))
+    r = body.imu_centre_offset()
     out.append(CheckResult("IMU near the centre", r <= P.IMU_CENTRE_MAX,
                            f"{r:.1f} mm off in plan (IMU_CENTRE_MAX {P.IMU_CENTRE_MAX:g})" + (
                                "" if r <= P.IMU_CENTRE_MAX else
                                "; set COMPONENT_POS['bno085'] x, y within it of (0, 0)"), True))
-    air = not (h := body.airflow_hits()) and max(gaps.values()) <= P.AIRFLOW_GAP
-    out.append(CheckResult("airflow over the Jetson and bucks", air,
-                           _listed(h) + "; bucks beside the Jetson: "
-                           + ", ".join(f"{k} {v:.1f} mm" for k, v in gaps.items()) + ("" if air else hint), True))
-    out.append(CheckResult("kill switch reachable", not (h := body.kill_switch_problems()), _listed(h), True))
-    out.append(CheckResult("kill switch strapped down", not (h := body.kill_switch_strap_problems()), _listed(h),
+    out.append(CheckResult("airflow over the Jetson", not (h := body.airflow_hits()), _listed(h) + (hint if h else ""),
                            True))
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
                            _listed(h) + (hint if h else ""), True))
@@ -1348,7 +1346,7 @@ def arm_checks() -> list[CheckResult]:
     closest. Reported: the pan range, measured (ARM_PAN_RANGE_DEG: the largest whole-degree range that clears, at most
     the official one; what one degree more meets), an upper bound while the plugs aren't measured; and the pan servo's
     plugs (BUS_PLUG, an unmeasured estimate, where the stock arm puts them) with the lead's bend off them against the
-    shoulder (cad.arm.plug_sweep). All need the official STEPs, not the Fin-Ray STLs: without them the sweep row
+    shoulder (cad.arm.plug_sweep). All need the official STEPs, not the camera's STLs: without them the sweep row
     fails, naming them (arm.official_steps_missing)."""
     missing = arm.official_steps_missing()
     if missing:
@@ -1874,12 +1872,12 @@ def body_stiffness_checks() -> list[CheckResult]:
         pick = pads["pick"]
         pad_ok = not bs.softer({"pick": pick}, P.BODY_BASELINE_PAD_DEG_PER_NM)
         pad_text = (f"pick {pick:.4f} deg/(N*m), {pick / P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.2f} of its baseline "
-                    f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f}")
+                    f"{P.BODY_BASELINE_PAD_DEG_PER_NM['pick']:.4f} (1.00 or less is the goal)")
         stowed = pads["stowed"]
         stowed_ok = not bs.softer({"stowed": stowed}, P.BODY_BASELINE_PAD_DEG_PER_NM)
         stowed_text = (f"reported only: mesh-sensitive (BR14): {stowed:.4f} deg/(N*m), "
                        f"{stowed / P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.2f} of its baseline "
-                       f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f}")
+                       f"{P.BODY_BASELINE_PAD_DEG_PER_NM['stowed']:.4f} (1.00 or less is the goal)")
     else:
         pad_ok = stowed_ok = True
         pad_text = stowed_text = skipped
@@ -1917,6 +1915,7 @@ def urdf_checks() -> list[CheckResult]:
 GRIPPER_HOLD_ROW = "gripper hold: friction margin on the 150 g item (G6)"
 GRIPPER_TEETH_ROW = "gripper teeth: Lewis stress at the servo's full stall (G6, D2)"
 GRIPPER_RANGE_ROW = "gripper range (G5)"
+GRIPPER_LIGHTER_ROW = f"gripper lighter than the Fin-Ray's {P.TWIN_FINRAY_SLICER_G:g} g, like for like (K6)"
 GRIPPER_MASS_ROW = f"gripper mass vs the {P.TWIN_MASS_TARGET_G:g} g it replaces (G7)"
 
 
@@ -1925,13 +1924,18 @@ def gripper_checks() -> list[CheckResult]:
     (the hold's friction comes from the sim model built on boxes alone when the meshes are missing). Hard: the squeeze's
     friction holds the item P.TWIN_HOLD_MARGIN times over at the servo's torque cap (G6); the teeth's Lewis stress at the
     servo's whole stall stays within P.PETG_YIELD_MPA (G6, D2). Reported: the range and the pick opening (G5); the
-    gripper's mass against the Fin-Ray parts it replaces (G7: over it is not a stop)."""
+    gripper's mass against the Fin-Ray parts it replaces (G7: over it is not a stop). Hard (K6): the gripper, on the
+    slicer rule, is under P.TWIN_FINRAY_SLICER_G, the Fin-Ray gripper's own figure on that rule (like for like)."""
     margin = twin_jaw.hold_margin()
     full = twin_jaw.tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.teeth_torque_nm())
     share = twin_jaw.tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.jaw_b_torque_nm())
     lo, hi = P.TWIN_GRIPPER_RANGE_DEG
     total = twin_jaw.gripper_mass_g()
-    parts = ", ".join(f"{n.removeprefix('gripper_').replace('_', ' ')} {g:g}" for n, g in P.TWIN_PART_MASSES_G.items())
+    claws = sum(len(poses) for poses in P.TWIN_CLAW_POSES.values())
+    parts = ", ".join(f"{n.removeprefix('gripper_').replace('_', ' ')} {g:g}" + (f" x {claws}" if n == twin_jaw.CLAW else "")
+                      for n, g in P.TWIN_PART_MASSES_G.items())
+    hardware = (f"{P.CLAW_SCREWS} claw screws M3 x {twin_jaw.claw_screw_length()} "
+                f"{P.CLAW_SCREWS * twin_jaw.claw_screw_g():.1f}, pin stack {twin_jaw.pin_stack_g():.2f}")
     return [
         CheckResult(GRIPPER_HOLD_ROW, margin >= P.TWIN_HOLD_MARGIN,
                     f"{margin:.2f}x (TWIN_HOLD_MARGIN {P.TWIN_HOLD_MARGIN:g}): mu {twin_jaw.item_friction():g} at the "
@@ -1946,10 +1950,12 @@ def gripper_checks() -> list[CheckResult]:
         CheckResult(GRIPPER_RANGE_ROW, True,
                     f"{lo:.1f} .. {hi:.1f} deg (TWIN_GRIPPER_RANGE_DEG); the pick opens "
                     f"{math.degrees(arm.shared.PICK_OPEN):g} deg (PICK_OPEN)", False),
+        CheckResult(GRIPPER_LIGHTER_ROW, total < P.TWIN_FINRAY_SLICER_G,
+                    f"{total:.1f} g against {P.TWIN_FINRAY_SLICER_G:g} g (TWIN_FINRAY_SLICER_G: the palm and two jaws "
+                    f"at effective_density, the four blades at their recorded designer-profile figure, the eight M3x20 "
+                    f"and the pin stack as hardware); our palm, two jaws and two claws: {parts}, {hardware}", True),
         CheckResult(GRIPPER_MASS_ROW, total <= P.TWIN_MASS_TARGET_G,
-                    f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts}, {P.FINRAY_BLADES} blades "
-                    f"{P.FINRAY_BLADES * P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]:.1f}, {P.FINRAY_BOLTS} bolts "
-                    f"{P.FINRAY_BOLTS * P.M3X20_MASS_G:.1f}, pin stack {twin_jaw.pin_stack_g():.2f}", False)]
+                    f"{total:.1f} g against {P.TWIN_MASS_TARGET_G:g} g: {parts}, {hardware}", False)]
 
 
 def _camera_stl_row() -> CheckResult:

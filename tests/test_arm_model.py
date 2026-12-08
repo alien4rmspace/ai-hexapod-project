@@ -132,7 +132,7 @@ def test_arm_joints_use_the_servo_model():
 def test_mimic_joint_in_the_sim():
     """jaw B's link turns on its own hinge, arm_jaw_b, which a joint equality named for it holds at minus arm_gripper
     (R6; MuJoCo's joint1 = polycoef[0] + polycoef[1] joint2, its solref's time constant two timesteps): no actuator or
-    sensor of its own, its range the twin gripper's (-4.8, 96) deg mirrored, no damping (the gripper servo's damps the
+    sensor of its own, its range the twin gripper's (-4.5, 96) deg mirrored, no damping (the gripper servo's damps the
     pair through the equality) and half the servo's armature, as the gripper's (R8). Its contacts with its parent, with
     the moving jaw (the one joint turns both) and with the wrist (S30, S31) are left out, and the stand keyframe has it
     at minus the stowed gripper."""
@@ -142,7 +142,7 @@ def test_mimic_joint_in_the_sim():
     assert m.nu == 24 and j.id not in m.actuator_trnid[:, 0]
     assert mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, "arm_jaw_b") == -1
     assert not [m.sensor(i).name for i in range(m.nsensor) if m.sensor(i).name.startswith("arm_jaw_b")]
-    assert j.range == pytest.approx(np.radians((-96.0, 4.8)), abs=1e-9)          # the MJCF's 10 digits
+    assert j.range == pytest.approx(np.radians((-96.0, 4.5)), abs=1e-9)          # the MJCF's 10 digits
     assert m.dof_damping[j.dofadr[0]] == 0.0
     for name in ("arm_jaw_b", "arm_gripper"):
         assert m.dof_armature[m.joint(name).dofadr[0]] == pytest.approx(cfg.servo_armature / 2), name
@@ -177,8 +177,8 @@ def test_jaw_b_follows_the_gripper_in_the_sim():
     assert abs(jaw_b + gripper) <= 1e-3, (gripper, jaw_b)
 
 
-MIRROR_BOX_MM = np.array([15.0, 5.0, 34.0])   # R15: a cuboid this far either way in a blade's frame encloses it
-MIRROR_TOL_MM = 0.1                            # jaw B's blades stand within this of jaw A's mirror image
+MIRROR_BOX_MM = np.array([14.0, 90.0, 10.0])  # R15: a cuboid this far either way in the claw's frame encloses it
+MIRROR_TOL_MM = 0.1                            # jaw B's claw stands within this of jaw A's mirror image
 
 
 def _body_mm(sim, name):
@@ -188,23 +188,24 @@ def _body_mm(sim, name):
 
 
 def jaws_mirror_miss_mm(sim):
-    """mm: how far jaw B's blades stand from jaw A's mirror image in the sim (R15), in the arm_gripper body's frame:
-    the worst, over each blade k and the 8 corners p of the +-MIRROR_BOX_MM cuboid, of |T_B pose_B[k] F p -
-    M T_A pose_A[k] p|. T_A and T_B are the jaw links' bodies (arm_moving_jaw_so101_v1, arm_jaw_b), pose_A[k] and
-    pose_B[k] their k-th blades' poses (so101.twin_meshes()), M the mirror through x = cad.twin_jaw.mirror_x() and
-    F = diag(1, -1, 1), the blade's own mirror through its thickness (cad.twin_jaw.mirror_plate_pose)."""
+    """mm: how far jaw B's claw stands from jaw A's mirror image in the sim (R15), in the arm_gripper body's frame:
+    the worst, over the 8 corners p of the +-MIRROR_BOX_MM cuboid, of |T_B pose_B F p - M T_A pose_A p|. T_A and
+    T_B are the jaw links' bodies (arm_moving_jaw_so101_v1, arm_jaw_b), pose_A and pose_B their claws' poses
+    (so101.twin_meshes(), P.TWIN_CLAW_POSES), M the mirror through x = cad.twin_jaw.mirror_x() and F = diag(1, 1, -1),
+    the claw's own mirror through its mid-width (z 0; plan P1: jaw B's claw is jaw A's turned a half turn about the
+    mesh y, which with F is jaw A's mirrored)."""
     from cad import twin_jaw
     signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
     corners = np.vstack([(signs * MIRROR_BOX_MM).T, np.ones(8)])                 # 4 x 8, homogeneous, mm
-    flip, mirror = np.diag([1.0, -1.0, 1.0, 1.0]), np.diag([-1.0, 1.0, 1.0, 1.0])
+    flip, mirror = np.diag([1.0, 1.0, -1.0, 1.0]), np.diag([-1.0, 1.0, 1.0, 1.0])
     mirror[0, 3] = 2 * twin_jaw.mirror_x()
     gripper = np.linalg.inv(_body_mm(sim, "arm_gripper"))
     t_a, t_b = (gripper @ _body_mm(sim, f"arm_{link}") for link in (twin_jaw.MOVING, so101.JAW_B))
-    blades = [[harm._pose(np.array(m.pos) * 1000, m.quat) for m in so101.twin_meshes()[link]
-               if m.name == twin_jaw.BLADE and m.collision] for link in (twin_jaw.MOVING, so101.JAW_B)]
-    assert len(blades[0]) == len(blades[1]) == 2
+    claws = [[harm._pose(np.array(m.pos) * 1000, m.quat) for m in so101.twin_meshes()[link]
+              if m.name == twin_jaw.CLAW and m.collision] for link in (twin_jaw.MOVING, so101.JAW_B)]
+    assert len(claws[0]) == len(claws[1]) == 1
     return max(float(np.linalg.norm(t_b @ b @ flip @ corners - mirror @ t_a @ a @ corners, axis=0).max())
-               for a, b in zip(*blades))
+               for a, b in zip(*claws))
 
 
 def test_jaws_mirror_in_the_sim():
@@ -415,17 +416,17 @@ def test_capsule_primitives(monkeypatch):
 
 
 def test_model_builds_without_gripper_meshes(tmp_path, monkeypatch):
-    """Spec F8, G10: with the official meshes alone (not the Fin-Ray blade's STL from the user's 3MF, nor the twin
-    gripper's from python -m cad.twin_jaw) the model still compiles, with no blade or twin part mesh in it and the
+    """Spec F8, G10: with the official meshes alone (not the twin
+    gripper's from python -m cad.twin_jaw) the model still compiles, with no twin part mesh in it and the
     gripper's three links drawn as their ARM_COLLISION boxes (group 0). so101.ASSETS_DIR is the asset folder's one
     binding: so101.assets_present() and model_builder read it when called, not at import (R6)."""
     for stl in so101.ASSETS_DIR.glob("*.stl"):
-        if not stl.name.startswith(("finray_", "gripper_")):
+        if not stl.name.startswith("gripper_"):
             shutil.copyfile(stl, tmp_path / stl.name)
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     assert not so101.assets_present()
     m = mujoco.MjModel.from_xml_string(build_mjcf(RobotConfig(arm=True), GaitParams()))
-    assert not [m.mesh(i).name for i in range(m.nmesh) if m.mesh(i).name.startswith(("arm_finray_", "arm_gripper_"))]
+    assert not [m.mesh(i).name for i in range(m.nmesh) if m.mesh(i).name.startswith("arm_gripper_")]
     links = ("gripper", "moving_jaw_so101_v1", "jaw_b")
     gripper = {m.body(f"arm_{link}").id for link in links}
     boxes = [g for g in range(m.ngeom) if m.geom_bodyid[g] in gripper]

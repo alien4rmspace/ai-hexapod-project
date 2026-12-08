@@ -1,5 +1,5 @@
-"""Task 12: the battery, its rail and latch, the electronics deck, the bought components and the kill switch's
-cradle (the lidar and its mast came off 2026-12-04)."""
+"""Task 12: the battery, its rail and latch, the electronics deck and the bought components (the lidar and its mast
+came off 2026-12-04; the kill switch and its cradle 2026-12-06)."""
 import math
 
 import pytest
@@ -9,12 +9,12 @@ from cad import body, body_walls
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed
-from cad.parts import battery_latch, battery_rail, body_bottom, body_top, deck, kill_cradle
+from cad.parts import adapter_frame, battery_latch, battery_rail, body_bottom, body_top, deck
 from cad.paths import hits
 from hexapod.config import LEG_NAMES
 
 SERVOS = ("sts3215", "sts3250")
-NEW_PARTS = (battery_rail, battery_latch, deck, kill_cradle)
+NEW_PARTS = (battery_rail, battery_latch, deck, adapter_frame)
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +39,7 @@ def test_components_do_not_overlap():
 def test_battery_slides_out(battery_x):
     """With the latch swung open, the pack and its leads' XT60 at its front slide along -x from where the rail
     holds them until both are past the body's rear: nothing but the rail (they ride on it) is touched, the deck
-    and the kill cradle stay in place. The open latch lies under the pack's underside, clear of everything."""
+    stays in place. The open latch lies under the pack's underside, clear of everything."""
     items = body.body_solids(battery_x)
     moving = [s for label, s, _ in items if label in ("battery", "xt60_pack")]
     latch_open = body.open_latch(battery_x)
@@ -67,25 +67,45 @@ def test_battery_rail_travel():
     assert body.battery_travel_problems() == []
 
 
-def test_esp32_near_jetson(solids):
-    assert body.esp32_jetson_distance() <= P.ESP32_JETSON_MAX
-
-
 def test_imu_near_centre():
     assert body.imu_centre_offset() <= P.IMU_CENTRE_MAX
 
 
 def test_jetson_airflow(solids):
-    """A box AIRFLOW_GAP tall over the Jetson's fan face (its top) is empty; the bucks stand in the open
-    beside the Jetson, AIRFLOW_GAP of air over them too."""
+    """A box AIRFLOW_GAP tall over the Jetson's fan face (its top) is empty."""
     assert body.airflow_hits() == []
-    assert max(body.buck_gaps().values()) <= P.AIRFLOW_GAP     # beside it, at its rear face
 
 
-def test_kill_switch_reachable():
-    """Its outer (operating) face lies on the body's outer bounding box within KILL_FACE_TOL, faces rearward
-    with nothing in KILL_REACH behind it, above the battery's path and outside the rear legs' sweep."""
-    assert body.kill_switch_problems() == []
+def test_power_parts_from_the_parts_sheet():
+    """The parts sheet's power parts (2026-12-06): no ESP32 and no buck converters; the Matek PDB-XPW (with its
+    XT60PW) beside the Jetson, 2 mm off it, its socket end PDB_PLUG_ROOM short of the deck's front edge, and the
+    Jetson's ideal diode with its capacitor beside the Jetson behind the PDB."""
+    for gone in ("esp32", "buck_servo", "buck_jetson"):
+        assert gone not in P.VENDOR and gone not in P.COMPONENT_POS
+    assert P.VENDOR["pdb"].size == (58.0, 36.0, 10.5) and P.VENDOR["pdb"].mass_g == 11.0
+    assert P.VENDOR["jetson_diode"].size == (28.0, 13.0, 25.0) and P.VENDOR["jetson_diode"].mass_g == 8.0
+    jy1 = deck.footprint("jetson")[3]
+    x0, x1, y0, y1 = deck.footprint("pdb")
+    assert x1 == pytest.approx(P.DECK_FRONT_X - P.PDB_PLUG_ROOM) and y0 == pytest.approx(jy1 + 2.0)
+    dx0, dx1, dy0, dy1 = deck.footprint("jetson_diode")
+    assert dy0 == pytest.approx(jy1 + 2.0) and dx1 < x0
+
+
+def test_no_strap_across_the_pdb_plug():
+    """The pack's XT60 plug goes into the PDB's XT60PW from the front (PDB_PLUG_ROOM, to the deck's front edge): no
+    strap slot lies in that room, so no strap runs down over the socket's face (final review, 2026-12-07). Every
+    slot keeps MIN_WALL of deck round it."""
+    x0, x1, y0, y1 = deck.footprint("pdb")
+    for slot in deck.tie_slots():
+        bb = slot.bounding_box()
+        assert bb.max.X <= x1 + 1e-6 or bb.min.Y >= y1 - 1e-6 or bb.max.Y <= y0 + 1e-6, (bb.min, bb.max)
+    d = deck.build().solid
+    z = P.DECK_Z + P.DECK_T / 2
+    for slot in deck.tie_slots():
+        bb = slot.bounding_box()
+        for x, y in ((bb.min.X - P.MIN_WALL + 0.1, bb.center().Y), (bb.max.X + P.MIN_WALL - 0.1, bb.center().Y),
+                     (bb.center().X, bb.min.Y - P.MIN_WALL + 0.1), (bb.center().X, bb.max.Y + P.MIN_WALL - 0.1)):
+            assert d.is_inside(Vector(x, y, z)), (x, y)
 
 
 def test_arm_keepout_empty():
@@ -106,13 +126,14 @@ def test_still_nothing_below_body_floor(battery_x):
 # --- placements ---
 
 def test_component_positions(solids):
-    """COMPONENT_POS covers every bought part but the servos, and body_solids puts each VENDOR part there."""
-    assert set(P.COMPONENT_POS) == set(P.VENDOR) - set(SERVOS) - {"gemini_336"}
+    """COMPONENT_POS covers every bought part but the servos (the two URT-2s as their VENDOR part, body.component_part),
+    and body_solids puts each VENDOR part there."""
+    assert {body.component_part(n) for n in P.COMPONENT_POS} == set(P.VENDOR) - set(SERVOS) - {"gemini_336"}
     s = _by_label(solids)
     from cad import vendor_parts
     for name, (x, y, z, yaw) in P.COMPONENT_POS.items():
         label = "xt60_pack" if name == "xt60" else name
-        want = vendor_parts.load(name).solid.moved(Location((x, y, z), (0, 0, yaw))).bounding_box()
+        want = vendor_parts.load(body.component_part(name)).solid.moved(Location((x, y, z), (0, 0, yaw))).bounding_box()
         got = s[label].bounding_box()
         assert tuple(got.min) == pytest.approx(tuple(want.min), abs=1e-6), name
         assert tuple(got.max) == pytest.approx(tuple(want.max), abs=1e-6), name
@@ -183,13 +204,15 @@ def test_latch_holds_the_pack_and_releases_from_the_rear():
     assert tuple(turn.x_axis.direction) == pytest.approx((1, 0, 0))
 
 
-# --- deck and kill cradle ---
+# --- the deck ---
 
 def test_deck_on_posts_over_the_top_plate():
     """The deck's posts stand on the top plate outside every horn arm's sweep; an M3 through each post and the
     plate into a NutSlot in its column's boss under the plate (W5 or W6, BR24: BODY_WALL_BOSS_H deep, the slot
     M3_NUT_WALL off its underside), head counterbored flush in the deck: an M3 x 40, its end in the boss's hole. The
-    deck stays inside the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out."""
+    deck stays inside the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out. It is open at
+    every URT-2 hole; the legs' board's two holes the arm board doesn't share take an M3 x 8 up through the deck and the
+    board, a nut on top (loose: no pocket)."""
     d = deck.build()
     top = body_top.build()
     assert body.horn_arm_problems() == []
@@ -207,11 +230,24 @@ def test_deck_on_posts_over_the_top_plate():
     assert hits(d.solid, deck_plan) < 0.01
     grip = (P.DECK_Z + P.DECK_T - P.M3_HEAD_H) - (P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T
                                                   + P.M3_NUT_WALL + P.M3_NUT_DEPTH)
-    assert d.screws == [screw_length(grip)] * len(P.DECK_POSTS) and screw_length(grip) == 40
+    assert d.screws == [screw_length(grip)] * len(P.DECK_POSTS) + [8] * 2 and screw_length(grip) == 40
+    assert d.loose_nuts == 2 and screw_length(P.DECK_T + P.URT2_PCB_T) == 8
+    for x, y in body.board_holes("urt2_legs") + body.board_holes("urt2_arm"):
+        assert not d.solid.is_inside(Vector(x, y, P.DECK_Z + P.DECK_T / 2)), (x, y)
     assert P.DECK_NUT_BOSS_T == P.BODY_WALL_BOSS_H
     tip = P.DECK_Z + P.DECK_T - P.M3_HEAD_H - screw_length(grip)
     for x, y in P.DECK_POSTS:
         assert not top.solid.is_inside(Vector(x, y, tip + 0.2)), (x, y)                    # room for its end
+
+
+def test_post_screws_go_in_from_above():
+    """Each deck post's M3 x 40 goes in from above along its axis, its head's way clear of every body solid but the
+    deck, unless the post is in DECK_POST_PRELOAD: its screw is dropped in before the board over it goes on (the
+    arm's URT-2 overhangs the rear-right one's head, final review 2026-12-07), and a 2.5 mm hex key (HEX_KEY_D)
+    still reaches the head past that board. A hard row in run_all."""
+    assert body.post_screw_problems() == []
+    assert P.DECK_POST_PRELOAD == ((-42.0, -80.0),)
+    assert body.post_screw_hits((-42.0, -80.0)) == ["urt2_arm"]
 
 
 def test_deck_bridges_the_bay(solids):
@@ -224,22 +260,16 @@ def test_deck_bridges_the_bay(solids):
     assert P.DECK_Z >= pack.max.Z + P.BATT_CLEAR
 
 
-def test_kill_cradle_on_the_deck(solids):
-    """The cradle's foot stands on the deck's top, four M3 up through the deck into its nut pockets, and the kill
-    switch sits on the foot between its walls; the walls are its tallest part. No lidar is left: not the D500, its
-    placement or the mast that lifted it (they came off 2026-12-04)."""
+def test_no_kill_switch_and_no_rear_deck(solids):
+    """No kill switch (the parts sheet has none, 2026-12-06): not the switch, its cradle or the deck's rear part
+    over the bay that carried them. No lidar is left either: not the D500, its placement or the mast that lifted it
+    (they came off 2026-12-04)."""
     from cad import parts
-    c = kill_cradle.build()
-    deck_top = P.DECK_Z + P.DECK_T
-    bb = c.solid.moved(kill_cradle.location()).bounding_box()
-    assert bb.min.Z == pytest.approx(deck_top)
-    assert bb.max.Z == pytest.approx(deck_top + P.KILL_FOOT_T + P.KILL_CRADLE_H)
-    assert P.COMPONENT_POS["kill_switch"][2] == pytest.approx(deck_top + P.KILL_FOOT_T)
-    inner = kill_cradle.cradle()[0]
-    ks = _by_label(solids)["kill_switch"].bounding_box()
-    assert -inner <= ks.min.Y and ks.max.Y <= inner
-    assert c.screws == [screw_length(P.DECK_T + P.KILL_BOSS_T - P.M3_NUT_DEPTH)] * len(P.KILL_FOOT_BOLTS)
+    assert "kill_switch" not in P.VENDOR and "kill_switch" not in P.COMPONENT_POS
+    assert "kill_cradle" not in parts.PART_COUNTS and "kill_cradle" not in P.BODY_PART_NAMES
     assert "d500" not in P.VENDOR and "d500" not in P.COMPONENT_POS and "lidar_mast" not in parts.PART_COUNTS
+    d = _by_label(solids)["deck"]
+    assert not d.is_inside(Vector(-100.0, 0.0, P.DECK_Z + P.DECK_T / 2))      # the rear part is gone
 
 
 def test_leg_max_z_covers_the_gait():
@@ -270,11 +300,34 @@ def test_adapter_ports_have_room():
     assert body.adapter_port_problems() == []
 
 
-def test_kill_switch_strapped_down():
-    """A strap (KILL_STRAP) holds the switch in its cradle: over the switch's top, down outside each side wall through
-    a slot in the cradle's foot and the deck, across under the deck (over the pack's path). Its envelope clears the
-    switch, the walls and everything else; it spans the cradle and bears on the switch's top."""
-    assert body.kill_switch_strap_problems() == []
+def test_urt2_stack(solids):
+    """The two Feetech URT-2s (the parts sheet, 2026-12-06; no Waveshare adapter): the arm's stacked over the legs',
+    ADAPTER_STACK_GAP between their envelopes, one hole pitch behind it so its two front holes are the legs' board's
+    two rear holes (one bolt each). Each board's envelope keeps URT2_HOLE_KEEP round its holes, where the frame's tubes
+    stand."""
+    s = _by_label(solids)
+    legs, arm = s["urt2_legs"].bounding_box(), s["urt2_arm"].bounding_box()
+    assert arm.min.Z == pytest.approx(legs.max.Z + P.ADAPTER_STACK_GAP)
+    back = sorted(body.board_holes("urt2_legs"))[:2]
+    front = sorted(body.board_holes("urt2_arm"))[2:]
+    assert back == pytest.approx(front)                     # the shared bolts
+    assert "servo_adapter" not in P.VENDOR and body.component_part("urt2_arm") == "urt2"
+    assert P.VENDOR["urt2"].size == (55.8, 36.6, 11.5) and P.VENDOR["urt2"].mass_g == 12.5
+    from cad import vendor_parts
+    box = vendor_parts.load("urt2").solid
+    assert not box.is_inside(Vector(P.URT2_HOLE_PITCH[0] / 2, P.URT2_HOLE_PITCH[1] / 2, 5.0))
+
+
+def test_adapter_frame_holds_the_arm_board(solids):
+    """The adapter frame (ASA, one part): a tube round each of the arm board's holes from the deck's top (or the legs'
+    board's PCB, at the shared holes) up to two rails under the arm board, joined by a bar; an M3 x 25 up from under
+    the deck through each tube and the arm board, a nut on top (loose). It prints on the rails' top face."""
+    f = adapter_frame.build()
+    s = _by_label(solids)
+    assert len(f.solid.solids()) == 1 and f.loose_nuts == 4 and f.screws == [25] * 4
+    assert f.solid.bounding_box().max.Z == pytest.approx(s["urt2_arm"].bounding_box().min.Z)
+    assert f.solid.bounding_box().min.Z == pytest.approx(P.DECK_Z + P.DECK_T)
+    assert first_layer_area(f) >= P.PRINT_FIRST_LAYER_MIN and fits_bed(f)
 
 
 # --- parts ---
@@ -291,7 +344,7 @@ def test_new_parts_print_and_nut_walls(mod):
 
 def test_part_registry():
     from cad import parts
-    for name in ("battery_rail", "battery_latch", "deck", "kill_cradle"):
+    for name in ("battery_rail", "battery_latch", "deck", "adapter_frame"):
         assert parts.PART_COUNTS[name] == 1
     built = parts.build_all()
     for mod in NEW_PARTS:
@@ -362,7 +415,7 @@ def test_component_positions_follow_their_comments(monkeypatch):
     monkeypatch.setitem(P.VENDOR, "jetson", jet._replace(size=(jet.size[0] + 20.0, jet.size[1], jet.size[2])))
     hint = body.component_pos_hint()
     assert f"jetson x {P.DECK_FRONT_X - (jet.size[0] + 20.0) / 2:g} (now {P.COMPONENT_POS['jetson'][0]:g})" in hint
-    assert "buck_jetson x" in hint and "servo_adapter" not in hint
+    assert "pdb" not in hint and "jetson_diode" not in hint
 
 
 def test_knee_row_says_what_to_set():

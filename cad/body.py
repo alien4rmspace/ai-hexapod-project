@@ -39,18 +39,17 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
   where it rises into the body; from there (`deck_lead_route`) it runs on edge along the floor to a riser,
   up through the top plate (the window by the centre for the middle legs, an opening the plug passes on the
   side strips for the corner legs), under the deck to where the six gather (BODY_LEAD_GATHER_Y), and as one
-  bundle up through a notch in the deck's front edge to the servo adapter's ports on the deck.
+  bundle up through a notch in the deck's front edge to the legs' URT-2's ports on the deck.
 
 Components (Task 12, COMPONENT_POS): the battery on its rail on the bay floor with its latch and its XT60s
 (`battery_location`, moving with battery_x), the BNO085 and the fuse on the floor, the deck on posts over the
-top plate carrying the Jetson, the bucks, the servo adapter (its reserved twin stacked over it) and, under it,
-the ESP32, and the kill switch in its cradle at the deck's rear edge. `component_keep_outs` reserves the twin's
-box, the room to plug both adapters' ports, the air over the Jetson and the bucks, the bus leads' runs and the
-kill switch's strap. `leg_max_z` is the legs' highest point over the gait. (The lidar and its mast came off
-2026-12-04.)
+top plate carrying the Jetson, the two URT-2 bus adapters (the arm's on the adapter frame over the legs'), the
+power board (PDB) and the Jetson's ideal diode with its capacitor. `component_keep_outs` reserves the room to plug
+both URT-2s' ports, the air over the Jetson and the bus leads' runs. `leg_max_z` is the legs' highest point over the
+gait. (The lidar and its mast came off 2026-12-04.)
 
 Task 12's checks live here too (`component_overlaps`, `battery_slide_hits`, `xt60_reach_hits`, `airflow_hits`,
-`kill_switch_problems`, `arm_keepout_hits`): its tests and cad.checks.run_all call them. So do
+`arm_keepout_hits`): its tests and cad.checks.run_all call them. So do
 the final review's: the pack's way out past the rear legs (`battery_leg_slide_hits`, `battery_leg_slide_limit`),
 the measured BATT_REAR_LIMIT_X (`rear_limit_x`) and the COMPONENT_POS rules (`component_pos_targets`).
 `body_parts` gives each body solid with its placement, unplaced, for the whole robot's sweeps (cad.checks).
@@ -671,18 +670,17 @@ def deck_lead_route(leg: str) -> list[tuple[Vector, tuple[float, float, float]]]
     return route
 
 
-def adapter_ports(reserved: bool = False) -> list[Vector]:
-    """The servo adapter's port centres on its top face (ADAPTER_PORTS, ESTIMATE), body frame; reserved: its
-    twin's."""
-    x, y, z, yaw = P.ADAPTER_RESERVED_POS if reserved else P.COMPONENT_POS["servo_adapter"]
-    loc = Location((x, y, z + P.VENDOR["servo_adapter"].size[2]), (0.0, 0.0, yaw))
+def adapter_ports(board: str = "urt2_legs") -> list[Vector]:
+    """A URT-2's port centres on its top face (ADAPTER_PORTS, ESTIMATE), body frame: the legs' board's (the default) or
+    the arm's ("urt2_arm")."""
+    loc = component_location(board) * Location((0.0, 0.0, P.VENDOR[component_part(board)].size[2]))
     return [(loc * Location((px, py, 0.0))).position for px, py in P.ADAPTER_PORTS]
 
 
-def _port_room(reserved: bool) -> Part:
-    """Room over an adapter's ports to plug the leads in: the plugs (BUS_PLUG, their long side along x) standing
+def _port_room(board: str) -> Part:
+    """Room over a URT-2's ports to plug the leads in: the plugs (BUS_PLUG, their long side along x) standing
     on its top face, and PLUG_FINGER round them and over them to push them home."""
-    ports = adapter_ports(reserved)
+    ports = adapter_ports(board)
     m, h = P.PLUG_FINGER
     px, py, pz = P.BUS_PLUG
     z0 = ports[0].Z
@@ -703,22 +701,6 @@ def lead_bundle() -> Part:
     over = _box(min(p.X for p in ports) - P.BUS_PLUG[1] / 2, x1, y - half,
                 max(p.Y for p in ports) + P.BUS_PLUG[0] / 2, z_top, z_top + t)
     return Part((riser + over).wrapped)
-
-
-def kill_switch_strap() -> Part:
-    """The kill switch's strap (KILL_STRAP): over the switch's top, down through the slots in the cradle's foot
-    and the deck beside its walls, and across under the deck."""
-    from cad.parts import kill_cradle                    # it imports this module
-    a, t = P.KILL_STRAP
-    top = vendor_parts.load("kill_switch").solid.moved(component_location("kill_switch")).bounding_box().max.Z
-    slots = [f.bounding_box() for f in kill_cradle.strap_slots()]
-    x = P.COMPONENT_POS["kill_switch"][0]
-    y0, y1 = min(b.min.Y for b in slots), max(b.max.Y for b in slots)
-    z0 = P.DECK_Z - t
-    out = _box(x - a / 2, x + a / 2, y0, y1, top, top + t) + _box(x - a / 2, x + a / 2, y0, y1, z0, P.DECK_Z)
-    for b in slots:
-        out += _box(x - a / 2, x + a / 2, b.min.Y, b.max.Y, z0, top + t)
-    return Part(out.wrapped)
 
 
 def lead_plug_through_top(leg: str) -> Part:
@@ -762,29 +744,38 @@ def component_location(name: str, battery_x: float | None = None) -> Location:
     return Location((x, y, z), (0.0, 0.0, yaw))
 
 
+def component_part(name: str) -> str:
+    """A COMPONENT_POS name's VENDOR part: its own name, or COMPONENT_PART's (the two URT-2s)."""
+    return P.COMPONENT_PART.get(name, name)
+
+
+def board_holes(board: str) -> list[tuple[float, float]]:
+    """A URT-2's four M3 holes (URT2_HOLE_PITCH, centred on the board), body frame (x, y)."""
+    loc = component_location(board)
+    hx, hy = P.URT2_HOLE_PITCH[0] / 2, P.URT2_HOLE_PITCH[1] / 2
+    out = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p = (loc * Location((sx * hx, sy * hy, 0.0))).position
+            out.append((p.X, p.Y))
+    return out
+
+
 @functools.cache
 def component_keep_outs() -> tuple[KeepOut, ...]:
-    """Task 12's keep-outs (link "body", body frame): the second (arm) adapter's reserved box stacked over the
-    first; the room to plug both adapters' ports; the air over the Jetson's fan face and over each buck
-    (AIRFLOW_GAP); each body bus lead's run from its groove exit (it continues Task 11's lead) to the bundle that
-    takes the leads up to the adapter's ports (leads, bundle and ports are each other's mates); the kill switch's
-    strap."""
-    x, y, z, yaw = P.ADAPTER_RESERVED_POS
-    reserved = Box(*P.VENDOR["servo_adapter"].size, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    reserved = Part(reserved.moved(Location((x, y, z), (0, 0, yaw))).wrapped)
-    out = [KeepOut("servo_adapter_reserved", "body", reserved, ())]
-    for name in ("jetson", "buck_servo", "buck_jetson"):
-        bb = vendor_parts.load(name).solid.moved(component_location(name)).bounding_box()
-        air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
-        out.append(KeepOut(f"{name}_airflow", "body", air, ()))
+    """Task 12's keep-outs (link "body", body frame): the air over the Jetson's fan face (AIRFLOW_GAP); each body bus
+    lead's run from its groove exit (it continues Task 11's lead) to the bundle that takes the leads up to the legs'
+    URT-2's ports (leads, bundle and ports are each other's mates); the room to plug both URT-2s' ports."""
+    bb = vendor_parts.load("jetson").solid.moved(component_location("jetson")).bounding_box()
+    air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
+    out = [KeepOut("jetson_airflow", "body", air, ())]
     leads = tuple(f"{n}_deck_lead" for n in LEG_NAMES)
     for n in LEG_NAMES:
         mates = (f"{n}_body_lead", "deck_lead_bundle") + tuple(m for m in leads if m != f"{n}_deck_lead")
         out.append(KeepOut(f"{n}_deck_lead", "body", _ribbon(deck_lead_route(n)), mates))
-    out.append(KeepOut("deck_lead_bundle", "body", lead_bundle(), leads + ("servo_adapter_ports",)))
-    out.append(KeepOut("servo_adapter_ports", "body", _port_room(False), ("servo_adapter", "deck_lead_bundle")))
-    out.append(KeepOut("servo_adapter_reserved_ports", "body", _port_room(True), ("servo_adapter_reserved",)))
-    out.append(KeepOut("kill_switch_strap", "body", kill_switch_strap(), ()))
+    out.append(KeepOut("deck_lead_bundle", "body", lead_bundle(), leads + ("urt2_legs_ports",)))
+    out.append(KeepOut("urt2_legs_ports", "body", _port_room("urt2_legs"), ("urt2_legs", "deck_lead_bundle")))
+    out.append(KeepOut("urt2_arm_ports", "body", _port_room("urt2_arm"), ("urt2_arm",)))
     return tuple(out)
 
 
@@ -829,8 +820,8 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     """(label, solid, placement, kind) for every body solid: the part's own solid (a printed part's build frame, a
     bought part's VENDOR frame) and where it goes in the body frame (None: built in place). `body_solids` places
     them; the sweeps (cad.checks) place them without copying, so the six coxa servos share one solid."""
-    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad,  # they import this module
-                           body_top, deck, fuse_panel, kill_cradle)
+    from cad.parts import (adapter_frame, battery_latch, battery_rail, body_bottom,  # they import this module
+                           body_servo_pad, body_top, deck, fuse_panel)
     out: list[tuple[str, Shape, Location | None, str]] = [
         ("body_bottom", body_bottom.build().solid, None, "printed:body_bottom"),
         ("body_top", body_top.build().solid, None, "printed:body_top"),
@@ -844,23 +835,23 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     out += [("battery_rail", battery_rail.build().solid, batt, "printed:battery_rail"),
             ("battery_latch", battery_latch.build().solid, batt, "printed:battery_latch"),
             ("deck", deck.build().solid, None, "printed:deck"),
-            ("kill_cradle", kill_cradle.build().solid, kill_cradle.location(), "printed:kill_cradle")]
+            ("adapter_frame", adapter_frame.build().solid, None, "printed:adapter_frame")]
     for name in P.COMPONENT_POS:
         loc = component_location(name, battery_x)
-        solid = vendor_parts.load(name).solid
+        part = component_part(name)
+        solid = vendor_parts.load(part).solid
         if name == "xt60":
             out.append(("xt60_pack", solid, loc, "vendor:xt60"))
             out.append(("xt60_body", solid, Location((P.VENDOR["xt60"].size[0], 0, 0)) * loc, "vendor:xt60"))
         else:
-            out.append((name, solid, loc, f"vendor:{name}"))
+            out.append((name, solid, loc, f"vendor:{part}"))
     return out
 
 
 def body_solids(battery_x: float | None = None) -> list[tuple[str, Shape, str]]:
     """(label, solid, kind) in the body frame: the plates (the top one with its walls), at each hip a coxa STS3215
     and its pad; the pack on its rail with the latch closed and its XT60s (the pack's plug, the body's socket mated
-    ahead of it) at battery_x (default BATT_X), the deck, the kill cradle and every other bought part at
-    COMPONENT_POS."""
+    ahead of it) at battery_x (default BATT_X), the deck and every other bought part at COMPONENT_POS."""
     return [(label, s if loc is None else s.moved(loc), kind) for label, s, loc, kind in body_parts(battery_x)]
 
 
@@ -898,8 +889,8 @@ def body_solid_overlaps() -> list[tuple[str, str, float]]:
 def battery_slide_hits(battery_x: float | None = None) -> list[tuple[float, str]]:
     """(distance, obstacle) wherever the pack or its XT60 (on its leads at the pack's front) touches something, by
     more than CLEAR_VOL, as they slide along -x with the latch open: from where the rail holds them, BATT_SLIDE_STEP
-    at a time, until both are REACH_MARGIN past the body's rear edge. Everything else stays in place: the deck, the
-    kill cradle, every keep-out, the open latch and the rail they ride on (never into)."""
+    at a time, until both are REACH_MARGIN past the body's rear edge. Everything else stays in place: the deck,
+    every keep-out, the open latch and the rail they ride on (never into)."""
     items = body_solids(battery_x)
     moving = [s for label, s, _ in items if label in ("battery", "xt60_pack")]
     obstacles = [(label, s) for label, s, _ in items if label not in ("battery", "xt60_pack", "battery_latch")]
@@ -1016,36 +1007,11 @@ def xt60_reach_hits(battery_x: float | None = None) -> list[str]:
 
 
 def airflow_hits() -> list[tuple[str, str]]:
-    """(board, solid) for every body solid in the AIRFLOW_GAP of air over the Jetson's fan face (its top) or over a
-    buck."""
+    """("jetson", solid) for every body solid in the AIRFLOW_GAP of air over the Jetson's fan face (its top)."""
     items = body_solids()
-    out = []
-    for name in ("jetson", "buck_servo", "buck_jetson"):
-        bb = next(s for label, s, _ in items if label == name).bounding_box()
-        air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
-        out += [(name, label) for label, o, _ in items if _overlap(air, o) > P.CLEAR_VOL]
-    return out
-
-
-def kill_switch_problems() -> list[str]:
-    """Why the kill switch can't be reached, if it can't: its operating (-x) face further than KILL_FACE_TOL inside
-    the body's outer bounding box, a solid in the KILL_REACH behind it, it below the pack's top (the battery's way
-    out), or in the legs' swept footprint."""
-    items = body_solids()
-    by = {label: s for label, s, _ in items}
-    ks = by["kill_switch"].bounding_box()
-    out = []
-    x_min = min(o.bounding_box().min.X for _, o, _ in items)
-    if abs(ks.min.X - x_min) > P.KILL_FACE_TOL:
-        out.append(f"face {ks.min.X - x_min:.2f} mm inside the body's outline")
-    behind = _box(ks.min.X - P.KILL_REACH, ks.min.X, ks.min.Y, ks.max.Y, ks.min.Z, ks.max.Z)
-    out += [f"behind: {label}" for label, o, _ in items if label != "kill_switch" and _overlap(behind, o) > P.CLEAR_VOL]
-    if ks.min.Z < by["battery"].bounding_box().max.Z:
-        out.append("below the pack's top")
-    sweep = prism(leg_sweep(), ks.min.Z - P.REACH_MARGIN, ks.max.Z + P.REACH_MARGIN)
-    if _overlap(sweep, by["kill_switch"]) > P.CLEAR_VOL:
-        out.append("in the legs' sweep")
-    return out
+    bb = next(s for label, s, _ in items if label == "jetson").bounding_box()
+    air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
+    return [("jetson", label) for label, o, _ in items if _overlap(air, o) > P.CLEAR_VOL]
 
 
 def arm_keepout_hits() -> list[str]:
@@ -1175,24 +1141,24 @@ def deck_lead_problems(leg: str) -> list[str]:
 
 
 def adapter_port_problems() -> list[str]:
-    """Over both adapters' ports (ADAPTER_PORTS, ESTIMATE) there is room to push the plugs home (PLUG_FINGER): standing
+    """Over both URT-2s' ports (ADAPTER_PORTS, ESTIMATE) there is room to push the plugs home (PLUG_FINGER): standing
     on the board's top face, covering every port's plug and finger margin, clear of every other body solid and
-    keep-out; the legs' bundle reaches it through the deck's notch, which is open to the deck's front edge (the leads
-    lie in). What fails, if anything."""
+    keep-out; the legs' bundle reaches the legs' board's room through the deck's notch, which is open to the deck's
+    front edge (the leads lie in). What fails, if anything."""
     items = body_solids()
     by = {label: s for label, s, _ in items}
     m, h = P.PLUG_FINGER
     out = []
-    for reserved, board in ((False, by["servo_adapter"]), (True, _named_keep_out("servo_adapter_reserved").shape)):
-        which = "reserved" if reserved else "adapter"
-        k_room = _named_keep_out("servo_adapter_reserved_ports" if reserved else "servo_adapter_ports")
+    for which in ("urt2_legs", "urt2_arm"):
+        board = by[which]
+        k_room = _named_keep_out(f"{which}_ports")
         room = k_room.shape
         out += [f"{which}: {k.name} in the port room" for k in component_keep_outs() + keep_out_parts()
                 if k.name != k_room.name and k.name not in k_room.mates and _overlap(room, k.shape) >= P.CLEAR_VOL]
         rb, bb = room.bounding_box(), board.bounding_box()
         if abs(rb.min.Z - bb.max.Z) > 1e-6 or abs(rb.max.Z - rb.min.Z - (P.BUS_PLUG[2] + h)) > 1e-6:
             out.append(f"{which}: the room doesn't stand on the board, BUS_PLUG[2] + PLUG_FINGER tall")
-        for pt in adapter_ports(reserved):
+        for pt in adapter_ports(which):
             hx, hy = P.BUS_PLUG[1] / 2 + m - 1e-6, P.BUS_PLUG[0] / 2 + m - 1e-6
             covered = (rb.min.X <= pt.X - hx and rb.max.X >= pt.X + hx and rb.min.Y <= pt.Y - hy
                        and rb.max.Y >= pt.Y + hy)
@@ -1201,39 +1167,13 @@ def adapter_port_problems() -> list[str]:
                 out.append(f"{which}: the port at ({pt.X:.1f}, {pt.Y:.1f}) lacks room or board")
         out += [f"{which}: {label} in the port room" for label, o, _ in items if _overlap(room, o) >= P.CLEAR_VOL]
     bundle = _named_keep_out("deck_lead_bundle").shape
-    if _overlap(bundle, _named_keep_out("servo_adapter_ports").shape) <= P.COLLISION_VOL:
+    if _overlap(bundle, _named_keep_out("urt2_legs_ports").shape) <= P.COLLISION_VOL:
         out.append("the bundle doesn't reach the port room")
     out += [f"{label} in the bundle's way" for label, o, _ in items if _overlap(bundle, o) >= P.CLEAR_VOL]
     x0, y0, y1 = P.DECK_LEAD_NOTCH
     for x in (x0 + 0.5, (x0 + P.DECK_FRONT_X) / 2, P.DECK_FRONT_X - 0.2):          # open to the front edge
         if by["deck"].is_inside(Vector(x, (y0 + y1) / 2, P.DECK_Z + P.DECK_T / 2)):
             out.append(f"the deck's notch is closed at x {x:.1f}")
-    return out
-
-
-def kill_switch_strap_problems() -> list[str]:
-    """The strap (KILL_STRAP) holds the kill switch in its cradle: over the switch's top, down outside each side wall
-    through a slot in the cradle's foot and the deck, across under the deck over the pack's path. Its envelope clears
-    every body solid, spans the cradle (MIN_WALL past both walls) and bears on the switch's top. What fails."""
-    from cad.parts import kill_cradle                    # it imports this module
-    items = body_solids()
-    by = {label: s for label, s, _ in items}
-    strap = kill_switch_strap()
-    out = [f"the strap meets {label}" for label, o, _ in items if _overlap(strap, o) >= P.CLEAR_VOL]
-    sb, kb = strap.bounding_box(), by["kill_switch"].bounding_box()
-    over = strap & _box(-2 * _REACH, 2 * _REACH, -2 * _REACH, 2 * _REACH, kb.max.Z, kb.max.Z + 0.5)
-    ob = over.bounding_box()
-    if not (ob.min.Y < kb.min.Y - P.MIN_WALL and ob.max.Y > kb.max.Y + P.MIN_WALL):
-        out.append("the strap doesn't span the switch and both walls")
-    if not (kb.min.X < ob.min.X and ob.max.X < kb.max.X):
-        out.append("the strap doesn't bear on the switch's top")
-    if sb.min.Z < by["battery"].bounding_box().max.Z + P.BATT_CLEAR:
-        out.append("the strap drops into the pack's path")
-    for f in kill_cradle.strap_slots():                                     # through the foot and the deck
-        c = f.center()
-        for z in (P.DECK_Z + 0.5, P.DECK_Z + P.DECK_T + 0.5):
-            if by["deck"].is_inside(Vector(c.X, c.Y, z)) or by["kill_cradle"].is_inside(Vector(c.X, c.Y, z)):
-                out.append(f"the strap slot at ({c.X:.1f}, {c.Y:.1f}) is closed at z {z:.2f}")
     return out
 
 
@@ -1275,6 +1215,43 @@ def latch_key_hits(battery_x: float) -> list[str]:
     key = Cylinder(P.M3_HEAD_D / 2, 2 * _REACH, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(head)
     return [label for label, s, _ in body_solids(battery_x)
             if label != "battery_latch" and _overlap(key, s) >= P.CLEAR_VOL]
+
+
+def post_screw_hits(post: tuple[float, float]) -> list[str]:
+    """The body solids but the deck in a deck post's M3's way in from above: a rod M3_HEAD_D across from its head's
+    seat (cad.parts.deck.post_screw) up the screw's length and its head (the head's sweep while the screw goes in)."""
+    from cad.parts import deck
+    seat, length = deck.post_screw()
+    rod = Cylinder(P.M3_HEAD_D / 2, length + P.M3_HEAD_H, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    rod = rod.moved(Location((post[0], post[1], seat)))
+    return [label for label, s, _ in body_solids() if label != "deck" and _overlap(rod, s) >= P.CLEAR_VOL]
+
+
+def post_key_hits(post: tuple[float, float]) -> list[str]:
+    """The body solids in a hex driver's way down to a deck post's M3 head: a rod HEX_KEY_D across, _REACH up from the
+    head's top."""
+    from cad.parts import deck
+    seat, _ = deck.post_screw()
+    rod = Cylinder(P.HEX_KEY_D / 2, _REACH, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    rod = rod.moved(Location((post[0], post[1], seat + P.M3_HEAD_H)))
+    return [label for label, s, _ in body_solids() if label != "deck" and _overlap(rod, s) >= P.CLEAR_VOL]
+
+
+def post_screw_problems() -> list[str]:
+    """Each deck post's M3 goes in from above (post_screw_hits empty) or its post is in DECK_POST_PRELOAD (the screw
+    dropped in before what blocks it goes on: listed only if blocked), and a hex driver reaches every head
+    (post_key_hits). What is wrong, if anything."""
+    out = [f"DECK_POST_PRELOAD ({x:g}, {y:g}) isn't a post"
+           for x, y in P.DECK_POST_PRELOAD if (x, y) not in P.DECK_POSTS]
+    for x, y in P.DECK_POSTS:
+        hits, pre = post_screw_hits((x, y)), (x, y) in P.DECK_POST_PRELOAD
+        if hits and not pre:
+            out.append(f"post ({x:g}, {y:g}): its M3 can't go in from above past {', '.join(hits)} (DECK_POST_PRELOAD)")
+        elif pre and not hits:
+            out.append(f"post ({x:g}, {y:g}) is in DECK_POST_PRELOAD but its M3 goes in from above")
+        if keys := post_key_hits((x, y)):
+            out.append(f"post ({x:g}, {y:g}): no hex driver to its head past {', '.join(keys)}")
+    return out
 
 
 def hip_problems() -> list[str]:
@@ -1370,27 +1347,27 @@ def horn_arm_problems() -> list[str]:
             if under_horn_arm((hip_location(n).inverse() * Location((x, y, 0))).position, margin)]
 
 
-def _centre(shape: Shape) -> Vector:
-    bb = shape.bounding_box()
-    return (bb.min + bb.max) * 0.5
-
-
 _PLACEMENT_GAP = 2.0     # mm: the side gaps COMPONENT_POS's comments give ("2 mm off" the Jetson)
-_BUCK_BEHIND = 6.0       # mm: the Jetson's buck behind its rear face, COMPONENT_POS's comment (room for the straps)
 
 
 def component_pos_targets() -> dict[tuple[str, int], float]:
     """Where COMPONENT_POS's comments say a bought part goes, worked out from today's params: (name, 0 for x or 1
     for y) -> the value. The literals stay inputs (cad/README.md, "Changing params.py"); the rows that guard the
     placements print the ones that no longer match (`component_pos_hint`)."""
-    size = {n: spec.size for n, spec in P.VENDOR.items()}
-    jx, jy = P.COMPONENT_POS["jetson"][:2]
+    size = {n: P.VENDOR[component_part(n)].size for n in P.COMPONENT_POS}
+    jy = P.COMPONENT_POS["jetson"][1]
     jl, jw = size["jetson"][:2]
+    pdb_x0 = P.DECK_FRONT_X - P.PDB_PLUG_ROOM - size["pdb"][0]      # the PDB's rear edge
+    slot = P.DECK_TIE_GAP + P.DECK_TIE_SLOT[1]                       # a strap slot's far side off its board's edge
     return {
         ("jetson", 0): P.DECK_FRONT_X - jl / 2,                                        # its front on the deck's front
-        ("servo_adapter", 1): jy - jw / 2 - _PLACEMENT_GAP - size["servo_adapter"][1] / 2,   # beside the Jetson
-        ("buck_servo", 1): jy + jw / 2 + _PLACEMENT_GAP + size["buck_servo"][1] / 2,         # beside it, other side
-        ("buck_jetson", 0): jx - jl / 2 - _BUCK_BEHIND - size["buck_jetson"][1] / 2,         # behind it, turned 90
+        ("urt2_legs", 1): jy - jw / 2 - _PLACEMENT_GAP - size["urt2_legs"][1] / 2,           # beside the Jetson
+        ("urt2_arm", 0): P.COMPONENT_POS["urt2_legs"][0] - P.URT2_HOLE_PITCH[0],            # a hole pitch behind it
+        ("urt2_arm", 1): P.COMPONENT_POS["urt2_legs"][1],                                   # at its y
+        ("pdb", 0): pdb_x0 + size["pdb"][0] / 2,                                            # its plug's room ahead
+        ("pdb", 1): jy + jw / 2 + _PLACEMENT_GAP + size["pdb"][1] / 2,                      # beside it, other side
+        ("jetson_diode", 0): pdb_x0 - P.MIN_WALL - slot - size["jetson_diode"][1] / 2,      # behind the PDB, turned 90
+        ("jetson_diode", 1): jy + jw / 2 + _PLACEMENT_GAP + size["jetson_diode"][0] / 2,    # beside the Jetson
         ("fuse", 0): math.ceil(P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0]               # ahead of the body's
                                + P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP + size["fuse"][0] / 2),   # XT60 (pack forward)
     }                                                   # by the floor between their openings, rounded up (BR30)
@@ -1406,24 +1383,10 @@ def component_pos_hint() -> str:
         f"{n} {'xy'[i]} {v:g} (now {P.COMPONENT_POS[n][i]:g})" for (n, i), v in off.items())
 
 
-def esp32_jetson_distance() -> float:
-    """mm between the ESP32's and the Jetson's centres (Task 12: at most ESP32_JETSON_MAX)."""
-    s = {label: solid for label, solid, _ in body_solids()}
-    return (_centre(s["esp32"]) - _centre(s["jetson"])).length
-
-
 def imu_centre_offset() -> float:
     """mm, in plan, from the body centre to the IMU's place (Task 12: at most IMU_CENTRE_MAX)."""
     x, y, *_ = P.COMPONENT_POS["bno085"]
     return math.hypot(x, y)
-
-
-def buck_gaps() -> dict[str, float]:
-    """mm from each buck converter's front face to the Jetson's rear face: they stand beside it, in its air (at most
-    AIRFLOW_GAP)."""
-    s = {label: solid for label, solid, _ in body_solids()}
-    jet = s["jetson"].bounding_box()
-    return {name: jet.min.X - s[name].bounding_box().max.X for name in ("buck_servo", "buck_jetson")}
 
 
 def battery_travel_problems() -> list[str]:
@@ -1478,9 +1441,10 @@ _ORANGE, _DARK = (0.9, 0.6, 0.25, 1.0), (0.15, 0.15, 0.18, 1.0)
 _COLOURS = {"printed:body_bottom": (0.55, 0.65, 0.8, 1.0), "printed:body_top": (0.75, 0.78, 0.85, 1.0),
             "printed:fuse_panel": (0.35, 0.45, 0.65, 1.0), "printed:body_servo_pad": _ORANGE,
             "printed:battery_rail": _ORANGE, "printed:battery_latch": (0.85, 0.2, 0.2, 1.0),
-            "printed:deck": (0.6, 0.75, 0.6, 1.0), "printed:kill_cradle": _ORANGE, "vendor:sts3215": _DARK,
+            "printed:deck": (0.6, 0.75, 0.6, 1.0), "printed:adapter_frame": (0.6, 0.75, 0.6, 1.0),
+            "vendor:sts3215": _DARK,
             "vendor:battery": (0.3, 0.45, 0.85, 1.0), "vendor:jetson": (0.2, 0.5, 0.25, 1.0),
-            "vendor:kill_switch": (0.9, 0.1, 0.1, 1.0), "vendor:xt60": (0.95, 0.85, 0.2, 1.0)}
+            "vendor:xt60": (0.95, 0.85, 0.2, 1.0)}
 _OTHER_RGBA = (0.4, 0.3, 0.6, 1.0)            # the other boards and modules
 _KEEP_OUT_RGBA = (0.1, 0.8, 0.9, 0.6)
 
@@ -1492,7 +1456,7 @@ def colour(kind: str) -> tuple[float, float, float, float]:
 
 def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")) -> list[Path]:
     """The body with every component per view, out_dir/body_<view>.png, and with its keep-outs (bus cables,
-    the reserved adapter box, the air over the Jetson and the bucks) in cyan, out_dir/body_cables_<view>.png."""
+    the URT-2s' port room, the air over the Jetson) in cyan, out_dir/body_cables_<view>.png."""
     from cad.render import render_png                                  # mujoco only when rendering
     items = [(s, colour(kind)) for _, s, kind in body_solids()]
     cables = items + [(k.shape, _KEEP_OUT_RGBA) for k in keep_out_parts() + component_keep_outs()]
@@ -1504,8 +1468,8 @@ def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from cad.parts import (battery_latch, battery_rail, body_bottom, body_servo_pad, body_top, deck, fuse_panel,
-                           kill_cradle)
+    from cad.parts import (adapter_frame, battery_latch, battery_rail, body_bottom, body_servo_pad, body_top, deck,
+                           fuse_panel)
     from cad.render import summarize
     ap = argparse.ArgumentParser(prog="python -m cad.body")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent / "out")
@@ -1514,7 +1478,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(p)
     print(f"leg max z {leg_max_z():.2f} mm")
     for part in (body_bottom.build(), body_top.build(), fuse_panel.build(), body_servo_pad.build(),
-                 battery_rail.build(), battery_latch.build(), deck.build(), kill_cradle.build()):
+                 battery_rail.build(), battery_latch.build(), deck.build(), adapter_frame.build()):
         s = summarize(part)
         print(f"{part.name}: bbox {s['bbox_mm'][0]:.1f} x {s['bbox_mm'][1]:.1f} x {s['bbox_mm'][2]:.1f} mm, "
               f"volume {s['volume_cm3']:.2f} cm^3, printed mass ~{s['mass_g']:.1f} g")

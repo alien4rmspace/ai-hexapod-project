@@ -8,7 +8,7 @@ import pytest
 
 from types import SimpleNamespace
 
-from cad import arm, arm_screen, assembly, checks, finray, mass_report, so101, wrist_camera
+from cad import arm, arm_screen, assembly, checks, mass_report, so101, wrist_camera
 from cad import params as P
 from cad.parts import crush_rib
 from hexapod import arm as harm
@@ -24,8 +24,8 @@ FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, P.TWIN_GRIPPER_RANGE_DEG[0])   # the fore
 
 
 def _solids(q_deg):
-    """Every turning link's solids at q (deg), torso frame, by "<link> <label>" (link_solids' labels: a jaw's second
-    blade "finray_blade_2"), every one of them: no two share a key."""
+    """Every turning link's solids at q (deg), torso frame, by "<link> <label>" (link_solids' labels: a mesh placed
+    again on a link "<mesh>_2"), every one of them: no two share a key."""
     locs = arm.link_locations(np.radians(q_deg))
     items = [(f"{link} {label}", s.moved(locs[link])) for link, labelled in arm.link_solids().items()
              for label, s in labelled]
@@ -92,7 +92,7 @@ def test_stow_box_problems_name_the_broken_bound():
 
 def test_gripper_links():
     """F14: the gripper link and the links it carries, defined once (so101, links() order), and the jaw links among
-    them: both jaws, each with its two blades (the palm, the camera and its bracket ride on the gripper link)."""
+    them: both jaws, each with its claw (the palm, the camera and its bracket ride on the gripper link)."""
     assert so101.GRIPPER_LINKS == ("gripper", "moving_jaw_so101_v1", "jaw_b")
     assert [l.name for l in so101.links() if l.name in so101.GRIPPER_LINKS] == list(so101.GRIPPER_LINKS)
     assert so101.JAW_LINKS == so101.GRIPPER_LINKS[1:]
@@ -135,13 +135,13 @@ def test_box_lets_the_open_jaws_out_above_the_legs(monkeypatch):
     def problems(**keys):
         monkeypatch.setattr(arm, "stow_extents", lambda q: _boxed(**keys))
         return arm.stow_box_problems(P.ARM_STOW_DEG)
-    jaw = (111.9, "jaw_b finray_blade")
-    assert problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above + 0.1, "jaw_b finray_blade")) == []
-    low = problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above - 0.1, "jaw_b finray_blade"))
+    jaw = (111.9, "jaw_b gripper_claw")
+    assert problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above + 0.1, "jaw_b gripper_claw")) == []
+    low = problems(jaw_max_abs_y=jaw, jaw_wide_min_z=(above - 0.1, "jaw_b gripper_claw"))
     assert len(low) == 1 and "the legs' top" in low[0], low
-    wide = problems(jaw_max_abs_y=(120.1, "jaw_b finray_blade"), jaw_wide_min_z=(above + 0.1, "jaw_b finray_blade"))
+    wide = problems(jaw_max_abs_y=(120.1, "jaw_b gripper_claw"), jaw_wide_min_z=(above + 0.1, "jaw_b gripper_claw"))
     assert len(wide) == 1 and "ARM_STOW_JAW_HALF_Y" in wide[0], wide
-    assert problems(jaw_max_abs_y=(55.0, "jaw_b finray_blade"), jaw_wide_min_z=None) == []
+    assert problems(jaw_max_abs_y=(55.0, "jaw_b gripper_claw"), jaw_wide_min_z=None) == []
     camera = problems(max_abs_y=(60.1, "gripper gemini_336"))
     assert len(camera) == 1 and "ARM_STOW_HALF_Y" in camera[0] and "ARM_STOW_JAW_HALF_Y" not in camera[0], camera
 
@@ -227,11 +227,12 @@ def test_stow_gripper_degs():
 
 @needs_steps
 def test_closed_end_of_the_gripper_range():
-    """The arm's gripper joint closes at the twin range's closed end, -4.8 deg: jaw A's blades touch jaw B's just past
-    it, and are a hair apart at it (twin_jaw.finger_gap_mm, 0.0195 mm), opening as the gripper does."""
+    """The arm's gripper joint closes at the twin range's closed end, -4.5 deg: jaw A's claw touches jaw B's just past
+    it (the tips meet at -4.54, cad.claw.meet_deg), and is a hair apart at it (twin_jaw.finger_gap_mm, 0.123 mm),
+    opening as the gripper does."""
     from cad.twin_jaw import finger_gap_mm as gap
     closed = math.degrees(harm.joint_limits()[-1, 0])
-    assert closed == pytest.approx(P.TWIN_GRIPPER_RANGE_DEG[0]) == pytest.approx(-4.8)
+    assert closed == pytest.approx(P.TWIN_GRIPPER_RANGE_DEG[0]) == pytest.approx(-4.5)
     assert gap(closed - 0.1) == pytest.approx(0.0, abs=1e-6)
     assert 0 < gap(closed) <= 0.2
     assert gap(closed) < gap(closed + 1) < gap(closed + 10)
@@ -260,30 +261,29 @@ def test_link_solids_carry_the_camera():
 
 @needs_steps
 def test_link_solids_carry_the_twin_parts():
-    """The gripper link's solids are its STS3215 (the STEP) and the palm; jaw A's link, jaw A and both its blades; jaw
-    B's, jaw B and both its blades: the twin parts built from the STEPs (cad.parts), the blades from their mesh, where
-    links() places them."""
+    """The gripper link's solids are its STS3215 (the STEP) and the palm; jaw A's link, jaw A and its claw; jaw B's,
+    jaw B and its claw: the twin parts built from the STEPs (cad.parts), the claw from the params, where links()
+    places them."""
+    from cad.parts import gripper_claw
     solids = arm.link_solids()
     assert [m for m, _ in solids["gripper"]] == ["sts3215_03a_v1", "gripper_palm", "gemini_336", "wrist_cam_bracket"]
-    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["gripper_jaw_a", "finray_blade", "finray_blade_2"]
-    assert [m for m, _ in solids["jaw_b"]] == ["gripper_jaw_b", "finray_blade", "finray_blade_2"]
-    assert arm.JAW_MESHES == ("gripper_jaw_a", "gripper_jaw_b", "finray_blade")
+    assert [m for m, _ in solids["moving_jaw_so101_v1"]] == ["gripper_jaw_a", "gripper_claw"]
+    assert [m for m, _ in solids["jaw_b"]] == ["gripper_jaw_b", "gripper_claw"]
+    assert arm.JAW_MESHES == ("gripper_jaw_a", "gripper_jaw_b", "gripper_claw")
     links = {l.name: l for l in so101.links()}
     for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), ("jaw_b", "gripper_jaw_b")):
-        assert [arm.label_mesh(link, label) for label, _ in solids[link]] == [jaw, "finray_blade", "finray_blade"]
-        # the jaw and both blades stay exempt from the ground in the pick sweep (its items are "<link> <label>")
+        assert [arm.label_mesh(link, label) for label, _ in solids[link]] == [jaw, "gripper_claw"]
+        # the jaw and its claw stay exempt from the ground in the pick sweep (its items are "<link> <label>")
         assert all(arm._mesh(f"{link} {label}") in arm.JAW_MESHES for label, _ in solids[link])
         entries = [m for m in links[link].meshes if not m.collision]
-        assert len(entries) == len(solids[link]) == 3, link
+        assert len(entries) == len(solids[link]) == 2, link
         for m, (label, s) in zip(entries, solids[link]):
             assert arm.label_mesh(link, label) == m.name
             want = arm.mesh_solid(m.name).moved(arm.frame(m.pos, m.quat)).bounding_box()
             got = s.bounding_box()
             assert (got.min - want.min).length < 1e-6 and (got.max - want.max).length < 1e-6, (link, label)
-        blades = [s.bounding_box().center() for label, s in solids[link] if label.startswith("finray_blade")]
-        assert len(blades) == 2 and (blades[0] - blades[1]).length > 10.0, link     # two blades, side by side
     assert arm._mesh("gripper gripper_palm") not in arm.JAW_MESHES                   # the palm isn't a finger
-    assert arm.mesh_solid("finray_blade").volume == pytest.approx(6539.0, rel=0.005)
+    assert arm.mesh_solid("gripper_claw") is gripper_claw.build().solid
     assert arm.mesh_solid("sts3215_03a_v1") is arm.step_solid("sts3215_03a_v1")
 
 
@@ -408,23 +408,46 @@ def test_screen_poses_point_forward():
         assert wrist_camera.look_axis_ok(arm.look_axis(p.q)), p
 
 
-def test_screen_rest_ok_is_rest_hold():
+def test_screen_rest_ok_is_rest_hold(monkeypatch):
     """A screen pose's rest_ok is rule 5 exactly (cad.arm_rest.rest_hold(q).ok) and its pitch look_pitch_deg's: 20
-    sampled poses (seed 0), and the first that fails rule 5, if any. The screen's poses may all pass, so the vectorised
-    rule (_rest_ok_many) is also held to rest_hold on seated poses with the jaws closed at roll -90, the approach 0.3
-    to 40.3 deg down, where the wrist goes over its cap (pre-flight section 4)."""
+    sampled poses (seed 0), and the first that fails rule 5, if any. The screen's poses may all pass (with the claws
+    they do), so the vectorised rule (_rest_ok_many) is also held to rest_hold, row by row, on seated poses with the
+    jaws closed at roll -90 that fail each of rule 5's two ways:
+    - the push: the lift -15 and the wrist flex 55 to 95 (the approach 51.7 to 11.7 deg down, pointing back), where
+      the elbow's push into the rest falls under ARM_STOW_SEAT_MIN_NM from flex 75 on (0.043 N*m there) while some
+      F >= 0 keeps every joint within its cap;
+    - the caps: pre-flight section 4's case, the lift -80 and the flex -8 to 32 (the approach 0.3 to 40.3 deg down),
+      where the blades' wrist went over its cap. The claws' wrist holds 0.90 to 0.96 of it there (the pad's force at
+      f_seat), and no seated pose fails on the caps alone (no F >= 0 with the push at ARM_STOW_SEAT_MIN_NM or more:
+      none at pan 0 with the lift and the flex every 2.5 deg, the roll every 7 and the gripper every 10). So the rows
+      are read twice: at the stow caps, then with ARM_STOW_TORQUE_FRAC patched to 0.2 in this test alone (both
+      functions read the caps through hexapod.arm.stow_torque_limits). There the lift -80 rows have no F >= 0 that
+      keeps the wrist within its cap, and their push is 0.78 N*m.
+    Both kinds must appear: a cap failure (no F >= 0, the push enough) and a push failure (some F, the push short)."""
     from cad import arm_rest
+
+    def held_to_rest_hold(q):
+        got = arm._rest_ok_many(q, arm_screen.link_transforms_many(np.radians(q)))
+        holds = [arm_rest.rest_hold(row) for row in q]
+        assert list(got) == [h.ok for h in holds], (P.ARM_STOW_TORQUE_FRAC, list(got))
+        return holds
+
     poses = arm.stow_screen()
     picked = [poses[k] for k in np.random.default_rng(0).choice(len(poses), size=min(20, len(poses)), replace=False)]
     picked += [p for p in poses if not p.rest_ok][:1]
     for p in picked:
         assert p.rest_ok == arm_rest.rest_hold(p.q).ok, p
         assert p.pitch == pytest.approx(arm.look_pitch_deg(p.q), abs=1e-9), p
-    q = np.array([(0.0, -80.0, P.ARM_REST_SEAT_DEG, flex, -90.0, arm.closed_gripper_deg())
-                  for flex in np.arange(-8.0, 33.0, 5.0)])
-    got = arm._rest_ok_many(q, arm_screen.link_transforms_many(np.radians(q)))
-    want = [arm_rest.rest_hold(row).ok for row in q]
-    assert list(got) == want and not all(want), want
+    closed = arm.closed_gripper_deg()
+    q = np.array([(0.0, -15.0, P.ARM_REST_SEAT_DEG, flex, -90.0, closed) for flex in np.arange(55.0, 96.0, 5.0)]
+                 + [(0.0, -80.0, P.ARM_REST_SEAT_DEG, flex, -90.0, closed) for flex in np.arange(-8.0, 33.0, 5.0)])
+    holds = held_to_rest_hold(q)
+    with monkeypatch.context() as m:
+        m.setattr(P, "ARM_STOW_TORQUE_FRAC", 0.2)
+        holds += held_to_rest_hold(q)
+    cap_fails = [h for h in holds if h.f_range is None and h.push_nm >= P.ARM_STOW_SEAT_MIN_NM]
+    push_fails = [h for h in holds if h.f_range is not None and h.push_nm < P.ARM_STOW_SEAT_MIN_NM]
+    assert cap_fails and push_fails, (len(cap_fails), len(push_fails))
 
 
 # --- the look-ahead view (spec C4 of the wrist-camera design) ---
@@ -480,8 +503,8 @@ def test_look_blockers_cull_nothing_that_hides(monkeypatch):
     """_look_parts keeps only the items whose box a ray crosses: with that cull off (every item kept) the rays to the
     same points are hidden exactly as with it. The items are the arm's solids but the camera's own (its bracket stays a
     blocker) and the robot's non-keep-out ones with the arm base's. The pose: of stow_screen()'s poses with every
-    ground point in view, the one with the camera least pitched (the ground lowest in its frame, by the blades: the
-    ranking's aim, ARM_STOW_LOOK_DEG, doesn't choose it), its gripper closed, where the closed blades hide some points
+    ground point in view, the one with the camera least pitched (the ground lowest in its frame, by the claws: the
+    ranking's aim, ARM_STOW_LOOK_DEG, doesn't choose it), its gripper closed, where the closed claws hide some points
     (the stance reading, the legs posed once)."""
     first = min((p for p in arm.stow_screen() if arm._look_rays(p.q)[3].all()), key=lambda p: p.pitch).q
     q = (*first[:5], arm.closed_gripper_deg())
@@ -658,11 +681,15 @@ def test_search_falls_back_and_reports_the_gap(monkeypatch, stubbed_search, look
 def test_grams_off_finds_the_least_that_passes():
     """Ruling S5-4: rule 5's pass set over the grams taken off the tool point is bounded above (too much off lifts the
     forearm off the rest and turns the wrist past its cap the other way), so _grams_off scans up from 0 before it
-    bisects. At a seated closed-jaw pose (roll -90, the approach 23.3 deg down) rule 5 fails as built and passes with
-    a few grams off, though not with WEIGHT_GAP_MAX_G off: the grams found pass, and WEIGHT_GAP_TOL_G twice under
-    them doesn't. Statics alone: no STEPs."""
+    bisects. At a seated closed-jaw pose (roll -90, the lift -15, the wrist flex 75: the approach 31.7 deg down,
+    pointing back, because with the claws no forward-pointing pose fails rule 5 the way this test needs: those that
+    fail it, the lift 25 and up, fail it more with grams off) rule 5 fails as built (the elbow pushes into the rest
+    0.043 N*m, under ARM_STOW_SEAT_MIN_NM) and passes with a few grams off (7.75), though not with WEIGHT_GAP_MAX_G off
+    (the wrist and the lift past their caps the other way): the grams found pass, and WEIGHT_GAP_TOL_G twice under them
+    doesn't. The blades' case (the lift -80, the approach 23.3 deg down, where their wrist went over its cap) passes as
+    built with the claws. Statics alone: no STEPs."""
     from cad import arm_rest
-    q = (0.0, -80.0, P.ARM_REST_SEAT_DEG, 23.0, -90.0, arm.closed_gripper_deg())
+    q = (0.0, -15.0, P.ARM_REST_SEAT_DEG, 75.0, -90.0, arm.closed_gripper_deg())
 
     def held(grams):
         return arm_rest.rest_hold(q, item_kg=-grams / 1000).ok
@@ -771,7 +798,7 @@ def test_pick_report_sees_the_ground():
     ik = harm.solve_ik(np.array([0.28, 0.0, (-P.WALK_HEIGHT - 65.0) / 1000]))
     assert ik.error < 0.002
     r = arm.pick_sweep([ik.q])
-    assert any(c.b == "ground" and not any(m in c.a for m in ("gripper_jaw_a", "gripper_jaw_b", "finray_blade"))
+    assert any(c.b == "ground" and not any(m in c.a for m in ("gripper_jaw_a", "gripper_jaw_b", "gripper_claw"))
                for c in r.collisions), r
 
 
@@ -804,8 +831,10 @@ def test_unfold_path_clears_the_robot():
 def test_unfold_path_clears_over_the_zone():
     """Final review I2: the path out of the stow and "above" the item is held at the pick zone's centre and its four
     corners (params' ARM_PICK_X by ARM_PICK_Y, never hard-coded), by either model: the ARM_COLLISION boxes, or where
-    they touch, the exact solids. The (260, +60) corner's "above" pose touches the boxes (the reviewer measured -2.09 mm,
-    jaw B to the front-left knee lead) and clears on the exact solids."""
+    they touch, the exact solids. The (260, +60) corner's "above" pose touches the boxes (jaw B to the front-left knee
+    lead: -0.47 mm with the claws, where the reviewer measured -2.09 mm with the blades) and clears on the exact solids.
+    So `mm <= 0.0` below has 0.47 mm of headroom: should the boxes clear there, this corner stops exercising the
+    exact-solid fallback and the check fails."""
     targets = arm.unfold_targets()
     (x0, x1), (y0, y1) = P.ARM_PICK_X, P.ARM_PICK_Y
     assert targets[0] == ((x0 + x1) / 2, (y0 + y1) / 2)
@@ -892,7 +921,8 @@ def test_item_torques_add_up():
 def test_pan_tipping_moments():
     mx, my = arm.pan_tipping_moments()
     # A plausibility range on an intermediate, not a limit (the limits are the grip rows: the yield check and
-    # collar_slip's cap). Re-centred on the measured 1.63 N m with the wrist camera's mass (1.32 before).
+    # collar_slip's cap). Re-centred on the measured 1.63 N m with the wrist camera's mass (1.32 before); 1.57 N m
+    # with the claw gripper.
     assert 1.1 < math.hypot(mx, my) < 1.75 and my > mx > 0     # the pick zone is ahead: mostly pitch
 
 
@@ -905,16 +935,16 @@ def test_bearing_area_is_the_crushed_face():
 
 
 def test_grip_stresses_within_the_in_layer_yield():
-    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows. With the twin-jaw gripper and
-    the wrist camera the tower's rear ribs are the worst at 40.8 MPa, and the collar takes 252.4 N sideways (the worst
-    pick's pitch, 1.58 N*m, at 2x over the ribs' 12.55 mm): about 1 % over its bolts' 250 N friction estimate, a
-    reported row, not a hard one."""
+    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows. With the claw gripper and the
+    wrist camera the tower's rear ribs are the worst at 39.3 MPa (40.8 with the blades), and the collar takes 243.3 N
+    sideways (the worst pick's pitch, 1.53 N*m, at 2x over the ribs' 12.55 mm): about 3 % under its bolts' 250 N
+    friction estimate (252.4 N with the blades, 1 % over), a reported row, not a hard one."""
     s = arm.grip_stresses()
     assert set(s) == {"collar near end", "collar +y", "collar -y", "tower rear", "tower +y", "tower -y"}
-    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(40.77, rel=0.02)
+    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(39.29, rel=0.02)
     assert max(s.values()) <= P.PETG_YIELD_MPA
     f, cap = arm.collar_slip()
-    assert f == pytest.approx(252.4, rel=0.02)
+    assert f == pytest.approx(243.3, rel=0.02)
     assert cap == pytest.approx(2 * P.M3_CLAMP_N * P.PETG_FRICTION)
 
 
@@ -996,8 +1026,7 @@ def test_json_has_arm_base():
 
 def test_arm_rows():
     """D5 and D6 rows: the stow and pick rules hard, the heaviest item reported; without the STEPs or
-    the Fin-Ray STLs the rows that need them fail, naming the fetch for each that's missing (finray.FETCH for the
-    STLs, R10)."""
+    the camera's STLs the rows that need them fail, naming what is missing."""
     rows = {r.name: r for r in checks.arm_stow_checks() + checks.arm_pick_checks()}
     hard = ["arm stowed clear (D5)", "arm stowed inside its box (D5)", "arm stowed points forward (D5)",
             "arm stow holding torque (D5)", "arm stowed camera looks ahead (C4)", "pick zone reachable (D6)",
@@ -1013,7 +1042,6 @@ def test_arm_rows():
         for n in checks.ARM_STEP_ROWS:
             if n in rows:
                 assert not rows[n].ok and missing in rows[n].value
-                assert (finray.FETCH in rows[n].value) == (not so101.finray_present())
     else:
         assert all(rows[n].ok for n in hard), [rows[n] for n in hard if not rows[n].ok]
         assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value
@@ -1067,24 +1095,24 @@ def _cube(x0: float) -> np.ndarray:
 
 
 def test_mesh_distance_on_known_shapes():
-    """finray_fit.mesh_distance against answers known without the 3MF."""
-    from cad import finray_fit
-    assert finray_fit.mesh_distance(_cube(0.0), _cube(2.5)) == pytest.approx(1.5)
-    assert finray_fit.mesh_distance(_cube(0.0), _cube(1.0)) == pytest.approx(0.0, abs=1e-9)     # faces touching
-    assert finray_fit.mesh_distance(_cube(0.0), _cube(0.5)) == 0.0                              # overlapping: edges cross
+    """mesh_geom.mesh_distance against answers known without the 3MF."""
+    from cad import mesh_geom
+    assert mesh_geom.mesh_distance(_cube(0.0), _cube(2.5)) == pytest.approx(1.5)
+    assert mesh_geom.mesh_distance(_cube(0.0), _cube(1.0)) == pytest.approx(0.0, abs=1e-9)     # faces touching
+    assert mesh_geom.mesh_distance(_cube(0.0), _cube(0.5)) == 0.0                              # overlapping: edges cross
     a = np.array([[(0, 0, 0), (2, 0, 0), (0, 2, 0)]], dtype=float)
     b = np.array([[(0.5, 0.5, -1), (0.5, 0.5, 1), (1.5, 1.5, 1)]], dtype=float)     # stands through a
-    assert finray_fit.mesh_distance(a, b) == 0.0
+    assert mesh_geom.mesh_distance(a, b) == 0.0
     # only the facet maths decides these: the corners and centroids (the kd-tree's bound) are 5.1 apart
     skew_a = np.array([[(-5, 0, 0), (5, 0, 0), (5, 0.1, 0)]], dtype=float)
     skew_b = np.array([[(0, -5, 1), (0, 5, 1), (0, 5, 1.1)]], dtype=float)         # edge to edge: 1.0
-    assert finray_fit.mesh_distance(skew_a, skew_b) == pytest.approx(1.0)
+    assert mesh_geom.mesh_distance(skew_a, skew_b) == pytest.approx(1.0)
     # a facet with a repeated vertex (a zero-length edge) is not allowed to drop the rest
     flat = np.array([[(0, 0, 0), (2, 0, 0), (0, 2, 0)]], dtype=float)
     hover = np.array([[(0, 0, 1), (2, 0, 1), (0, 2, 1)], [(0.2, 0.2, 1.5), (0.2, 0.2, 1.5), (0.5, 0.2, 1.5)]])
-    assert finray_fit.mesh_distance(flat, hover) == pytest.approx(1.0)
-    assert finray_fit.mesh_distance(flat, hover[::-1]) == pytest.approx(1.0)
+    assert mesh_geom.mesh_distance(flat, hover) == pytest.approx(1.0)
+    assert mesh_geom.mesh_distance(flat, hover[::-1]) == pytest.approx(1.0)
     # a mesh wholly inside another is not 0: the surfaces' distance (here 0.75 mm: the small cube centred in the big)
     big = _cube(0.0) * 2.0
     small = _cube(0.0) * 0.5 + 0.75
-    assert finray_fit.mesh_distance(big, small) == pytest.approx(0.75)
+    assert mesh_geom.mesh_distance(big, small) == pytest.approx(0.75)

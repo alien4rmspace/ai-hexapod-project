@@ -32,7 +32,7 @@ legs' STS3215 model on the rest). A mimic link (jaw B of the twin-jaw gripper, r
 that `<mimic>`s the joint it follows (its multiplier, offset 0; MuJoCo compiles it as a joint equality), limited to
 its own range, with the followed servo's effort and velocity.
 `arm_tool`, a frame without mass fixed to the gripper at the tool point (so101.site's `gripperframe`: on the twin
-jaws' mirror plane, midway across their blades, FINRAY_GRIP_DEPTH back from the fingertips), is the sim's arm_tool site
+jaws' mirror plane, midway across their claws, CLAW_GRIP_DEPTH back from the fingertips), is the sim's arm_tool site
 (and its arm_grasp, the held item's centre: the jaws close on it from both sides). Each link collides as its
 ARM_COLLISION boxes, as in the sim; its visuals are the official meshes (their visual-class ones, in m) copied from
 cad/vendor/so101/assets when they're there, else the same boxes. The official placements are quaternions; URDF takes
@@ -273,7 +273,7 @@ def base_collision_pieces() -> dict[str, list[Shape]]:
     bottom plate's underside to the top plate's top) as prisms over a convex tiling of the plates' outline, which the
     legs' swept footprints were cut from with BODY_LEG_CLEAR (cad.body.plate_outline), so no leg reaches one; a hull
     of the plates themselves would fill those cut-outs. The other body solids go with where they stand: "hip_{LEG}"
-    each hip's coxa STS3215 and pad, "deck" everything on or over the top plate (the deck, the kill cradle and their
+    each hip's coxa STS3215 and pad, "deck" everything on or over the top plate (the deck and its
     components), "core" the rest (the battery on its rail and the parts on the bottom plate) and
     "arm_base" the arm base (arm_base, its collar and the pan STS3215)."""
     return {name: list(v) for name, v in _base_pieces()}

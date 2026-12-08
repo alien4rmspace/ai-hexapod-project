@@ -59,9 +59,10 @@ Apache-2.0 licence, kept beside the XML.
 ## Fin-Ray gripper
 
 The user's own download, kept out of git (`.gitignore`): the MakerWorld Exclusive License allows personal use only,
-so neither the 3MF nor anything cut from it (STLs, STEPs, renders) is committed. `python -m cad.finray` writes the
-three meshes as STLs into `cad/vendor/so101/assets/` (also gitignored).
+so neither the 3MF nor anything cut from it (STLs, STEPs, renders) is committed. Nothing reads it any more: the claw
+gripper (`cad.claw`) replaced the Fin-Ray blades and `cad.finray` is gone, so a fresh clone needs no 3MF. The user's local
+copy stays on disk, as a record.
 
 | File | Part | Source | Downloaded | sha256 | License | Status |
 |---|---|---|---|---|---|---|
-| `finray/SO101_Fin-Ray_Gripper.3mf` (1548415 B) | SO101 Robot Arm Fin-Ray Gripper by GauravMM | MakerWorld design id `USb79c437c1394c3` | 2026-12-02 (by the user) | `8d124f8226e50da1bc47462f7dee930f6dbfc1aa9a8b8952ede28a113e959a3f` | MakerWorld Exclusive License (personal use; not re-shared: stays out of git) | user download; `python -m cad.finray` writes its STLs |
+| `finray/SO101_Fin-Ray_Gripper.3mf` (1548415 B) | SO101 Robot Arm Fin-Ray Gripper by GauravMM | MakerWorld design id `USb79c437c1394c3` | 2026-12-02 (by the user) | `8d124f8226e50da1bc47462f7dee930f6dbfc1aa9a8b8952ede28a113e959a3f` | MakerWorld Exclusive License (personal use; not re-shared: stays out of git) | user download; no longer read by the build |

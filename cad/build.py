@@ -7,8 +7,9 @@ bill of materials.
 
 In order:
 1. Every printed part (cad.parts.build_all; the part modules cache their builds for what follows) and, with the
-   SO-101's official STEPs, the arm's parts cut from them (`arm_step_parts`: the twin-jaw gripper's three and the rest
-   pad). Without those STEPs the gripper's part rows fail hard in step 3, so the build writes nothing.
+   SO-101's official STEPs, the arm's parts (`arm_step_parts`): the twin-jaw gripper's four (the palm and two jaws, cut
+   from those STEPs, and the claw, drawn from params) and the rest pad, cut from them too. Without those STEPs the
+   gripper's part rows fail hard in step 3, so the build writes nothing.
 2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box, and
    the SO-101's meshes and STEPs (`so101_status`). A missing STEP that printed parts are trimmed to
    (vendor_parts.STEP_SHAPED_PRINTS, R47) gets a loud line naming the print STEPs that differ from the validated
@@ -50,7 +51,7 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import (arm, assembly, checks, finray, mass_report, sim_visuals, so101, stiffness, twin_jaw, urdf,
+from cad import (arm, assembly, checks, mass_report, sim_visuals, so101, stiffness, twin_jaw, urdf,
                  vendor_parts, wrist_camera)
 from cad import params as P
 from cad.checks import CheckResult
@@ -65,13 +66,16 @@ ASSEMBLY_STANCE = "walk"
 _PRINT_STEPS = "*_x[0-9]*.step"                  # the print STEPs' names, <part>_x<count>.step
 ARM_STEP_DIR = "arm"                             # the arm's print STEPs go in this subfolder of the step folder
 _ARM_PREFIXES = ("arm_", "gripper_", "wrist_cam")   # a part whose name starts so is the arm's
-ARM_STEP_PARTS: dict[str, int] = {name: 1 for name in (*so101.TWIN_MESHES, *so101.REST_MESHES)}
-"""The arm's printed parts cut from the SO-101's official STEPs, with the copies printed per robot: the twin-jaw
-gripper's palm and two jaws, and the rest pad (one print of its two pads). Out of PART_COUNTS, so build_all works on a
-fresh clone (twin-jaw plan D1); arm_step_parts builds them when the STEPs are here."""
-BLADE_SCREW_PARTS = tuple(P.TWIN_PLATE_POSES)    # the jaws that carry the Fin-Ray blades: their screws
-                                                 # (BuiltPart.screws) are the blades' M3 x 20, the BOM's Fin-Ray row
-                                                 # (P.FINRAY_BOLTS)
+ARM_STEP_PARTS: dict[str, int] = {name: (sum(len(poses) for poses in P.TWIN_CLAW_POSES.values())
+                                         if name == twin_jaw.CLAW else 1)
+                                  for name in (*so101.TWIN_MESHES, *so101.REST_MESHES)}
+"""The arm's printed parts, with the copies printed per robot: the twin-jaw gripper's palm and two jaws (cut from the
+SO-101's official STEPs), its claw (drawn from params, one print per jaw: P.TWIN_CLAW_POSES, so two) and the rest pad
+(cut from the STEPs; one print of its two pads). Out of PART_COUNTS, so build_all works on a fresh clone (twin-jaw plan
+D1); arm_step_parts builds them when the STEPs are here."""
+CLAW_SCREW_PARTS = tuple(P.TWIN_CLAW_POSES)     # the jaws that carry the claws: their screws (BuiltPart.screws)
+                                                 # are the claws' (twin_jaw.claw_screw_length), on a row of their own
+                                                 # (P.CLAW_SCREWS)
 PIN_PART = "gripper_palm"                        # carries jaw B's pin: its pin bolt and nyloc are the pin's own BOM
                                                  # rows (pin_hardware); its other nuts, the camera bosses', are hex nuts
 CAMERA = "gemini_336"                            # the wrist camera's VENDOR key: cad.wrist_camera reads its STEP
@@ -114,25 +118,26 @@ def pin_hardware() -> dict[str, int]:
 
 
 def plain_fasteners(name: str, part: BuiltPart) -> tuple[list[int], int]:
-    """The part's socket screws by length and hex nuts for the BOM's general rows: BuiltPart.screws and .nuts, less
-    those on rows of their own: the blades' screws (BLADE_SCREW_PARTS, the Fin-Ray row) and jaw B's pin bolt and nyloc
+    """The part's socket screws by length and hex nuts for the BOM's general rows: BuiltPart.screws, and .nuts with
+    .loose_nuts, less those on rows of their own: the claws' screws (CLAW_SCREW_PARTS) and jaw B's pin bolt and nyloc
     (PIN_PART, pin_hardware)."""
     screws = list(part.screws)
-    if name in BLADE_SCREW_PARTS:
-        return [], part.nuts
+    nuts = part.nuts + part.loose_nuts
+    if name in CLAW_SCREW_PARTS:
+        return [], nuts
     if name == PIN_PART:
         pin, bolt = pin_hardware(), twin_jaw.pin_bolt_length()
         if screws.count(bolt) < pin["bolt"] or part.nuts < pin["nyloc"]:
             raise ValueError(f"{name} lists {part.screws} and {part.nuts} nuts: no M3 x {bolt} pin bolt and nyloc")
         for _ in range(pin["bolt"]):
             screws.remove(bolt)
-        return screws, part.nuts - pin["nyloc"]
-    return screws, part.nuts
+        return screws, nuts - pin["nyloc"]
+    return screws, nuts
 
 
 def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
     """The robot's M3 socket screws by length and its M3 hex nuts: each part's own (plain_fasteners: BuiltPart.screws,
-    .nuts but the blades' screws and jaw B's pin, which have rows of their own) times its count (part_count). The
+    .nuts but the claws' screws and jaw B's pin, which have rows of their own) times its count (part_count). The
     servos' supplied horn and case screws aren't in any part's list."""
     screws: Counter[int] = Counter()
     nuts = 0
@@ -145,12 +150,12 @@ def fastener_bom(parts: Mapping[str, BuiltPart]) -> tuple[Counter[int], int]:
     return screws, nuts
 
 
-def blade_screw(parts: Mapping[str, BuiltPart]) -> int:
-    """The blades' screw length: the jaws' (BLADE_SCREW_PARTS) screws, which must be P.FINRAY_BOLTS of one length,
-    so the Fin-Ray row's count (P.FINRAY_BOLTS) is what the parts hold."""
-    listed = [n for name in BLADE_SCREW_PARTS for n in parts[name].screws]
-    if len(listed) != P.FINRAY_BOLTS or len(set(listed)) != 1:
-        raise ValueError(f"the jaws list {listed}, not FINRAY_BOLTS ({P.FINRAY_BOLTS}) screws of one length")
+def claw_screw(parts: Mapping[str, BuiltPart]) -> int:
+    """The claws' screw length: the jaws' (CLAW_SCREW_PARTS) screws, which must be P.CLAW_SCREWS of one length, so the
+    claws' row's count (P.CLAW_SCREWS) is what the parts hold."""
+    listed = [n for name in CLAW_SCREW_PARTS for n in parts[name].screws]
+    if len(listed) != P.CLAW_SCREWS or len(set(listed)) != 1:
+        raise ValueError(f"the jaws list {listed}, not CLAW_SCREWS ({P.CLAW_SCREWS}) screws of one length")
     return listed[0]
 
 
@@ -232,15 +237,14 @@ def vendor_status() -> dict[str, str]:
 
 def so101_status() -> str:
     """What this build models the SO-101 with (its committed XML always gives the links, joints and inertials): its
-    meshes (the URDF's visuals, cad.urdf: the official ones and the twin-jaw gripper's, its parts and Fin-Ray blades)
+    meshes (the URDF's visuals, cad.urdf: the official ones and the twin-jaw gripper's, its parts and claws)
     or its collision boxes in their place, and its STEPs (the arm's checks, the robot's STEP and renders, cad.arm),
     each with what is missing and how to get it: the official files from the fetch, the twin gripper's STLs from
-    so101.TWIN_FETCH, the Fin-Ray STLs from the user's 3MF (cad.finray.FETCH; so101.assets_missing,
-    arm.steps_missing). With every mesh here it names them: the official ones, the twin-jaw gripper's with its Fin-Ray
-    blades, the wrist camera's and the rest pad's."""
+    so101.TWIN_FETCH (so101.assets_missing, arm.steps_missing). With every mesh here it names them: the official ones, the twin-jaw
+    gripper's with its claws, the wrist camera's and the rest pad's."""
     no_meshes = so101.assets_missing()
     meshes = (f"collision boxes in the URDF: {no_meshes}" if no_meshes else
-              "official meshes, the twin-jaw gripper's with its Fin-Ray blades, the wrist camera's and the rest pad's "
+              "official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's "
               "in the URDF")
     missing = arm.steps_missing()
     return f"{meshes}; " + (f"STEPs: {missing}" if missing else "official STEPs in the checks, STEP and renders")
@@ -266,12 +270,12 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     """The README's BOM block, from parts (build_all's and arm_step_parts': without the arm's STEP-built parts it
     raises FileNotFoundError naming them and the fetch, so the README never depends on a fresh clone's files):
     - the printed parts (count, material, print settings, print-pose size, mass each, STEP; the twin gripper's masses
-      P.TWIN_PART_MASSES_G), the rest pad's two pads and bond on a line under them, then the Fin-Ray blades printed
-      from the designer's 3MF (P.FINRAY_PART_MASSES_G, always the committed constant: ruling R4), the gripper's total
-      against P.TWIN_MASS_TARGET_G, and the filament, the blades' included;
-    - the M3 screws by length and the hex nuts with the parts they go in (fastener_bom), and the washers and heat-set
-      inserts when a part has any (washer_count, insert_count); the Fin-Ray blades' screws (P.FINRAY_BOLTS) and jaw
-      B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the arm base's collar bolts and the camera
+      P.TWIN_PART_MASSES_G; the claw's count is its two prints), the rest pad's two pads and bond on a line under
+      them, then the claw gripper's print note (no table of its own: its row is the printed parts'), the gripper's
+      total against P.TWIN_FINRAY_SLICER_G and P.TWIN_MASS_TARGET_G, and the filament;
+    - the M3 screws by length and the hex nuts with the parts they go in (fastener_bom), and the washers (washer_count
+      and jaw B's pin's two, one row) and heat-set inserts when a part has any (insert_count); the claws' screws
+      (P.CLAW_SCREWS) and jaw B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the arm base's collar bolts and the camera
       bracket's screws on lines of their own;
     - the 623 bearings (bearing_seats);
     - the bought parts as the robot places them (cad.assembly.robot) plus the arm's parts it doesn't place
@@ -300,34 +304,27 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
         lines.append(f"| {name} | {k} | {part.material} | {walls} walls, {infill:.0%} infill | "
                      f"{bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} | {g:.1f} | `{print_step_name(name)}` |")
     rest = so101.REST_MESHES[0]
-    lines += ["", ", ".join(f"`{n}`" for n in list(ARM_STEP_PARTS)[:-1]) + f" and `{list(ARM_STEP_PARTS)[-1]}` are "
-              f"cut from the SO-101's official STEPs ({arm.FETCH}): the build makes them, and this BOM, only with "
-              "those. The gripper's masses are `TWIN_PART_MASSES_G`.", "",
+    claw, claws = twin_jaw.CLAW, part_count(twin_jaw.CLAW)
+    cut = [n for n in ARM_STEP_PARTS if n != claw]            # the parts cut from the official STEPs
+    lines += ["", ", ".join(f"`{n}`" for n in cut[:-1]) + f" and `{cut[-1]}` are cut from the SO-101's official STEPs "
+              f"({arm.FETCH}): the build makes them, and this BOM, only with those. `{claw}` is drawn from params "
+              "(`cad.claw`), so it needs none. The gripper's masses are `TWIN_PART_MASSES_G`.", "",
               f"`{rest}` is one print of its {len(parts[rest].solid.solids())} pads, one per cheek of "
               f"`{P.ARM_REST_LINK}` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, "
               f"{P.ARM_REST_PAD_BOND}."]
 
-    walls, infill = P.PRINT_SETTINGS["finray"]
-    blades = sum(len(poses) for poses in P.TWIN_PLATE_POSES.values())
-    blade_g = P.FINRAY_PART_MASSES_G[twin_jaw.BLADE]
-    grams["TPU"] += blades * blade_g
-    jaws = ", ".join(f"`{n}`" for n in so101.TWIN_MESHES[:-1]) + f" and `{so101.TWIN_MESHES[-1]}`"
-    lines += ["", "### Fin-Ray gripper (printed from the designer's 3MF)", "",
-              f"Print the blades from `cad/vendor/finray/{finray.THREE_MF.name}` in Bambu Studio with its own profile, "
-              f"in TPU 95A. Our {jaws} replace the 3MF's two jaws, so don't print those. These blades are not in "
-              "`cad/out/step/` (not ours to export).", "",
-              "| Part | Count | Material | Print settings | Mass each (g) |", "|---|---|---|---|---|",
-              f"| blade plate | {blades} | TPU 95A | {walls} walls, {infill:.0%} infill | {blade_g:.1f} |", "",
-              "The blade's mass is the committed `FINRAY_PART_MASSES_G` (measured from the 3MF at the designer's "
-              f"profile, `cad.finray_fit.part_masses_g`). The twin-jaw gripper comes to "
-              f"{twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the {blades} "
-              f"blades, {P.FINRAY_BOLTS} M3 x "
-              f"{blade_screw(parts)} and jaw B's pin; not its servo), against the {P.TWIN_MASS_TARGET_G:.1f} g of the "
-              "Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).", "",
-              "Filament for one robot, from the mass model: " +
-              ", ".join(f"{g:.0f} g of {m}" + (f" (the {blades} blade plates' {blades * blade_g:.1f} g among it)"
-                                               if m == "TPU" else "") for m, g in grams.items()) +
-              "; add some for brims and purging.", ""]
+    ours = [n for n in so101.TWIN_MESHES if n != claw]          # the palm and the two jaws
+    mine = ", ".join(f"`{n}`" for n in ours[:-1]) + f" and `{ours[-1]}`"
+    lines += ["", "### Claw gripper (our own TPU claws)", "",      # its print row is the printed parts' table's, once
+              f"`{claw}` is printed twice, one claw per jaw, in TPU 95A lying on its side with no supports: slice "
+              f"`cad/out/step/{print_step_name(claw)}` as it lies. Our {mine} are PETG.", "",
+              f"The twin-jaw gripper comes to {twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`: the palm, "
+              f"the two jaws, the {claws} claws, {P.CLAW_SCREWS} M3 x {claw_screw(parts)} and jaw B's pin; not its "
+              f"servo), against {P.TWIN_FINRAY_SLICER_G:g} g for the Fin-Ray gripper it replaces on the same slicer "
+              f"rule (`TWIN_FINRAY_SLICER_G`) and the {P.TWIN_MASS_TARGET_G:.1f} g of the Fin-Ray parts it replaces "
+              "(`TWIN_MASS_TARGET_G`).", "",
+              "Filament for one robot, from the mass model: " + ", ".join(f"{g:.0f} g of {m}" for m, g in grams.items())
+              + "; add some for brims and purging.", ""]
 
     screws, nuts = fastener_bom(parts)
     pad_nuts = arm_mount_nuts()
@@ -336,10 +333,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     nut_in = {name: k * part_count(name) for name, (_, k) in plain.items()}
     washer_in = {name: part.washers * part_count(name) for name, part in parts.items()}
     insert_in = {name: part.inserts * part_count(name) for name, part in parts.items()}
-    pin, bolt, blade = pin_hardware(), twin_jaw.pin_bolt_length(), blade_screw(parts)
+    pin, bolt, claw_len = pin_hardware(), twin_jaw.pin_bolt_length(), claw_screw(parts)
     rows = [(n, f"| M3 x {n} | {screws[n]} | {_used_in(by_len[n])} |") for n in screws]
-    rows += [(blade, f"| M3 x {blade} | {P.FINRAY_BOLTS} | Fin-Ray gripper: its finger plates into the jaws' centre "
-                     "ribs (no nuts) |"),
+    rows += [(claw_len, f"| M3 x {claw_len} | {P.CLAW_SCREWS} | twin gripper: its claws, through the jaws' near ears into "
+                    "the far ears' tapped bores (no nuts) |"),
              (bolt, f"| M3 x {bolt} (jaw B's pin) | {pin['bolt']} | {PIN_PART}: the gripper's pin, through its two "
                     "bosses and jaw B's hub into the nyloc |")]
     from cad.parts import gripper_palm, wrist_cam_bracket
@@ -352,14 +349,13 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "| Item | Count | Goes in |", "|---|---|---|"]
     lines += [row for _, row in sorted(rows, key=lambda r: r[0])]
     lines.append(f"| M3 hex nut | {nuts} | {_used_in(nut_in)} |")
-    if washer_count(parts):
-        lines.append(f"| M3 washer | {washer_count(parts)} | {_used_in(washer_in)} |")
+    lines.append(f"| M3 washer (ISO 7089) | {washer_count(parts) + pin['washers']} | "
+                 f"{_used_in({**washer_in, PIN_PART: washer_in[PIN_PART] + pin['washers']})} |")
     if insert_count(parts):
         lines.append(f"| M3 heat-set insert, OD {P.HEAT_SET_INSERT_OD:g} x {P.HEAT_SET_INSERT_L:g} mm | "
                      f"{insert_count(parts)} | {_used_in(insert_in)} |")    # the OD the femur's hole is sized for
-    lines += [f"| M3 nyloc nut (ISO 10511) | {pin['nyloc']} | {PIN_PART}: the gripper's pin |",
-              f"| M3 washer (ISO 7089) | {pin['washers']} | {PIN_PART}: the gripper's pin, one each side of jaw B's "
-              "hub |", "",
+    lines += [f"| M3 nyloc nut (ISO 10511) | {pin['nyloc']} | {PIN_PART}: the gripper's pin |", "",
+              f"`{PIN_PART}`'s {pin['washers']} washers are the gripper's pin's, one each side of jaw B's hub.", "",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
               f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange. `arm_base_collar`'s "
               f"{parts['arm_base'].nuts} through-bolts go down `arm_base`'s side walls into its "
@@ -410,11 +406,11 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     printed = ", ".join(f"`{n}`" for n in (*so101.TWIN_MESHES, "wrist_cam_bracket", *so101.REST_MESHES))
     lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
               f"the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper "
-              f"links rebuilt as the twin-jaw gripper with Fin-Ray blades (F5), with the wrist camera and its bracket. "
+              f"links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. "
               f"{links_g:.0f} g is the links with their five servos (official inertials, the STS3250 added), the "
-              f"gripper's printed parts, blades, screws and pin, the camera on its bracket with their screws and nuts, "
+              f"gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, "
               f"and the rest pad: the servo rows above count those servos for buying, and the printed rows {printed}, "
-              f"the blade plates and the `{CAMERA}` row are inside this mass too; don't add their mass again. The pan "
+              f"the claws and the `{CAMERA}` row are inside this mass too; don't add their mass again. The pan "
               f"servo isn't in it: its mass counts in the STS3215 row |"]
     return "\n".join(lines) + "\n"
 

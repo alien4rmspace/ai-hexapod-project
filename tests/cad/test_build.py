@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import (arm, assembly, build, checks, finray, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
+from cad import (arm, assembly, build, checks, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
                  wrist_camera)
 from cad import params as P
 from cad.build import fastener_bom
@@ -21,9 +21,10 @@ from hexapod.config import JOINT_NAMES, LEG_NAMES
 needs_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
 
 
-def fake_part(screws=(), nuts=0, name="femur", solid=None, print_location=None):
+def fake_part(screws=(), nuts=0, name="femur", solid=None, print_location=None, loose_nuts=0):
     return BuiltPart(name, Box(10, 10, 10) if solid is None else solid, "PETG", "link",
-                     Location() if print_location is None else print_location, {}, list(screws), nuts, [])
+                     Location() if print_location is None else print_location, {}, list(screws), nuts, [],
+                     loose_nuts=loose_nuts)
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +55,15 @@ def test_bom_multiplies_by_counts():
     with patch.dict(PART_COUNTS, {"femur": 6}, clear=True):
         screws, nuts = fastener_bom(parts)
     assert screws == Counter({16: 12}) and nuts == 12
+
+
+def test_bom_counts_loose_nuts():
+    """A part's loose nuts (on its screws outside any pocket: the URT-2s' bolts, on top of the boards) are in the BOM's
+    hex nuts with its pocketed ones."""
+    parts = {"deck": fake_part(screws=[8, 8], nuts=1, name="deck", loose_nuts=3)}
+    with patch.dict(PART_COUNTS, {"deck": 1}, clear=True):
+        screws, nuts = fastener_bom(parts)
+    assert screws == Counter({8: 2}) and nuts == 4
 
 
 def test_hard_failure_exits_nonzero(monkeypatch, capsys):
@@ -237,7 +247,8 @@ def test_bom_from_the_cad(all_parts, bom):
         folder = f"{build.ARM_STEP_DIR}/" if build.is_arm_part(name) else ""
         assert f"`{folder}{name}_x{k}.step`" in text
     assert "horn and case screws" in text                            # the supplied servo screws: named, not counted
-    assert f"| M3 washer | {build.washer_count(parts)} | tibia 12 |" in text
+    pin = build.pin_hardware()["washers"]
+    assert (f"| M3 washer (ISO 7089) | {build.washer_count(parts) + pin} | tibia 12, {build.PIN_PART} {pin} |") in text
 
 
 def test_washers_under_the_tibia_joint_bolts():
@@ -246,61 +257,75 @@ def test_washers_under_the_tibia_joint_bolts():
 
 
 @needs_steps
-def test_no_washer_row_without_washers(all_parts):
-    """The general washer row goes when no part lists a washer; jaw B's pin's two keep their own row (pin_hardware).
-    The BOM needs the arm's STEP-built parts (bom_markdown refuses parts without them)."""
+def test_one_washer_row(all_parts):
+    """One ISO 7089 washer row (R54): the parts' own plus jaw B's pin's two, each part named; with no part's own it
+    still holds the pin's. The BOM needs the arm's STEP-built parts (bom_markdown refuses parts without them)."""
     text = build.bom_markdown({**all_parts, "tibia": fake_part(name="tibia")}).split("### Bearings")[0]
-    assert "| M3 washer |" not in text and "| M3 washer (ISO 7089) | 2 |" in text
+    assert [l for l in text.splitlines() if l.startswith("| M3 washer")] == [
+        f"| M3 washer (ISO 7089) | 2 | {build.PIN_PART} 2 |"]
 
 
-# --- Task 9a: the twin-jaw gripper, its blades, the wrist camera and the rest pad (ruling R37) ---
-
-@needs_steps
-def test_bom_finray_screws_row(all_parts, bom):
-    """The plan's M3 x 20 row word for word, its count P.FINRAY_BOLTS: the blades' screws, which the jaws list
-    (BuiltPart.screws), on their own row and not among the screws by length, so no other M3 x 20 row."""
-    row = "| M3 x 20 | 8 | Fin-Ray gripper: its finger plates into the jaws' centre ribs (no nuts) |"
-    assert row in bom.splitlines() and P.FINRAY_BOLTS == 8
-    assert sorted(n for name in build.BLADE_SCREW_PARTS for n in all_parts[name].screws) == [20] * P.FINRAY_BOLTS
-    assert [line for line in bom.splitlines() if line.startswith("| M3 x 20 |")] == [row]
-    assert 20 not in fastener_bom(all_parts)[0]
-
+# --- Task 9a: the twin-jaw gripper, its claws, the wrist camera and the rest pad (ruling R37) ---
 
 @needs_steps
-def test_bom_blade_table_and_no_finray_jaws(bom):
-    """Only the Fin-Ray blades are printed from the designer's 3MF: one table row, 4 blade plates in TPU 95A at its
-    profile (PRINT_SETTINGS["finray"]), their mass the committed constant (ruling R4); our palm and jaws replace its
-    jaws, which appear nowhere; the gripper's total against the Fin-Ray parts it replaces."""
+def test_bom_claw_screws_row(all_parts, bom):
+    """The claws' screws' row, its count P.CLAW_SCREWS: the screws the jaws list (BuiltPart.screws, the claw's stack:
+    twin_jaw.claw_screw_length), on a row of their own, naming the claws, and not among the screws by length (the
+    general M3 x 35 row is arm_base's alone)."""
+    n = twin_jaw.claw_screw_length()
+    row = (f"| M3 x {n} | {P.CLAW_SCREWS} | twin gripper: its claws, through the jaws' near ears into the far ears' "
+           "tapped bores (no nuts) |")
+    assert row in bom.splitlines() and (n, P.CLAW_SCREWS) == (35, 4)
+    assert sorted(k for name in build.CLAW_SCREW_PARTS for k in all_parts[name].screws) == [n] * P.CLAW_SCREWS
+    assert [line for line in bom.splitlines() if line.startswith("| M3 x ") and "its claws" in line] == [row]
+    assert all(build.plain_fasteners(name, all_parts[name]) == ([], 0) for name in build.CLAW_SCREW_PARTS)
+    assert fastener_bom(all_parts)[0][n] == sum(all_parts[name].screws.count(n) * build.part_count(name)
+                                                 for name in all_parts if name not in build.CLAW_SCREW_PARTS)
+
+
+@needs_steps
+def test_bom_claw_print_row_and_no_finray(bom):
+    """The claws print from our STL: one row, `gripper_claw` x2 in TPU at the "claw" class's walls and infill, its
+    mass TWIN_PART_MASSES_G's, in the printed parts' table only (the claw gripper's section names TPU 95A in prose and
+    has no table, so the claw can't be counted twice: final review M6); no blade, Fin-Ray or 3MF row, and no M3 x 20
+    for the gripper; the gripper's total against the Fin-Ray's recorded slicer figure and the replaced parts' target."""
+    walls, infill = P.PRINT_SETTINGS["claw"]
+    assert build.ARM_STEP_PARTS[twin_jaw.CLAW] == 2
+    assert sum(len(poses) for poses in P.TWIN_CLAW_POSES.values()) == 2
+    assert (f"| {twin_jaw.CLAW} | 2 | TPU | {walls} walls, {infill:.0%} infill |") in bom
+    assert f"`arm/{twin_jaw.CLAW}_x2.step`" in bom
     lines = bom.splitlines()
-    head = lines.index("### Fin-Ray gripper (printed from the designer's 3MF)")
-    table = [line for line in lines[head:lines.index("### Fasteners")] if line.startswith("|")]
-    walls, infill = P.PRINT_SETTINGS["finray"]
-    assert table[2:] == [f"| blade plate | 4 | TPU 95A | {walls} walls, {infill:.0%} infill | "
-                         f"{P.FINRAY_PART_MASSES_G['finray_blade']:.1f} |"]
-    assert sum(len(poses) for poses in P.TWIN_PLATE_POSES.values()) == 4
-    assert ("Print the blades from `cad/vendor/finray/SO101_Fin-Ray_Gripper.3mf` in Bambu Studio with its own "
-            "profile, in TPU 95A.") in bom
-    assert "`gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b` replace the 3MF's two jaws" in bom
-    assert "These blades are not in `cad/out/step/` (not ours to export)." in bom
-    assert "`FINRAY_PART_MASSES_G`" in bom
-    for jaw in ("Fixed Jaw", "Moving Jaw", "finray_fixed_jaw", "finray_moving_jaw"):
-        assert jaw not in bom
+    claw_rows = [line for line in lines if line.startswith(f"| {twin_jaw.CLAW} |")]
+    assert len(claw_rows) == 1 and claw_rows[0].endswith(
+        f"| {P.TWIN_PART_MASSES_G[twin_jaw.CLAW]:.1f} | `arm/{twin_jaw.CLAW}_x2.step` |")
+    head = lines.index("### Claw gripper (our own TPU claws)")
+    assert not [line for line in lines[head:lines.index("### Fasteners")] if line.startswith("|")]
+    assert f"`{twin_jaw.CLAW}` is printed twice, one claw per jaw, in TPU 95A" in bom
+    for word in ("blade", "Blade", "3mf", "3MF", "finray_", "Fixed Jaw", "Moving Jaw", "FINRAY_PART_MASSES_G"):
+        assert word not in bom, word
+    assert not [l for l in lines if l.startswith("|") and "Fin-Ray" in l]       # the Fin-Ray is named in prose only
+    assert not [l for l in lines if l.startswith("| M3 x 20 |") and "gripper" in l]
     assert (f"{twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`" in bom
-            and f"{P.TWIN_MASS_TARGET_G:.1f} g" in bom and "`TWIN_MASS_TARGET_G`" in bom)
+            and f"{P.TWIN_FINRAY_SLICER_G:g} g" in bom and f"{P.TWIN_MASS_TARGET_G:.1f} g" in bom
+            and "`TWIN_FINRAY_SLICER_G`" in bom and "`TWIN_MASS_TARGET_G`" in bom)
+    assert "claws" in bom and f"{twin_jaw.CLAW}` is printed twice" in bom
 
 
 @needs_steps
 def test_bom_gripper_and_pad_rows(all_parts, bom):
-    """The arm's STEP-built parts in the printed-parts table, one each: the palm and the two jaws in PETG at the link
-    class, their masses P.TWIN_PART_MASSES_G; the rest pad in TPU at the foot class, one print of its two pads, its mass
-    from its part, its bond named; their print STEPs in ARM_STEP_DIR. The filament totals count them and the blades."""
+    """The arm's STEP-built parts in the printed-parts table: the palm and the two jaws in PETG at the link class and
+    the claw (printed twice) in TPU at its own class, their masses P.TWIN_PART_MASSES_G; the rest pad in TPU at the foot class, one
+    print of its two pads, its mass from its part, its bond named; their print STEPs in ARM_STEP_DIR. The filament
+    totals count them."""
     assert set(build.ARM_STEP_PARTS) == {*so101.TWIN_MESHES, "arm_rest_pad"}
     assert set(build.ARM_STEP_PARTS) <= set(all_parts)
     assert not set(build.ARM_STEP_PARTS) & set(PART_COUNTS)
     for name in so101.TWIN_MESHES:
-        bb = print_bbox(all_parts[name])
-        assert (f"| {name} | 1 | PETG | 5 walls, 40% infill | {bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} | "
-                f"{P.TWIN_PART_MASSES_G[name]:.1f} | `arm/{name}_x1.step` |") in bom
+        part, k = all_parts[name], build.part_count(name)
+        bb, (walls, infill) = print_bbox(part), P.PRINT_SETTINGS[part.print_class]
+        assert (part.material, part.print_class) == (("TPU", "claw") if name == twin_jaw.CLAW else ("PETG", "link"))
+        assert (f"| {name} | {k} | {part.material} | {walls} walls, {infill:.0%} infill | {bb.size.X:.1f} x "
+                f"{bb.size.Y:.1f} x {bb.size.Z:.1f} | {P.TWIN_PART_MASSES_G[name]:.1f} | `arm/{name}_x{k}.step` |") in bom
     pad = all_parts["arm_rest_pad"]
     bb, g = print_bbox(pad), mass_report.solid_inertial(pad.solid, effective_density(pad)).mass / mass_report.KG_PER_G
     assert (f"| arm_rest_pad | 1 | TPU | 3 walls, 15% infill | {bb.size.X:.1f} x {bb.size.Y:.1f} x {bb.size.Z:.1f} | "
@@ -313,10 +338,9 @@ def test_bom_gripper_and_pad_rows(all_parts, bom):
         each = (P.TWIN_PART_MASSES_G[name] if name in P.TWIN_PART_MASSES_G else
                 mass_report.solid_inertial(part.solid, effective_density(part)).mass / mass_report.KG_PER_G)
         grams[part.material] += build.part_count(name) * each
-    grams["TPU"] += 4 * P.FINRAY_PART_MASSES_G["finray_blade"]
     line = _row(bom, "Filament for one robot")
     assert f"{grams['PETG']:.0f} g of PETG" in line and f"{grams['TPU']:.0f} g of TPU" in line
-    assert f"the 4 blade plates' {4 * P.FINRAY_PART_MASSES_G['finray_blade']:.1f} g among it" in line
+    assert "blade" not in line
 
 
 @needs_steps
@@ -326,8 +350,9 @@ def test_bom_pin_stack_and_the_palms_boss_nuts(all_parts, bom):
     screws into them and into the camera named under the table."""
     n = twin_jaw.pin_bolt_length()
     rows = [_row(bom, f"| M3 x {n} (jaw B's pin) | 1 |"), _row(bom, "| M3 nyloc nut (ISO 10511) | 1 |"),
-            _row(bom, "| M3 washer (ISO 7089) | 2 |")]
-    assert all("the gripper's pin" in r and "gripper_palm" in r for r in rows)
+            _row(bom, "| M3 washer (ISO 7089) |")]
+    assert all("the gripper's pin" in r and "gripper_palm" in r for r in rows[:2])
+    assert _goes_in(rows[2])["gripper_palm"] == 2 and "the gripper's pin" in bom
     assert sum("washer" in k for k in twin_jaw.pin_stack()) == 2
     hex_row = _row(bom, "| M3 hex nut |")
     assert _goes_in(hex_row)["gripper_palm"] == len(P.CAMERA_BOSSES) == 2
@@ -379,16 +404,16 @@ def test_manifest_lists_the_cameras_step():
 
 @needs_steps
 def test_bom_so101_row_names_what_its_mass_holds(bom):
-    """The so101 row: the gripper links rebuilt as the twin-jaw gripper with Fin-Ray blades, the wrist camera and its
+    """The so101 row: the gripper links rebuilt as the twin-jaw gripper with our TPU claws, the wrist camera and its
     bracket; its mass holds the printed rows and the camera's row, said plainly so no one adds them twice (camera C5
     minor #1); the servo and pan-servo sentences kept."""
     row = _row(bom, "| so101 |")
-    assert "Fin-Ray" in row and "twin-jaw" in row
-    assert "the gripper links rebuilt as the twin-jaw gripper with Fin-Ray blades (F5)" in row
+    assert "Fin-Ray" not in row and "twin-jaw" in row
+    assert "the gripper links rebuilt as the twin-jaw gripper with our TPU claws" in row
     assert "with the wrist camera and its bracket" in row
     for name in (*so101.TWIN_MESHES, "wrist_cam_bracket", "arm_rest_pad", "gemini_336"):
         assert f"`{name}`" in row, name
-    assert "blade plates" in row and "inside this mass" in row and "don't add their mass again" in row
+    assert "blade" not in row and "claws" in row and "inside this mass" in row and "don't add their mass again" in row
     assert "with their five servos" in row and "its mass counts in the STS3215 row" in row
 
 
@@ -422,15 +447,14 @@ def test_vendor_status_follows_the_files():
 
 @pytest.mark.parametrize("meshes", ["all", "official", "none"])
 @pytest.mark.parametrize("steps", ["", f"the SO-101 STEPs aren't in cad/vendor/so101/step: {arm.FETCH}",
-                                   f"the Fin-Ray gripper's STLs aren't in cad/vendor/so101/assets: {finray.FETCH}"])
+                                   f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {so101.CAMERA_FETCH}"])
 def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     """The SO-101's line: its meshes (the URDF's visuals) or the collision boxes in their place, and its STEPs (the
     arm's checks, the robot's STEP and renders) or what is missing; the way to get whichever is missing: the official
-    fetch, the twin-jaw gripper's STLs (so101.TWIN_FETCH), or the Fin-Ray STLs from the user's 3MF (finray.FETCH). The
-    meshes are empty files in tmp_path: every one links() names, the official ones alone (no 3MF, no twin parts), or
-    none."""
+    fetch, or the twin-jaw gripper's STLs with its claws (so101.TWIN_FETCH). The meshes are empty files in
+    tmp_path: every one links() names, the official ones alone (no twin parts), or none."""
     names = {m.name for link in so101.links() for m in link.meshes}
-    official = names - set(so101.FINRAY_MESHES) - set(so101.TWIN_MESHES)
+    official = names - set(so101.TWIN_MESHES)
     for name in {"all": names, "official": official, "none": set()}[meshes]:
         (tmp_path / f"{name}.stl").write_bytes(b"")
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
@@ -439,12 +463,10 @@ def test_so101_status_follows_the_files(tmp_path, monkeypatch, meshes, steps):
     assert ("official meshes" in text) == (meshes == "all") and ("collision boxes" in text) == (meshes != "all")
     assert ("official STEPs" in text) == (not steps) and steps in text
     assert (so101.FETCH in text) == (meshes == "none" or so101.FETCH in steps)
-    assert (finray.FETCH in text) == (meshes != "all" or finray.FETCH in steps)
     assert (so101.TWIN_FETCH in text) == (meshes != "all")
     assert "twin-jaw gripper" in text and "Fin-Ray gripper's in the URDF" not in text   # its meshes, or their fetch
-    # the Fin-Ray meshes' state (ruling R37): the blades' meshes present, or `python -m cad.finray` named
-    assert ("with its Fin-Ray blades" in text) == (meshes == "all")
-    assert "python -m cad.finray" in text or "with its Fin-Ray blades" in text
+    # the twin gripper's meshes present with its claws, or their fetch named
+    assert ("with its claws" in text) == (meshes == "all")
 
 
 def test_the_build_writes_the_sim_visuals(monkeypatch, tmp_path):

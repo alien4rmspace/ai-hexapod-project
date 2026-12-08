@@ -11,7 +11,7 @@ The arm (cfg.arm, spec D9): the SO-101's base fixed on the torso at the mount, t
 actuators and sensors follow the legs' (actuators 18-23). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns
 on a joint with no servo: a joint equality holds it at its multiplier times the joint it follows, and that servo's
 armature is shared by the two (R8). Its collision shapes are the ARM_COLLISION primitives, and its links' meshes
-(so101.links(): the official ones, the twin jaws with their blades, the camera and the rest pad) are its visuals when
+(so101.links(): the official ones, the twin jaws with their claws, the camera and the rest pad) are its visuals when
 they're present. The stowed forearm's rest is two contact-only geoms and their explicit pair, which meet at the seat
 (ruling SR8; _add_arm_rest). cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the start, that
 Simulation.set_grasp turns on.
@@ -329,8 +329,8 @@ def _add_arm(torso: ET.Element, cfg: RobotConfig, visuals: CadVisuals | None) ->
                           pos=_fmt(*mesh.pos), quat=_fmt(*mesh.quat), group="2",
                           rgba=_SERVO_RGBA if mesh.name.startswith("sts3215") else _ARM_RGBA, **_NO_COLLISION)
 
-    # The tool point (so101.site's gripperframe: on the twin jaws' mirror plane, midway across their blades and
-    # FINRAY_GRIP_DEPTH back from the fingertips) and the grasp point: the held item's centre, hexapod.arm.GRASP_OFFSET
+    # The tool point (so101.site's gripperframe: on the twin jaws' mirror plane, midway across their claws and
+    # CLAW_GRIP_DEPTH back from the fingertips) and the grasp point: the held item's centre, hexapod.arm.GRASP_OFFSET
     # on along the tool frame's z, the jaws' closing axis (as cad.arm.held_item_point). The offset is 0: both jaws
     # close on the item, so the grasp point is the tool point.
     link_name, pos, quat = so101.site(harm.TOOL_SITE)

@@ -127,21 +127,21 @@ PETG_DENSITY = 1.27           # g/cm^3
 TPU_DENSITY = 1.21            # g/cm^3
 ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (Polymaker ASA row; read 2026-12-04),
                               # https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
-# The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04). The legs, the arm's
-# printed parts and arm_base stay PETG, the feet TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the
-# body material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
+# The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04), and so does the wrist
+# camera's bracket (the user's print, 2026-12-07). The legs, the arm's other printed parts and arm_base stay PETG, the
+# feet TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the body material's figures; the legs' beam
+# check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
-                   "battery_cap", "deck", "kill_cradle")     # cad.parts names: the torso's printed parts
+                   "battery_cap", "deck", "adapter_frame")     # cad.parts names: the torso's printed parts
 MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
 MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                            # MPa
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
 MATERIAL_STRENGTH_MPA = {"PETG": PETG_STRENGTH_MPA, "ASA": ASA_STRENGTH_MPA}
 PRINT_LINE_W = 0.42           # extrusion line width
-PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15),
-                  "finray": (6, 0.25)}  # (walls, infill); the frame (the body's ASA parts) at 4 walls since
-                              # 2026-12-05, as the user prints it (was 3); finray: the Fin-Ray gripper's designer's
-                              # profile (spec F5)
+PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15)}  # (walls, infill); the frame (the
+                              # body's ASA parts) at 4 walls since 2026-12-05, as the user prints it (was 3);
+                              # "claw" is set with the claw gripper's params
 PRINT_TOP_LAYERS, PRINT_BOTTOM_LAYERS = 5, 3  # solid layers (of PRINT_LAYER_H) on a print's up- and down-facing
                               # surfaces: the user's OrcaSlicer profile (2026-12-05). cad.part.effective_density counts
                               # them on the faces within PRINT_SKIN_FLAT_DEG of flat, walls on the rest
@@ -160,9 +160,8 @@ SLICED_TOTAL_TOL = 0.05       # and both plates together within this share of th
 # --- Servo masses, g ---
 STS3215_MASS_G = 55.0      # datasheet
 STS3250_MASS_G = 74.5      # retailer listing
-M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; the Fin-Ray gripper's bolts (spec F5)
-FINRAY_BLADES = 4          # the Fin-Ray gripper's blades: two per jaw, each on its own plate
-FINRAY_BOLTS = 2 * FINRAY_BLADES   # the Fin-Ray gripper's M3x20 screws: two per blade plate
+M3X20_MASS_G = 1.6         # estimate: a DIN 912 M3x20 steel screw; a recorded figure, kept for M3_SCREW_G_PER_MM and for
+                           # TWIN_MASS_TARGET_G's 114.6 g (the Fin-Ray gripper's eight bolts, spec F5)
 M3_NYLOC_MASS_G = 0.5      # estimate: an M3 steel nyloc nut (ISO 10511)
 M3_NUT_MASS_G = 0.3        # estimate: an M3 plain steel hex nut (DIN 934): the wrist camera bracket's two boss nuts
 M3_WASHER_MASS_G = 0.12    # estimate: an M3 steel flat washer (ISO 7089)
@@ -269,12 +268,17 @@ VENDOR: dict[str, VendorSpec] = {
     "battery": VendorSpec("", (BATT_L, BATT_W, BATT_H), BATT_MASS_G, _NO_ALIGN, "brief"),
     "jetson": VendorSpec("jetson_orin_nano_devkit.step", (100.0, 79.0, 60.0), 175.0, _NO_ALIGN,
                          "estimate until the NVIDIA STEP and NVIDIA's mass figure"),
-    "esp32": VendorSpec("", (55.0, 28.0, 13.0), 10.0, _NO_ALIGN, "estimate"),
-    "servo_adapter": VendorSpec("", (65.0, 35.0, 15.0), 20.0, _NO_ALIGN, "estimate"),
-    "buck_servo": VendorSpec("", (65.0, 45.0, 30.0), 60.0, _NO_ALIGN, "estimate"),
-    "buck_jetson": VendorSpec("", (50.0, 30.0, 20.0), 25.0, _NO_ALIGN, "estimate"),
+    # The parts sheet's bus adapters (2026-12-06): two Feetech URT-2s on the Jetson's USB, the legs' bus and the arm's
+    "urt2": VendorSpec("", (55.8, 36.6, 11.5), 12.5, _NO_ALIGN,
+                       "Evelta listing (Feetech FE-URT-2): 55.8 x 36.6 x 11.5 mm and 12.5 g; M3 holes 48.8 x 28.8"),
+    # The parts sheet's power (2026-12-06): no buck converters; the PDB feeds the servos and the Jetson from the pack.
+    "pdb": VendorSpec("", (58.0, 36.0, 10.5), 11.0, _NO_ALIGN,
+                      "GetFPV and Flymod listings (Matek PDB-XPW): 36 x 58 x 10.5 mm and 11 g with its XT60PW socket; "
+                      "M3 holes 30.5 x 30.5"),
+    "jetson_diode": VendorSpec("", (28.0, 13.0, 25.0), 8.0, _NO_ALIGN,
+                               "estimate: the XL0401 ideal diode (15 x 12.8 x 3.4, an OnBuy listing) beside its 1000 uF "
+                               "35 V capacitor standing; the parts sheet's Weight tab gives 5 to 10 g"),
     "bno085": VendorSpec("", (25.0, 20.0, 5.0), 3.0, _NO_ALIGN, "estimate"),
-    "kill_switch": VendorSpec("", (30.0, 22.0, 25.0), 20.0, _NO_ALIGN, "estimate"),
     "fuse": VendorSpec("", (40.0, 15.0, 15.0), 10.0, _NO_ALIGN, "estimate"),
     "xt60": VendorSpec("", (16.0, 8.0, 16.0), 4.0, _NO_ALIGN, "estimate"),
     # The wrist camera is on the arm, not the body. file="" (R1): cad.wrist_camera owns its STEP, whose 20 solids
@@ -291,7 +295,12 @@ VENDOR: dict[str, VendorSpec] = {
 CAMERA_HOUSING = (89.46, 25.02, 30.65)   # measured: the kept solids' bounding-box size (Orbbec's drawing: 89.5 x 25 x 30.7)
 CAMERA_RGB_LENS = (11.0, 0.0, 12.0)      # measured: the RGB lens's centre on the front window (z 12.0; edge radius 5.2)
 CAMERA_DEPTH_LENSES = ((-25.0, 0.0, 12.0), (25.0, 0.0, 12.0))   # measured: the depth imagers' centres, -x first (radius 7.0)
-CAMERA_BACK_HOLES = ((-22.5, 0.0, -18.65), (22.5, 0.0, -18.65))  # measured: the two mounting holes' axes on the back face (45.0 apart, radius 1.32)
+CAMERA_HOLE_SPACING = 46.0               # mm: the back holes' centres apart on the user's camera: their test plate
+                                         # fitted at 46 on 2026-12-07 (45 was too close). Orbbec's STEP and drawing
+                                         # say 45.0
+CAMERA_BACK_HOLES = ((-CAMERA_HOLE_SPACING / 2, 0.0, -18.65), (CAMERA_HOLE_SPACING / 2, 0.0, -18.65))  # the two
+                                         # mounting holes' axes on the back face: y and z measured (the STEP's, radius
+                                         # 1.32), x CAMERA_HOLE_SPACING apart about the STEP's holes' middle
 CAMERA_HOLE_THREAD = 3.0                 # mm: the back holes' thread (M3; Orbbec's drawing)
 CAMERA_USB_PORT = (32.5, 0.0, -13.54)    # measured: the USB-C receptacle's mouth, facing +x; recessed in the +x end's notch
 CAMERA_RGB_FOV_DEG = (86.0, 55.0)        # datasheet: the RGB imager's field of view along camera x, then y
@@ -772,12 +781,12 @@ ARM_STOW_SEAT_MIN_NM = 0.05  # N*m: the least the stowed elbow's gravity must pu
 ARM_STOW_TORQUE_FRAC = 0.25  # fraction of each arm servo's sustained torque the stowed arm may need to hold itself (spec D5)
 ARM_STOW_HALF_Y = 60.0     # mm: every stowed arm part but the jaw links stays within |y| <= this (spec D5; rule 4 of
                            # the 2026-12-04 arm stow fold design)
-ARM_STOW_JAW_HALF_Y = 120.0  # mm: the jaw links' (cad.so101.JAW_LINKS: both jaws and their blades) stowed |y| band, the
+ARM_STOW_JAW_HALF_Y = 120.0  # mm: the jaw links' (cad.so101.JAW_LINKS: both jaws and their claws) stowed |y| band, the
                            # user's decision of 2026-12-06 (rule 4, pre-flight F1): past ARM_STOW_HALF_Y only above
                            # the legs' top + ARM_STOW_CLEAR (cad.body.leg_max_z), and within this. Measured 111.9 fully
                            # open at roll -90 (pre-flight F1), plus 8
 ARM_STOW_FRONT_REACH = 80.0  # mm: the stowed gripper link and what rides on it (cad.so101.GRIPPER_LINKS: the jaws, the
-                           # blades, the camera and its bracket) may reach this far past the front feet
+                           # claws, the camera and its bracket) may reach this far past the front feet
                            # (cad.arm.stow_front_x); every other part stays behind them (rule 4: the measured 75 mm,
                            # plus 5 for the twin jaw and the camera)
 ARM_STOW_APPROACH_YAW_DEG = 15.0  # deg: the stowed gripper's approach axis points down and, in plan view, lies within
@@ -810,17 +819,17 @@ ARM_PICK_TOOL_Z = 20.0     # mm: the height above the ground of the held item's 
                            # where the reach check (grasp_ik) and the pick hold it
 ARM_TIP_CLEAR = 5.0        # mm: the lower fingertip above the ground at a pick, at the walk stance (spec F4 of the
                            # Fin-Ray design, kept for the twin jaws by spec G8: the fingertips clear the ground), over
-                           # both jaws' blades and their finger boxes in ARM_COLLISION: the tool point sits
-                           # FINRAY_GRIP_DEPTH back from the fingertips so that it does (cad.twin_jaw.tip_clearance_mm;
-                           # the two finger boxes bind, 0.3 mm under the blades). It covers the sim's settle and sag
-                           # under the held item at the zone's near edge, x 260 (measured on the twin jaws at
-                           # test_holding_150g_every_zone_point's hold: the torso about 1.5 mm below WALK_HEIGHT, the
-                           # arm 1.8 to 2.1 mm), with about 1.4 mm of clear air. The arm's sag grows with reach, to
-                           # about 5.7 mm at x 340 (the jaw links' contacts off), so from x 300 on the loaded arm rests
-                           # its finger boxes on the floor (up to about 0.1 mm in, the contacts on; the blades stay
-                           # 0.2 mm clear); the holding test leaves the jaw links' contacts out. Spec F4 set 3 mm; the
-                           # 5 mm is the controller's own call (ruling R19), and raising it tightens that rule and
-                           # relaxes nothing protected
+                           # both jaws' claws and their finger boxes in ARM_COLLISION: the tool point sits
+                           # CLAW_GRIP_DEPTH back from the fingertips so that it does (cad.twin_jaw.tip_clearance_mm;
+                           # the two finger boxes bind, 1.36 mm under the claws). It covers the sim's settle and sag
+                           # under the held item at the zone's near edge, x 260 (measured on the claws at
+                           # test_holding_150g_every_zone_point's hold: the torso 1.25 mm below WALK_HEIGHT, the arm
+                           # 2.4 to 2.7 mm, its grasp point under where its targets put it), with 0.9 to 1.3 mm of
+                           # clear air. The arm's sag grows with reach, to 7.1 mm at x 340 (the jaw links' contacts
+                           # off), so from x 300 on the loaded arm rests its finger boxes on the floor (up to 0.09 mm
+                           # in, the contacts on; the claws stay 1.27 mm clear); the holding test leaves the jaw links'
+                           # contacts out. Spec F4 set 3 mm; the 5 mm is the controller's own call (ruling R19), and
+                           # raising it tightens that rule and relaxes nothing protected
 ARM_PICK_TILT_MAX_DEG = 30.0  # deg: the gripper points within this of straight down at the pick
 ARM_IK_TOL = 2.0           # mm: the reach check's IK position error limit
 ARM_LIFT_SERVO = "sts3250"  # the arm's shoulder-lift servo (a VENDOR key; spec S1 of the 2026-12-02 grip and STS3250
@@ -846,8 +855,13 @@ CAMERA_RGB_HIDE_MAX = 0.25  # the most of the RGB lens's rays the fingers may hi
                            # are apart, or to a pick's item, at a degree where it fits, each pick on its own (the user's
                            # quarter, 2026-12-05: spec C3, M4). The depth imagers' shares are reported only
 CAMERA_TILT_MAX_DEG = 30.0  # deg: the camera's optical axis leans toward the gap by 0 to this (spec C2)
-CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's plate on the camera's back face (spec C2; the pose search's slab adds
-                           # M3_HEAD_H for the screws' heads: ruling R9)
+CAMERA_BRACKET_T = MIN_WALL  # mm: the bracket's foot, and its plate under the camera screws' heads (spec C2; the pose
+                           # search's slab adds M3_HEAD_H for the screws' heads: ruling R9)
+CAMERA_PLATE_T = 5.0       # mm: the bracket's plate on the camera's back face, the user's call (2026-12-07): thicker
+                           # than CAMERA_BRACKET_T so the web joins it on more
+CAMERA_HEAD_SINK = CAMERA_PLATE_T - CAMERA_BRACKET_T  # = 2.0 mm: the camera screws' heads sit this deep in
+                           # counterbores (cad.fasteners.counterbore's width), so the plate and the heads stand
+                           # no taller than the slab (CAMERA_BRACKET_T + M3_HEAD_H) and the camera keeps its pose
 CAMERA_BOSSES = ((-0.5, 24.0, -10.25), (13.5, 24.0, -10.25))  # mm: chosen, not measured: the camera bracket's two
                            # M3 bosses on the palm's +y face (cad.parts.gripper_palm.camera_bosses; spec C2, C5, [M6]),
                            # each an axis point on that face (gripper y 24.0) with its axis along +y. 14 mm apart, so
@@ -870,7 +884,8 @@ CAMERA_BOSS_H = 12.0       # mm: the bosses' height out of the palm's +y face. E
                            # (x 13.5) lies past the stem's end (x 8.5): its head hangs from the one head across both,
                            # with nothing under it
 CAMERA_BRACKET_G_LOAD = 5.0  # g (multiples of gravity): the bracket holds the camera and itself at this, in its worst
-                           # direction, within PETG_YIELD_MPA / 2 at its root (spec C2's 5 g, [M6])
+                           # direction, within ASA_STRENGTH_MPA / 2 at its root (spec C2's 5 g, [M6]; PETG_YIELD_MPA / 2
+                           # until it went ASA, 2026-12-07)
 CAMERA_STANDOFF_Y = 65.0   # mm: chosen, not measured: the camera's inner face (its hull's least y) stands this far from
                            # the wrist-roll axis along the gripper's y (spec C2, M3). 55.0 first, the spot the user was
                            # first shown and approved (2026-12-05); then 65.0, the user's choice (ruling P17): there,
@@ -883,29 +898,30 @@ CAMERA_STANDOFF_Y = 65.0   # mm: chosen, not measured: the camera's inner face (
 CAMERA_SIDE = 1            # measured (camera_pose_search): the gripper's +y side, away from the gear band (M1: the only
                            # side it tries)
 CAMERA_PORT = -1           # measured: the USB-C end toward the gripper's -x. Port +1 at the same tilt ties on M5's
-                           # first two ranks (149 item points out of view, worst depth item share 0.157) and loses on
-                           # the last
+                           # first rank (172 item points out of view, with the claws) and loses on the second (its
+                           # worst depth item share 0.100, against 0.093)
 CAMERA_TILT_DEG = 20.0     # measured: the optical axis leans this far from the gripper's -z toward the gap. Tilts 7 to
                            # 20 pass, either port; under 7 gap points fall out of view, and from 21 up the open
                            # gripper is in the colour frame, its edges included (M8, ruling P18: 0.17% at 21; at 20.5
                            # still clear, at 20.75 30 of its 19203 rays, on the gripper body). Every passing tilt has
-                           # RGB item points out of view, fewest at 20 (149; 272 at 19), so M5's first rank takes the
-                           # top of the band
+                           # RGB item points out of view, fewest at 20 (172; 306 at 19, with the claws), so M5's first
+                           # rank takes the top of the band
 CAMERA_POSE = ((-0.5, 78.64, 22.83), (0.0, 0.0, 0.984808, -0.173648))  # measured: mm, the camera frame's origin in
                            # the gripper frame (z rounded down, keeping the top under the flex axis), and its rotation
-                           # (w, x, y, z), camera_rotation's. The C3 report at it (the depth imagers at camera -x, the
-                           # gripper's +x at this port, then +x):
-                           # - the item 112.9 mm from the RGB lens along its axis, past CAMERA_DEPTH_MIN (100); item
-                           #   points out of view: 149 RGB, 0 and 0 depth (reported)
-                           # - hidden by the fingers, the worst degree: the RGB lens's gap 0.087 (gripper 0 deg) and
-                           #   item 0.097 (pick (260, 60), gripper 25 deg), against CAMERA_RGB_HIDE_MAX; the depth
-                           #   imagers' gap 0.275 and 0.188, item 0.113 and 0.157. Pooled over every degree: RGB gap
-                           #   0.006, item 0.004; depth gap 0.021 and 0.017, item 0.011 and 0.009
-                           # - palm_block 0.000; grip_block 0.120 (pick (300, 30) at 18 deg) against
+                           # (w, x, y, z), camera_rotation's. The C3 report at it, with the claws (the depth imagers at
+                           # camera -x, the gripper's +x at this port, then +x; cad.wrist_camera.grasp_view and
+                           # open_view_hidden):
+                           # - the item 112.2 mm from the RGB lens along its axis, past CAMERA_DEPTH_MIN (100); item
+                           #   points out of view: 172 RGB, 0 and 0 depth (reported)
+                           # - hidden by the fingers, the worst degree: the RGB lens's gap 0.000 (no open degree hides
+                           #   any) and item 0.033 (pick (320, 30), gripper 14 deg), against CAMERA_RGB_HIDE_MAX; the
+                           #   depth imagers' gap 0.250 and 0.250, item 0.067 and 0.093. Pooled over every degree: RGB
+                           #   gap 0.000, item 0.001; depth gap 0.004 and 0.004, item 0.009 and 0.004
+                           # - palm_block 0.000; grip_block 0.073 (pick (320, 30) at 13 deg) against
                            #   CAMERA_GRIP_BLOCK_MAX
                            # - the open frame (M8, ruling P18; jaws at 96 deg, the wrist at every roll, each lens's
                            #   whole field on a 0.5 deg grid): RGB 0 (the rule; 0 on a 0.25 deg grid too); depth
-                           #   0.031 and 0.031, reported (fingers 0.016 and 0.011, gripper body 0.019 and 0.021, the
+                           #   0.027 and 0.026, reported (fingers 0.012 and 0.006, gripper body 0.019 and 0.021, the
                            #   wrist 0)
                            # - clearances, the camera and its plug and cable without the bracket: the wrist's roll 26.48 mm
                            #   over its -92 to 97 deg, the jaws 50.43 mm (jaw A at 96 deg), against ARM_STOW_CLEAR. With
@@ -1003,40 +1019,17 @@ ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan 
                            # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact
 ARM_PAN_HORN_UNDER = 0.8   # measured (STS3215 STEP): the horn disc's underside below the housing top
 ARM_PAN_IDLER_TOP = 32.6   # measured (STS3215 STEP): the rear idler horn's top face below the housing top
-FINRAY_PLATE_POSES = {     # measured (cad.finray_fit.plate_poses, from the Fin-Ray gripper's 3MF; spec F2 of the
-                           # 2026-12-02 Fin-Ray design): its four blade plates, two on each jaw, each ((x, y, z) mm,
-                           # (w, x, y, z)) in its jaw's frame, which is the stock jaw mesh's (wrist_roll_follower_so101_v1
-                           # for the Fixed Jaw, moving_jaw_so101_v1 for the Moving Jaw; the twin jaws carry the Moving
-                           # Jaw's: TWIN_PLATE_POSES), in
-                           # order along the bolt holes' axis. Each plate's two bolt holes on two of its jaw's, the
-                           # plate centred in its 11 mm slot (0.5 mm clear each side), its tip out of the jaw and its
-                           # ridged edge toward the other finger (the designer's photo). To 0.01 mm;
-                           # test_plate_poses_match_the_holes re-measures
-    "finray_fixed_jaw": (((-21.05, -9.02, 75.34), (0.0, 0.0, 0.0, 1.0)),
-                         ((-21.05, 7.98, 75.34), (0.0, 0.0, 0.0, 1.0))),
-    "finray_moving_jaw": (((-4.15, -55.99, -8.5), (0.70710678, 0.70710678, 0.0, 0.0)),
-                          ((-4.15, -55.99, 8.5), (0.70710678, 0.70710678, 0.0, 0.0))),
-}
-FINRAY_PART_MASSES_G = {   # measured (cad.finray_fit.part_masses_g, from the Fin-Ray gripper's 3MF; spec F5 of the 2026-12-02
-                           # Fin-Ray design): g, to 0.1, each printed part at the designer's profile (PRINT_SETTINGS["finray"],
-                           # PRINT_LINE_W), the jaws PETG and the plate TPU. The README's BOM reads these;
-                           # test_part_masses re-measures them to 0.05 g
+FINRAY_PART_MASSES_G = {   # a recorded figure (measured from the Fin-Ray gripper's 3MF; spec F5 of the 2026-12-02
+                           # Fin-Ray design, then at 6 walls and 25 % infill): g, to 0.1, each printed part, the jaws PETG
+                           # and the blade TPU. Kept for TWIN_MASS_TARGET_G's 114.6 g row; the 3MF is no longer read, so
+                           # nothing re-measures it
     "finray_fixed_jaw": 55.5,
     "finray_moving_jaw": 14.7,
     "finray_blade": 7.9}
-FINRAY_GRIP_DEPTH = 10.7   # measured (cad.twin_jaw.tip_clearance_mm: spec F4 of the Fin-Ray design on the twin jaws,
-                           # spec G8 of the twin-jaw design): mm, the tool point (TWIN_TOOL_POS) back from the
-                           # fingertips along the approach axis, to 0.1, so that the lower fingertip clears the ground
-                           # by ARM_TIP_CLEAR at every pick pose: both jaws' blades and their finger boxes, the gripper
-                           # at the poses' 0, where the two finger boxes are the lowest (5.04 mm at this rounding; the
-                           # blades 5.33). Newton steps from the Fin-Ray gripper's 5.6: depth += (clearance -
-                           # ARM_TIP_CLEAR) / cos(hexapod.arm.IK_LEAN_DEG) until within 0.1 (5.6: 9.83 mm; 10.74:
-                           # 4.99). The name is the Fin-Ray gripper's; its meaning is unchanged.
-                           # tests/cad/test_twin_jaw.py test_tips_clear_the_ground re-measures
-
 # --- The twin-jaw gripper (the 2026-12-03 twin-jaw design; cad.twin_jaw) ---
-# Both jaws turn: jaw A on the gripper STS3215's shaft (the gripper joint, as the Fin-Ray moving jaw today), jaw B on an
-# M3 pin in the palm, 2 TWIN_PITCH_R along -x from the shaft, and a 1:1 pair of spur-gear sectors ties them (spec G1).
+# Both jaws turn: jaw A on the gripper STS3215's shaft (the gripper joint, where the Fin-Ray design's moving jaw turned,
+# §6 of the arm decisions), jaw B on an M3 pin in the palm, 2 TWIN_PITCH_R along -x from the shaft, and a 1:1 pair of
+# spur-gear sectors ties them (spec G1). Each jaw carries a TPU claw (cad.claw, TWIN_CLAW_POSES).
 # Gripper frame, mm. cad.so101.links() carries it (G10 of its plan).
 TWIN_PITCH_R = 20.7        # measured (cad.twin_jaw.pitch_radius; spec G2): mm, each gear sector's pitch radius. Jaw B's
                            # pin is at x 20.2 - 2R = -21.2 and the jaws mirror about x 20.2 - R = -0.5, 0.5 mm off the
@@ -1095,19 +1088,23 @@ TWIN_AXIAL_PLAY = 0.2      # mm: the bosses stand this much wider than jaw B's h
                            # nut never clamps the hub (R9)
 TWIN_GEAR_THIN = 0.15      # mm: each tooth thinned by this for backlash (R3; the spec allows 0.1 to 0.2)
 TWIN_SECTOR_EXTRA_TEETH = 2  # each sector covers TWIN_TRAVEL_DEG and this many more teeth at each end (spec G2)
-TWIN_TRAVEL_DEG = (-5.0, 100.0)  # measured (cad.twin_jaw.closing_bound_deg; S24): deg, the gripper angles the jaws
-                           # turn through, which the sectors cover (R4) and the servo is cleared over (R14). Closed:
-                           # jaw A's blades (at TWIN_PLATE_POSES) reach the mirror plane at -4.820, where jaw B's, their
-                           # mirror image, meet them, so the jaws close no further; rounded down to the whole degree.
-                           # Open: the official 100. test_travel_starts_where_the_blades_meet re-measures
-TWIN_GRIPPER_RANGE_DEG = (-4.8, 96.0)  # measured (cad.twin_jaw.gripper_range_deg; spec G5): deg, the twin gripper's
-                           # joint range, (closed, open), inside TWIN_TRAVEL_DEG. Closed: jaw A's blades and jaw B's
-                           # touch (their gap is 0.019 mm here, 0 at -4.9), the first clear 0.1 deg, as the Fin-Ray
-                           # range's. Open: the palm's top plate stops jaw B's blade carrier at its -x edge (S26): jaw B
-                           # touches the palm at 97 deg (96.63), so 96 is the last clear whole degree, short of the 100
-                           # travel. test_gripper_range_is_measured re-measures
+TWIN_TRAVEL_DEG = (-5.0, 100.0)  # measured (cad.twin_jaw.closing_bound_deg; S24, spec K4 of the 2026-12-06 claw
+                           # design): deg, the gripper angles the jaws turn through, which the sectors cover (R4) and the
+                           # servo is cleared over (R14). Closed: jaw A's claw (at TWIN_CLAW_POSES) reaches the mirror
+                           # plane at -4.540 (cad.claw.meet_deg: CLAW_MEET_AT_DEG), where jaw B's, its mirror image,
+                           # meets it, so the jaws close no further; rounded down to the whole degree (the Fin-Ray
+                           # blades met at -4.820).
+                           # Open: the official 100. test_travel_starts_where_the_claws_meet re-measures
+TWIN_GRIPPER_RANGE_DEG = (-4.5, 96.0)  # measured (cad.twin_jaw.gripper_range_deg; spec G5, K4 of the 2026-12-06
+                           # claw design): deg, the twin gripper's joint range, (closed, open), inside TWIN_TRAVEL_DEG.
+                           # Closed: the claws' tips touch on the mirror plane (cad.claw.meet_deg, -4.540, off the 0.1
+                           # deg grid: CLAW_MEET_AT_DEG; their gap is 0.123 mm here, 0 at -4.6), the first clear 0.1
+                           # deg, as the Fin-Ray range's (the blades' was -4.8). Open: the palm's top plate stops jaw
+                           # B's claw carrier at its -x edge (S26): jaw B touches the palm at 97 deg, so 96 is the last
+                           # clear whole degree, short of the 100 travel, as with the blades.
+                           # test_gripper_range_is_measured re-measures
 TWIN_WRIST_CLEAR = 1.0     # mm: over the wrist roll's window (TWIN_WRIST_ROLL_DEG) each jaw link's meshes, the jaw and
-                           # its blades, clear the wrist link's (its STS3215 and bracket) by this (rulings S30, S31)
+                           # its claw, clear the wrist link's (its STS3215 and bracket) by this (rulings S30, S31)
 TWIN_WRIST_ROLL_DEG = (-92.0, 97.0)  # measured (cad.twin_jaw.wrist_roll_range_deg; ruling S31): deg, the wrist_roll
                            # joint's range, narrowed from the official (-157.21, 162.79): the widest whole-degree window
                            # about 0 at every degree of which, at every gripper angle of TWIN_GRIPPER_RANGE_DEG (its
@@ -1115,31 +1112,21 @@ TWIN_WRIST_ROLL_DEG = (-92.0, 97.0)  # measured (cad.twin_jaw.wrist_roll_range_d
                            # TWIN_WRIST_CLEAR and the palm doesn't touch them. A degree past each end the closed jaw
                            # comes within 1 mm of the wrist bracket (jaw A at 98, jaw B at -93; their gear sectors reach
                            # under it); inside, the least clearance is jaw B's 1.018 mm at -92 (gripper 8), jaw A's
-                           # 1.344 at 97 (gripper 0). 189 deg: the twin gripper is the same turned a half turn (its jaws
+                           # 1.344 at 97 (gripper 0): all as with the blades, re-measured with the claws (2026-12-06
+                           # claw design). 189 deg: the twin gripper is the same turned a half turn (its jaws
                            # swap), so every grasp has a roll inside it, the picks' (-87.2; the other level root +92.8)
                            # among them. cad.so101.links() carries it. test_wrist_roll_range_is_measured re-measures;
                            # test_wrist_roll_window_is_a_half_turn and test_wrist_clearance_is_the_measured check
 TWIN_HOLD_MARGIN = 2.0     # the hold check's least margin: the squeeze's friction over the item's weight (spec G6)
-TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7): mm, the farthest point of jaw A's two blades
-                           # (at FINRAY_PLATE_POSES["finray_moving_jaw"], R10) from its hinge axis, 90.33 rounded up to
-                           # 0.1 (the longer the lever, the smaller the margin). The hold margin (cad.twin_jaw.
-                           # hold_margin) is then 1.0 x 2.94 N m / (0.0904 m x 0.150 kg x 9.81) = 22.1: the sim's
-                           # friction and gripper torque cap. test_hold_lever_is_measured re-measures,
-                           # test_hold_margin_at_least_two checks
-FINRAY_BLADE_MOUNT = {     # measured (cad.finray_fit.blade_mount, from the Fin-Ray moving jaw's mesh; R10): mm, in the
-                           # stock moving jaw's mesh frame, which jaw A's is. "slots": the two 11 mm plate slots along
-                           # the bolt axis (mesh z); "roof": the slots' inner end in mesh y, where each plate's base
-                           # seats; "bores": ((x, y), radius, (z0, z1)) on the plates' two bolt lines, the centre rib's
-                           # M3 tapped holes (1.26) then the two ears' clearance holes (1.7), each from face to face.
-                           # To 0.01; test_blade_mount_is_measured re-measures
-    "slots": ((-14.0, -3.0), (3.0, 14.0)),
-    "roof": -22.0,
-    "bores": (((-6.0, -25.5), 1.2645, (-3.0, 3.0)), ((6.0, -25.5), 1.2645, (-3.0, 3.0)),
-              ((-6.0, -25.5), 1.7, (-21.0, -14.0)), ((6.0, -25.5), 1.7, (-21.0, -14.0)),
-              ((-6.0, -25.5), 1.7, (14.0, 21.0)), ((6.0, -25.5), 1.7, (14.0, 21.0))),
-}
+TWIN_HOLD_LEVER = 90.4     # measured (cad.twin_jaw.hold_lever_mm; R7, spec K5 of the 2026-12-06 claw design): mm, the
+                           # farthest point of jaw A's claw from its hinge axis (cad.claw.lever_mm: its tip corner, put
+                           # at CLAW_LEVER_TARGET), 90.400 rounded up to 0.1 (the longer the lever, the smaller the
+                           # margin; the blades' was 90.33). The hold margin (cad.twin_jaw.hold_margin) is then 1.0 x
+                           # 2.94 N m / (0.0904 m x 0.150 kg x 9.81) = 22.1: the sim's friction and gripper torque cap
+                           # (15.49 with the faces' V counted: mu cos 15.3 - sin 15.3 for mu, CLAW_HOLD_FACE_DEG).
+                           # test_hold_lever_is_measured re-measures, test_hold_margin_at_least_two checks
 TWIN_HUB_CUT_Y = -15.0     # mm, in jaw A's mesh frame (my call; spec G4): jaw A keeps the stock moving jaw from this y
-                           # up (its horn seat and back pivot, the U's two side plates) and builds its blade carrier
+                           # up (its horn seat and back pivot, the U's two side plates) and builds its claw carrier
                            # below it. The stock jaw's bridge, which joins the side plates, has its top here (it runs
                            # y -15 to -22), so the cut keeps the side plates whole and drops the bridge and fingers,
                            # which the carrier replaces. Jaw B mirrors the carrier, so its carrier starts 15 from its pin,
@@ -1152,26 +1139,16 @@ TWIN_PALM_CUT_Z = -37.5    # mm, gripper frame (my call; spec G3): the palm keep
                            # 15 from its pin (TWIN_HUB_CUT_Y), comes down to z -38.4 at gripper 0, and the palm leaves
                            # it its swing room (cad.twin_jaw.swing_room) above.
                            # test_palm_keeps_the_servo_pocket_but_the_band checks
-TWIN_PLATE_POSES = {       # the blade plates' poses on each twin jaw, ((x, y, z) mm, (w, x, y, z)) in its mesh frame
-    "gripper_jaw_a": FINRAY_PLATE_POSES["finray_moving_jaw"],  # jaw A carries the Fin-Ray moving jaw's mount, so its
-                           # plates sit where that jaw's do (R10)
-    "gripper_jaw_b": (((4.15, -55.99, -8.5), (0.0, 0.0, 0.70710678, -0.70710678)),
-                      ((4.15, -55.99, 8.5), (0.0, 0.0, 0.70710678, -0.70710678))),
-                           # measured (cad.twin_jaw.mirror_plate_pose of jaw A's; spec G1, G4): jaw B's, jaw A's
-                           # mirrored (the mesh x negated), each blade flipped through its own thickness so its frame
-                           # stays right-handed (the blade is its own image so, to 4.8e-7 mm: tests/cad/test_twin_jaw.py
-                           # checks it). test_twin_plate_poses_are_measured re-measures
-}
 TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the twin gripper's three links' collision
                            # shapes for the sim, in ARM_COLLISION's form, mm in each link's frame, fitted to the parts
                            # as built (not their STLs). Each box as ARM_COLLISION's: its centre to the nearest 0.1, its
                            # half-sizes up to the 0.1 that still covers. `gripper`: the STS3215's box as it is
                            # (ARM_COLLISION's, the stock fit), then the palm's bounding box, square to the link. Each
-                           # jaw's link: the jaw's bounding box, square to the link, then its finger, one box over both
-                           # blades turned to lie along their ridged faces as the Fin-Ray's (cad.finray_fit's axes: the
-                           # ridge-crest line, 7.5 deg off the blade's length; the thickness; their cross product), so
-                           # its inner face, toward the mirror plane, sits on the ridge crests
-                           # (test_finger_box_faces_lie_on_the_crests). Jaw B's finger box is jaw A's mirrored
+                           # jaw's link: the jaw's bounding box, square to the link, then its finger, one box over its
+                           # claw turned to lie along its ridged face (plan P4 of the 2026-12-06 claw design:
+                           # cad.twin_jaw._crest_axes, the best-fit plane through cad.claw.crest_points; along the
+                           # crests, the hinge, the plane's normal), so its inner face, toward the mirror plane, sits on
+                           # the ridge crests (test_finger_box_faces_lie_on_the_crests). Jaw B's finger box is jaw A's mirrored
                            # (test_finger_boxes_mirror); their roots differ, as the jaws do (jaw A keeps the stock hub).
                            # ARM_COLLISION takes them up. test_collision_fit_is_params re-measures;
                            # test_collision_primitives_cover_the_meshes (tests/test_arm_kinematics.py): every vertex of
@@ -1182,61 +1159,75 @@ TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the
     ),
     "moving_jaw_so101_v1": (
         ("box", (17.8, 26.5, 24.0), (-5.0, -3.8, 18.9), (1.0, 0.0, 0.0, 0.0)),     # jaw A: root
-        ("box", (34.3, 13.5, 14.4), (-0.5, -54.4, 18.9), (0.531631, 0.531631, -0.4662279, -0.4662279)),  # its finger
+        ("box", (34.5, 10.0, 10.2), (-1.2, -55.7, 18.9), (0.4829851, 0.4829851, -0.5164546, -0.5164546)),  # its finger
     ),
     "jaw_b": (
-        ("box", (18.7, 26.5, 22.5), (3.9, -3.8, 20.4), (1.0, 0.0, 0.0, 0.0)),      # jaw B: root
-        ("box", (34.3, 13.5, 14.4), (0.5, -54.4, 18.9), (0.4662279, -0.4662279, 0.531631, -0.531631)),  # its finger
+        ("box", (18.7, 26.5, 19.8), (3.9, -3.8, 23.2), (1.0, 0.0, 0.0, 0.0)),      # jaw B: root
+        ("box", (34.5, 10.0, 10.2), (1.2, -55.7, 18.9), (0.5164546, -0.5164546, 0.4829851, -0.4829851)),  # its finger
     ),
 }
-TWIN_TOOL_POS = (-0.5, -0.1, -102.68)  # measured (cad.twin_jaw.tool_pos_mm(FINRAY_GRIP_DEPTH); spec G8): the twin
-                           # gripper's tool point, mm in the gripper frame, to 0.01, at gripper 0: on the mirror plane
-                           # (x = cad.twin_jaw.mirror_x(), 20.2 - TWIN_PITCH_R), midway across the four blades (their
-                           # y extent, -13.6 to 13.4) and FINRAY_GRIP_DEPTH (10.7) back from the fingertips
-                           # (cad.twin_jaw.tip_z_mm, -113.375) along the approach axis, the gripper's -z: -102.675.
+TWIN_TOOL_POS = (-0.5, -0.1, -101.96)  # measured (cad.twin_jaw.tool_pos_mm(CLAW_GRIP_DEPTH); spec G8, K3 of the
+                           # 2026-12-06 claw design): the twin gripper's tool point, mm in the gripper frame, to 0.01, at
+                           # gripper 0: on the mirror plane (x = cad.twin_jaw.mirror_x(), 20.2 - TWIN_PITCH_R), midway
+                           # across the two claws (their y extent, -10.1 to 9.9) and CLAW_GRIP_DEPTH (10.8) back from
+                           # the fingertips (cad.twin_jaw.tip_z_mm, -112.761) along the approach axis, the gripper's -z:
+                           # -101.961.
                            # cad.so101.site's `gripperframe` (the official site's orientation).
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
-TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7): g, to 0.1, each printed part at the "link" print class
-                           # in PETG (cad.part.printed_density). The blades are FINRAY_PART_MASSES_G's (TPU). Palm 45.7, jaw A
-                           # 20.4, jaw B 19.7. test_part_masses_are_params re-measures them to 0.05 g
-    "gripper_palm": 45.7,
-    "gripper_jaw_a": 20.4,
-    "gripper_jaw_b": 19.7}
+TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7, K6 of the 2026-12-06 claw design): g, to 0.1, each
+                           # printed part at cad.part.effective_density (R68's slicer rule: a solid skin, the print class's
+                           # walls and the top and bottom layers) in its material: the palm and jaws PETG at "link", the
+                           # claw TPU at "claw" (one of the two). Palm 38.3, jaw A 17.8, jaw B 14.9, claw 11.2 (the every-face
+                           # rule the arm used before the claws read 45.7, 18.5, 17.8 and 11.2).
+                           # test_part_masses_are_params re-measures them to 0.05 g, test_part_masses_are_the_slicer_rule
+                           # checks the rule
+    "gripper_palm": 38.3,
+    "gripper_jaw_a": 17.8,
+    "gripper_jaw_b": 14.9,
+    "gripper_claw": 11.2}
 TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MASSES_G["finray_moving_jaw"]
-                      + 4 * FINRAY_PART_MASSES_G["finray_blade"] + FINRAY_BOLTS * M3X20_MASS_G)  # g, 114.6 (spec G7): the
+                      + 4 * FINRAY_PART_MASSES_G["finray_blade"] + 8 * M3X20_MASS_G)  # g, 114.6 (spec G7): the
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
-                           # screws), what cad.twin_jaw.gripper_mass_g (132.54: palm 45.7, jaws 20.4 and 19.7, four blades
-                           # 31.6, eight bolts 12.8, pin stack 2.34) is read against. Over it is not a stop (G7): G13 notes it
+                           # screws), what cad.twin_jaw.gripper_mass_g (106.94 on the slicer rule: palm 38.3, jaws 17.8 and
+                           # 14.9, two claws 22.4, four M3x35 11.2, pin stack 2.34) is read against. Over it is not a stop
+                           # (G7): G13 notes it. The eight stands for the Fin-Ray's M3x20 bolts (M3X20_MASS_G)
+TWIN_FINRAY_SLICER_G = 120.9  # measured (twin_jaw._built at effective_density, the blades, the eight M3x20 and the pin stack;
+                           # spec K6 of the 2026-12-06 claw design): g, 120.944 unrounded, rounded down to 0.1. The Fin-Ray twin
+                           # gripper (palm, two jaws, four blades, eight M3x20, pin stack), measured before the claws replaced the
+                           # blades and since recorded: test_finray_slicer_baseline_is_recorded pins it, and the claw gripper is
+                           # read against it (checks.GRIPPER_LIGHTER_ROW, hard)
 TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): the twin gripper's three links' inertials from
-                           # their parts, {link: (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz
-                           # Iyz))}, in the link's body frame: SI, the units cad.so101 uses, unlike the rest of this
+                           # their parts at cad.part.effective_density (R68's slicer rule), {link: (mass kg, CoM m (3),
+                           # fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz))}, in the link's body frame: SI, the units
+                           # cad.so101 uses, unlike the rest of this
                            # file. `gripper`: the STS3215 (STS3215_MASS_G spread through its STEP), the palm and the
                            # pin stack (cad.twin_jaw.pin_stack_g, a point mass on the pin at the middle of the stack's
-                           # span); `moving_jaw_so101_v1`: jaw A, its two TPU blades and four screws (M3X20_MASS_G each,
-                           # point masses at the blades' holes); `jaw_b`: jaw B, its blades and screws.
+                           # span); `moving_jaw_so101_v1`: jaw A, its TPU claw (at TWIN_CLAW_POSES, cad.part.
+                           # effective_density's "claw" class) and its two claw screws (cad.twin_jaw.claw_screw_g each,
+                           # point masses at their middles, claw_screw_points); `jaw_b`: jaw B, its claw and screws.
                            # cad.so101.links() carries them. test_link_inertials_are_params re-measures them
-    "gripper": (0.103045353,
-            (-0.00115535513, 0.00106788791, -0.0200122672),
-            (2.4440045e-05, 3.89973722e-05, 4.60024752e-05, -1.76077269e-06, -1.73031974e-07, -3.65582174e-07)),
-    "moving_jaw_so101_v1": (0.0426510995,
-            (-0.00232689276, -0.0261732197, 0.0208271848),
-            (2.46940177e-05, 9.65392578e-06, 1.94968989e-05, -1.1085817e-06, 2.54529367e-07, -2.40523858e-06)),
-    "jaw_b": (0.0419600836,
-            (0.00236742387, -0.0262758023, 0.0227710552),
-            (2.41142251e-05, 8.86480028e-06, 1.97594603e-05, 1.08570929e-06, -1.0929717e-07, -4.37959098e-06)),
+    "gripper": (0.0956027866,
+            (-0.000433855935, 0.000911205643, -0.0203435279),
+            (2.19594375e-05, 3.5440835e-05, 4.17355289e-05, -1.58752301e-06, 6.57725626e-08, -3.51412887e-07)),
+    "moving_jaw_so101_v1": (0.0346687141,
+            (-0.00150259514, -0.0255990071, 0.0226432077),
+            (2.12909517e-05, 6.6786034e-06, 1.78252239e-05, -7.97134482e-07, 2.33659963e-07, -2.38804355e-06)),
+    "jaw_b": (0.0317297374,
+            (0.00155014253, -0.02672348, 0.0246039081),
+            (1.91187282e-05, 5.06358742e-06, 1.70751168e-05, 8.09235388e-07, -1.31374014e-07, -3.86976768e-06)),
 }
 CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6 of the 2026-12-03 wrist-camera design):
                            # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in the `gripper` link's
                            # frame, SI like TWIN_INERTIALS. The wrist camera's parts, each once: the Gemini 336 (VENDOR's
                            # 99 g spread through its STEP's solids, at CAMERA_POSE), its bracket (cad.parts.wrist_cam_bracket
-                           # at the palm's printed density), its four screws (M3_SCREW_G_PER_MM per mm: two M3x6 into the
+                           # in ASA at the palm's print class), its four screws (M3_SCREW_G_PER_MM per mm: two M3x6 into the
                            # camera, two M3x8 into the bosses; point masses at their mid-lengths) and the two boss nuts
                            # (M3_NUT_MASS_G, at their slots' middles). The palm's bosses are in TWIN_INERTIALS' palm, not
                            # here. cad.so101.links() adds it to `gripper`'s TWIN_INERTIALS (so101._combine).
                            # test_camera_inertial_is_params re-measures it
-    0.11182832,
-    (6.3031743e-06, 0.077840117, 0.0259570145),
-    (2.91342403e-05, 7.94022543e-05, 7.83223331e-05, 1.58431357e-06, 1.07204489e-06, -7.4232129e-06))
+    0.112925427,
+    (-5.54780712e-05, 0.0781580998, 0.0264448811),
+    (2.88674724e-05, 8.03076705e-05, 7.83997256e-05, 1.43559167e-06, 9.8273424e-07, -7.10226643e-06))
 CAMERA_COLLISION = (("box", (44.8, 21.5, 37.4), (-0.5, 65.9, 13.9), (0.0, 0.0, 0.9848078, -0.1736482)),
                     ("box", (6.0, 6.1, 29.3), (-39.0, 92.1, 59.7), (0.0, 0.0, 0.9848078, -0.1736482)))
                            # measured (cad.wrist_camera.fit_collision_box; spec C7 of the 2026-12-03 wrist-camera design,
@@ -1502,13 +1493,120 @@ CRADLE_CHEEK_W = 8.0       # each cheek's length along the servo (servo x), cent
                            # chamfers' end past the output axis, its outer corner inside COXA_LOOP_R[0]
 CRADLE_WALL = MIN_WALL     # each cheek's thickness behind its rib's plane, away from the servo
 
+# --- The claw gripper (the 2026-12-06 claw design; cad.claw, cad.parts.gripper_claw) ---
+# One TPU 95A claw per twin jaw in place of its two Fin-Ray blades (spec K1): the stock SO-101 moving jaw's side
+# outline, stretched and grown toward the other claw, a ribbed shell over a root block. mm in jaw A's mesh frame (z the
+# hinge, -y toward the tip; the mirror plane TWIN_PITCH_R along -x at gripper 0) but where a name says otherwise. Jaw B
+# carries the same part turned a half turn about its mesh y (plan P1).
+CLAW_STOCK_OUTLINE = (     # measured (cad.claw.stock_finger_outline; spec K1): the stock moving jaw's finger
+                           # (Moving_Jaw_SO101.step below TWIN_HUB_CUT_Y) seen along the hinge, (x, y): its front (least x)
+                           # at y -30, -40 ... -80 (cad.claw.STOCK_STATIONS_Y), its tip, then its back (most x) at the
+                           # same stations bottom to top. Each station's x is the extent of the finger's section by the
+                           # plane y = station over all z (its mid-plane has 1.5 mm slots across it); the tip is the
+                           # middle of its lowest edge, the line at y -82 across it. The front is the stock face (x
+                           # -8.3) down to y -60, then the lip; the back is a line out to the knee near y -59, then the
+                           # steeper taper to the tip. To 0.01; test_stock_outline_is_measured re-measures
+    (-8.3, -30.0), (-8.3, -40.0), (-8.3, -50.0), (-8.3, -60.0), (-10.3, -70.0), (-12.3, -80.0),
+    (-10.24, -82.0),
+    (-6.32, -80.0), (-1.43, -70.0), (3.45, -60.0), (4.76, -50.0), (5.82, -40.0), (6.88, -30.0))
+CLAW_TIP_Z_TARGET = -113.375  # mm, gripper frame (spec K3): at gripper 0 the claws' lowest point lands within
+                           # CLAW_TARGET_TOL of the Fin-Ray blade tips' (cad.twin_jaw.tip_z_mm on the blades)
+CLAW_LEVER_TARGET = 90.4   # mm (spec K3): and the claw's farthest point from its hinge within CLAW_TARGET_TOL of the
+                           # blades' (TWIN_HOLD_LEVER on them). cad.claw puts the tip corner this far out
+CLAW_TARGET_TOL = 2.0      # mm (spec K3)
+CLAW_MEET_DEG = (-4.9, -4.1)  # deg (spec K4): the claws meet on the mirror plane inside this window, so the travel's
+                           # closed end, the meeting rounded down to the whole degree, stays TWIN_TRAVEL_DEG's -5.
+                           # cad.claw puts the tip corner on the plane at CLAW_MEET_AT_DEG
+CLAW_MEET_AT_DEG = -4.54   # deg (spec K4; the task 4 review's ruling): where cad.claw puts the tip corner on the
+                           # mirror plane, inside CLAW_MEET_DEG and off the 0.1 deg grid cad.twin_jaw.gripper_range_deg
+                           # scans (0.04 past -4.5, 0.06 short of -4.6), so the range's closed end, the first clear 0.1
+                           # deg, stands a real gap off the meeting, not float noise (at the window's middle, -4.5, the
+                           # tips met on a grid point, 3e-7 mm apart there)
+CLAW_WIDTH = 20.0          # mm (spec K1): the claw along the hinge, centred on mesh z 0 (the blades' pair spans 27)
+CLAW_SLOT_CLEAR = 0.5      # mm: the root clears each wall of the jaw's slot by this along z
+CLAW_CREST_FLAT = 1.0      # mm (plan P4): the ridge crests lie within this of their best-fit plane, the finger box's
+                           # cover tolerance
+CLAW_THREAD_MIN = 6.0      # mm (spec K2): the far ear's tapped thread at least the Fin-Ray mount's tapped engagement
+                           # (its centre rib's, -3 to 3)
+CLAW_THREAD_FLOOR = 1.0    # mm: each screw's tip stops at least this short of the far ear's outer face
+CLAW_TAP_R = 1.2645        # mm: the far ear's M3 tapped bore radius, the Fin-Ray mount's centre rib's
+CLAW_CLEAR_R = 1.7         # mm: the M3 clearance bore radius through the near ear and the claw's root, the Fin-Ray
+                           # mount's ears'
+CLAW_MOUNT = {             # mm, jaw A's mesh frame (spec K2): where the claw's root seats in the jaw's carrier
+    "slot": (-(CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR), CLAW_WIDTH / 2 + CLAW_SLOT_CLEAR),   # the slot along z
+    "roof": -22.0,         # the slot's inner end in y, where the root seats: the Fin-Ray mount's slots'
+    "ears": (-15.5, 21.0),  # the carrier's outer z faces: the near ear's under the screws' heads (my call: 5.0 thick,
+                           # so an M3x35 threads 9.0 into the far ear, 6 needed, and stops 1.5 short of its face, 1.0
+                           # needed; at -13.5, 3.0 thick, an M3x30 would thread exactly 6.0), the far ear's 21, as in
+                           # the Fin-Ray mount, where it fuses with the band arm (plan P2). The screws' heads stand
+                           # M3_HEAD_H proud of the near ear (z -15.5 to -18.5) and are in no clash mesh: they sit inside
+                           # the Fin-Ray carrier's envelope (to z -21), which cleared. Move the near ear and re-check them
+    "lines": ((-6.0, -25.5), (6.0, -25.5)),   # the two screws' (x, y), along z: the Fin-Ray mount's bore lines
+}
+TWIN_CLAW_POSES = {        # the claw's pose on each twin jaw, ((x, y, z) mm, (w, x, y, z)) in its mesh frame, one each
+                           # (plan P1): jaw A's as built (cad.parts.gripper_claw is drawn in jaw A's mesh frame), jaw B's
+                           # a half turn about its mesh y, which is jaw A's mirrored in x (the claw is its own mirror
+                           # image through its mid-width, z 0): one part, printed twice.
+                           # test_jaw_b_claw_is_jaw_as_mirrored checks it on the solids
+    "gripper_jaw_a": (((0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)),),
+    "gripper_jaw_b": (((0.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0)),),
+}
+CLAW_SCREWS = 4            # the claws' M3 screws, two per claw along the hinge (CLAW_MOUNT["lines"]; plan P2), each
+                           # cad.twin_jaw.claw_screw_length() long
+CLAW_GRIP_DEPTH = 10.8     # measured (cad.twin_jaw.tip_clearance_mm: spec F4 of the Fin-Ray design on the twin jaws,
+                           # spec G8 of the twin-jaw design, K3 of the claw design): mm, the tool point (TWIN_TOOL_POS)
+                           # back from the fingertips along the approach axis, to 0.1, so that the lower fingertip clears
+                           # the ground by ARM_TIP_CLEAR at every pick pose: both jaws' claws and their finger boxes,
+                           # the gripper at the poses' 0, where the two finger boxes are the lowest (5.07 mm here; the
+                           # claws 6.43). Newton steps, depth += (clearance - ARM_TIP_CLEAR) / cos(hexapod.arm.
+                           # IK_LEAN_DEG), find 10.876 (5.00 mm), and that is rounded down, not to the nearest: to the
+                           # 0.1 that keeps the clearance at or above ARM_TIP_CLEAR, a floor (the task 4 review's ruling;
+                           # 10.9 leaves 4.98 mm, 11.0 4.89). It replaces the blades' FINRAY_GRIP_DEPTH (10.7).
+                           # tests/cad/test_twin_jaw.py test_tips_clear_the_ground re-measures
+CLAW_GROW = 1.40           # measured (cad.claw.grow_mm; spec K1), mm: the gripping face's crest line stands this far
+                           # proud of the stock face (CLAW_STOCK_OUTLINE's front at y -30, x -8.3) where it meets the
+                           # root, at the carrier's -y face (y -30.2). K1's 8 to 12 was an estimate and gave way to the
+                           # 2026-12-06 ruling, the face as near parallel at the 40 mm hold as the jaw allows
+                           # (CLAW_HOLD_FACE_DEG): cad.claw draws the face from the tip corner (fixed by K3, K4:
+                           # CLAW_MEET_AT_DEG) tangent to the front bore's ring, and this is what that leaves (1.403;
+                           # 1.41 with the corner at -4.5; the first drawing's was 8.0). To 0.01; test_grow_is_measured
+                           # re-measures
+CLAW_HOLD_FACE_DEG = 15.3  # measured (cad.claw.hold_face_deg; spec K1), deg: each gripping face's angle to the mirror
+                           # plane at the gripper angle that holds the 40 mm item (cad.claw.hold_deg, 19.1: the crests'
+                           # nearest point ARM_ITEM_SIZE[1] / 2 from the plane), as near parallel as the jaw allows (the
+                           # 2026-12-06 ruling). The face runs from the tip corner tangent to CLAW_WALL round the front
+                           # screw's CLAW_CLEAR_R bore, so it leans in as far as that wall lets it (a 3-line wall would
+                           # give 14.0, a 2-line 12.7); the root's front above it recedes along the 20 mm line, so the
+                           # face's top is the first contact. 15.276 with the tip corner at CLAW_MEET_AT_DEG (15.220 at
+                           # -4.5). The first drawing's, with the face 8 proud, was 26.2. The faces' V when the tips
+                           # meet: 16.8 (the first drawing's 3.5). To 0.1; test_face_angle_at_the_40mm_hold re-measures
+CLAW_WALL = 4 * PRINT_LINE_W  # mm, 1.68 (spec K1, >= 2 lines): the back wall, the gripping wall (behind the grooves'
+                           # floors) and the tip, four extrusion lines, so each prints as whole perimeters
+CLAW_RIB_T = 3 * PRINT_LINE_W  # mm, 1.26 (spec K1, >= 2 lines): the ribs, three lines: thinner than the walls, so the
+                           # cells fold before the walls buckle, as a Fin-Ray's crossbeams
+CLAW_RIBS = 5              # the ribs across the inside (my call): five, evenly spaced 9.3 mm apart down the 56 mm
+                           # cavity, so six cells 8 mm tall, each backing about two ridges. Fewer let the face bow
+                           # between ribs under a pinch, more stiffen the claw: the squeeze test's other knob
+CLAW_RIB_DEG = 0.0         # deg from mesh x: the ribs run square to the claw's length, parallel to its root, as the
+                           # Fin-Ray's crossbeams run parallel to its base; a tilt is the squeeze test's knob
+CLAW_RIDGE_PITCH = 4.0     # mm: a ridge every 4 mm along the gripping face (crests two lines wide, cad.claw.RIDGE_CREST),
+                           # a little finer than the blades' ridged edge (theirs 4.9 apart, on the blade mesh), for the
+                           # tip pinch of small trash
+CLAW_RIDGE_H = 0.8         # mm: each ridge's height over the grooves' floors, about the blades' (0.6) and under half the
+                           # wall behind it
+PRINT_SETTINGS["claw"] = (4, 0.25)  # (walls, infill) of the claws' print class: four walls, so the CLAW_WALL walls and
+                           # ribs print solid as perimeters; the root block's inside at the Fin-Ray blades' designer's
+                           # 25 %
+
 # --- Battery and electronics (Task 12) ---
 # Body frame. Bought parts are placed by COMPONENT_POS (VENDOR part frame: origin at the bottom-face
 # centre, +z up, turned by yaw about z). The pack rides on a printed rail on the bay floor and slides
 # out along -x; the rail moves with it (rebalancing) on slots in the floor. A printed deck on posts over
-# the top plate carries the Jetson, the bucks, the servo adapter (its reserved twin stacked over it) and,
-# under it, the ESP32; a printed cradle on the deck holds the kill switch at the deck's rear edge. (The
-# lidar and its mast came off 2026-12-04: the arm's wrist camera is the robot's only sensor.)
+# the top plate carries the Jetson, the two URT-2 bus adapters (the arm's stacked over the legs' on a printed
+# frame), the power board (PDB) and the Jetson's ideal diode with its capacitor. (The lidar and its mast came off
+# 2026-12-04: the arm's wrist camera is the robot's only sensor. The ESP32, the buck converters, the kill switch with
+# its cradle and the Waveshare servo adapter came off 2026-12-06: the parts sheet has none; the XT60 switches the
+# robot on and off.)
 BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4.85: the bottom plate's top face
 BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
@@ -1565,30 +1663,34 @@ BATT_CAP_WIRE_DZ = 8.5     # the wire holes' height above the top row's cell axe
 # Deck: an ASA plate on posts over the top plate, bridging the battery bay
 DECK_T = MIN_WALL          # = 3
 DECK_Z = BODY_FLOOR_TOP_Z + BATT_RAIL_H + BATT_H + BATT_CLEAR + M3_HEAD_H  # = 66.15: deck underside: the
-                           # pack's top plus BATT_CLEAR, plus room for the kill cradle's M3 heads under the deck over
-                           # the bay
+                           # pack's top plus BATT_CLEAR, plus room for M3 heads under the deck over the bay (the
+                           # kill cradle's until 2026-12-06; the URT-2 boards' bolts since)
 DECK_FRONT_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2 - 1.0   # = 49: 1 mm behind the arm pad's keep-out
 DECK_HALF_W = 90.0         # the deck's front part (from the Jetson's rear web forward): y extent, the plates' edge
                            # between the hips (the plate outline trims it)
-DECK_REAR_Y = (-78.0, 24.0)  # its rear part over the bay: y extent, the Jetson's buck (to -74) and the kill
-                             # cradle's foot (to 22) with their edges, so it stays lean
 DECK_WEB = 6.0             # deck rim and webs round its lightening windows (2 MIN_WALL)
 DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # post centres (x, y): on the top
                            # plate's side strips over W5 and W6, whose bosses take their M3s (cad.body_walls), clear of
                            # every horn arm's sweep
 DECK_POST_D = float(math.ceil(M3_CLEAR + 2 * MIN_WALL))
+DECK_POST_PRELOAD = ((-42.0, -80.0),)  # posts whose M3 can't go in from above once the deck's boards are on: the
+                           # arm's URT-2 overhangs the rear-right one's head (0.85 mm), so its M3 x 40 is dropped into
+                           # the post before that board goes on (cad/README.md, step 8) and driven past the board's
+                           # edge with a 2.5 mm hex driver (cad.body.post_screw_problems, final review 2026-12-07)
                            # = 10: post diameter: M3_CLEAR + 2 MIN_WALL, rounded up; a counterbore at its top takes the
                            # M3 head flush with the deck's top face
 DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
                            # the NutSlot M3_NUT_WALL off its underside, its channel outboard (BR24)
 DECK_TIE_SLOT = (4.0, 2.0)  # zip-tie slot through the deck either side of a tied component (along, across its edge)
+PDB_PLUG_ROOM = 16.0       # the PDB's XT60PW end this far short of the deck's front edge: the pack's XT60 plug (16
+                           # long) goes in from the front, its lead turning down past the edge
 DECK_TIE_GAP = 1.0         # tie slot to the component's edge
 JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
                                   # holes await its STEP; M3_CLEAR through the deck, the kit's own screws
 # Body bus leads (R25, R28): from each hip's groove exit (BODY_LEAD_EXIT_X) on edge along the floor to a riser,
 # up through the top plate (a window, or an opening the plug passes) to BODY_LEAD_RUN_Z, then under the deck to
 # BODY_LEAD_GATHER_Y, along it to the deck's front edge, and up as one bundle through a notch there
-# (DECK_LEAD_NOTCH, open to the edge: laid in) to the servo adapter's ports on the deck
+# (DECK_LEAD_NOTCH, open to the edge: laid in) to the legs' URT-2's ports on the deck
 BODY_LEAD_RISE_X = 40.0    # the corner legs' risers, x +-: inside the side boxes (W1 to W6 ahead of the middle hips, W4
                            # to W5 behind them), between W7 and the deck posts' columns
 BODY_LEAD_RISE_Y = 70.0    # their y +-: on the top plate's side strip, past W4's outer face + BODY_TOP_WEB (67), where
@@ -1596,34 +1698,35 @@ BODY_LEAD_RISE_Y = 70.0    # their y +-: on the top plate's side strip, past W4'
 BODY_LEAD_MID_Y = 42.0     # the middle legs' risers, y +-: inside the main box, up through their openings in the top
                            # plate (cad.parts.body_top.lead_openings)
 BODY_LEAD_IN_X = -10.0     # where the rear legs' leads turn inward under the deck, ahead of the bay
-BODY_LEAD_RUN_Z = DECK_Z - VENDOR["esp32"].size[2] - BUS_LEAD[1] / 2 - 1.0   # = 51.4: 1 mm under the ESP32
-                           # hanging under the deck, 7.5 over the horn arms
-BODY_LEAD_GATHER_Y = -69.0  # where the leads gather under the deck (y), between the adapter's strap slot and the
-                            # deck post at (42, -80)
+BODY_LEAD_DROP = 13.0      # the leads' run this far under the deck (and 1 mm more): where it was checked under the
+                           # ESP32 that hung there; the ESP32 went 2026-12-06 (the parts sheet has none), the run stayed
+BODY_LEAD_RUN_Z = DECK_Z - BODY_LEAD_DROP - BUS_LEAD[1] / 2 - 1.0   # = 51.4, 7.5 over the horn arms
+BODY_LEAD_GATHER_Y = -69.0  # where the leads gather under the deck (y), under the legs' URT-2's port end, inside
+                            # the deck post at (42, -80)
 BATT_LEAD_PASS = (20.0, 10.0)  # ESTIMATE: the battery leads' pass through the top plate (x, y): the fuse's lead
-                               # to the kill switch and the bucks' leads up to the deck, with their plugs (spec 4)
+                               # up to the PDB on the deck, with its XT60 plug (spec 4; the kill switch went
+                               # 2026-12-06)
 BATT_LEAD_PASS_XY = (40.0, -33.0)  # its centre: inside the main box beside the fuse, MIN_WALL and more inside W1 and
                                    # W2's jog, clear of the arm pad and the deck posts; the fuse at x 37 or x 42 stands
                                    # beside it in plan (y -26.5 .. -11.5), so the leads rise straight up
 DECK_LEAD_NOTCH = (43.5, -74.0, -64.0)  # the bundle's notch in the deck's front edge: x0 (open to DECK_FRONT_X), y0,
-                                        # y1; beside the adapter's port end, MIN_WALL off its strap slot and the post
-# Servo adapter's ports (ESTIMATE: Waveshare's pages refuse automated reads; no datasheet value): two 3-pin bus
-# ports on the board's top face near its +x end, plugs pushed in from above, their long side (BUS_PLUG[1]) along x
-ADAPTER_PORTS = ((26.0, -6.0), (26.0, 6.0))  # port centres (x, y) in the adapter's part frame (65 x 35 board)
+                                        # y1; ahead of the legs' URT-2's port end, beside the post
+# The URT-2s (VENDOR "urt2"; COMPONENT_POS "urt2_legs" on the deck and "urt2_arm" on the adapter frame over it, one hole
+# pitch behind, so the boards share two bolts). M3 bolts up from under the deck, heads in the room DECK_Z keeps, nuts on
+# the boards' tops
+URT2_HOLE_PITCH = (48.8, 28.8)  # its four M3 holes (x, y), centred on the board (the Evelta listing)
+URT2_HOLE_KEEP = 6.5       # the room its envelope (a datasheet box) keeps round each hole, top to bottom: the frame's
+                           # ADAPTER_FRAME_D tubes stand in it on the lower board's PCB
+URT2_PCB_T = 1.6           # its PCB (estimate)
+BOX_HOLES = {"urt2": (URT2_HOLE_PITCH, URT2_HOLE_KEEP)}  # datasheet boxes with holes through them: (x, y) pitch, the
+                           # room kept round each (cad.vendor_parts)
+# The URT-2's ports (ESTIMATE: the listing gives the board, not its headers; the Waveshare's were estimates too): two
+# 3-pin bus ports on the board's top face near its +x end, plugs pushed in from above, their long side (BUS_PLUG[1])
+# along x
+ADAPTER_PORTS = ((21.4, -6.0), (21.4, 6.0))  # port centres (x, y) in the URT-2's part frame, 6.5 from its +x end
 PLUG_FINGER = (4.0, 15.0)  # room to push a plug home: margin round its footprint, height above its top
-ADAPTER_STACK_GAP = 5.0    # the reserved twin over the adapter (standoffs, the arm's task): gap between them
-# Kill switch cradle (cad.parts.kill_cradle): a plate on the deck's rear part, walls round the switch
-KILL_FOOT = (BODY_REAR_X, -58.0, 22.0)  # the cradle's foot on the deck: x0, x1, half-width y; the switch's walls at
-                                        # its rear (the deck's rear edge). The lidar mast's foot it was, unchanged
-KILL_FOOT_T = MIN_WALL     # the foot plate on the deck
-KILL_BOSS_T = M3_NUT_DEPTH + M3_NUT_WALL + 0.2   # = 5.0: a boss round each foot bolt, a hex nut pocket from its
-                           # top; the M3 heads sit under the deck
-KILL_FOOT_BOLTS = ((-94.0, 16.0), (-94.0, -16.0), (-66.0, 16.0), (-66.0, -16.0))  # (x, y): two pairs either
-                           # side of y = 0, ahead of the kill switch's cradle
-KILL_CRADLE_H = 15.0       # the kill switch's cradle walls (MIN_WALL) above its foot
-KILL_STRAP = (DECK_TIE_SLOT[0], TIE_STRAP_RECESS)  # the strap holding the switch down (width, thickness): over its
-                           # top, down outside each wall, through a DECK_TIE_SLOT in the foot and the deck beside it,
-                           # and across under the deck (in the room DECK_Z leaves over the pack)
+ADAPTER_STACK_GAP = 5.0    # the arm's URT-2 over the legs': gap between their envelopes (the frame's rails in it)
+ADAPTER_FRAME_D = 6.0      # the adapter frame's tubes round the arm board's bolts, and its rails' width (2 MIN_WALL)
 BNO085_HOLE_PITCH = 20.0   # ESTIMATE: the IMU board's two mounting holes along x (M3 down through it into nut
                            # pockets in the floor's underside), pending the chosen breakout
 BNO085_BOARD_T = 1.6       # its PCB (estimate)
@@ -1647,15 +1750,19 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # (BODY_WALLS), its floor zone left of the y = 0 web (the
                                                             # XT60's reach is right of it)
     "jetson": (-1.0, 0.0, _DECK_TOP, 0.0),                  # front of the deck, 1 mm behind the arm pad's keep-out
-    "esp32": (14.0, 0.0, DECK_Z - VENDOR["esp32"].size[2], 0.0),   # hanging under the deck, under the Jetson
-    "servo_adapter": (10.0, -59.0, _DECK_TOP, 0.0),         # beside the Jetson, 2 mm off; its ports open upward
-    "buck_servo": (6.0, 64.0, _DECK_TOP, 0.0),              # beside the Jetson, 2 mm off its side (its airflow); R38
-                                                            # (Task 14, the CoM): 7 mm forward of the Jetson's line, its
-                                                            # front 0.6 mm short of the (42, 80) deck post's counterbore
-    "buck_jetson": (-72.0, -49.0, _DECK_TOP, 90.0),         # 6 mm behind its rear face (room for the straps)
-    "kill_switch": (BODY_REAR_X + VENDOR["kill_switch"].size[0] / 2, 0.0, _DECK_TOP + KILL_FOOT_T, 0.0),  # its -x
-                                                            # face (the operating face) on the body's rear face
+    "urt2_legs": (12.0, -59.8, _DECK_TOP, 0.0),             # the legs' URT-2: beside the Jetson, 2 mm off; its ports
+                                                            # open upward at its +x end, MIN_WALL and more short of the
+                                                            # lead notch
+    "urt2_arm": (12.0 - URT2_HOLE_PITCH[0], -59.8, _DECK_TOP + VENDOR["urt2"].size[2] + ADAPTER_STACK_GAP, 0.0),
+                                                            # the arm's: one hole pitch behind the legs', at its y, on
+                                                            # the adapter frame ADAPTER_STACK_GAP over it
+    "pdb": (4.0, 59.5, _DECK_TOP, 0.0),                     # beside the Jetson, 2 mm off its other side; its XT60PW
+                                                            # end forward, PDB_PLUG_ROOM short of the deck's front edge
+    "jetson_diode": (-37.5, 55.5, _DECK_TOP, 90.0),         # beside the Jetson, 2 mm off, behind the PDB: its front
+                                                            # strap slot MIN_WALL behind the PDB's rear edge (the PDB's
+                                                            # strap goes across it, cad.parts.deck.TIED)
 }
+COMPONENT_PART = {"urt2_legs": "urt2", "urt2_arm": "urt2"}  # COMPONENT_POS names that aren't VENDOR names: their part
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,
 # BR4): a doubler under the bottom plate, printed in BODY_MATERIAL (ASA), with a plug up into the floor's opening
 # under the fuse, which rides on it, strapped down; the panel drops out with the fuse on it.
@@ -1675,9 +1782,6 @@ FUSE_PANEL_NOTCH = (FEMUR_TIE_SLOT[1] + 2 * MIN_WALL, DECK_TIE_GAP + FEMUR_TIE_S
                            # from the fuse's side), carrying a FEMUR_TIE_SLOT turned 4 along x, 2 across, DECK_TIE_GAP
                            # off the fuse, with MIN_WALL round it; the floor's opening has the notch, FIT_SLIP round
                            # it (BR31)
-ADAPTER_RESERVED_POS = (-10.0, -59.0, _DECK_TOP + VENDOR["servo_adapter"].size[2] + ADAPTER_STACK_GAP, 0.0)
-                           # the second (arm) adapter's reserved box, the adapter's size: stacked over the first, 20 mm
-                           # back so the first's ports stay open
 
 # --- Assembly (R19) ---
 # Each rider slides onto its holder at its seated axial position: its hub enters the holder
@@ -1746,7 +1850,6 @@ COXA_MARGIN_SEARCH_DEG = 3.0  # reported: how far past COXA_RANGE_DEG (to the br
                               # looks for where a leg would first touch a neighbour at a stride extreme
 CLEARANCE_CAP = 25.0          # mm: the sweeps measure clearances up to this; a minimum farther off is reported as
                               # "over CLEARANCE_CAP" (measuring far pairs exactly costs minutes and decides nothing)
-ESP32_JETSON_MAX = 60.0   # mm: the ESP32's centre at most this far from the Jetson's (Task 12 brief)
 IMU_CENTRE_MAX = 15.0     # mm: the IMU at most this far from the body centre in plan (Task 12 brief)
 JOINT_SWEEP_STEP_DEG = (15.0, 10.0)  # run_all steps a rider against its holder this far over the femur and knee
                                      # ranges (cad.parts.coxa_bracket.femur_range_overlaps, tibia.femur_end_overlaps)
@@ -1762,11 +1865,9 @@ PRINT_OVERHANG_SLACK_DEG = 1.0  # the overhang scan's slack over PRINT_OVERHANG_
 # Task 12's checks, lifted from its tests into cad.body for run_all (the tests' numbers)
 CLEAR_VOL = 0.01              # mm^3: an overlap no bigger than this is no contact, for parts that must not touch
 REACH_MARGIN = 1.0            # a check's reach box starts this far outside what it tests (below BODY_FLOOR, past
-                              # the body's rear edge, round the kill switch's height)
+                              # the body's rear edge)
 BATT_SLIDE_STEP = 4.0         # the battery slide-out check moves the pack this far per step
 XT60_PULL = 10.0              # room ahead of the body's XT60 socket to pull it off the pack's plug
-KILL_FACE_TOL = 1.0           # the kill switch's operating face lies this close to the body's outer bounding box
-KILL_REACH = 50.0             # free room behind the kill switch's operating face for a hand
 
 # --- Mass report (Task 14, cad.mass_report) ---
 COM_CENTRE_MAX = 15.0      # mm: without the arm, at the walk stance, the robot's CoM lies at most this far off the body

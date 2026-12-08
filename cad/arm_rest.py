@@ -371,10 +371,10 @@ def rest_inertial() -> Inertial:
 
 def fit_collision_box() -> tuple:
     """The pad's collision boxes (P.ARM_REST_COLLISION; ruling S2-2), one per pad (cad.parts.arm_rest_pad.pads, low
-    first), ARM_COLLISION's form ("box", half sizes, centre, quaternion) in ARM_REST_LINK's frame, mm: cad.finray_fit's
-    fit (`_box`) over its tessellation's vertices (finray_fit._mesh_of), in the pads' axes (arm_rest_pad.axes: along,
+    first), ARM_COLLISION's form ("box", half sizes, centre, quaternion) in ARM_REST_LINK's frame, mm: cad.mesh_geom's
+    fit (`_box`) over its tessellation's vertices (mesh_geom._mesh_of), in the pads' axes (arm_rest_pad.axes: along,
     across, normal): the centre to the nearest 0.1, the half sizes up to the 0.1 that still covers."""
-    from cad.finray_fit import _box, _mesh_of
+    from cad.mesh_geom import _box, _mesh_of
     from cad.parts import arm_rest_pad
     frame = np.column_stack(arm_rest_pad.axes())
     return tuple(_box(_mesh_of(s).reshape(-1, 3), frame) for s in arm_rest_pad.pads())

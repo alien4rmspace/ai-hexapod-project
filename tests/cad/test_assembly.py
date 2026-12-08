@@ -81,10 +81,9 @@ def test_robot_parts_and_labels():
 
 def test_arm_parts_at_the_stow():
     """The SO-101's turning links' solids where the shared FK puts them at ARM_STOW_DEG, labelled "arm_<link>_<label>"
-    by cad.arm.link_solids' labels, each its own (a jaw's second blade "..._finray_blade_2"), kind "so101:<mesh>"
-    (both blades "so101:finray_blade"), link the official one (and jaw B's, "jaw_b"); none without the STEPs. The
-    twin-jaw gripper's links carry its parts: the gripper its STS3215 and the palm, each jaw link its jaw and two
-    blades."""
+    by cad.arm.link_solids' labels, each its own, kind "so101:<mesh>", link the official one (and jaw B's, "jaw_b");
+    none without the STEPs. The twin-jaw gripper's links carry its parts: the gripper its STS3215 and the palm, each
+    jaw link its jaw and its claw (both claws "so101:gripper_claw")."""
     parts = assembly.arm_parts()
     if arm.steps_missing():
         assert parts == []
@@ -98,8 +97,7 @@ def test_arm_parts_at_the_stow():
         "so101:gemini_336", "so101:gripper_palm", "so101:sts3215_03a_v1", "so101:wrist_cam_bracket"]
     for link, jaw in (("moving_jaw_so101_v1", "gripper_jaw_a"), ("jaw_b", "gripper_jaw_b")):
         assert [(p.label, p.kind) for p in parts if p.link == link] == [
-            (f"arm_{link}_{jaw}", f"so101:{jaw}"), (f"arm_{link}_finray_blade", "so101:finray_blade"),
-            (f"arm_{link}_finray_blade_2", "so101:finray_blade")]
+            (f"arm_{link}_{jaw}", f"so101:{jaw}"), (f"arm_{link}_gripper_claw", "so101:gripper_claw")]
     for p, w in zip(parts, want):
         bb = p.solid.bounding_box()
         assert tuple(bb.min) == pytest.approx(tuple(w[3].min)) and tuple(bb.max) == pytest.approx(tuple(w[3].max))
@@ -363,7 +361,7 @@ def test_floor_and_ground_checks_see_a_low_part(monkeypatch):
     """Something hanging under the torso lowers the ground clearance and breaks BODY_FLOOR."""
     from build123d import Align, Box, Location
     low = Box(10, 10, 10, align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(Location((0, 0, P.BODY_FLOOR - 5)))
-    torso = assembly.torso() + [assembly.Placed("low_box", low, "torso", "vendor:esp32")]
+    torso = assembly.torso() + [assembly.Placed("low_box", low, "torso", "vendor:bno085")]
     monkeypatch.setattr(assembly, "torso", lambda battery_x=None: torso)
     assert checks.ground_clearance("walk") == pytest.approx(P.WALK_HEIGHT + P.BODY_FLOOR - 15)
     obstacles = checks._obstacles() + (("low_box", low, Location(), False, ""),)
@@ -412,7 +410,7 @@ LIFTED = ("servo fits: coxa_bracket", "servo fits: femur", "STS3250 slides into 
           "insertion path: tibia onto the femur", "insertion path: bracket onto the yaw-stack stand-ins",
           "insertion path: bracket onto the body", "coxa plugs go on through the window",
           "bus keep-outs clear over the knee range", "ties close round their leads", "coxa lead ties",
-          "bus leads reach the adapter", "adapter ports have room", "kill switch strapped down",
+          "bus leads reach the adapter", "adapter ports have room", "deck post screws go in",
           f"battery at the rail's end: x {P.BATT_X_MIN:g}",
           f"latch key turns: x {P.BATT_X_MAX:g}")
 """Some of the checks Task 13's fix round lifted out of the Task 4-12 tests (their tests call the same functions)."""
@@ -445,7 +443,7 @@ def test_run_all(monkeypatch, capsys):
         margin = by[f"adjacent legs, coxa margin: {name}"]
         assert not margin.hard and margin.ok
         assert ("contact would start" in margin.value) == (ADJACENT_MARGIN[name] is not None)
-    # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) or the Fin-Ray STLs (no 3MF) the rows
+    # without the arm's STEPs (a clone before `python -m cad.vendor_fetch so101`) or the camera's STLs the rows
     # that need them fail hard, naming them: the stock parts' rows need only the official STEPs
     missing = {n: arm.official_steps_missing() if n in checks.ARM_OFFICIAL_STEP_ROWS else arm.steps_missing()
                for n in checks.ARM_STEP_ROWS}

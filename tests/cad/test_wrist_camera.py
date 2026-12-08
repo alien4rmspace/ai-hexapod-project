@@ -12,7 +12,7 @@ from pytest import approx
 
 from cad import params as P
 from cad import so101, wrist_camera
-from cad.finray_fit import _point_tri, mesh_distance
+from cad.mesh_geom import _point_tri, mesh_distance
 from hexapod import arm as shared
 
 needs_camera_step = pytest.mark.skipif(not wrist_camera.verified(), reason=wrist_camera.FETCH)
@@ -95,8 +95,11 @@ def test_features_are_params():
     assert lens[1][0] == approx(-25.0, abs=1.5) and lens[2][0] == approx(25.0, abs=1.5), "P.CAMERA_DEPTH_LENSES x"
     assert all(c[1] == approx(0.0, abs=0.5) for c in lens), "a lens centre's y"
     holes = wrist_camera.back_holes()
-    assert _flat(holes) == approx(_flat(P.CAMERA_BACK_HOLES), abs=0.05), "P.CAMERA_BACK_HOLES"
-    assert abs(holes[1][0] - holes[0][0]) == approx(45.0, abs=0.2), "P.CAMERA_BACK_HOLES spacing"
+    assert abs(holes[1][0] - holes[0][0]) == approx(45.0, abs=0.2), "Orbbec's STEP: its back holes 45 mm apart"
+    mid = (holes[0][0] + holes[1][0]) / 2
+    want = [(mid + side * P.CAMERA_HOLE_SPACING / 2, y, z) for side, (_, y, z) in zip((-1, 1), holes)]
+    assert _flat(P.CAMERA_BACK_HOLES) == approx(_flat(want), abs=0.05), \
+        "P.CAMERA_BACK_HOLES: the STEP's holes' y and z, CAMERA_HOLE_SPACING apart about their middle"
     port = wrist_camera.usb_port()
     assert port == approx(P.CAMERA_USB_PORT, abs=0.05), "P.CAMERA_USB_PORT"
     assert port[1] == approx(0.0, abs=0.5), "P.CAMERA_USB_PORT y"
@@ -411,12 +414,12 @@ def test_grasp_view_counts_the_palm(monkeypatch):
 
 
 @needs_meshes
-def test_fingers_apart_from_0_deg():
+def test_fingers_apart_from_minus_3_deg():
     """Ruling P12: the fingers are apart where their faces (past the gear band, whose teeth stay in mesh) are RAY_GRID
-    or more apart: not at the closed end (0.02 mm) nor at -1 deg (3.8), but at 0 (4.8) and 20 deg. Where they aren't,
-    there are no gap targets."""
+    or more apart. With the claws: not at the closed end (-4.5 deg, 0.12 mm) nor at -4 deg (1.66), but at -3 (4.75)
+    and 20 deg (the blades: 0.02 mm closed, 3.8 at -1, 4.8 at 0). Where they aren't, there are no gap targets."""
     assert wrist_camera.APART_MM == wrist_camera.RAY_GRID
-    for deg, apart in ((wrist_camera.gripper_degrees()[0], False), (-1.0, False), (0.0, True), (20.0, True)):
+    for deg, apart in ((wrist_camera.gripper_degrees()[0], False), (-4.0, False), (-3.0, True), (20.0, True)):
         fingers = wrist_camera.finger_tris(float(deg))
         assert wrist_camera._apart(fingers) == apart, deg
         faces = [wrist_camera._faces(t) for t in fingers.values()]

@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 from typing import NamedTuple, Sequence
 
-from build123d import Align, Axis, BoundBox, Box, GeomType, Location, Part, Shape, Vector
+from build123d import Align, Axis, BoundBox, Box, GeomType, Location, Part, Vector
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
 from cad import params
@@ -28,17 +28,7 @@ class BuiltPart:
     nut_pockets: list[Location]     # origin at the opening, +z into the pocket
     washers: int = 0                # M3 washers (ISO 7089) under its screws' heads
     inserts: int = 0                # M3 heat-set inserts melted into it (HEAT_SET_INSERT_*)
-
-
-def printed_density(solid: Shape, material: str, print_class: str) -> float:
-    """Printed-part bulk density in kg/m^3 (shell walls solid, interior at infill): the solid in `material` with
-    params.PRINT_SETTINGS[print_class]'s walls of PRINT_LINE_W on every face, and its infill inside. The rule
-    effective_density followed until 2026-12-05 (R68); the Fin-Ray meshes, which have no print pose to lay a slicer's
-    skin by, keep it at the designer's profile (spec F5)."""
-    walls, infill = params.PRINT_SETTINGS[print_class]
-    rho = params.MATERIAL_DENSITY[material] * 1000.0
-    f = min(1.0, solid.area * walls * params.PRINT_LINE_W / solid.volume)
-    return rho * (f + (1.0 - f) * infill)
+    loose_nuts: int = 0             # M3 hex nuts on its screws outside any pocket (the URT-2s' bolts, on the boards)
 
 
 def effective_density(part: BuiltPart) -> float:

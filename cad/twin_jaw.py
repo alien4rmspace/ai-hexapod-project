@@ -1,7 +1,8 @@
-"""The twin-jaw gripper (the 2026-12-03 twin-jaw design): both jaws turn. Jaw A turns on the gripper STS3215's shaft,
-where the Fin-Ray moving jaw does today; jaw B turns on an M3 pin in the palm (the gripper body), 2R along -x from the
-shaft, and a 1:1 pair of spur-gear sectors of pitch radius R ties them, so jaw B turns by jaw A's angle the other way
-and the two mirror each other about the plane x = hinge x - R (spec G1). This module measures the mechanism.
+"""The twin-jaw gripper (the 2026-12-03 twin-jaw design), each jaw carrying a TPU claw (cad.claw): both jaws turn.
+Jaw A turns on the gripper STS3215's shaft, where the Fin-Ray design's moving jaw turned (§6 of the arm decisions);
+jaw B turns on an M3 pin in the palm (the gripper body), 2R along -x from the shaft, and a 1:1 pair of spur-gear
+sectors of pitch radius R ties them, so jaw B turns by jaw A's angle the other way and the two mirror each other about
+the plane x = hinge x - R (spec G1). This module measures the mechanism.
 
 The gears and the pin (spec G2):
 - R (`pitch_radius`, P.TWIN_PITCH_R): from the hinge's own x (the mirror plane on the wrist's twist axis) up in
@@ -21,8 +22,8 @@ The jaws and the gear sectors (spec G1, G2):
 - The frames (`jaw_frames`, `mesh_frames`): jaw A rides on the official moving-jaw link (MOVING), jaw B on
   so101.JAW_B, whose frame is the moving jaw's moved 2R along -x (so101.jaw_b_pose) and which turns the other way
   (JAW_SIGN, R6). The two mirror each other about x = `mirror_x()`. Each jaw part (JAWS) is built in its mesh frame,
-  the stock moving jaw's mesh pose in its link. The jaws close no further than where jaw A's blades reach the mirror
-  plane, where jaw B's meet them (`closing_bound_deg`, S24): P.TWIN_TRAVEL_DEG starts there.
+  the stock moving jaw's mesh pose in its link. The jaws close no further than where jaw A's claw reaches the mirror
+  plane, where jaw B's meets it (`closing_bound_deg`: cad.claw.meet_deg, S24, K4): P.TWIN_TRAVEL_DEG starts there.
 - The sectors (`sector_profile`, `sector_solid`): involute teeth (`gear_radii`, `tooth_half_angle`) on the toothed
   rim of each jaw (out from `sector_inner_r`), over the bearings that cover the travel and two teeth more at each end
   (`sector_bearings_deg`, R4), in the gear band (`band_y`, `band_mesh_z`). Jaw B's teeth are jaw A's mirrored and
@@ -31,31 +32,38 @@ The jaws and the gear sectors (spec G1, G2):
   P.TWIN_RELIEF_R and P.TWIN_RELIEF_Y, ruling S19; `relieved`). `sector_envelope`, a sector revolved a full turn, is
   what the servo is cleared against (S20).
 
-The jaws' makings (spec G4, R10, R14, S22, S23), which cad.parts.gripper_jaw_a and cad.parts.gripper_jaw_b put
-together: the stock moving jaw's pivot (`stock_hub`), the block that holds the Fin-Ray blades (`carrier_extent`) and
-its slots and bores (`mount_cuts`, P.FINRAY_BLADE_MOUNT), the web in the band that backs each sector and joins it to
-the carrier (`band_web`), the room the servo sweeps through below the band over the travel (`servo_keepout`, jaw A's
-alone: `swept_reach`), and a solid's part in the band revolved a full turn (`band_envelope`), which the servo is
-cleared against (S23). Jaw B is jaw A mirrored (`mirror_solid`, MIRROR) but at its hub and in its band, and it holds
-its blades at jaw A's poses mirrored (`mirror_plate_pose`: P.TWIN_PLATE_POSES); `box` and `about_z` serve both parts.
+The jaws' makings (spec G4, R14, S22, S23; K2 of the 2026-12-06 claw design), which cad.parts.gripper_jaw_a and
+cad.parts.gripper_jaw_b put together: the stock moving jaw's pivot (`stock_hub`), the block that holds the claw
+(`carrier_extent`) and its slot and bores (`mount_cuts`: P.CLAW_MOUNT, `claw_bores`), the web in the band that backs
+each sector and joins it to the carrier (`band_web`), the room the servo sweeps through below the band over the travel
+(`servo_keepout`, jaw A's alone: `swept_reach`), and a solid's part in the band revolved a full turn (`band_envelope`),
+which the servo is cleared against (S23). Jaw B is jaw A mirrored (`mirror_solid`, MIRROR) but at its hub and in its
+band; `box` and `about_z` serve both parts.
+
+The claws (the 2026-12-06 claw design, K2 to K5, K7; cad.claw draws and measures the part, cad.parts.gripper_claw):
+one per jaw (CLAW), jaw A's in its mesh frame as built and jaw B's turned a half turn about its mesh y, which is jaw
+A's mirrored (P.TWIN_CLAW_POSES, plan P1). Its root seats in the carrier's slot, held by two M3 along the hinge (plan
+P2): each from its head on the near ear (P.CLAW_MOUNT["ears"][0]), through the ear's clearance bore and the claw's root,
+into a tapped bore in the far ear; `claw_screw_length` is the stocked length that threads far enough and stops short of
+the far ear's face, `claw_bores` the bores, `claw_screw_points` the screws' middles.
 
 The pin and the palm (spec G3, G4, R9, S25), which cad.parts.gripper_palm puts together: jaw B's pin (`pin_axis`), the
 stack along it from the bolt's head (`pin_stack`), what the bolt clamps (`pin_grip_mm`), its length
 (`pin_bolt_length`) and its shank (`pin_shank`); the room jaw B's carrier sweeps over the travel (`swing_room`, from
 `swept_reach` and its nearest counterpart, `swept_least`), which the palm leaves it; and the palm's frame on the
 gripper link (`palm_location`, the stock follower's mesh pose); `along_y` makes its cylinders about the gripper's y.
-`parts`, `write_assets` and `main` (`python -m cad.twin_jaw`) write the three parts' STLs (`metres`: mm to m) into
-so101.ASSETS_DIR for the sim (spec G10).
+`parts`, `write_assets` and `main` (`python -m cad.twin_jaw`) write the four parts' STLs (`metres`: mm to m) into
+so101.ASSETS_DIR for the sim (spec G10): the palm, the two jaws and the claw.
 
 The checks (spec G6, hard): the teeth (`tooth_stress_mpa` at `teeth_torque_nm`; jaw B's share when both jaws bear,
 `jaw_b_torque_nm`, is reported) and the hold (`hold_margin`: the sim's item friction and gripper torque cap against
-the 150 g item, the lever the farthest blade point from the hinge, R7).
+the 150 g item, the lever the claw's farthest point from the hinge, R7, K5).
 
-The collision boxes and the tool point (spec G8, G9), for the sim (G10): `fit_collision` fits P.TWIN_COLLISION to the
-parts as built, the Fin-Ray gripper's way (spec F6: the palm and each jaw square to its link, each finger along its
-blades' crests: `_finger`), and `tool_pos_mm` puts the tool point, P.TWIN_TOOL_POS, on the mirror plane between the
-fingers, P.FINRAY_GRIP_DEPTH back from their tips: the depth at which the lower fingertip clears the ground by
-P.ARM_TIP_CLEAR at every pick pose (`tip_clearance_mm`, spec F4's rule).
+The collision boxes and the tool point (spec G8, G9, K7), for the sim (G10): `fit_collision` fits P.TWIN_COLLISION to
+the parts as built, the Fin-Ray gripper's way (spec F6: the palm and each jaw square to its link, each finger along its
+claw's ridge crests: `_finger`, plan P4), and `tool_pos_mm` puts the tool point, P.TWIN_TOOL_POS, on the mirror plane
+between the fingers, P.CLAW_GRIP_DEPTH back from their tips: the depth at which the lower fingertip clears the ground
+by P.ARM_TIP_CLEAR at every pick pose (`tip_clearance_mm`, spec F4's rule, K3).
 
 The wrist roll's window (rulings S30, S31): the jaws' gear sectors reach the wrist bracket's underside past about
 +-95 deg of wrist roll, so `wrist_roll_range_deg` measures the widest whole-degree window about 0 over which each jaw
@@ -64,7 +72,7 @@ wrist_roll joint's range on so101.links().
 
 The masses and inertials (spec G7, G9): `part_masses_g` (P.TWIN_PART_MASSES_G), `pin_stack_g`, `gripper_mass_g` (the
 parts and hardware, from the params, against P.TWIN_MASS_TARGET_G) and `link_inertials` (P.TWIN_INERTIALS), with
-`bolt_points`, the blades' screws.
+`claw_screw_points`, the claws' screws.
 
 Frames and units: mm, deg, N and N m, but where a name says otherwise; the sim's model and cad.so101 are in m and
 rad. "The gripper frame" is the `gripper` link's frame (the official model's, in mm): the servo's shaft, jaw A's
@@ -73,8 +81,10 @@ hinge, runs along y through `hinge_a()` (20.2, ., -23.4), and the stock gripper 
 stock moving jaw's: its hinge is that frame's z axis through (0, 0). Quaternions are (w, x, y, z). Distances between
 build123d shapes are Shape.distance_to's.
 
-cad.arm, cad.urdf, cad.parts and hexapod.model_builder are imported inside the functions that use them, as in
-cad.finray_fit: cad.parts imports this module, and later tasks make cad.mass_report import it (ruling S16).
+cad.arm, cad.urdf, cad.parts, cad.mass_report and hexapod.model_builder are imported inside the functions that use
+them, as in the fit code before it (cad.finray_fit, retired): cad.parts and cad.mass_report import this module
+(ruling S16). cad.claw imports this module and the claw's part only inside its functions, so it is imported here at
+the top.
 """
 from __future__ import annotations
 
@@ -87,6 +97,7 @@ from pathlib import Path
 
 import numpy as np
 
+from cad import claw
 from cad import params as P
 from cad import so101
 from hexapod import arm as shared
@@ -105,8 +116,7 @@ GRIPPER = "gripper"                        # the link that carries the palm, and
 MOVING = "moving_jaw_so101_v1"             # the link that turns on the gripper joint: jaw A's
 FOLLOWER = "wrist_roll_follower_so101_v1"  # the stock gripper body's mesh (and STEP) on GRIPPER
 SERVO = "sts3215_03a_v1"                   # the gripper STS3215's mesh (and STEP) on GRIPPER
-BLADE = "finray_blade"                     # the Fin-Ray blade's mesh (cad.finray writes its STL)
-JAW_A_PLATES = "finray_moving_jaw"         # jaw A carries its blades at the Fin-Ray moving jaw's poses (R10)
+CLAW = "gripper_claw"                      # the claw's part and mesh (cad.parts.gripper_claw): one on each jaw
 GRIPPER_JOINT = "gripper"                  # the official joint name of the gripper servo
 SIM_PREFIX = "arm_"                        # the sim's names for the arm's bodies and actuators (hexapod.model_builder)
 SIM_ITEM_AT = (0.3, 0.0)                   # m: where the sim model's item rests (any spot: only its friction is read)
@@ -120,7 +130,7 @@ MIRROR.setflags(write=False)               # so mirrored, is its mirror image's 
 ARC_STEP_DEG = 1.0                         # sector_profile samples its arcs at least this often
 FLANK_POINTS = 12                          # sector_profile's points on each involute flank, base (or root) to tip
 CLEAR_TOL = 1e-6                           # mm: a clearance this far under its least still passes (the STEP's noise)
-CLOSE_SEARCH_DEG = (-30.0, 30.0)           # deg: closing_bound_deg looks between (the blades past the mirror plane at
+CLOSE_SEARCH_DEG = (-30.0, 30.0)           # deg: cad.claw.meet_deg looks between (the claw past the mirror plane at
                                            # the first, short of it at the second)
 CLOSE_TOL_DEG = 1e-3                       # closing_bound_deg's bisection stops this close
 
@@ -415,52 +425,14 @@ def location(t: np.ndarray):
     return Location(Plane(origin=tuple(t[:3, 3]), x_dir=tuple(t[:3, 0]), z_dir=tuple(t[:3, 2])))
 
 
-@functools.cache
-def _blade_points() -> np.ndarray:
-    """The blade solid's vertices (cad.arm.mesh_solid(BLADE), from its STL; mm, its own frame), homogeneous, 4 x n."""
-    from cad import arm
-    return np.array([(v.X, v.Y, v.Z, 1.0) for v in arm.mesh_solid(BLADE).vertices()]).T
-
-
-def _blades_margin_mm(deg: float) -> float:
-    """mm: how far jaw A's blades (P.TWIN_PLATE_POSES, R10) stand on jaw A's side of the mirror plane at gripper
-    angle deg: their least gripper x (a vertex: the blade is a polyhedron) less mirror_x()."""
-    jaw = JAWS[0]
-    frame = mesh_frames(deg)[jaw]
-    least = min(float((frame @ shared._pose(np.asarray(pos, dtype=float), quat) @ _blade_points())[0].min())
-                for pos, quat in P.TWIN_PLATE_POSES[jaw])
-    return least - mirror_x()
-
-
 def closing_bound_deg() -> float:
-    """deg: the gripper angle at which jaw A's blades first reach the mirror plane as the gripper closes (S24). Jaw
-    B's blades are their mirror image, so the two meet there and the jaws can close no further: the travel's closed
-    end. Found by bisection to CLOSE_TOL_DEG between CLOSE_SEARCH_DEG's two ends (past the plane at the first, short
-    of it at the second); ValueError unless they straddle it."""
-    lo, hi = CLOSE_SEARCH_DEG
-    if not _blades_margin_mm(lo) < 0 <= _blades_margin_mm(hi):
-        raise ValueError(f"jaw A's blades do not cross the mirror plane between {lo:g} and {hi:g} deg: margins "
-                         f"{_blades_margin_mm(lo):.3f} and {_blades_margin_mm(hi):.3f} mm")
-    while hi - lo > CLOSE_TOL_DEG:
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if _blades_margin_mm(mid) < 0 else (lo, mid)
-    return (lo + hi) / 2
+    """deg: the gripper angle at which jaw A's claw first reaches the mirror plane as the gripper closes (S24, K4):
+    cad.claw.meet_deg (bisected to CLOSE_TOL_DEG between CLOSE_SEARCH_DEG's ends). Jaw B's claw is its mirror image, so
+    the two meet there and the jaws can close no further: the travel's closed end."""
+    return claw.meet_deg()
 
 
 # --- jaw B, jaw A's mirror image (spec G1, G4, R5) ---
-
-def mirror_plate_pose(pos, quat) -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
-    """A blade plate's pose on jaw A ((x, y, z) mm, (w, x, y, z), in its mesh frame) as its mirror image's on jaw B, in
-    jaw B's: the position MIRROR pos, and the rotation MIRROR R F, R the plate's and F = diag(1, -1, 1) the blade's own
-    mirror through its thickness (its local y), which leaves the blade as it is and the rotation proper. MIRROR =
-    -Rx(pi) and F = -Ry(pi), so MIRROR R F = Rx(pi) R Ry(pi): the quaternion (0, 1, 0, 0) q (0, 0, 1, 0) = (z, -y, -x,
-    w) of q = (w, x, y, z), signed as cad.finray_fit's poses are, its first non-zero part positive (ruling S14)."""
-    w, x, y, z = (float(c) for c in quat)
-    q = (z, -y, -x, w)
-    sign = 1.0 if next(c for c in q if abs(c) > 1e-12) > 0 else -1.0
-    return (tuple(float(v) for v in MIRROR @ np.asarray(pos, dtype=float)),
-            tuple(sign * c + 0.0 for c in q))                     # + 0.0: no -0.0
-
 
 def mirror_solid(shape):
     """shape mirrored in the jaws' mesh frames (MIRROR: its x negated), a new shape: a part of jaw A's as jaw B's."""
@@ -689,7 +661,7 @@ def teeth_gap_mm(deg: float) -> float:
     return a.distance_to(b)
 
 
-# --- the jaws' makings: the stock hub, the blade carrier and its mount, the servo's room (spec G4, R10, R14, S23) ---
+# --- the jaws' makings: the stock hub, the claw's carrier and its mount, the servo's room (spec G4, K2, R14, S23) ---
 
 MOUNT_OVER = 1.0           # mm: mount_cuts run this far past the faces they open through (no coplanar cut)
 KEEPOUT_SIDES = 64         # servo_keepout grows the servo's outline by a polygon of this many sides round the clearance
@@ -715,27 +687,57 @@ def _union(shapes):
 @functools.cache
 def _stock_hub():
     """stock_hub's solid (the cache's own: never handed out)."""
-    from cad import arm, finray_fit
+    from cad import arm, mesh_geom
     stock = arm.step_solid(MOVING_MESH)
     bb = stock.bounding_box()
-    return stock & about_z(finray_fit.HORN_SEAT_MM, bb.min.Z - 1, bb.max.Z + 1)
+    return stock & about_z(mesh_geom.HORN_SEAT_MM, bb.min.Z - 1, bb.max.Z + 1)
 
 
 def stock_hub():
     """The stock moving jaw's STEP solid (cad.arm.step_solid(MOVING_MESH), in the jaws' mesh frame) within
-    cad.finray_fit.HORN_SEAT_MM of the hinge: its horn seat on the servo's side, its back pivot and the horn screws'
+    cad.mesh_geom.HORN_SEAT_MM of the hinge: its horn seat on the servo's side, its back pivot and the horn screws'
     holes, which jaw A keeps (spec G4). A copy of the cached solid, as sector_solid's."""
     return copy.copy(_stock_hub())
 
 
+def claw_screw_length() -> int:
+    """The claws' M3 screw length (plan P2, spec K2): the shortest of P.M3_LENGTHS whose screw, its head on the near
+    ear's outer face (P.CLAW_MOUNT["ears"][0]), threads at least P.CLAW_THREAD_MIN into the far ear (its tip's z less
+    the slot's +z face, P.CLAW_MOUNT["slot"][1]) and whose tip stops at least P.CLAW_THREAD_FLOOR short of the far
+    ear's outer face (ears[1]). ValueError naming the stack if no stocked length does both."""
+    near, far = P.CLAW_MOUNT["ears"]
+    slot_hi = P.CLAW_MOUNT["slot"][1]
+    for n in sorted(P.M3_LENGTHS):
+        tip = near + n
+        if tip - slot_hi >= P.CLAW_THREAD_MIN and far - tip >= P.CLAW_THREAD_FLOOR:
+            return n
+    raise ValueError(f"no stocked M3 length (M3_LENGTHS {P.M3_LENGTHS}) threads CLAW_THREAD_MIN {P.CLAW_THREAD_MIN:g} "
+                     f"into the far ear and stops CLAW_THREAD_FLOOR {P.CLAW_THREAD_FLOOR:g} short of its face: ears "
+                     f"{P.CLAW_MOUNT['ears']}, slot {P.CLAW_MOUNT['slot']} (mesh z)")
+
+
+def claw_bores() -> tuple:
+    """The claw's mount's bores along z, each ((x, y), radius, (z0, z1)), mm in a jaw's mesh frame, on each of
+    P.CLAW_MOUNT["lines"] in turn (plan P2): the near ear's clearance bore (P.CLAW_CLEAR_R,
+    from its outer face, ears[0], to the slot's -z face), then the far ear's tapped bore (P.CLAW_TAP_R, from the slot's
+    +z face to 0.5 past the screw's tip, ears[0] + claw_screw_length()), blind: the far ear stays whole past it."""
+    near, _ = P.CLAW_MOUNT["ears"]
+    lo, hi = P.CLAW_MOUNT["slot"]
+    tip = near + claw_screw_length()
+    return tuple(bore for x, y in P.CLAW_MOUNT["lines"]
+                 for bore in (((x, y), P.CLAW_CLEAR_R, (near, lo)), ((x, y), P.CLAW_TAP_R, (hi, tip + 0.5))))
+
+
 def carrier_extent() -> tuple[float, float, float, float]:
-    """(half-width in x, least y, least z, most z), mm in a jaw's mesh frame: the block that holds the blades'
-    mount (P.FINRAY_BLADE_MOUNT), MIN_WALL round its bores across x and below them, and along z from the bores'
-    first face to their last (the ears' outer faces). It runs up to P.TWIN_HUB_CUT_Y, where the hub takes over."""
-    bores = P.FINRAY_BLADE_MOUNT["bores"]
+    """(half-width in x, least y, least z, most z), mm in a jaw's mesh frame: the block that holds the claw's mount
+    (P.CLAW_MOUNT, claw_bores), MIN_WALL round its bores across x and below them, and along z between the ears' outer
+    faces (P.CLAW_MOUNT["ears"]: the far one fuses with the band arm, band_web). It runs up to P.TWIN_HUB_CUT_Y, where
+    the hub takes over."""
+    bores = claw_bores()
     half = max(abs(x) + r for (x, _), r, _ in bores) + P.MIN_WALL
     least = min(y - r for (_, y), r, _ in bores) - P.MIN_WALL
-    return half, least, min(z0 for *_, (z0, _) in bores), max(z1 for *_, (_, z1) in bores)
+    near, far = P.CLAW_MOUNT["ears"]
+    return half, least, near, far
 
 
 @functools.cache
@@ -743,33 +745,35 @@ def _mount_cuts():
     """mount_cuts' solid (the cache's own: never handed out)."""
     from build123d import Location
     half, least, _, _ = carrier_extent()
-    m, o = P.FINRAY_BLADE_MOUNT, MOUNT_OVER
-    slots = [box(-half - o, half + o, least - o, m["roof"], lo, hi) for lo, hi in m["slots"]]
-    bores = [about_z(r, z0 - o, z1 + o).moved(Location((x, y, 0))) for (x, y), r, (z0, z1) in m["bores"]]
-    return _union(slots + bores)
+    m, o = P.CLAW_MOUNT, MOUNT_OVER
+    faces = {m["ears"][0], *m["slot"]}               # where a bore opens: past these, no coplanar cut
+    slot = box(-half - o, half + o, least - o, m["roof"], *m["slot"])
+    bores = [about_z(r, z0 - (o if z0 in faces else 0.0), z1 + (o if z1 in faces else 0.0)).moved(Location((x, y, 0)))
+             for (x, y), r, (z0, z1) in claw_bores()]
+    return _union([slot] + bores)
 
 
 def mount_cuts():
-    """What a jaw's carrier (carrier_extent) loses to the blades' mount, in its mesh frame (R10): the two slots of
-    P.FINRAY_BLADE_MOUNT along z, each from the roof down and out through the carrier's -y face and both its sides
-    (the plate stands in it 0.5 clear of each wall, at P.TWIN_PLATE_POSES), and its six bores along z, each MOUNT_OVER
-    past its faces. A copy of the cached solid, as sector_solid's."""
+    """What a jaw's carrier (carrier_extent) loses to the claw's mount, in its mesh frame (P2): the slot of
+    P.CLAW_MOUNT along z, from the roof down and out through the carrier's -y face and both its sides (the claw's root
+    stands in it P.CLAW_SLOT_CLEAR clear of each ear, seated on the roof), and the bores along z (claw_bores), each
+    MOUNT_OVER past the faces it opens through but the tapped bore's blind end. A copy of the cached solid, as
+    sector_solid's."""
     return copy.copy(_mount_cuts())
 
 
 def band_web(jaw: str, r_in: float):
     """The jaw's web in the gear band, in its mesh frame (spec G4, S22): the annulus from r_in about the hinge out to
     the sector's inner edge (sector_inner_r) and WEB_OVERLAP past it, over the sector's bearings (sector_bearings_deg),
-    so nothing of the sector's inner rim stands free; and the arm that joins it to the blade carrier, the carrier's
-    width (carrier_extent) from the slots' roof (P.FINRAY_BLADE_MOUNT, where the +z ear's screw heads end) up to the
-    hinge's y. Both over band_mesh_z(). Each jaw's part takes what it needs out of its middle (its hub's holes, its
-    pin's bore)."""
+    so nothing of the sector's inner rim stands free; and the arm that joins it to the claw's carrier, the carrier's
+    width (carrier_extent) from the slot's roof (P.CLAW_MOUNT) up to the hinge's y. Both over band_mesh_z(). Each jaw's
+    part takes what it needs out of its middle (its hub's holes, its pin's bore)."""
     from build123d import Location, Polyline, extrude, make_face
     r_out = sector_inner_r() + WEB_OVERLAP
     b = np.radians(np.linspace(*sector_bearings_deg(jaw), WEB_ARC_POINTS))
     web = make_face(Polyline(*zip(r_out * np.cos(b), r_out * np.sin(b)),
                              *zip(r_in * np.cos(b[::-1]), r_in * np.sin(b[::-1])), close=True))
-    half, roof = carrier_extent()[0], P.FINRAY_BLADE_MOUNT["roof"]
+    half, roof = carrier_extent()[0], P.CLAW_MOUNT["roof"]
     arm = make_face(Polyline((-half, roof), (half, roof), (half, 0.0), (-half, 0.0), close=True))
     z0, z1 = band_mesh_z()
     return extrude(web + arm, amount=z1 - z0).moved(Location((0, 0, z0)))
@@ -807,7 +811,7 @@ def _servo_keepout(jaw: str):
     from build123d import Location, Polyline, extrude, make_face
     from scipy.spatial import ConvexHull
 
-    from cad import finray_fit
+    from cad import mesh_geom
     servo = stock_solid(SERVO).moved(location(mesh_frames(0.0)[jaw]).inverse())
     points = np.array([(v.X, v.Y) for v in servo.tessellate(*KEEPOUT_TESS)[0]])
     grow = (P.SERVO_CLEAR + KEEPOUT_TESS[0]) / math.cos(math.pi / KEEPOUT_SIDES)    # the circle's outside polygon
@@ -827,11 +831,11 @@ def _servo_keepout(jaw: str):
     most = np.array([reach[np.abs((fine - c + 180.0) % 360.0 - 180.0) <= step + 1e-9].max() for c in corners])
     r = most / math.cos(math.radians(step))
     c = np.radians(corners)
-    case = servo - about_z(finray_fit.HORN_SEAT_MM, -100.0, 100.0)
+    case = servo - about_z(mesh_geom.HORN_SEAT_MM, -100.0, 100.0)
     z0, z1 = case.bounding_box().min.Z - P.SERVO_CLEAR, band_mesh_z()[0]
     face = make_face(Polyline(*zip(r * np.cos(c), r * np.sin(c)), close=True))
     room = extrude(face, amount=z1 - z0).moved(Location((0, 0, z0)))
-    return room - about_z(finray_fit.HORN_SEAT_MM, z0 - 1, z1 + 1)
+    return room - about_z(mesh_geom.HORN_SEAT_MM, z0 - 1, z1 + 1)
 
 
 def servo_keepout(jaw: str):
@@ -991,7 +995,7 @@ def _swing_room(jaw: str):
 
 
 def swing_room(jaw: str):
-    """The room a jaw's blade carrier (carrier_extent, up to P.TWIN_HUB_CUT_Y) sweeps through round its hinge over
+    """The room a jaw's claw carrier (carrier_extent, up to P.TWIN_HUB_CUT_Y) sweeps through round its hinge over
     P.TWIN_TRAVEL_DEG, grown by SERVO_CLEAR, in the jaw's mesh frame at gripper 0 (spec G3): what the palm leaves jaw B.
     A polygon: a corner every ROOM_STEP_DEG round the hinge, at the most the grown carrier reaches over one step either
     side (swept_reach) over cos ROOM_STEP_DEG, so its chords stand outside, and back at the least it comes
@@ -1001,8 +1005,8 @@ def swing_room(jaw: str):
 
 
 def parts() -> dict:
-    """The gripper's three printed parts (cad.part.BuiltPart), by mesh name (so101.TWIN_MESHES): the palm and the two
-    jaws, each in its mesh frame (mm)."""
+    """The gripper's four printed parts (cad.part.BuiltPart), by mesh name (so101.TWIN_MESHES): the palm, the two jaws
+    and the claw (one part, printed twice: P.TWIN_CLAW_POSES), each in its mesh frame (mm)."""
     import importlib
     return {name: importlib.import_module(f"cad.parts.{name}").build() for name in so101.TWIN_MESHES}
 
@@ -1059,12 +1063,11 @@ def _built() -> dict:
 @functools.cache
 def _meshes() -> dict:
     """The tessellations (n, 3, 3), mm, each in its own frame, cached: "servo" (gripper frame), "palm" (gripper frame,
-    the palm's solid placed at palm_location), "gripper_jaw_a" and "gripper_jaw_b" (mesh frames), "blade" (the
-    Fin-Ray blade's own frame)."""
-    from cad import arm
-    from cad.finray_fit import _mesh_of
+    the palm's solid placed at palm_location), "gripper_jaw_a" and "gripper_jaw_b" (mesh frames), CLAW (the claw's own
+    frame, jaw A's mesh frame: cad.claw.points' tessellation)."""
+    from cad.mesh_geom import _mesh_of
     out = {"servo": _mesh_of(_stock_solid(SERVO)), "palm": _mesh_of(_built()["gripper_palm"].solid, palm_location()),
-           "blade": _mesh_of(arm.mesh_solid(BLADE))}
+           CLAW: _mesh_of(_built()[CLAW].solid)}
     out.update({jaw: _mesh_of(_built()[jaw].solid) for jaw in JAWS})
     return out
 
@@ -1074,28 +1077,33 @@ def _moved(tris: np.ndarray, t: np.ndarray) -> np.ndarray:
     return tris @ t[:3, :3].T + t[:3, 3]
 
 
-def _blade_frames(deg: float) -> dict[str, list[np.ndarray]]:
-    """Jaw part -> its two blades' frames in the gripper frame (4x4, mm) at gripper angle deg: the jaw's mesh frame
-    (mesh_frames) composed with the blade's pose on it (P.TWIN_PLATE_POSES)."""
+def _claw_pose(jaw: str) -> np.ndarray:
+    """The jaw's claw's pose in its mesh frame (4x4, mm): P.TWIN_CLAW_POSES' one entry (plan P1)."""
+    ((pos, quat),) = P.TWIN_CLAW_POSES[_jaw(jaw)]
+    return shared._pose(np.asarray(pos, dtype=float), quat)
+
+
+def _claw_frames(deg: float) -> dict[str, list[np.ndarray]]:
+    """Jaw part -> its claw's frame in the gripper frame (4x4, mm) at gripper angle deg, in a list of one: the jaw's
+    mesh frame (mesh_frames) composed with the claw's pose on it (P.TWIN_CLAW_POSES)."""
     frames = mesh_frames(deg)
-    return {jaw: [frames[jaw] @ shared._pose(np.asarray(pos, dtype=float), quat) for pos, quat in P.TWIN_PLATE_POSES[jaw]]
-            for jaw in JAWS}
+    return {jaw: [frames[jaw] @ _claw_pose(jaw)] for jaw in JAWS}
 
 
 def gripper_tris(deg: float) -> dict[str, list[np.ndarray]]:
     """The gripper's meshes at gripper angle deg, triangles (n, 3, 3) in the gripper frame, mm: "palm" is the gripper
-    STS3215 then the palm; "gripper_jaw_a" and "gripper_jaw_b" are the jaw, then its two blades. The tessellations are
-    cached (0.05 mm, as cad.finray_fit's); only the placement changes."""
+    STS3215 then the palm; "gripper_jaw_a" and "gripper_jaw_b" are the jaw, then its claw. The tessellations are cached
+    (0.05 mm, as cad.mesh_geom's); only the placement changes."""
     mesh = _meshes()
-    frames, blades = mesh_frames(deg), _blade_frames(deg)
+    frames, claws = mesh_frames(deg), _claw_frames(deg)
     out = {"palm": [mesh["servo"], mesh["palm"]]}
     for jaw in JAWS:
-        out[jaw] = [_moved(mesh[jaw], frames[jaw])] + [_moved(mesh["blade"], t) for t in blades[jaw]]
+        out[jaw] = [_moved(mesh[jaw], frames[jaw])] + [_moved(mesh[CLAW], t) for t in claws[jaw]]
     return out
 
 
 def _fingers(deg: float) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    """(jaw A's blades, jaw B's) at deg: the gripper_tris lists without the jaw."""
+    """(jaw A's claw, jaw B's) at deg, each a list of one: the gripper_tris lists without the jaw."""
     t = gripper_tris(deg)
     return t[JAWS[0]][1:], t[JAWS[1]][1:]
 
@@ -1117,18 +1125,18 @@ def _boxes_meet(lo_a, hi_a, lo_b, hi_b, rows: np.ndarray, cols: np.ndarray) -> t
 
 
 def _touch(a: np.ndarray, b: np.ndarray, gap: float = 0.0) -> bool:
-    """Whether two triangle meshes (n, 3, 3) touch or cross: cad.finray_fit.mesh_distance(a, b) == 0, but quicker on the
+    """Whether two triangle meshes (n, 3, 3) touch or cross: cad.mesh_geom.mesh_distance(a, b) == 0, but quicker on the
     servo's and palm's tens of thousands of facets, and as exact. With a gap (mm), whether they come nearer than it:
     mesh_distance(a, b) < gap (or touch). Facets that near lie inside the overlap of the meshes' boxes grown by the gap,
     so each mesh is first cut to the facets whose boxes, grown so, meet the other's (a few rounds, the boxes
     shrinking). Then such a pair of facets has its centroids within the sum of their circumradii (centroid to farthest
     corner) and the gap: the small facets (SMALL_R_MM) are paired by a cKDTree search of their centroids at twice that
     radius plus the gap, then cut to those pairs' own sums; a big facet is paired with every facet of the other mesh
-    whose box, grown by the gap, meets its own. The pairs left are measured with cad.finray_fit._tri_distance, 0 where
+    whose box, grown by the gap, meets its own. The pairs left are measured with cad.mesh_geom._tri_distance, 0 where
     they touch."""
     from scipy.spatial import cKDTree
 
-    from cad.finray_fit import _tri_distance
+    from cad.mesh_geom import _tri_distance
     for _ in range(4):
         lo_a, hi_a, lo_b, hi_b = a.min(1), a.max(1), b.min(1), b.max(1)
         a = a[((lo_a <= hi_b.max(0) + gap) & (hi_a >= lo_b.min(0) - gap)).all(1)]
@@ -1167,21 +1175,20 @@ def _touch(a: np.ndarray, b: np.ndarray, gap: float = 0.0) -> bool:
 
 
 def finger_gap_mm(deg: float) -> float:
-    """mm: the least mesh_distance (cad.finray_fit) from jaw A's blades to jaw B's at gripper angle deg: 0 where they
-    touch or cross."""
-    from cad.finray_fit import mesh_distance
+    """mm: the least mesh_distance (cad.mesh_geom) from jaw A's claw to jaw B's at gripper angle deg: 0 where they touch
+    or cross."""
+    from cad.mesh_geom import mesh_distance
     a, b = _fingers(deg)
     return min(mesh_distance(x, y) for x in a for y in b)
 
 
 @functools.cache
 def _band_pieces(jaw: str) -> tuple[np.ndarray, np.ndarray]:
-    """The jaw with its two blades (triangles, its mesh frame) cut to the parts outside the gear band (band_mesh_z():
-    the band is fixed in the jaws' mesh z at every angle): the part below it and the part above, each cut once."""
-    from cad.finray_fit import _clip_z
+    """The jaw with its claw (triangles, its mesh frame) cut to the parts outside the gear band (band_mesh_z(): the band
+    is fixed in the jaws' mesh z at every angle): the part below it and the part above, each cut once."""
+    from cad.mesh_geom import _clip_z
     mesh = _meshes()
-    whole = np.vstack([mesh[jaw]] + [_moved(mesh["blade"], shared._pose(np.asarray(pos, dtype=float), quat))
-                                     for pos, quat in P.TWIN_PLATE_POSES[jaw]])
+    whole = np.vstack([mesh[jaw], _moved(mesh[CLAW], _claw_pose(jaw))])
     low, high = band_mesh_z()
     return _clip_z(whole, -1e9, low), _clip_z(whole, high, 1e9)
 
@@ -1194,11 +1201,12 @@ def _outside_band(jaw: str, deg: float) -> np.ndarray:
 
 @functools.cache
 def jaw_clash(deg: float) -> str:
-    """What touches at gripper angle deg (mesh_distance 0, R14): '' when clear. Either jaw with its blades against the
-    "palm" (the STS3215 and the palm): jaw A's facets within finray_fit.HORN_SEAT_MM of its hinge sit on the servo's
-    horn at every angle and are left out of the pair against the servo; and jaw A, with its blades, against jaw B outside
-    the gear band (the teeth are G2's: teeth_overlap_mm2). Names the first pair found, 'jaw A/palm' style."""
-    from cad.finray_fit import HORN_SEAT_MM
+    """What touches at gripper angle deg (mesh_distance 0, R14): '' when clear. Either jaw with its claw against the
+    "palm" (the STS3215 and the palm): jaw A's facets within mesh_geom.HORN_SEAT_MM of its hinge sit on the servo's
+    horn at every angle and are left out of the pair against the servo; and jaw A, with its claw, against jaw B outside
+    the gear band (the teeth are G2's: teeth_overlap_mm2). Names the first pair found, 'jaw A claw against the palm'
+    style."""
+    from cad.mesh_geom import HORN_SEAT_MM
     tris = gripper_tris(deg)
     jaw_a = _meshes()[JAWS[0]]
     seat = np.linalg.norm(jaw_a[:, :, :2], axis=2).min(axis=1) >= HORN_SEAT_MM      # in the mesh frame: hinge on z
@@ -1208,7 +1216,7 @@ def jaw_clash(deg: float) -> str:
             for part, theirs in zip(("servo", "palm"), tris["palm"]):
                 use = mine[seat] if jaw == JAWS[0] and k == 0 and part == "servo" else mine
                 if len(use) and _touch(use, theirs):
-                    return f"{names[jaw]}{'' if k == 0 else ' blade'} against the {part}"
+                    return f"{names[jaw]}{'' if k == 0 else ' claw'} against the {part}"
     a, b = (_outside_band(jaw, deg) for jaw in JAWS)
     if len(a) and len(b) and _touch(a, b):
         return "jaw A against jaw B"
@@ -1217,23 +1225,23 @@ def jaw_clash(deg: float) -> str:
 
 def gripper_range_deg() -> tuple[float, float]:
     """The gripper joint's (closed, open) range in degrees, measured by the Fin-Ray gripper's rule (spec F3), on the
-    twin jaws. Closed: the angle where the finger_gap_mm first reaches 0, bisected on the finray_fit.RANGE_STEP_DEG grid,
-    the first angle on the clear side. Open: finray_fit.OPEN_DEG, unless jaw_clash finds something touching at a whole
+    twin jaws. Closed: the angle where the finger_gap_mm first reaches 0, bisected on the mesh_geom.RANGE_STEP_DEG grid,
+    the first angle on the clear side. Open: mesh_geom.OPEN_DEG, unless jaw_clash finds something touching at a whole
     degree from 0 to OPEN_DEG: then the last clear whole degree before the first."""
-    from cad import finray_fit as ff
-    lo, hi = ff.SEARCH_DEG
-    k_touch, k_clear = round(lo / ff.RANGE_STEP_DEG), round(hi / ff.RANGE_STEP_DEG)
-    if finger_gap_mm(k_touch * ff.RANGE_STEP_DEG) > 0 or finger_gap_mm(k_clear * ff.RANGE_STEP_DEG) == 0:
-        raise ValueError(f"the blades don't first touch between {lo} and {hi} deg")
+    from cad import mesh_geom
+    lo, hi = mesh_geom.SEARCH_DEG
+    k_touch, k_clear = round(lo / mesh_geom.RANGE_STEP_DEG), round(hi / mesh_geom.RANGE_STEP_DEG)
+    if finger_gap_mm(k_touch * mesh_geom.RANGE_STEP_DEG) > 0 or finger_gap_mm(k_clear * mesh_geom.RANGE_STEP_DEG) == 0:
+        raise ValueError(f"the claws don't first touch between {lo} and {hi} deg")
     while k_clear - k_touch > 1:
         mid = (k_touch + k_clear) // 2
-        if finger_gap_mm(mid * ff.RANGE_STEP_DEG) == 0:
+        if finger_gap_mm(mid * mesh_geom.RANGE_STEP_DEG) == 0:
             k_touch = mid
         else:
             k_clear = mid
-    closed = round(k_clear * ff.RANGE_STEP_DEG, 1)
-    open_ = ff.OPEN_DEG
-    for whole in range(0, int(ff.OPEN_DEG) + 1):     # whole degrees up from 0 (not assumed monotonic): the first clash
+    closed = round(k_clear * mesh_geom.RANGE_STEP_DEG, 1)
+    open_ = mesh_geom.OPEN_DEG
+    for whole in range(0, int(mesh_geom.OPEN_DEG) + 1):     # whole degrees up from 0 (not assumed monotonic): the first clash
         if jaw_clash(float(whole)):
             open_ = float(whole - 1)
             break
@@ -1241,30 +1249,24 @@ def gripper_range_deg() -> tuple[float, float]:
 
 
 def tip_z_mm() -> float:
-    """mm: the blades' lowest z in the gripper frame at gripper 0 (both jaws' two each; they are mirror images)."""
-    return min(float(t[:, :, 2].min()) for jaw_blades in _fingers(0.0) for t in jaw_blades)
-
-
-TIP_EDGE_TOL = 1e-4        # mm: the blade's vertices this near its greatest z make up its tip edge
+    """mm: the claws' lowest z in the gripper frame at gripper 0 (both jaws'; they are mirror images): cad.claw.tip_z_mm's
+    on jaw A's."""
+    return min(float(t[:, :, 2].min()) for claws in _fingers(0.0) for t in claws)
 
 
 def _tip_point(deg: float, jaw: str) -> np.ndarray:
-    """The jaw's finger's tip point in the gripper frame: the midpoint of its two blades' tips, each blade's the midpoint
-    of its tip edge (the middle of the box of its vertices at the greatest local z, to TIP_EDGE_TOL; the edge runs across the
-    blade's thickness, so one end of it would put the point off by half the thickness, and on opposite sides for
-    the two jaws' blades), placed."""
-    verts = _meshes()["blade"].reshape(-1, 3)
-    edge = verts[verts[:, 2] >= verts[:, 2].max() - TIP_EDGE_TOL]
-    far = np.append((edge.min(axis=0) + edge.max(axis=0)) / 2, 1.0)
-    return np.mean([(t @ far)[:3] for t in _blade_frames(deg)[jaw]], axis=0)
+    """The jaw's finger's tip point in the gripper frame: its claw's (cad.claw.tip_point: the claw's farthest point from
+    the hinge, at its mid-width, so jaw B's turned claw has it at the mirror image), placed at the claw's pose
+    (_claw_frames)."""
+    return (_claw_frames(deg)[_jaw(jaw)][0] @ np.append(claw.tip_point(), 1.0))[:3]
 
 
 def jaw_gaps_mm(deg: float, back: float) -> tuple[float, float]:
     """(the tip gap, the slab gap) at gripper angle deg, mm. The tip gap: the distance between the fingers' tip points
-    (_tip_point). The slab gap: the shortest distance between jaw A's blades and jaw B's within SLAB_HALF_MM either side
-    of `back` mm up (+z) from tip_z_mm(), the blades' facets clipped to that slab (finray_fit._clip_z) then
+    (_tip_point). The slab gap: the shortest distance between jaw A's claw and jaw B's within SLAB_HALF_MM either side
+    of `back` mm up (+z) from tip_z_mm(), the claws' facets clipped to that slab (mesh_geom._clip_z) then
     mesh_distance; math.inf where a finger has nothing in the slab (the opened finger has swung out of it)."""
-    from cad.finray_fit import SLAB_HALF_MM, _clip_z, mesh_distance
+    from cad.mesh_geom import SLAB_HALF_MM, _clip_z, mesh_distance
     tip_gap = float(np.linalg.norm(_tip_point(deg, JAWS[0]) - _tip_point(deg, JAWS[1])))
     z = tip_z_mm() + back
     cut = [[c for c in (_clip_z(t, z - SLAB_HALF_MM, z + SLAB_HALF_MM) for t in group) if len(c)]
@@ -1275,11 +1277,11 @@ def jaw_gaps_mm(deg: float, back: float) -> tuple[float, float]:
 def pick_open_deg() -> float:
     """The scripted pick's opening (hexapod.arm.PICK_OPEN; spec F8, R24, G5), deg: the Fin-Ray gripper's rule (spec F8)
     on the twin jaws: the smallest whole degree, up from the closed end of P.TWIN_GRIPPER_RANGE_DEG, at which
-    jaw_gaps_mm's slab gap, sampled every finray_fit.PICK_DEPTH_STEP_MM from P.FINRAY_GRIP_DEPTH back from the tip
+    jaw_gaps_mm's slab gap, sampled every mesh_geom.PICK_DEPTH_STEP_MM from P.CLAW_GRIP_DEPTH back from the tip
     and at the item's top level, is at least E + 2 PICK_JAW_MARGIN at every sample (E the item's largest extent along
     the closing axis over hexapod.arm.pick_targets()). ValueError if a target has no IK, if the first such degree
     qualifies only because a finger has left the whole span (every gap inf), or if none does up to the open end."""
-    from cad.finray_fit import PICK_DEPTH_STEP_MM
+    from cad.mesh_geom import PICK_DEPTH_STEP_MM
     extents, tops = [], []
     for target in shared.pick_targets():
         ik = shared.grasp_ik(target)
@@ -1289,8 +1291,8 @@ def pick_open_deg() -> float:
         rise = -float(shared.tool_transform(ik.q)[2, 0])        # mm up per mm back along the approach axis
         tops.append(P.ARM_ITEM_SIZE[2] / 2 / rise)
     need = (max(extents) + 2 * shared.PICK_JAW_MARGIN) * 1000
-    top = P.FINRAY_GRIP_DEPTH + max(tops)
-    depths = np.append(np.arange(P.FINRAY_GRIP_DEPTH, top, PICK_DEPTH_STEP_MM), top)
+    top = P.CLAW_GRIP_DEPTH + max(tops)
+    depths = np.append(np.arange(P.CLAW_GRIP_DEPTH, top, PICK_DEPTH_STEP_MM), top)
     closed, open_ = P.TWIN_GRIPPER_RANGE_DEG
     for deg in range(math.ceil(closed), math.floor(open_) + 1):
         gaps = []
@@ -1301,7 +1303,7 @@ def pick_open_deg() -> float:
         else:
             if math.isinf(min(gaps)):
                 raise ValueError(f"at {deg} deg a finger has left the span from the tool point's level up to the item's "
-                                 f"top ({P.FINRAY_GRIP_DEPTH:g} to {top:.2f} mm back from the tip) before its gap "
+                                 f"top ({P.CLAW_GRIP_DEPTH:g} to {top:.2f} mm back from the tip) before its gap "
                                  f"reached {need:.2f} mm")
             return float(deg)
     raise ValueError(f"the fingers never open {need:.2f} mm apart from the tool point's level up to the item's top "
@@ -1320,7 +1322,7 @@ def _wrist_meshes() -> dict[str, np.ndarray]:
     """The wrist link's solids (cad.arm._placed: the wrist-roll STS3215's STEP and the bracket's), tessellated as
     _meshes' (0.05 mm), by label, in the gripper frame at wrist roll 0 (mm)."""
     from cad import arm
-    from cad.finray_fit import _mesh_of
+    from cad.mesh_geom import _mesh_of
     return {label: _moved(_mesh_of(solid), _wrist_frame(0.0)) for label, solid in arm._placed(_official(WRIST))}
 
 
@@ -1351,13 +1353,13 @@ def wrist_clash(roll: float, degs: Sequence[float], gap: float = P.TWIN_WRIST_CL
     when nothing does.
     - The gripper link's parts (gripper_tris' "palm" list: the gripper STS3215, then the palm) touching the wrist
       link's meshes (_wrist_at). The wrist-roll STS3215's shaft stands in the palm's horn seat at every roll, so its
-      facets within cad.finray_fit.HORN_SEAT_MM of the roll axis are left out of these pairs (as jaw_clash leaves jaw
+      facets within cad.mesh_geom.HORN_SEAT_MM of the roll axis are left out of these pairs (as jaw_clash leaves jaw
       A's seat out against the gripper's servo).
-    - Each jaw link's meshes (the jaw, then its two blades) nearer the wrist link's than gap (_touch's; by default
+    - Each jaw link's meshes (the jaw, then its claw) nearer the wrist link's than gap (_touch's; by default
       P.TWIN_WRIST_CLEAR). The wrist's lowest point bounds the search: the jaw's facets wholly below it by more than
       the gap are cut.
-    Names the first found, "jaw A blade within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.8" style."""
-    from cad.finray_fit import HORN_SEAT_MM
+    Names the first found, "jaw A claw within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.5" style."""
+    from cad.mesh_geom import HORN_SEAT_MM
     wrist = _wrist_at(roll)
     for label, theirs in wrist.items():
         if label.startswith(WRIST_SERVO):
@@ -1374,7 +1376,7 @@ def wrist_clash(roll: float, degs: Sequence[float], gap: float = P.TWIN_WRIST_CL
                 mine = mine[mine[:, :, 2].max(axis=1) >= floor]
                 for label, theirs in wrist.items():
                     if len(mine) and _touch(mine, theirs, gap):
-                        part = names[jaw] if k == 0 else f"{names[jaw]} blade"
+                        part = names[jaw] if k == 0 else f"{names[jaw]} claw"
                         return f"{part} within {gap:g} mm of {label} at gripper {deg:g}"
     return ""
 
@@ -1403,11 +1405,11 @@ WRIST_REACH_MM = 5.0       # mm: wrist_clearance_mm is exact up to this (it meas
 
 
 def wrist_clearance_mm(roll: float, deg: float) -> float:
-    """mm: the least mesh_distance (cad.finray_fit) from either jaw link's meshes (the jaw and its blades) to the wrist
+    """mm: the least mesh_distance (cad.mesh_geom) from either jaw link's meshes (the jaw and its claw) to the wrist
     link's at wrist roll `roll` and gripper angle `deg` (deg): 0 where they touch. Exact up to WRIST_REACH_MM: each
     side's facets more than that below the wrist's lowest point, or above the jaws' highest, are cut first (a pair that
     near has a facet in both slabs); past it the result is some distance over WRIST_REACH_MM, inf if nothing is left."""
-    from cad.finray_fit import mesh_distance
+    from cad.mesh_geom import mesh_distance
     tris, wrist = gripper_tris(deg), _wrist_at(roll)
     jaws = [t for jaw in JAWS for t in tris[jaw]]
     floor = min(float(t[:, :, 2].min()) for t in wrist.values()) - WRIST_REACH_MM
@@ -1478,16 +1480,9 @@ def gripper_torque_cap() -> float:
 
 
 def hold_lever_mm() -> float:
-    """The hold's lever, mm (R7): the farthest vertex of the blade's solid (cad.arm.mesh_solid, from its STL) from the
-    jaw's hinge axis (the jaw mesh frame's z axis), the blade placed at each of jaw A's poses
-    (P.FINRAY_PLATE_POSES[JAW_A_PLATES], R10): the most of sqrt(x^2 + y^2)."""
-    from cad import arm
-    blade = arm.mesh_solid(BLADE)
-    far = 0.0
-    for pos, quat in P.FINRAY_PLATE_POSES[JAW_A_PLATES]:
-        placed = blade.moved(arm.frame(tuple(v / 1000 for v in pos), quat))
-        far = max(far, max(math.hypot(v.X, v.Y) for v in placed.vertices()))
-    return far
+    """The hold's lever, mm (R7, K5): jaw A's claw's farthest point from the jaw's hinge axis (the jaw mesh frame's z
+    axis), cad.claw.lever_mm (its tessellation's, plan P3)."""
+    return claw.lever_mm()
 
 
 def hold_margin() -> float:
@@ -1506,22 +1501,33 @@ def _vertices(tris: np.ndarray, t: np.ndarray | None = None) -> np.ndarray:
     return v if t is None else v @ t[:3, :3].T + t[:3, 3]
 
 
+def _crest_axes() -> np.ndarray:
+    """The finger box's axes in the claw's own frame (3x3, as columns; plan P4): the best-fit plane through the ridge
+    crests (cad.claw.crest_points; its normal their centred points' least singular vector) gives them: along the crests'
+    line in that plane, square to the hinge and pointing down the claw, base to tip (mesh -y); the hinge (mesh z, in
+    the plane: the crests run along it); their cross product, the plane's normal. ValueError if the crests stand more
+    than P.CLAW_CREST_FLAT off their plane (the box's face would not lie on them)."""
+    crests = claw.crest_points()
+    centred = crests - crests.mean(axis=0)
+    normal = np.linalg.svd(centred)[2][-1]
+    off = float(np.abs(centred @ normal).max())
+    if off > P.CLAW_CREST_FLAT:
+        raise ValueError(f"the claw's crests stand {off:.3f} mm off their plane, over CLAW_CREST_FLAT {P.CLAW_CREST_FLAT}")
+    hinge = np.array([0.0, 0.0, 1.0])
+    hinge = hinge - (hinge @ normal) * normal
+    hinge /= np.linalg.norm(hinge)
+    along = np.cross(hinge, normal)
+    along *= -np.sign(along[1])                     # base to tip: toward mesh -y
+    return np.column_stack([along, hinge, np.cross(along, hinge)])
+
+
 def _finger(jaw: str) -> tuple[np.ndarray, np.ndarray]:
-    """The jaw's finger in its link's frame (mm): its two blades' vertices (n, 3; _meshes' blade, each at
-    _jaw_mesh_pose() @ its plate pose, P.TWIN_PLATE_POSES) and its box's axes (3x3, as columns), the Fin-Ray finger's
-    (spec F6): the ridge-crest line's direction, base to tip (cad.finray_fit.crest_line), turned by the blades' rotation
-    in the link; the blade's local y (its thickness); their cross product. ValueError if the jaw's two blades don't
-    share one orientation."""
-    from cad.finray_fit import crest_line
-    pose = _jaw_mesh_pose()
-    frames = [pose @ shared._pose(np.asarray(pos, dtype=float), quat) for pos, quat in P.TWIN_PLATE_POSES[_jaw(jaw)]]
-    if len(frames) != 2 or not np.allclose(frames[0][:3, :3], frames[1][:3, :3]):
-        raise ValueError(f"{jaw}: want two blades of one orientation, found {len(frames)}")
-    r = frames[0][:3, :3]
-    base, tip = crest_line()
-    along = r @ ((tip - base) / np.linalg.norm(tip - base))
-    blade = _meshes()["blade"]
-    return np.vstack([_vertices(blade, t) for t in frames]), np.column_stack([along, r[:, 1], np.cross(along, r[:, 1])])
+    """The jaw's finger in its link's frame (mm): its claw's vertices (n, 3; _meshes' claw at _jaw_mesh_pose() @ its
+    pose, P.TWIN_CLAW_POSES) and its box's axes (3x3, as columns; plan P4): the crests' plane's (_crest_axes), turned by
+    the claw's rotation in the link. The box over the claw in those axes then has its inner face on the crests' plane,
+    touching the innermost crest (nothing of the claw stands past its face toward the other)."""
+    t = _jaw_mesh_pose() @ _claw_pose(jaw)
+    return _vertices(_meshes()[CLAW], t), t[:3, :3] @ _crest_axes()
 
 
 def fit_collision() -> dict[str, tuple[tuple, ...]]:
@@ -1530,11 +1536,10 @@ def fit_collision() -> dict[str, tuple[tuple, ...]]:
     - GRIPPER: the STS3215's box as it is (P.ARM_COLLISION's, the stock fit), then the palm's bounding box, square to
       the link (the palm at palm_location);
     - MOVING and so101.JAW_B: the jaw's bounding box, square to the link (the jaw at its mesh pose there,
-      _jaw_mesh_pose), then its finger (_finger): one box over both blades, turned to lie along their ridged faces, as
-      the Fin-Ray gripper's fit (spec F6), so its inner face, toward the mirror plane, is the crests' supporting
-      plane.
-    cad.finray_fit._box rounds each box: its centre to 0.1 mm, its half sizes up to the 0.1 that still covers."""
-    from cad.finray_fit import _box
+      _jaw_mesh_pose), then its finger (_finger): one box over its claw, turned to lie along its ridged face (plan P4,
+      K7), as the Fin-Ray gripper's fit (spec F6), so its inner face, toward the mirror plane, is the crests' plane.
+    cad.mesh_geom._box rounds each box: its centre to 0.1 mm, its half sizes up to the 0.1 that still covers."""
+    from cad.mesh_geom import _box
     mesh, pose = _meshes(), _jaw_mesh_pose()
     out = {GRIPPER: (P.ARM_COLLISION[GRIPPER][0], _box(_vertices(mesh["palm"]), np.eye(3)))}
     for jaw in JAWS:
@@ -1543,10 +1548,10 @@ def fit_collision() -> dict[str, tuple[tuple, ...]]:
 
 
 def tool_pos_mm(grip_depth: float) -> tuple[float, float, float]:
-    """The tool point (spec G8; P.TWIN_TOOL_POS), mm in the gripper frame, at gripper 0: on the mirror plane
-    (mirror_x()), midway across the blades (the middle of all four blades' y extent: they mirror about x only, so they
-    share it) and grip_depth back from the fingertips (tip_z_mm()) along the approach axis, the gripper's -z."""
-    ys = np.concatenate([t[:, :, 1].ravel() for blades in _fingers(0.0) for t in blades])
+    """The tool point (spec G8, K3; P.TWIN_TOOL_POS), mm in the gripper frame, at gripper 0: on the mirror plane
+    (mirror_x()), midway across the claws (the middle of both claws' y extent: they mirror about x only, so they share
+    it) and grip_depth back from the fingertips (tip_z_mm()) along the approach axis, the gripper's -z."""
+    ys = np.concatenate([t[:, :, 1].ravel() for claws in _fingers(0.0) for t in claws])
     return mirror_x() + 0.0, float(ys.min() + ys.max()) / 2 + 0.0, tip_z_mm() + grip_depth + 0.0
 
 
@@ -1558,9 +1563,9 @@ def _box_corners(prim: tuple) -> np.ndarray:
 
 
 def tip_clearance_mm() -> float:
-    """How far the lower fingertip clears the ground at the pick, mm (spec F4's rule on the twin fingers, spec G8:
-    P.ARM_TIP_CLEAR): the lowest point of both jaws' fingers, their blades' vertices (_blade_points, at
-    _jaw_mesh_pose() and P.TWIN_PLATE_POSES in each jaw's link) and each jaw link's finger box (P.ARM_COLLISION's last
+    """How far the lower fingertip clears the ground at the pick, mm (spec F4's rule on the twin fingers, spec G8, K3:
+    P.ARM_TIP_CLEAR): the lowest point of both jaws' fingers, their claws' points (cad.claw.points, at _jaw_mesh_pose()
+    and P.TWIN_CLAW_POSES in each jaw's link) and each jaw link's finger box (P.ARM_COLLISION's last
     entry: the sim's contact shape), over every cad.arm.pick_poses() pose, at the pose's own gripper angle (0,
     grasp_ik's; R13), above the ground at the walk stance (z = -WALK_HEIGHT, torso frame). With the current params:
     SIDE EFFECT: it clears other modules' caches before it measures, cad.arm's pick-pose cache (arm._pick_poses) and
@@ -1573,9 +1578,9 @@ def tip_clearance_mm() -> float:
     fingers = {}
     for jaw in JAWS:
         link = JAW_LINK[jaw]
-        blades = [(pose @ shared._pose(np.asarray(pos, dtype=float), quat) @ _blade_points())[:3].T
-                  for pos, quat in P.TWIN_PLATE_POSES[jaw]]
-        fingers[link] = np.vstack(blades + [_box_corners(P.ARM_COLLISION[link][-1])]) / 1000   # m, the link's frame
+        t = pose @ _claw_pose(jaw)
+        points = claw.points() @ t[:3, :3].T + t[:3, 3]
+        fingers[link] = np.vstack([points, _box_corners(P.ARM_COLLISION[link][-1])]) / 1000   # m, the link's frame
     low = math.inf
     for target, ik in arm.pick_poses():
         if not ik.ok:
@@ -1590,11 +1595,11 @@ def tip_clearance_mm() -> float:
 # --- masses and inertials (spec G7, G9) ---
 
 def part_masses_g() -> dict[str, float]:
-    """Each printed part's mass, g (so101.TWIN_MESHES: the palm and the two jaws): its solid at cad.part.printed_density
-    in PETG at the "link" print class. P.TWIN_PART_MASSES_G holds them to 0.1 g."""
-    from cad.part import printed_density
-    return {name: printed_density(part.solid, "PETG", "link") * part.solid.volume * 1e-6
-            for name, part in _built().items()}
+    """Each printed part's mass, g (so101.TWIN_MESHES: the palm, the two jaws and the claw, one of the two): its solid
+    at cad.part.effective_density (R68's slicer rule) in its own material at its print class, the palm and jaws PETG
+    at "link", the claw TPU at "claw". P.TWIN_PART_MASSES_G holds them to 0.1 g."""
+    from cad.part import effective_density
+    return {name: effective_density(part) * part.solid.volume * 1e-6 for name, part in _built().items()}
 
 
 def pin_stack_g() -> float:
@@ -1603,72 +1608,70 @@ def pin_stack_g() -> float:
     return pin_bolt_length() * P.M3_SCREW_G_PER_MM + P.M3_NYLOC_MASS_G + 2 * P.M3_WASHER_MASS_G
 
 
+def claw_screw_g() -> float:
+    """One claw screw's mass, g: claw_screw_length() mm at P.M3_SCREW_G_PER_MM."""
+    return claw_screw_length() * P.M3_SCREW_G_PER_MM
+
+
 def gripper_mass_g() -> float:
-    """The twin gripper's printed and bought parts, g, from the params: the three printed parts
-    (P.TWIN_PART_MASSES_G), P.FINRAY_BLADES blades (P.FINRAY_PART_MASSES_G), P.FINRAY_BOLTS M3x20 screws and the pin stack
+    """The twin gripper's printed and bought parts, g, from the params: the palm and the two jaws, two claws
+    (P.TWIN_PART_MASSES_G, the claw's once each), P.CLAW_SCREWS claw screws (claw_screw_g) and the pin stack
     (pin_stack_g). The STS3215 is left out, as P.TWIN_MASS_TARGET_G's Fin-Ray parts leave it."""
-    return (sum(P.TWIN_PART_MASSES_G.values()) + P.FINRAY_BLADES * P.FINRAY_PART_MASSES_G[BLADE] + P.FINRAY_BOLTS * P.M3X20_MASS_G
-            + pin_stack_g())
+    claws = sum(len(poses) for poses in P.TWIN_CLAW_POSES.values())
+    return (sum(g for name, g in P.TWIN_PART_MASSES_G.items() if name != CLAW) + claws * P.TWIN_PART_MASSES_G[CLAW]
+            + P.CLAW_SCREWS * claw_screw_g() + pin_stack_g())
 
 
-def bolt_points(jaw: str) -> list[np.ndarray]:
-    """The jaw's four blade bolts' points (mm, in its link's frame), as cad.finray_fit._plate_hole_points takes them:
-    each blade's two holes (finray_fit.plate_holes) at the plate's mid-thickness along its own local y, in the plate's
-    own frame (P.TWIN_PLATE_POSES' quaternion already holds the plate's turn, so no plate_rotation), placed by the
-    blade's pose and then _jaw_mesh_pose(). Each jaw's are found by its own poses, so jaw B's mirror jaw A's
-    (test_bolt_points_mirror) without any tie between the two."""
-    from cad.finray_fit import plate_holes
-    holes = plate_holes()
-    mid = sum(holes[0].span) / 2
-    local = [h.centre + (mid - h.centre @ h.axis) * h.axis for h in holes]
+def claw_screw_points(jaw: str) -> list[np.ndarray]:
+    """The jaw's claw screws' points (mm, in its link's frame; plan P2): each screw's middle, on its line
+    (P.CLAW_MOUNT["lines"]) at mesh z ears[0] + claw_screw_length() / 2, placed by _jaw_mesh_pose(). Jaw B's carrier is
+    jaw A's mirrored (gripper_jaw_b), so its lines are jaw A's with x negated (MIRROR)."""
+    _jaw(jaw)
+    z = P.CLAW_MOUNT["ears"][0] + claw_screw_length() / 2
+    flip = MIRROR if jaw == JAWS[1] else np.eye(3)
     pose = _jaw_mesh_pose()
-    out = []
-    for pos, quat in P.TWIN_PLATE_POSES[_jaw(jaw)]:
-        t = pose @ shared._pose(np.asarray(pos, dtype=float), quat)
-        out.extend(t[:3, :3] @ p + t[:3, 3] for p in local)
-    return out
+    return [pose[:3, :3] @ (flip @ np.array([x, y, z])) + pose[:3, 3] for x, y in P.CLAW_MOUNT["lines"]]
 
 
 def link_inertials() -> dict:
     """The twin gripper's three links' inertials from their parts (cad.mass_report.combine; link frame, SI,
     P.TWIN_INERTIALS), each part's solid placed in its link here, from the parts as built (not so101.links(), which
     carries the result):
+    Every printed part is at cad.part.effective_density of the part as built: its own material and print class.
     - GRIPPER: the STS3215 (P.STS3215_MASS_G spread through its STEP's solid, stock_solid), the palm (at palm_location)
       and the pin stack (pin_stack_g) as a point mass on pin_axis(), at the middle of pin_stack()'s whole span, from
       the outer boss's low y to the inner boss's high y (about 2.3 g, so the choice hardly matters);
-    - MOVING and so101.JAW_B: the jaw (at _jaw_mesh_pose()), its two blades (arm.mesh_solid(BLADE) at the pose and its
-      plate pose, TPU at the "finray" class: cad.finray_fit._density_kg_m3) and four P.M3X20_MASS_G point masses at
-      bolt_points.
-    ValueError unless P.FINRAY_BOLTS bolts are placed."""
-    from build123d import Location
-    from cad import arm
-    from cad.finray_fit import _density_kg_m3
+    - MOVING and so101.JAW_B: the jaw (at _jaw_mesh_pose()), its claw (the claw's solid at the pose and its
+      P.TWIN_CLAW_POSES pose, TPU at the "claw" class) and its claw screws, point
+      masses of claw_screw_g() at claw_screw_points.
+    ValueError unless P.CLAW_SCREWS screws are placed."""
     from cad.mass_report import combine, solid_inertial
-    from cad.part import printed_density
+    from cad.part import effective_density
     from hexapod.cad_props import Inertial
-    built, blade, pose = _built(), arm.mesh_solid(BLADE), _jaw_mesh_pose()
+    built, pose = _built(), _jaw_mesh_pose()
+    part = built[CLAW]
     servo = stock_solid(SERVO)
-    palm = built["gripper_palm"].solid.moved(palm_location())
+    palm_part = built["gripper_palm"]
+    palm = palm_part.solid.moved(palm_location())
     (x, _, z), _d = pin_axis()
     stack = pin_stack()
     y = (stack["outer_boss"][0] + stack["inner_boss"][1]) / 2
     out = {GRIPPER: combine([
         solid_inertial(servo, P.STS3215_MASS_G * 1e-3 / (servo.volume * 1e-9)),
-        solid_inertial(palm, printed_density(palm, "PETG", "link")),
+        solid_inertial(palm, effective_density(palm_part)),
         Inertial(pin_stack_g() * 1e-3, (x * 1e-3, y * 1e-3, z * 1e-3), (0.0,) * 6)])}
-    bolts = 0
+    screws = 0
     for jaw in JAWS:
         solid = built[jaw].solid.moved(location(pose))
-        items = [solid_inertial(solid, printed_density(solid, "PETG", "link"))]
-        for pos, quat in P.TWIN_PLATE_POSES[jaw]:
-            placed = blade.moved(location(pose @ shared._pose(np.asarray(pos, dtype=float), quat)))
-            items.append(solid_inertial(placed, _density_kg_m3(BLADE, blade)))
-        for p in bolt_points(jaw):
-            items.append(Inertial(P.M3X20_MASS_G * 1e-3, tuple(float(v) * 1e-3 for v in p), (0.0,) * 6))
-            bolts += 1
+        placed = part.solid.moved(location(pose @ _claw_pose(jaw)))
+        items = [solid_inertial(solid, effective_density(built[jaw])),
+                 solid_inertial(placed, effective_density(part))]
+        for p in claw_screw_points(jaw):
+            items.append(Inertial(claw_screw_g() * 1e-3, tuple(float(v) * 1e-3 for v in p), (0.0,) * 6))
+            screws += 1
         out[JAW_LINK[jaw]] = combine(items)
-    if bolts != P.FINRAY_BOLTS:
-        raise ValueError(f"the gripper links place {bolts} bolts; P.FINRAY_BOLTS is {P.FINRAY_BOLTS}")
+    if screws != P.CLAW_SCREWS:
+        raise ValueError(f"the gripper links place {screws} claw screws; P.CLAW_SCREWS is {P.CLAW_SCREWS}")
     return out
 
 

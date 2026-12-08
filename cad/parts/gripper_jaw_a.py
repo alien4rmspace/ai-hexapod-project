@@ -1,23 +1,24 @@
 """Jaw A of the twin-jaw gripper (the 2026-12-03 twin-jaw design, spec G4): the jaw on the gripper STS3215's shaft,
 where the stock moving jaw sits today. It keeps the stock jaw's pivot, takes jaw A's gear sector in the gear band and
-holds two Fin-Ray blades at the Fin-Ray moving jaw's poses (R10). Built in the jaws' mesh frame (cad.twin_jaw), whose
-z axis is the hinge; the band, on the servo's far side, is mesh z 18 to 24.
+holds its TPU claw (cad.parts.gripper_claw, at P.TWIN_CLAW_POSES; spec K2 of the 2026-12-06 claw design). Built in
+the jaws' mesh frame (cad.twin_jaw), whose z axis is the hinge; the band, on the servo's far side, is mesh z 18 to 24.
 
 The solid (cad.twin_jaw makes each piece):
 - the hub: the stock moving jaw (Moving_Jaw_SO101.step) from P.TWIN_HUB_CUT_Y up, its U's two side plates: the horn
   seat (mesh z under 0) whole, and of the back plate only the pivot (HORN_SEAT_MM about the hinge), which the band
   replaces;
-- the blade carrier: the block carrier_extent gives, from the hub cut down, cut by mount_cuts (the two plate slots
-  and the six bores, P.FINRAY_BLADE_MOUNT);
+- the claw's carrier: the block carrier_extent gives, from the hub cut down, cut by mount_cuts (the claw's slot
+  between the two ears and the screws' bores, P.CLAW_MOUNT and twin_jaw.claw_bores);
 - in the band: the gear sector (sector_solid), and the web (band_web) that backs its inner edge over all its bearings
-  (S22) with the arm that joins the carrier to it, from the slots' roof up to the hinge's y; both stop short of the
+  (S22) with the arm that joins the carrier to it, from the slot's roof up to the hinge's y; both stop short of the
   hub's horn-screw holes (WEB_R_IN), so inside that radius the jaw is the stock hub;
 - less the peg relief (S19) on all but the hub, and less, on the hub outside its pivot, the room the servo sweeps
   through over the travel below the band (servo_keepout, R14): the stock jaw's inner thickenings. The carrier clears
-  the servo on its own over the travel (S24), so it keeps its full section (MIN_WALL above the slots' roof).
+  the servo on its own over the travel (S24), so it keeps its full section (MIN_WALL above the slot's roof).
 
-It prints on the band's outer face (mesh z 24), so the teeth print in-layer (spec G6). Four M3x20 hold the two
-blades, through the ears into the centre rib's tapped holes: no nuts. Not in cad.parts.PART_COUNTS (plan D1: it
+It prints on the band's outer face (mesh z 24), so the teeth print in-layer (spec G6). Two M3 hold the claw
+(twin_jaw.claw_screw_length, plan P2), each from its head on the near ear through the claw's root into the far ear's
+tapped bore: no nuts. Not in cad.parts.PART_COUNTS (plan D1: it
 needs the fetched STEPs, and build_all must work on a fresh clone).
 """
 from __future__ import annotations
@@ -26,7 +27,7 @@ import functools
 
 from build123d import Axis, Location, Part
 
-from cad import arm, finray_fit, twin_jaw
+from cad import arm, mesh_geom, twin_jaw
 from cad import params as P
 from cad.part import BuiltPart
 
@@ -35,13 +36,13 @@ WEB_R_IN = 9.8             # mm: the band web's and arm's inner radius about the
                            # holes' counterbores (r 2.7 at 7 from the hinge, so out to 9.7, in Moving_Jaw_SO101.step)
                            # and inside its back disc's rim (r 10), so they fuse to the disc and leave the holes open
 FAR = 100.0                # mm: past anything of the jaw, for the cuts' boxes
-SCREWS = [20, 20, 20, 20]  # the blades' four M3x20 (two each), into the centre rib's tapped holes
+SCREWS = [twin_jaw.claw_screw_length()] * 2  # the claw's two M3, through the near ear and its root into the far ear
 
 
 @functools.cache
 def build() -> BuiltPart:
     stock = arm.step_solid(twin_jaw.MOVING_MESH)
-    seat = finray_fit.HORN_SEAT_MM
+    seat = mesh_geom.HORN_SEAT_MM
     half, least, z_lo, z_hi = twin_jaw.carrier_extent()
     band_lo, band_hi = twin_jaw.band_mesh_z()
     cut_y = P.TWIN_HUB_CUT_Y
