@@ -1275,12 +1275,13 @@ def body_checks() -> list[CheckResult]:
     out.append(CheckResult("adapter ports have room", not (h := body.adapter_port_problems()), _listed(h), True))
     pre = ", ".join(f"({x:g}, {y:g})" for x, y in P.DECK_POST_PRELOAD)
     out.append(CheckResult("deck post screws go in", not (h := body.post_screw_problems()),
-                           _listed(h) if h else "from above, a hex driver to each head, before "
-                           + ", ".join(P.DECK_AFTER_POSTS) + " goes on (DECK_AFTER_POSTS)"
+                           _listed(h) if h else "from above, a hex driver to each head, with "
+                           + ", ".join(P.DECK_AFTER_POSTS) + " not on yet (DECK_AFTER_POSTS)"
                            + (f"; dropped in first: {pre} (DECK_POST_PRELOAD)" if pre else ""), True))
     gap = body.urt2_case_gap()
     out.append(CheckResult("URT-2s beside the case", gap > 0,
-                           f"{gap:.1f} mm off the case ({body._PLACEMENT_GAP:g} wanted; the deck's edge)", False))
+                           f"{gap:.1f} mm off the case ({body._PLACEMENT_GAP:g} wanted; the deck's edge less MIN_WALL "
+                           "round its bolts)", False))
     r = body.imu_centre_offset()
     out.append(CheckResult("IMU near the centre", r <= P.IMU_CENTRE_MAX,
                            f"{r:.1f} mm off in plan (IMU_CENTRE_MAX {P.IMU_CENTRE_MAX:g})" + (

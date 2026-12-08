@@ -1707,10 +1707,11 @@ DECK_POST_D = 12.0         # post tube diameter: a tube on its end prints on at 
 DECK_HEAD_SINK = 1.0       # the posts' M3 heads sit in counterbores this deep in the deck's top, the rest proud of it
 DECK_POST_PRELOAD = ()     # posts whose M3 can't go in from above once the deck's boards are on, dropped into the post
                            # before what blocks it goes on (cad.body.post_screw_problems): none now, every post's M3 is
-                           # driven from above before the arm's URT-2 goes on (DECK_AFTER_POSTS)
-DECK_AFTER_POSTS = ("urt2_arm",)  # body solids that go on after the deck's post screws are driven (the arm's board goes
-                           # on the adapter frame's bolt tips last: it covers the (-42, -80) post's head), so the post-
-                           # screw checks skip them (cad.body.post_screw_hits, post_key_hits)
+                           # driven from above before the adapter frame and the arm's URT-2 go on (DECK_AFTER_POSTS)
+DECK_AFTER_POSTS = ("adapter_frame", "urt2_arm")  # body solids that go on after the deck's post screws are driven, so
+                           # the post-screw checks skip them (cad.body.post_screw_hits, post_key_hits): the frame drops
+                           # over its four bolts' tips (held in the deck by their lower nuts) and the arm's board goes
+                           # on it; the frame's outer rail and the board both cover the (-42, -80) post's head
 DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
                            # the NutSlot M3_NUT_WALL off its underside, its channel outboard (BR24)
 PDB_PLUG_ROOM = 16.0       # room at the PDB's XT60PW end for the pack's XT60 plug (16 long) to go in, along the board
@@ -1790,14 +1791,14 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
                                                             # XT60's reach is right of it)
     "jetson": (CASE_X, 0.0, _DECK_TOP, 0.0),                # in its case, the case's front (its ears) on the deck's
                                                             # front edge, 1 mm behind the arm pad's keep-out
-    "urt2_legs": (10.6, -71.7, _DECK_TOP, 0.0),             # the legs' URT-2: beside the case, 2 mm off its -y face or
-                                                            # at the deck's edge, whichever is nearer the case; its
-                                                            # ports open upward at its +x end, MIN_WALL and more short
-                                                            # of the lead notch, and further back (rounded down to 0.1)
-                                                            # until its front edge is 0.5 behind the (42, -80) post's
-                                                            # counterbore and its front holes' heads under the deck 0.5
-                                                            # off that post's tube
-    "urt2_arm": (10.6 - URT2_HOLE_PITCH[0], -71.7, _DECK_TOP + VENDOR["urt2"].size[2] + ADAPTER_STACK_GAP, 0.0),
+    "urt2_legs": (10.0, -70.9, _DECK_TOP, 0.0),             # the legs' URT-2: beside the case, 2 mm off its -y face or
+                                                            # with its outer holes MIN_WALL in from the deck's edge,
+                                                            # whichever is nearer the case; its ports open upward at its
+                                                            # +x end, MIN_WALL and more short of the lead notch, and
+                                                            # further back (rounded down to 0.1) until its front edge is
+                                                            # 0.5 behind the (42, -80) post's counterbore and its front
+                                                            # holes' heads under the deck 0.5 off that post's tube
+    "urt2_arm": (10.0 - URT2_HOLE_PITCH[0], -70.9, _DECK_TOP + VENDOR["urt2"].size[2] + ADAPTER_STACK_GAP, 0.0),
                                                             # the arm's: one hole pitch behind the legs', at its y, on
                                                             # the adapter frame ADAPTER_STACK_GAP over it
     "pdb": (16.0, 57.24, DECK_Z - PDB_SPACER - VENDOR["pdb"].size[2], -90.0),

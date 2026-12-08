@@ -236,17 +236,18 @@ def test_deck_prints_on_its_underside():
     assert first_layer_area(d) >= P.PRINT_FIRST_LAYER_MIN and overhangs(d) == []
 
 
-def test_post_screws_go_in_from_above():
+def test_post_screws_go_in_from_above(monkeypatch):
     """Each deck post's M3 x 40 goes in from above along its axis, its head's way and a 2.5 mm hex key's (HEX_KEY_D)
     clear of every body solid but the deck and what goes on after the post screws are driven (DECK_AFTER_POSTS): the
-    arm's URT-2, which covers the rear-right post's head, goes on the adapter frame's bolt tips last. No post needs its
-    screw dropped in first (DECK_POST_PRELOAD is empty). A hard row in run_all."""
+    adapter frame drops over its bolts' tips and the arm's URT-2 goes on it last, as both cover the rear-right post's
+    head (Rulings 1 and 8). No post needs its screw dropped in first (DECK_POST_PRELOAD is empty). A hard row in
+    run_all."""
     assert body.post_screw_problems() == []
     assert P.DECK_POST_PRELOAD == ()
-    assert P.DECK_AFTER_POSTS == ("urt2_arm",)
+    assert P.DECK_AFTER_POSTS == ("adapter_frame", "urt2_arm")
     assert body.post_screw_hits((-42.0, -80.0)) == []
-    x0, x1, y0, y1 = deck.footprint("urt2_arm")
-    assert x0 < -42.0 < x1 and y0 < -80.0 < y1                 # why it goes on last: it covers that post's head
+    monkeypatch.setattr(P, "DECK_AFTER_POSTS", ())             # why they go on last: both are in that head's way
+    assert body.post_screw_hits((-42.0, -80.0)) == ["adapter_frame", "urt2_arm"]
 
 
 def test_deck_bridges_the_bay(solids):
@@ -320,8 +321,11 @@ def test_urt2_stack(solids):
 
 
 def test_urt2s_beside_the_case(solids):
+    """The legs' URT-2 beside the case's -y face, as near the 2 mm wanted as its outer holes keeping MIN_WALL to the
+    deck's edge allow (Ruling 8), and clear of the (42, -80) post's counterbore and tube."""
     bb = _by_label(solids)["urt2_legs"].bounding_box()
-    assert body.urt2_case_gap() == pytest.approx(P.DECK_HALF_W - P.CASE_OUTER[1] / 2 - P.VENDOR["urt2"].size[1])
+    edge_y = P.DECK_HALF_W - P.MIN_WALL - P.M3_CLEAR / 2 - P.URT2_HOLE_PITCH[1] / 2     # the board's centre, at most
+    assert body.urt2_case_gap() == pytest.approx(edge_y - P.VENDOR["urt2"].size[1] / 2 - P.CASE_OUTER[1] / 2)
     assert bb.max.Y == pytest.approx(-P.CASE_OUTER[1] / 2 - body.urt2_case_gap()) and bb.min.Y >= -P.DECK_HALF_W - 1e-6
     px, py = P.DECK_POSTS[1]                                    # (42, -80)
     assert bb.max.X <= px - (P.M3_HEAD_D + P.FIT_SLIP) / 2 - 0.5 + 1e-6
@@ -339,6 +343,17 @@ def test_pdb_hangs_under_the_deck_on_flush_screws(solids):
         assert not d.solid.is_inside(Vector(hx + P.M3_CSK_D / 2 - 0.3, hy, top - 0.2))
         assert d.solid.is_inside(Vector(hx + P.M3_CSK_D / 2 - 0.3, hy, top - P.M3_CSK_H - 0.3))
     assert d.countersunk == [10] * 4 and d.loose_nuts == 2 + 8
+
+
+def test_deck_holes_keep_min_wall_to_its_edge():
+    """Every bolt hole through the deck (the URT-2s' and the adapter frame's, deck.urt2_bolts) and every PDB
+    countersink (at its top, Ø M3_CSK_D + FIT_SLIP) keeps at least MIN_WALL of deck to the deck's outline in plan
+    (Ruling 8: the URT-2 stack at the deck's edge had left 2.2 mm)."""
+    edge = deck._sheet().outer_wire()
+    holes = [(h, P.M3_CLEAR / 2) for h in sum(deck.urt2_bolts(), [])]
+    holes += [(h, (P.M3_CSK_D + P.FIT_SLIP) / 2) for h in body.pdb_holes()]
+    for (x, y), r in holes:
+        assert edge.distance_to(Vector(x, y, 0)) - r >= P.MIN_WALL - 1e-6, (x, y)
 
 
 def test_hanging_boards_clear_of_the_bay(solids):

@@ -10,12 +10,12 @@ behind it, so its two front holes are the legs' board's two rear holes and the b
   a bar across under its rear holes joining them.
 - An M3 x 25 up from under the deck (its head in the room DECK_Z keeps over the pack) through each tube and the arm
   board, with two hex nuts, loose (no pocket): eight. One under the tube, run down onto the deck's top (or the legs'
-  board's PCB) on the bench, clamps the deck and the legs' board and holds the bolt in the deck while the arm board is
-  off; one on the arm board's top.
+  board's PCB) on the bench, clamps the deck and the legs' board and holds the bolt in the deck while the frame and
+  the arm board are off; one on the arm board's top.
 Order (cad.body.post_screw_problems, DECK_AFTER_POSTS): on the bench, the legs' URT-2 and its own bolts, then the
-frame's four bolts up through the deck with their lower nuts, then the frame; the deck onto the body, its four post
-M3s driven from above; last, the arm's URT-2 onto the four bolt tips (it covers the (-42, -80) post's head), nuts on
-top.
+frame's four bolts up through the deck with their lower nuts; the deck onto the body, its four post M3s driven from
+above; last, the frame over the four bolt tips and the arm's URT-2 on it (the frame's outer rail and the board both
+cover the (-42, -80) post's head), nuts on top.
 Print pose: on the rails' top face; the tubes stand up.
 """
 from __future__ import annotations

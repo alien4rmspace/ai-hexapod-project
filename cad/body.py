@@ -1252,7 +1252,7 @@ def latch_key_hits(battery_x: float) -> list[str]:
 
 def _on_before_posts(label: str) -> bool:
     """A body solid that is on when the deck's post screws are driven: all but the deck itself and what goes on after
-    them (DECK_AFTER_POSTS)."""
+    them (DECK_AFTER_POSTS: the adapter frame and the arm's URT-2)."""
     return label != "deck" and label not in P.DECK_AFTER_POSTS
 
 
@@ -1398,7 +1398,8 @@ def component_pos_targets() -> dict[tuple[str, int], float]:
     size = {n: P.VENDOR[component_part(n)].size for n in P.COMPONENT_POS}
     ul, uw = size["urt2_legs"][:2]
     hx, hy = P.URT2_HOLE_PITCH[0] / 2, P.URT2_HOLE_PITCH[1] / 2
-    uy = -min(P.CASE_OUTER[1] / 2 + _PLACEMENT_GAP + uw / 2, P.DECK_HALF_W - uw / 2)      # off the case, or at the edge
+    uy = -min(P.CASE_OUTER[1] / 2 + _PLACEMENT_GAP + uw / 2,                              # off the case, or its outer
+              P.DECK_HALF_W - P.MIN_WALL - P.M3_CLEAR / 2 - hy)            # holes MIN_WALL in from the deck's edge
     px, py = P.DECK_POSTS[1]                                                              # (42, -80)
     near = min(abs(uy + s * hy - py) for s in (-1, 1))                     # a front hole's y off the post's, the nearer
     off = P.DECK_POST_D / 2 + P.M3_HEAD_D / 2 + 0.5                        # a head under the deck 0.5 off the tube
