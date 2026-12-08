@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from build123d import Align, Box, Cylinder, Location, Part, Polygon, extrude
+from build123d import Align, Box, Cone, Cylinder, Location, Part, Polygon, extrude
 
 from cad import params as P
 
@@ -29,6 +29,15 @@ def clearance_hole(depth: float) -> Part:
 
 def counterbore(depth: float) -> Part:
     return _cyl(P.M3_HEAD_D + P.FIT_SLIP, depth)
+
+
+def countersink(depth: float) -> Part:
+    """A flush seat for an ISO 10642 M3 (90 deg head): the M3_CLEAR hole from z 0 to `depth`, and a 90 deg cone from
+    Ø(M3_CSK_D + FIT_SLIP) at z `depth` down to M3_CLEAR."""
+    top = (P.M3_CSK_D + P.FIT_SLIP) / 2
+    h = top - P.M3_CLEAR / 2                                        # 45 deg a side
+    cone = Cone(P.M3_CLEAR / 2, top, h, align=_BOT).moved(Location((0, 0, depth - h)))
+    return Part((_cyl(P.M3_CLEAR, depth) + cone).wrapped)
 
 
 def bearing_seat(depth: float = P.BRG_W) -> Part:

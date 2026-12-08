@@ -106,6 +106,8 @@ M3_NUT_S = 5.5             # the nut's own across-flats (ISO 4032): its bearing 
 M3_HEAD_D = 5.5            # screw head diameter
 M3_D = 3.0                 # screw shank diameter (nominal): the axle screws' fit checks model the screw this thick
 M3_HEAD_H = 3.0            # screw head height
+M3_CSK_D, M3_CSK_H = 6.72, 1.86  # ISO 10642 M3 countersunk head (90 deg), maximum: diameter and height (the PDB's
+                                 # screws, flush in the deck's top)
 M3_PROTRUDE = 0.5          # thread past the nut
 M3_NYLOC_H = 4.0           # M3 nyloc (nylon-insert lock) nut height, ISO 10511: jaw B's pin (twin-jaw design R9)
 M3_WASHER_OD, M3_WASHER_T = 7.0, 0.5  # ISO 7089 M3 washer: under each tibia joint bolt's head (the leg redesign),
@@ -243,6 +245,43 @@ STS3250_GEOM = ServoGeom(
 )
 
 
+# --- The Jetson's case (the 2026-12-06 jetson-case design; cad.jetson_case) ---
+# The user's downloaded cover, its four screws into heat-set inserts swapped for magnets. Case frame: the origin at the
+# outer box's plan centre on the rim's plane, +z to the cover's top, +y toward the port face. The values marked measured
+# come from the user's mesh (never committed): cad.jetson_case's function named with each re-measures it, and
+# tests/cad/test_jetson_case.py checks them all (test_measures_match_params, test_cover_mass_matches_params) when the
+# mesh is in cad/vendor/orin_case/. Before the bought parts: VENDOR's "jetson" is sized from the case's inside.
+MAGNET_D, MAGNET_T = 6.0, 2.0  # the N52 disc magnets: 4 in the deck (glued, standing 1.0 proud), 4 in the cover
+MAGNET_MASS_G = 0.42       # ESTIMATE: NdFeB at 7.5 g/cm^3 times the disc (56.5 mm^3)
+CASE_MAGNETS = 4           # magnet pairs (deck and cover) holding the cover down
+CASE_COVER_POCKET = (6.4, 3.2)  # the cover's pockets (diameter, depth): the deck magnet's proud 1.0 slides in with 0.2
+                           # a side; 2.0 of cover magnet, 1.0 of the deck magnet's, 0.2 of glue
+CASE_DECK_POCKET = (6.2, 1.0)  # the deck's pockets (diameter, depth): each magnet glued in, 1.0 proud
+CASE_POCKET_WALL = 1.2     # the least wall round each cover pocket, inside (to the post's fillet) and out (the ear).
+                           # Deliberately under MIN_WALL: the case's own walls are about 2
+CASE_EAR_PAST = 1.0        # the ears (bosses round the cover's pockets) run this far past the pockets' floors, a 45 deg
+                           # cone over them so they print rim up
+CASE_OUTER = (114.0, 103.0, 34.77)  # measured (measure().outer): the cover's box (x, y, z)
+CASE_INNER = (103.6, 91.1)  # measured (measure().inner): the inside at the rim (x, y), 0.5 above it: the kit's
+                            # footprint plus about 0.3 a side; the walls step inward higher up
+CASE_INNER_R = 2.6         # measured (measure().inner_r): the inside's corner radius at the rim, the least of the four
+                           # corners' fits, rounded down to 0.1
+CASE_CEILING = 31.77       # measured (measure().ceiling): the inside's ceiling (the top's underside) above the rim
+CASE_INSERT_XY = (53.28, 47.78)  # measured (measure().insert_xy): the heat-set insert holes' centres (x, y +-)
+CASE_INSERT_HOLE = (4.5, 5.0)  # measured (measure().insert_hole): the insert holes (diameter, depth from the rim);
+                               # filled in the magnet cover
+CASE_POCKET_XY = (53.76, 48.21)  # measured (pocket_centres()): the cover pockets' centres (x, y +-): the insert holes
+                                 # moved out from the centre (0.65) until each keeps CASE_POCKET_WALL to the inside
+CASE_PLAN = (116.33, 105.23)  # measured (measure().plan): the magnet cover's plan size, its ears included (1.16 past
+                              # the box at each x end, 1.11 at each y end)
+CASE_PORT_SPAN = (-51.5, 52.0)  # measured (measure().port_span): the port face's (+y) openings along x, where its outer
+                                # skin breaks 2 mm above the rim (0.25 toward +x; the plan's (-51.3, 51.3) was rounder)
+CASE_COVER_MASS_G = 67.6   # measured (cover_mass_g()): the printed magnet cover (ASA, the frame's print class,
+                           # slicer-like skin), without its magnets
+CASE_KIT_CLEAR = 0.3       # the kit's clearance a side inside the case at the rim (CASE_INNER: its footprint plus about
+                           # this): VENDOR's "jetson" box is the inside less it
+
+
 # --- Bought parts (Task 6) ---
 # Servos use the servo frame; other parts: origin at the bottom-face centre, +z up, size (x, y, z).
 
@@ -266,8 +305,10 @@ VENDOR: dict[str, VendorSpec] = {
     "sts3250": VendorSpec("", STS3250_GEOM.body, STS3250_MASS_G, _NO_ALIGN,
                           "placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g"),
     "battery": VendorSpec("", (BATT_L, BATT_W, BATT_H), BATT_MASS_G, _NO_ALIGN, "brief"),
-    "jetson": VendorSpec("jetson_orin_nano_devkit.step", (100.0, 79.0, 60.0), 175.0, _NO_ALIGN,
-                         "estimate until the NVIDIA STEP and NVIDIA's mass figure"),
+    "jetson": VendorSpec("jetson_orin_nano_devkit.step",
+                         (CASE_INNER[0] - 2 * CASE_KIT_CLEAR, CASE_INNER[1] - 2 * CASE_KIT_CLEAR, CASE_CEILING + 1.0),
+                         175.0, _NO_ALIGN,
+                         "estimate: the case's inside at the rim; the height to its ceiling, unmeasured"),
     # The parts sheet's bus adapters (2026-12-06): two Feetech URT-2s on the Jetson's USB, the legs' bus and the arm's
     "urt2": VendorSpec("", (55.8, 36.6, 11.5), 12.5, _NO_ALIGN,
                        "Evelta listing (Feetech FE-URT-2): 55.8 x 36.6 x 11.5 mm and 12.5 g; M3 holes 48.8 x 28.8"),
@@ -275,9 +316,9 @@ VENDOR: dict[str, VendorSpec] = {
     "pdb": VendorSpec("", (58.0, 36.0, 10.5), 11.0, _NO_ALIGN,
                       "GetFPV and Flymod listings (Matek PDB-XPW): 36 x 58 x 10.5 mm and 11 g with its XT60PW socket; "
                       "M3 holes 30.5 x 30.5"),
-    "jetson_diode": VendorSpec("", (28.0, 13.0, 25.0), 8.0, _NO_ALIGN,
+    "jetson_diode": VendorSpec("", (28.0, 25.0, 13.0), 8.0, _NO_ALIGN,
                                "estimate: the XL0401 ideal diode (15 x 12.8 x 3.4, an OnBuy listing) beside its 1000 uF "
-                               "35 V capacitor standing; the parts sheet's Weight tab gives 5 to 10 g"),
+                               "35 V capacitor lying down; the parts sheet's Weight tab gives 5 to 10 g"),
     "bno085": VendorSpec("", (25.0, 20.0, 5.0), 3.0, _NO_ALIGN, "estimate"),
     "fuse": VendorSpec("", (40.0, 15.0, 15.0), 10.0, _NO_ALIGN, "estimate"),
     "xt60": VendorSpec("", (16.0, 8.0, 16.0), 4.0, _NO_ALIGN, "estimate"),
@@ -1664,50 +1705,27 @@ DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # pos
 DECK_POST_D = 12.0         # post tube diameter: a tube on its end prints on at least PRINT_FIRST_LAYER_MIN (was 10, from
                            # M3_CLEAR + 2 MIN_WALL rounded up, while the posts were part of the deck)
 DECK_HEAD_SINK = 1.0       # the posts' M3 heads sit in counterbores this deep in the deck's top, the rest proud of it
-DECK_POST_PRELOAD = ((-42.0, -80.0),)  # posts whose M3 can't go in from above once the deck's boards are on: the
-                           # arm's URT-2 overhangs the rear-right one's head (0.85 mm), so its M3 x 40 is dropped into
-                           # the post before that board goes on (cad/README.md, step 8) and driven past the board's
-                           # edge with a 2.5 mm hex driver (cad.body.post_screw_problems, final review 2026-12-07)
+DECK_POST_PRELOAD = ()     # posts whose M3 can't go in from above once the deck's boards are on, dropped into the post
+                           # before what blocks it goes on (cad.body.post_screw_problems): none now, every post's M3 is
+                           # driven from above before the arm's URT-2 goes on (DECK_AFTER_POSTS)
+DECK_AFTER_POSTS = ("urt2_arm",)  # body solids that go on after the deck's post screws are driven (the arm's board goes
+                           # on the adapter frame's bolt tips last: it covers the (-42, -80) post's head), so the post-
+                           # screw checks skip them (cad.body.post_screw_hits, post_key_hits)
 DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
                            # the NutSlot M3_NUT_WALL off its underside, its channel outboard (BR24)
-DECK_TIE_SLOT = (4.0, 2.0)  # zip-tie slot through the deck either side of a tied component (along, across its edge)
-PDB_PLUG_ROOM = 16.0       # the PDB's XT60PW end this far short of the deck's front edge: the pack's XT60 plug (16
-                           # long) goes in from the front, its lead turning down past the edge
-DECK_TIE_GAP = 1.0         # tie slot to the component's edge
+PDB_PLUG_ROOM = 16.0       # room at the PDB's XT60PW end for the pack's XT60 plug (16 long) to go in, along the board
+                           # (the "pdb_plug" keep-out, cad.body.component_keep_outs)
+PDB_HOLE_PITCH = 30.5      # the PDB's four M3 holes, square (the GetFPV and Flymod listings)
+PDB_BOARD = 36.0           # ESTIMATE: the square board the holes centre on, at the box's end away from the XT60PW (the
+                           # VENDOR frame's -x end)
+PDB_PCB_T = 1.6            # ESTIMATE: its PCB
+PDB_SPACER = M3_NUT_H      # the PDB hangs under the deck on its four screws, a nut on each between the deck and the board
+DECK_TIE_GAP = 1.0         # tie slot to the component's edge: the fuse panel's tie slots, off the fuse's long sides
+                           # (cad.parts.fuse_panel.tie_slots, FUSE_PANEL_NOTCH)
 JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
                                   # holes await its STEP; M3_CLEAR through the deck, the kit's own screws
-# The Jetson's case (the 2026-12-06 jetson-case design; cad.jetson_case): the user's downloaded cover, its four screws
-# into heat-set inserts swapped for magnets. Case frame: the origin at the outer box's plan centre on the rim's plane,
-# +z to the cover's top, +y toward the port face. The values marked measured come from the user's mesh (never
-# committed): cad.jetson_case's function named with each re-measures it, and tests/cad/test_jetson_case.py checks them
-# all (test_measures_match_params, test_cover_mass_matches_params) when the mesh is in cad/vendor/orin_case/
-MAGNET_D, MAGNET_T = 6.0, 2.0  # the N52 disc magnets: 4 in the deck (glued, standing 1.0 proud), 4 in the cover
-MAGNET_MASS_G = 0.42       # ESTIMATE: NdFeB at 7.5 g/cm^3 times the disc (56.5 mm^3)
-CASE_MAGNETS = 4           # magnet pairs (deck and cover) holding the cover down
-CASE_COVER_POCKET = (6.4, 3.2)  # the cover's pockets (diameter, depth): the deck magnet's proud 1.0 slides in with 0.2
-                           # a side; 2.0 of cover magnet, 1.0 of the deck magnet's, 0.2 of glue
-CASE_DECK_POCKET = (6.2, 1.0)  # the deck's pockets (diameter, depth): each magnet glued in, 1.0 proud
-CASE_POCKET_WALL = 1.2     # the least wall round each cover pocket, inside (to the post's fillet) and out (the ear).
-                           # Deliberately under MIN_WALL: the case's own walls are about 2
-CASE_EAR_PAST = 1.0        # the ears (bosses round the cover's pockets) run this far past the pockets' floors, a 45 deg
-                           # cone over them so they print rim up
-CASE_OUTER = (114.0, 103.0, 34.77)  # measured (measure().outer): the cover's box (x, y, z)
-CASE_INNER = (103.6, 91.1)  # measured (measure().inner): the inside at the rim (x, y), 0.5 above it: the kit's
-                            # footprint plus about 0.3 a side; the walls step inward higher up
-CASE_INNER_R = 2.6         # measured (measure().inner_r): the inside's corner radius at the rim, the least of the four
-                           # corners' fits, rounded down to 0.1
-CASE_CEILING = 31.77       # measured (measure().ceiling): the inside's ceiling (the top's underside) above the rim
-CASE_INSERT_XY = (53.28, 47.78)  # measured (measure().insert_xy): the heat-set insert holes' centres (x, y +-)
-CASE_INSERT_HOLE = (4.5, 5.0)  # measured (measure().insert_hole): the insert holes (diameter, depth from the rim);
-                               # filled in the magnet cover
-CASE_POCKET_XY = (53.76, 48.21)  # measured (pocket_centres()): the cover pockets' centres (x, y +-): the insert holes
-                                 # moved out from the centre (0.65) until each keeps CASE_POCKET_WALL to the inside
-CASE_PLAN = (116.33, 105.23)  # measured (measure().plan): the magnet cover's plan size, its ears included (1.16 past
-                              # the box at each x end, 1.11 at each y end)
-CASE_PORT_SPAN = (-51.5, 52.0)  # measured (measure().port_span): the port face's (+y) openings along x, where its outer
-                                # skin breaks 2 mm above the rim (0.25 toward +x; the plan's (-51.3, 51.3) was rounder)
-CASE_COVER_MASS_G = 67.6   # measured (cover_mass_g()): the printed magnet cover (ASA, the frame's print class,
-                           # slicer-like skin), without its magnets
+CASE_X = DECK_FRONT_X - CASE_PLAN[0] / 2   # = -9.165: the Jetson's case's centre (x; centred on y = 0, its ports
+                           # toward +y), its ears' front on the deck's front edge
 # Body bus leads (R25, R28): from each hip's groove exit (BODY_LEAD_EXIT_X) on edge along the floor to a riser,
 # up through the top plate (a window, or an opening the plug passes) to BODY_LEAD_RUN_Z, then under the deck to
 # BODY_LEAD_GATHER_Y, along it to the deck's front edge, and up as one bundle through a notch there
@@ -1770,18 +1788,28 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
     "bno085": (5.0, 13.0, BODY_FLOOR_TOP_Z, 0.0),           # on the bottom plate 13.9 off the centre, 1.5 ahead of W3
                                                             # (BODY_WALLS), its floor zone left of the y = 0 web (the
                                                             # XT60's reach is right of it)
-    "jetson": (-1.0, 0.0, _DECK_TOP, 0.0),                  # front of the deck, 1 mm behind the arm pad's keep-out
-    "urt2_legs": (12.0, -59.8, _DECK_TOP, 0.0),             # the legs' URT-2: beside the Jetson, 2 mm off; its ports
-                                                            # open upward at its +x end, MIN_WALL and more short of the
-                                                            # lead notch
-    "urt2_arm": (12.0 - URT2_HOLE_PITCH[0], -59.8, _DECK_TOP + VENDOR["urt2"].size[2] + ADAPTER_STACK_GAP, 0.0),
+    "jetson": (CASE_X, 0.0, _DECK_TOP, 0.0),                # in its case, the case's front (its ears) on the deck's
+                                                            # front edge, 1 mm behind the arm pad's keep-out
+    "urt2_legs": (10.6, -71.7, _DECK_TOP, 0.0),             # the legs' URT-2: beside the case, 2 mm off its -y face or
+                                                            # at the deck's edge, whichever is nearer the case; its
+                                                            # ports open upward at its +x end, MIN_WALL and more short
+                                                            # of the lead notch, and further back (rounded down to 0.1)
+                                                            # until its front edge is 0.5 behind the (42, -80) post's
+                                                            # counterbore and its front holes' heads under the deck 0.5
+                                                            # off that post's tube
+    "urt2_arm": (10.6 - URT2_HOLE_PITCH[0], -71.7, _DECK_TOP + VENDOR["urt2"].size[2] + ADAPTER_STACK_GAP, 0.0),
                                                             # the arm's: one hole pitch behind the legs', at its y, on
                                                             # the adapter frame ADAPTER_STACK_GAP over it
-    "pdb": (4.0, 59.5, _DECK_TOP, 0.0),                     # beside the Jetson, 2 mm off its other side; its XT60PW
-                                                            # end forward, PDB_PLUG_ROOM short of the deck's front edge
-    "jetson_diode": (-37.5, 55.5, _DECK_TOP, 90.0),         # beside the Jetson, 2 mm off, behind the PDB: its front
-                                                            # strap slot MIN_WALL behind the PDB's rear edge (the PDB's
-                                                            # strap goes across it, cad.parts.deck.TIED)
+    "pdb": (16.0, 57.24, DECK_Z - PDB_SPACER - VENDOR["pdb"].size[2], -90.0),
+                                                            # under the deck on PDB_SPACER nuts, turned (its XT60PW end
+                                                            # toward -y, the plug's room along it): 2 mm behind the
+                                                            # (42, 80) post's tube; its outer hole row's countersink
+                                                            # MIN_WALL in from the deck's +y edge
+    "jetson_diode": (14.0, -15.0, DECK_Z - VENDOR["jetson_diode"].size[2], 0.0),
+                                                            # lying down under the deck, taped to a solid pad in it
+                                                            # (nothing through the case's recess): ahead of the battery
+                                                            # bay, behind the battery leads' pass, over the body leads'
+                                                            # run; no rule, placed by hand
 }
 COMPONENT_PART = {"urt2_legs": "urt2", "urt2_arm": "urt2"}  # COMPONENT_POS names that aren't VENDOR names: their part
 # The fuse's access panel (spec 2026-12-02 section 4a; the plan's call: a lap under the floor, not a flush rebate,

@@ -78,34 +78,11 @@ def test_jetson_airflow(solids):
 
 def test_power_parts_from_the_parts_sheet():
     """The parts sheet's power parts (2026-12-06): no ESP32 and no buck converters; the Matek PDB-XPW (with its
-    XT60PW) beside the Jetson, 2 mm off it, its socket end PDB_PLUG_ROOM short of the deck's front edge, and the
-    Jetson's ideal diode with its capacitor beside the Jetson behind the PDB."""
+    XT60PW) and the Jetson's ideal diode with its capacitor, lying down (the tests below place them under the deck)."""
     for gone in ("esp32", "buck_servo", "buck_jetson"):
         assert gone not in P.VENDOR and gone not in P.COMPONENT_POS
     assert P.VENDOR["pdb"].size == (58.0, 36.0, 10.5) and P.VENDOR["pdb"].mass_g == 11.0
-    assert P.VENDOR["jetson_diode"].size == (28.0, 13.0, 25.0) and P.VENDOR["jetson_diode"].mass_g == 8.0
-    jy1 = deck.footprint("jetson")[3]
-    x0, x1, y0, y1 = deck.footprint("pdb")
-    assert x1 == pytest.approx(P.DECK_FRONT_X - P.PDB_PLUG_ROOM) and y0 == pytest.approx(jy1 + 2.0)
-    dx0, dx1, dy0, dy1 = deck.footprint("jetson_diode")
-    assert dy0 == pytest.approx(jy1 + 2.0) and dx1 < x0
-
-
-def test_no_strap_across_the_pdb_plug():
-    """The pack's XT60 plug goes into the PDB's XT60PW from the front (PDB_PLUG_ROOM, to the deck's front edge): no
-    strap slot lies in that room, so no strap runs down over the socket's face (final review, 2026-12-07). Every
-    slot keeps MIN_WALL of deck round it."""
-    x0, x1, y0, y1 = deck.footprint("pdb")
-    for slot in deck.tie_slots():
-        bb = slot.bounding_box()
-        assert bb.max.X <= x1 + 1e-6 or bb.min.Y >= y1 - 1e-6 or bb.max.Y <= y0 + 1e-6, (bb.min, bb.max)
-    d = deck.build().solid
-    z = P.DECK_Z + P.DECK_T / 2
-    for slot in deck.tie_slots():
-        bb = slot.bounding_box()
-        for x, y in ((bb.min.X - P.MIN_WALL + 0.1, bb.center().Y), (bb.max.X + P.MIN_WALL - 0.1, bb.center().Y),
-                     (bb.center().X, bb.min.Y - P.MIN_WALL + 0.1), (bb.center().X, bb.max.Y + P.MIN_WALL - 0.1)):
-            assert d.is_inside(Vector(x, y, z)), (x, y)
+    assert P.VENDOR["jetson_diode"].size == (28.0, 25.0, 13.0) and P.VENDOR["jetson_diode"].mass_g == 8.0
 
 
 def test_arm_keepout_empty():
@@ -212,7 +189,8 @@ def test_deck_on_posts_over_the_top_plate():
     BODY_WALL_BOSS_H deep, the slot M3_NUT_WALL off its underside), its head in a DECK_HEAD_SINK counterbore in the
     deck's top, proud of it: an M3 x 40, its end in the boss's hole. The deck stays inside the plates' outline (out of
     the legs' sweep) and behind the arm pad's keep-out. It is open at every URT-2 hole; the legs' board's two holes the
-    arm board doesn't share take an M3 x 8 up through the deck and the board, a nut on top (loose: no pocket)."""
+    arm board doesn't share take an M3 x 8 up through the deck and the board, a nut on top (loose: no pocket). The
+    PDB's four countersunk M3s each carry two loose nuts under the deck: its spacer and the one under the board."""
     d = deck.build()
     top = body_top.build()
     assert body.horn_arm_problems() == []
@@ -234,7 +212,7 @@ def test_deck_on_posts_over_the_top_plate():
     deck_plan = body.prism(body.leg_sweep(), P.DECK_Z - 1, P.DECK_Z + P.DECK_T + 1)
     assert hits(d.solid, deck_plan) < 0.01
     assert d.screws == [n] * len(P.DECK_POSTS) + [8] * 2
-    assert d.loose_nuts == 2 and screw_length(P.DECK_T + P.URT2_PCB_T) == 8
+    assert d.loose_nuts == 2 + 8 and screw_length(P.DECK_T + P.URT2_PCB_T) == 8
     for x, y in body.board_holes("urt2_legs") + body.board_holes("urt2_arm"):
         assert not d.solid.is_inside(Vector(x, y, P.DECK_Z + P.DECK_T / 2)), (x, y)
     assert P.DECK_NUT_BOSS_T == P.BODY_WALL_BOSS_H
@@ -259,22 +237,27 @@ def test_deck_prints_on_its_underside():
 
 
 def test_post_screws_go_in_from_above():
-    """Each deck post's M3 x 40 goes in from above along its axis, its head's way clear of every body solid but the
-    deck, unless the post is in DECK_POST_PRELOAD: its screw is dropped in before the board over it goes on (the
-    arm's URT-2 overhangs the rear-right one's head, final review 2026-12-07), and a 2.5 mm hex key (HEX_KEY_D)
-    still reaches the head past that board. A hard row in run_all."""
+    """Each deck post's M3 x 40 goes in from above along its axis, its head's way and a 2.5 mm hex key's (HEX_KEY_D)
+    clear of every body solid but the deck and what goes on after the post screws are driven (DECK_AFTER_POSTS): the
+    arm's URT-2, which covers the rear-right post's head, goes on the adapter frame's bolt tips last. No post needs its
+    screw dropped in first (DECK_POST_PRELOAD is empty). A hard row in run_all."""
     assert body.post_screw_problems() == []
-    assert P.DECK_POST_PRELOAD == ((-42.0, -80.0),)
-    assert body.post_screw_hits((-42.0, -80.0)) == ["urt2_arm"]
+    assert P.DECK_POST_PRELOAD == ()
+    assert P.DECK_AFTER_POSTS == ("urt2_arm",)
+    assert body.post_screw_hits((-42.0, -80.0)) == []
+    x0, x1, y0, y1 = deck.footprint("urt2_arm")
+    assert x0 < -42.0 < x1 and y0 < -80.0 < y1                 # why it goes on last: it covers that post's head
 
 
 def test_deck_bridges_the_bay(solids):
-    """The deck spans the battery bay above the pack's path, tying the top plate's two side strips together."""
+    """The deck spans the battery bay above the pack's path, tying the top plate's two side strips together: the web
+    behind the Jetson's case runs across it over the bay."""
     d = _by_label(solids)["deck"]
     pack = _by_label(solids)["battery"].bounding_box()
+    x = sum(deck._rear_web_x()) / 2
+    assert P.BATT_X_MIN - P.BATT_L / 2 < x < P.BATT_BAY_FRONT_X                 # over the pack's path
     for y in (-P.BATT_W / 2, 0.0, P.BATT_W / 2):
-        assert d.is_inside(Vector(-60.0, y, P.DECK_Z + P.DECK_T / 2)) or d.is_inside(
-            Vector(-56.0, y, P.DECK_Z + P.DECK_T / 2)), y
+        assert d.is_inside(Vector(x, y, P.DECK_Z + P.DECK_T / 2)), y
     assert P.DECK_Z >= pack.max.Z + P.BATT_CLEAR
 
 
@@ -328,7 +311,7 @@ def test_urt2_stack(solids):
     assert arm.min.Z == pytest.approx(legs.max.Z + P.ADAPTER_STACK_GAP)
     back = sorted(body.board_holes("urt2_legs"))[:2]
     front = sorted(body.board_holes("urt2_arm"))[2:]
-    assert back == pytest.approx(front)                     # the shared bolts
+    assert sum(back, ()) == pytest.approx(sum(front, ()))   # the shared bolts (approx doesn't reach into tuples)
     assert "servo_adapter" not in P.VENDOR and body.component_part("urt2_arm") == "urt2"
     assert P.VENDOR["urt2"].size == (55.8, 36.6, 11.5) and P.VENDOR["urt2"].mass_g == 12.5
     from cad import vendor_parts
@@ -336,15 +319,51 @@ def test_urt2_stack(solids):
     assert not box.is_inside(Vector(P.URT2_HOLE_PITCH[0] / 2, P.URT2_HOLE_PITCH[1] / 2, 5.0))
 
 
+def test_urt2s_beside_the_case(solids):
+    bb = _by_label(solids)["urt2_legs"].bounding_box()
+    assert body.urt2_case_gap() == pytest.approx(P.DECK_HALF_W - P.CASE_OUTER[1] / 2 - P.VENDOR["urt2"].size[1])
+    assert bb.max.Y == pytest.approx(-P.CASE_OUTER[1] / 2 - body.urt2_case_gap()) and bb.min.Y >= -P.DECK_HALF_W - 1e-6
+    px, py = P.DECK_POSTS[1]                                    # (42, -80)
+    assert bb.max.X <= px - (P.M3_HEAD_D + P.FIT_SLIP) / 2 - 0.5 + 1e-6
+    for hx, hy in body.board_holes("urt2_legs"):
+        assert math.hypot(hx - px, hy - py) >= P.DECK_POST_D / 2 + P.M3_HEAD_D / 2 + 0.5 - 1e-6
+
+
+def test_pdb_hangs_under_the_deck_on_flush_screws(solids):
+    s, d = _by_label(solids), deck.build()
+    bb, top = s["pdb"].bounding_box(), P.DECK_Z + P.DECK_T
+    assert bb.max.Z == pytest.approx(P.DECK_Z - P.PDB_SPACER)
+    assert bb.min.Z > P.DECK_Z - P.BODY_LEAD_DROP - 1.0          # over the body leads' run
+    for hx, hy in body.pdb_holes():
+        assert abs(hy) - (P.M3_CSK_D + P.FIT_SLIP) / 2 >= P.CASE_INNER[1] / 2 + 1.0   # off the recess
+        assert not d.solid.is_inside(Vector(hx + P.M3_CSK_D / 2 - 0.3, hy, top - 0.2))
+        assert d.solid.is_inside(Vector(hx + P.M3_CSK_D / 2 - 0.3, hy, top - P.M3_CSK_H - 0.3))
+    assert d.countersunk == [10] * 4 and d.loose_nuts == 2 + 8
+
+
+def test_hanging_boards_clear_of_the_bay(solids):
+    s = _by_label(solids)
+    for name in ("pdb", "jetson_diode"):
+        bb = s[name].bounding_box()
+        assert bb.min.X >= P.BATT_BAY_FRONT_X + P.BATT_CLEAR and bb.max.Z <= P.DECK_Z + 1e-6
+    bb = s["jetson_diode"].bounding_box()
+    (px, py), (wx, wy) = P.BATT_LEAD_PASS_XY, P.BATT_LEAD_PASS
+    assert bb.max.X <= px - wx / 2 or bb.max.Y <= py - wy / 2 or bb.min.Y >= py + wy / 2
+    x0, x1, y0, y1 = deck.footprint("jetson_diode")
+    d = deck.build().solid
+    assert all(d.is_inside(Vector(x, y, P.DECK_Z + 0.5)) for x in (x0 + 2, x1 - 2) for y in (y0 + 2, y1 - 2))
+
+
 def test_adapter_frame_holds_the_arm_board(solids):
-    """The adapter frame (ASA, one part): a tube round each of the arm board's holes from the deck's top (or the legs'
-    board's PCB, at the shared holes) up to two rails under the arm board, joined by a bar; an M3 x 25 up from under
-    the deck through each tube and the arm board, a nut on top (loose). It prints on the rails' top face."""
+    """The adapter frame (ASA, one part): a tube round each of the arm board's holes from a nut's height over the deck's
+    top (or the legs' board's PCB, at the shared holes) up to two rails under the arm board, joined by a bar; an M3 x
+    25 up from under the deck through each tube and the arm board, a nut under the tube (run down on the bench,
+    clamping the deck and the legs' board) and one on top (loose: eight). It prints on the rails' top face."""
     f = adapter_frame.build()
     s = _by_label(solids)
-    assert len(f.solid.solids()) == 1 and f.loose_nuts == 4 and f.screws == [25] * 4
+    assert len(f.solid.solids()) == 1 and f.loose_nuts == 8 and f.screws == [25] * 4
     assert f.solid.bounding_box().max.Z == pytest.approx(s["urt2_arm"].bounding_box().min.Z)
-    assert f.solid.bounding_box().min.Z == pytest.approx(P.DECK_Z + P.DECK_T)
+    assert f.solid.bounding_box().min.Z == pytest.approx(P.DECK_Z + P.DECK_T + P.M3_NUT_H)
     assert first_layer_area(f) >= P.PRINT_FIRST_LAYER_MIN and fits_bed(f)
 
 
@@ -424,15 +443,15 @@ def test_fuse_ahead_of_the_socket_and_clear_of_the_lead_pass():
 
 
 def test_component_positions_follow_their_comments(monkeypatch):
-    """The COMPONENT_POS literals whose comments give a rule match it; change what the rule uses (a bigger Jetson,
-    when its STEP arrives) and the placement rows' hint names the values to set."""
+    """The COMPONENT_POS literals whose comments give a rule match it; change what the rule uses (a bigger case, the
+    Jetson's place since 2026-12-07, when it is re-measured) and the placement rows' hint names the values to set."""
     for (name, i), v in body.component_pos_targets().items():
         assert P.COMPONENT_POS[name][i] == pytest.approx(v), (name, i)
     assert body.component_pos_hint() == ""
-    jet = P.VENDOR["jetson"]
-    monkeypatch.setitem(P.VENDOR, "jetson", jet._replace(size=(jet.size[0] + 20.0, jet.size[1], jet.size[2])))
+    plan = P.CASE_PLAN
+    monkeypatch.setattr(P, "CASE_PLAN", (plan[0] + 20.0, plan[1]))
     hint = body.component_pos_hint()
-    assert f"jetson x {P.DECK_FRONT_X - (jet.size[0] + 20.0) / 2:g} (now {P.COMPONENT_POS['jetson'][0]:g})" in hint
+    assert f"jetson x {P.DECK_FRONT_X - (plan[0] + 20.0) / 2:g} (now {P.COMPONENT_POS['jetson'][0]:g})" in hint
     assert "pdb" not in hint and "jetson_diode" not in hint
 
 

@@ -9,6 +9,7 @@ from cad.fasteners import (
     bearing_seat,
     clearance_hole,
     counterbore,
+    countersink,
     nut_pocket,
     nut_slot,
     nut_wall_violations,
@@ -46,6 +47,20 @@ def test_holes_and_slot():
     s = nut_slot(12.0).bounding_box()
     assert s.max.X == pytest.approx(12.0) and s.size.Z == pytest.approx(2.8)
     assert s.size.Y >= 5.8 - 0.01
+
+
+def test_countersink_is_a_90_degree_cone():
+    """An ISO 10642 M3's flush seat: the M3_CLEAR hole up to `depth` and a 90 deg cone from Ø(M3_CSK_D + FIT_SLIP)
+    at its top down to the hole. At the head's radius it is open just under the top and closed 1 mm lower."""
+    depth = 3.0
+    c = countersink(depth)
+    bb = c.bounding_box()
+    assert bb.min.Z == pytest.approx(0.0) and bb.max.Z == pytest.approx(depth)
+    assert bb.size.X == pytest.approx(P.M3_CSK_D + P.FIT_SLIP)
+    r = P.M3_CSK_D / 2
+    assert c.is_inside(Location((r, 0, depth - 0.1)).position)
+    assert not c.is_inside(Location((r, 0, depth - 1.1)).position)
+    assert c.is_inside(Location((P.M3_CLEAR / 2 - 0.1, 0, 0.1)).position)          # the hole under it
 
 
 def test_nut_wall_check():

@@ -3,20 +3,24 @@
 Body frame (cad.body). DECK_T thick at z DECK_Z (1 mm over the pack's top, plus room for M3 heads under it over
 the bay), so the pack slides out under it.
 - Plan: inside the plates' outline (out of every leg's sweep) and behind the arm pad's keep-out (DECK_FRONT_X):
-  |y| <= DECK_HALF_W from the web behind the Jetson forward (its rear part over the bay, which carried the Jetson's
-  buck and the kill switch, came off 2026-12-06). Lightening windows inside DECK_WEB webs (along y = 0, over the
-  posts' lines and behind the Jetson), clear of every fixing; a window that would leave a fixing's pad as an island
-  is split by a web through it.
+  |y| <= DECK_HALF_W from the web behind the Jetson's case forward (its rear part over the bay, which carried the
+  Jetson's buck and the kill switch, came off 2026-12-06). Lightening windows inside DECK_WEB webs (along y = 0, over
+  the posts' lines and behind the case), clear of every fixing and of the diode's pad; a window that would leave a
+  fixing's pad as an island is split by a web through it.
 - Posts (DECK_POSTS) stand on the top plate's side strips over W5 and W6, outside every horn arm's sweep. Each is a
   separate printed tube (cad.parts.deck_post, DECK_POST_D) under the deck's underside, so the deck's underside is flat.
   An M3 from the deck's top (its head in a DECK_HEAD_SINK counterbore, the rest of the head proud of the top face)
   runs through the deck, the tube and the top plate into a NutSlot in its column's boss in the wall under the plate
   (`post_screw`, cad.parts.body_top; BR24).
-- On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws); the legs' URT-2
-  beside it (its ports open upward) and the arm's on the adapter frame over it (cad.parts.adapter_frame), bolted
-  through the deck: M3 up from under it, heads in the room DECK_Z keeps over the pack, nuts on the boards; a tab
-  behind the web takes the arm board's rear bolts. The power board (PDB) and the Jetson's diode beside the Jetson's
-  other side are strapped down through DECK_TIE_SLOT pairs either side.
+- On top: the Jetson in its case (cad.jetson_case), centred on y = 0 at CASE_X, its ports toward +y (four M3_CLEAR
+  holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws); the legs' URT-2 beside the case's -y face (its ports open
+  upward) and the arm's on the adapter frame over it (cad.parts.adapter_frame), bolted through the deck: M3 up from
+  under it, heads in the room DECK_Z keeps over the pack, nuts on the boards. The tab behind the web for the arm
+  board's rear bolts (`_sheet`) falls inside the deck's front part since the case moved the web back.
+- Under it: the power board (PDB), turned so its XT60PW faces -y, hangs on four flush M3 countersunk screws (ISO
+  10642, `countersink`) from the deck's top, a nut on each between the deck and the board (PDB_SPACER) and one under
+  the board; the Jetson's diode and capacitor lie down, taped to a solid pad. Nothing passes through the case's
+  footprint: no strap.
 - The bus leads gather under the deck and rise as one bundle through a notch in its front edge
   (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the legs' URT-2's ports.
 Print pose: as built, on its flat underside.
@@ -30,12 +34,9 @@ from build123d import Face, Location, Part
 
 from cad import body
 from cad import params as P
-from cad.fasteners import clearance_hole, counterbore, screw_length
+from cad.fasteners import clearance_hole, counterbore, countersink, screw_length
 from cad.part import BuiltPart
 from cad.parts.femur import _OVER
-
-TIED = {"pdb": "y", "jetson_diode": "x"}  # boards strapped to the deck, the strap along x or y (the URT-2s are bolted;
-                                          # the PDB's strap goes across it, clear of its XT60PW's plug)
 
 
 def footprint(name: str) -> tuple[float, float, float, float]:
@@ -47,21 +48,6 @@ def footprint(name: str) -> tuple[float, float, float, float]:
     elif round(yaw) % 180 != 0:
         raise ValueError(f"{name}: the deck lays boards square to its axes")
     return x - sx / 2, x + sx / 2, y - sy / 2, y + sy / 2
-
-
-def tie_slots() -> list[Face]:
-    """The strap slots (plan): a pair either side of each tied board, at its middle, the strap along TIED's axis."""
-    a, c = P.DECK_TIE_SLOT
-    g = P.DECK_TIE_GAP + c / 2
-    out = []
-    for name, axis in TIED.items():
-        x0, x1, y0, y1 = footprint(name)
-        xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
-        if axis == "x":
-            out += [body._rect(xc - c / 2, xc + c / 2, ym - a / 2, ym + a / 2) for xc in (x0 - g, x1 + g)]
-        else:
-            out += [body._rect(xm - a / 2, xm + a / 2, yc - c / 2, yc + c / 2) for yc in (y0 - g, y1 + g)]
-    return out
 
 
 def lead_notch() -> Face:
@@ -86,21 +72,22 @@ def urt2_bolts() -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
 
 
 def _rear_web_x() -> tuple[float, float]:
-    """The web across the deck behind the Jetson, its rear edge."""
-    jx0 = footprint("jetson")[0]
-    return jx0 - P.DECK_WEB, jx0
+    """The web across the deck behind the Jetson's case (its ears' rear), its rear edge."""
+    case_rear = P.CASE_X - P.CASE_PLAN[0] / 2
+    return case_rear - P.DECK_WEB, case_rear
 
 
 def _sheet() -> Face:
-    """The deck's plan: full width from the web behind the Jetson forward, and a tab behind it under the arm's URT-2
-    (to the board's rear edge or its rear bolts' pads, whichever is further back; across the board and the pads),
-    inside the plates' outline less their hip lobes (a trimmed lobe's cap would be a neck under 2 DECK_WEB wide)."""
+    """The deck's plan: full width from the web behind the Jetson's case forward, and a tab behind it under the arm's
+    URT-2 (to the board's rear edge or its rear bolts' pads, whichever is further back, and no further forward than the
+    web: with the case's web behind the board it lies inside the front part; across the board and the pads), inside
+    the plates' outline less their hip lobes (a trimmed lobe's cap would be a neck under 2 DECK_WEB wide)."""
     xw = _rear_web_x()[0]
     front = body._rect(xw, P.DECK_FRONT_X, -P.DECK_HALF_W, P.DECK_HALF_W)
     pad = P.M3_CLEAR / 2 + P.MIN_WALL
     bx0, _, by0, by1 = footprint("urt2_arm")
     rear = [h for h in urt2_bolts()[1] if h[0] < xw]
-    x0 = min([bx0] + [x - pad for x, _ in rear])
+    x0 = min([bx0, xw] + [x - pad for x, _ in rear])
     y0, y1 = min([by0] + [y - pad for _, y in rear]), max([by1] + [y + pad for _, y in rear])
     tab = body._rect(x0, xw + P.DECK_WEB / 2, y0, y1)
     core = body.outline_with(body._disc(1.0))        # the plates less their hip lobes
@@ -123,20 +110,22 @@ def _bridged(windows: list[Face]) -> list[Face]:
 
 def _windows() -> list[Face]:
     """Lightening windows (plan) inside DECK_WEB of the edges, clear of every fixing's pad (posts, the Jetson's
-    holes, the URT-2s' bolts, the strap slots), split by webs along y = 0, behind the Jetson and over the posts'
-    lines."""
+    holes, the URT-2s' bolts, the PDB's countersinks, the lead notch) and of the diode's pad (its footprint, where the
+    tape goes), split by webs along y = 0, behind the Jetson's case and over the posts' lines."""
     web = P.DECK_WEB
     pad = P.M3_CLEAR / 2 + P.MIN_WALL
     keep = [body._rect(x - P.DECK_POST_D / 2 - web, x + P.DECK_POST_D / 2 + web,
                        y - P.DECK_POST_D / 2 - web, y + P.DECK_POST_D / 2 + web) for x, y in P.DECK_POSTS]
     keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in jetson_holes() + sum(urt2_bolts(), [])]
+    csk = (P.M3_CSK_D + P.FIT_SLIP) / 2 + P.MIN_WALL
+    keep += [body._rect(x - csk, x + csk, y - csk, y + csk) for x, y in body.pdb_holes()]
+    keep.append(body._rect(*footprint("jetson_diode")))
     w = P.MIN_WALL
-    for f in tie_slots() + [lead_notch()]:
-        bb = f.bounding_box()
-        keep.append(body._rect(bb.min.X - w, bb.max.X + w, bb.min.Y - w, bb.max.Y + w))
+    bb = lead_notch().bounding_box()
+    keep.append(body._rect(bb.min.X - w, bb.max.X + w, bb.min.Y - w, bb.max.Y + w))
     xs = sorted({x for x, _ in P.DECK_POSTS})
     keep += [body._rect(_rear_web_x()[0], P.DECK_FRONT_X, -web / 2, web / 2),        # along y = 0
-             body._rect(*_rear_web_x(), -P.DECK_HALF_W, P.DECK_HALF_W)]              # behind the Jetson
+             body._rect(*_rear_web_x(), -P.DECK_HALF_W, P.DECK_HALF_W)]              # behind the Jetson's case
     keep += [body._rect(x - web / 2, x + web / 2, -P.DECK_HALF_W, P.DECK_HALF_W) for x in xs]   # over the posts
     return _bridged(body.windows(_sheet(), web, keep))
 
@@ -162,7 +151,10 @@ def build() -> BuiltPart:
     own, frame = urt2_bolts()
     for x, y in jetson_holes() + own + frame:
         solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
-    solid -= body.prism(tie_slots() + [lead_notch()], z0 - _OVER, z1 + _OVER)
+    pdb = body.pdb_holes()
+    for x, y in pdb:                                               # the PDB's flush screws, from the top face
+        solid -= countersink(P.DECK_T + _OVER).moved(Location((x, y, z0 - _OVER)))
+    solid -= body.prism([lead_notch()], z0 - _OVER, z1 + _OVER)
     solid = Part(solid.wrapped)
 
     bb = solid.bounding_box()                                      # print pose: as built, on its underside
@@ -171,5 +163,6 @@ def build() -> BuiltPart:
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),
         datums={"top": Location((0, 0, z1))},
         screws=[post_screw()[1]] * len(P.DECK_POSTS) + [screw_length(P.DECK_T + P.URT2_PCB_T)] * len(own), nuts=0,
-        nut_pockets=[], loose_nuts=len(own),
+        nut_pockets=[], loose_nuts=len(own) + 2 * len(pdb),           # the PDB's: its spacer and one under the board
+        countersunk=[screw_length(P.DECK_T + P.PDB_SPACER + P.PDB_PCB_T)] * len(pdb),
     )

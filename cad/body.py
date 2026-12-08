@@ -43,9 +43,10 @@ the plate (`keep_out_parts`, leg frame moved to each hip):
 
 Components (Task 12, COMPONENT_POS): the battery on its rail on the bay floor with its latch and its XT60s
 (`battery_location`, moving with battery_x), the BNO085 and the fuse on the floor, the deck on posts over the
-top plate carrying the Jetson, the two URT-2 bus adapters (the arm's on the adapter frame over the legs'), the
-power board (PDB) and the Jetson's ideal diode with its capacitor. `component_keep_outs` reserves the room to plug
-both URT-2s' ports, the air over the Jetson and the bus leads' runs. `leg_max_z` is the legs' highest point over the
+top plate carrying the Jetson in its case and the two URT-2 bus adapters beside it (the arm's on the adapter frame
+over the legs'), with the power board (PDB) and the Jetson's ideal diode with its capacitor hung under it.
+`component_keep_outs` reserves the room to plug both URT-2s' ports, the Jetson's ports and the PDB's XT60, the air
+over the Jetson and the bus leads' runs. `leg_max_z` is the legs' highest point over the
 gait. (The lidar and its mast came off 2026-12-04.)
 
 Task 12's checks live here too (`component_overlaps`, `battery_slide_hits`, `xt60_reach_hits`, `airflow_hits`,
@@ -761,14 +762,44 @@ def board_holes(board: str) -> list[tuple[float, float]]:
     return out
 
 
+def pdb_holes() -> list[tuple[float, float]]:
+    """The PDB's four M3 holes (PDB_HOLE_PITCH square, centred on the PDB_BOARD square at its VENDOR frame's -x end,
+    away from the XT60PW), body frame (x, y)."""
+    loc = component_location("pdb")
+    cx, h = -P.VENDOR["pdb"].size[0] / 2 + P.PDB_BOARD / 2, P.PDB_HOLE_PITCH / 2
+    out = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p = (loc * Location((cx + sx * h, sy * h, 0.0))).position
+            out.append((p.X, p.Y))
+    return out
+
+
+def urt2_case_gap() -> float:
+    """mm from the legs' URT-2's +y edge to the Jetson case's -y face (CASE_OUTER[1] / 2 off y = 0)."""
+    edge = P.COMPONENT_POS["urt2_legs"][1] + P.VENDOR[component_part("urt2_legs")].size[1] / 2
+    return -P.CASE_OUTER[1] / 2 - edge
+
+
 @functools.cache
 def component_keep_outs() -> tuple[KeepOut, ...]:
-    """Task 12's keep-outs (link "body", body frame): the air over the Jetson's fan face (AIRFLOW_GAP); each body bus
-    lead's run from its groove exit (it continues Task 11's lead) to the bundle that takes the leads up to the legs'
-    URT-2's ports (leads, bundle and ports are each other's mates); the room to plug both URT-2s' ports."""
+    """Task 12's keep-outs (link "body", body frame): the air over the Jetson's fan face (AIRFLOW_GAP); the room off
+    its case's port face (+y) to plug its ports (CASE_PORT_SPAN along x, out to the deck's edge, the case's height);
+    the room at the PDB's XT60PW end to plug the pack's XT60 in (PDB_PLUG_ROOM); each body bus lead's run from its
+    groove exit (it continues Task 11's lead) to the bundle that takes the leads up to the legs' URT-2's ports (leads,
+    bundle and ports are each other's mates); the room to plug both URT-2s' ports."""
     bb = vendor_parts.load("jetson").solid.moved(component_location("jetson")).bounding_box()
     air = _box(bb.min.X, bb.max.X, bb.min.Y, bb.max.Y, bb.max.Z, bb.max.Z + P.AIRFLOW_GAP)
     out = [KeepOut("jetson_airflow", "body", air, ())]
+    top = P.DECK_Z + P.DECK_T
+    ports = _box(P.CASE_X + P.CASE_PORT_SPAN[0], P.CASE_X + P.CASE_PORT_SPAN[1], P.CASE_OUTER[1] / 2, P.DECK_HALF_W,
+                 top, top + P.CASE_OUTER[2])
+    out.append(KeepOut("jetson_ports", "body", ports, ("jetson",)))
+    pdb = vendor_parts.load("pdb").solid.moved(component_location("pdb")).bounding_box()   # its XT60PW end toward -y
+    w, h = P.VENDOR["xt60"].size[:2]                  # the plug: 16 across x, 8 tall
+    zc, xc = (pdb.min.Z + pdb.max.Z) / 2, (pdb.min.X + pdb.max.X) / 2
+    plug = _box(xc - w / 2, xc + w / 2, pdb.min.Y - P.PDB_PLUG_ROOM, pdb.min.Y, zc - h / 2, zc + h / 2)
+    out.append(KeepOut("pdb_plug", "body", plug, ("pdb",)))
     leads = tuple(f"{n}_deck_lead" for n in LEG_NAMES)
     for n in LEG_NAMES:
         mates = (f"{n}_body_lead", "deck_lead_bundle") + tuple(m for m in leads if m != f"{n}_deck_lead")
@@ -1219,30 +1250,38 @@ def latch_key_hits(battery_x: float) -> list[str]:
             if label != "battery_latch" and _overlap(key, s) >= P.CLEAR_VOL]
 
 
+def _on_before_posts(label: str) -> bool:
+    """A body solid that is on when the deck's post screws are driven: all but the deck itself and what goes on after
+    them (DECK_AFTER_POSTS)."""
+    return label != "deck" and label not in P.DECK_AFTER_POSTS
+
+
 def post_screw_hits(post: tuple[float, float]) -> list[str]:
-    """The body solids but the deck in a deck post's M3's way in from above: a rod M3_HEAD_D across from its head's
-    seat (cad.parts.deck.post_screw) up the screw's length and its head (the head's sweep while the screw goes in)."""
+    """The body solids in a deck post's M3's way in from above, but the deck and what goes on after the post screws
+    (DECK_AFTER_POSTS): a rod M3_HEAD_D across from its head's seat (cad.parts.deck.post_screw) up the screw's length
+    and its head (the head's sweep while the screw goes in)."""
     from cad.parts import deck
     seat, length = deck.post_screw()
     rod = Cylinder(P.M3_HEAD_D / 2, length + P.M3_HEAD_H, align=(Align.CENTER, Align.CENTER, Align.MIN))
     rod = rod.moved(Location((post[0], post[1], seat)))
-    return [label for label, s, _ in body_solids() if label != "deck" and _overlap(rod, s) >= P.CLEAR_VOL]
+    return [label for label, s, _ in body_solids() if _on_before_posts(label) and _overlap(rod, s) >= P.CLEAR_VOL]
 
 
 def post_key_hits(post: tuple[float, float]) -> list[str]:
-    """The body solids in a hex driver's way down to a deck post's M3 head: a rod HEX_KEY_D across, _REACH up from the
-    head's top."""
+    """The body solids in a hex driver's way down to a deck post's M3 head, but the deck and what goes on after the
+    post screws (DECK_AFTER_POSTS): a rod HEX_KEY_D across, _REACH up from the head's top."""
     from cad.parts import deck
     seat, _ = deck.post_screw()
     rod = Cylinder(P.HEX_KEY_D / 2, _REACH, align=(Align.CENTER, Align.CENTER, Align.MIN))
     rod = rod.moved(Location((post[0], post[1], seat + P.M3_HEAD_H)))
-    return [label for label, s, _ in body_solids() if label != "deck" and _overlap(rod, s) >= P.CLEAR_VOL]
+    return [label for label, s, _ in body_solids() if _on_before_posts(label) and _overlap(rod, s) >= P.CLEAR_VOL]
 
 
 def post_screw_problems() -> list[str]:
-    """Each deck post's M3 goes in from above (post_screw_hits empty) or its post is in DECK_POST_PRELOAD (the screw
-    dropped in before what blocks it goes on: listed only if blocked), and a hex driver reaches every head
-    (post_key_hits). What is wrong, if anything."""
+    """Each deck post's M3 goes in from above (post_screw_hits empty: what goes on after the post screws,
+    DECK_AFTER_POSTS, isn't on yet) or its post is in DECK_POST_PRELOAD (the screw dropped in before what blocks it
+    goes on: listed only if blocked), and a hex driver reaches every head (post_key_hits). What is wrong, if
+    anything."""
     out = [f"DECK_POST_PRELOAD ({x:g}, {y:g}) isn't a post"
            for x, y in P.DECK_POST_PRELOAD if (x, y) not in P.DECK_POSTS]
     for x, y in P.DECK_POSTS:
@@ -1357,19 +1396,26 @@ def component_pos_targets() -> dict[tuple[str, int], float]:
     for y) -> the value. The literals stay inputs (cad/README.md, "Changing params.py"); the rows that guard the
     placements print the ones that no longer match (`component_pos_hint`)."""
     size = {n: P.VENDOR[component_part(n)].size for n in P.COMPONENT_POS}
-    jy = P.COMPONENT_POS["jetson"][1]
-    jl, jw = size["jetson"][:2]
-    pdb_x0 = P.DECK_FRONT_X - P.PDB_PLUG_ROOM - size["pdb"][0]      # the PDB's rear edge
-    slot = P.DECK_TIE_GAP + P.DECK_TIE_SLOT[1]                       # a strap slot's far side off its board's edge
+    ul, uw = size["urt2_legs"][:2]
+    hx, hy = P.URT2_HOLE_PITCH[0] / 2, P.URT2_HOLE_PITCH[1] / 2
+    uy = -min(P.CASE_OUTER[1] / 2 + _PLACEMENT_GAP + uw / 2, P.DECK_HALF_W - uw / 2)      # off the case, or at the edge
+    px, py = P.DECK_POSTS[1]                                                              # (42, -80)
+    near = min(abs(uy + s * hy - py) for s in (-1, 1))                     # a front hole's y off the post's, the nearer
+    off = P.DECK_POST_D / 2 + P.M3_HEAD_D / 2 + 0.5                        # a head under the deck 0.5 off the tube
+    ux = min(P.DECK_LEAD_NOTCH[0] - P.MIN_WALL - ul / 2,                   # its ports MIN_WALL short of the lead notch
+             px - (P.M3_HEAD_D + P.FIT_SLIP) / 2 - 0.5 - ul / 2,           # 0.5 behind the post's counterbore
+             px - math.sqrt(off ** 2 - near ** 2) - hx if near < off else math.inf)
+    sx, sy = size["pdb"][:2]                                               # turned -90: sy along x, its XT60PW to -y
+    csk = (P.M3_CSK_D + P.FIT_SLIP) / 2
     return {
-        ("jetson", 0): P.DECK_FRONT_X - jl / 2,                                        # its front on the deck's front
-        ("urt2_legs", 1): jy - jw / 2 - _PLACEMENT_GAP - size["urt2_legs"][1] / 2,           # beside the Jetson
+        ("jetson", 0): P.DECK_FRONT_X - P.CASE_PLAN[0] / 2,     # its case's front (the ears) on the deck's front (CASE_X)
+        ("urt2_legs", 0): math.floor(round(ux * 10, 6)) / 10,                               # rounded down to 0.1
+        ("urt2_legs", 1): uy,                                                               # beside the case
         ("urt2_arm", 0): P.COMPONENT_POS["urt2_legs"][0] - P.URT2_HOLE_PITCH[0],            # a hole pitch behind it
         ("urt2_arm", 1): P.COMPONENT_POS["urt2_legs"][1],                                   # at its y
-        ("pdb", 0): pdb_x0 + size["pdb"][0] / 2,                                            # its plug's room ahead
-        ("pdb", 1): jy + jw / 2 + _PLACEMENT_GAP + size["pdb"][1] / 2,                      # beside it, other side
-        ("jetson_diode", 0): pdb_x0 - P.MIN_WALL - slot - size["jetson_diode"][1] / 2,      # behind the PDB, turned 90
-        ("jetson_diode", 1): jy + jw / 2 + _PLACEMENT_GAP + size["jetson_diode"][0] / 2,    # beside the Jetson
+        ("pdb", 0): P.DECK_POSTS[0][0] - P.DECK_POST_D / 2 - _PLACEMENT_GAP - sy / 2,       # behind the (42, 80) tube
+        ("pdb", 1): (P.DECK_HALF_W - P.MIN_WALL - csk                                       # its outer hole row's
+                     - (P.PDB_HOLE_PITCH / 2 + sx / 2 - P.PDB_BOARD / 2)),                  # countersink in from the edge
         ("fuse", 0): math.ceil(P.BATT_X_MAX + P.BATT_L / 2 + 2 * size["xt60"][0]               # ahead of the body's
                                + P.BODY_BOTTOM_RIM + 2 * P.FIT_SLIP + size["fuse"][0] / 2),   # XT60 (pack forward)
     }                                                   # by the floor between their openings, rounded up (BR30)
