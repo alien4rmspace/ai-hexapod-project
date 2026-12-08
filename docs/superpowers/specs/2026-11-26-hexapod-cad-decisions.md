@@ -1182,6 +1182,11 @@ solid skin.
 
 ## 10. The deck carries what the parts sheet buys (R69)
 
+> **Since R70 ([section 11](#11-the-jetson-in-its-case-on-the-deck-r70)):** the Jetson rides in its case, in a recess
+> in the deck. The PDB hangs under the deck on four screws and the diode box is taped under it, so the straps and
+> their slots (`TIED`, `DECK_TIE_SLOT`) are gone. The URT-2 stack moved out beside the case. Every post screw is driven
+> from above before the adapter frame and the arm's URT-2 go on, so `DECK_POST_PRELOAD` is empty.
+
 ### 10.1 Your call: the deck's parts from the parts sheet, the URT-2s stacked (R69)
 
 **Why:** the deck was laid out from the first CAD brief (2026-11-24): an ESP32, a servo buck and a Jetson buck, a
@@ -1274,3 +1279,132 @@ so in the README's order that M3 × 40 couldn't reach its post. Now:
 
 **Cost if wrong:** if the strap can't pass the gap by the Jetson, the PDB moves 1 mm further out. The driver clears
 the board's edge by about 0.3 mm on the listing's size; a bigger board needs a ball-end driver at an angle.
+
+## 11. The Jetson in its case on the deck (R70)
+
+### 11.1 Your call: the case on the deck, its cover held by magnets (R70)
+
+**Why:** the Jetson Orin Nano Super dev kit now rides in a printed case, your download "Orin_nano_case": a cover
+("main", 114 × 103 × 34.77 mm) and a 4 mm base, joined by four M3s in heat-set inserts. You wanted the case on the
+robot with the cover held by 6 × 2 mm N52 disc magnets instead of screws, so it comes off without tools. The design:
+`docs/superpowers/specs/2026-12-06-jetson-case-magnet-mount-design.md`; the plan:
+`docs/superpowers/plans/2026-12-06-jetson-case-magnet-mount.md`.
+
+**What changed** (your answers of 2026-12-06: the deck is the plate, and it replaces the case's base; the deck
+magnets stand 1 mm proud and the deck isn't thickened; the kit's flat bottom drops into a 1 mm recess; the ports face
++y; a script edits your mesh, approach 1; the PDB hangs under the deck; the deck prints right side up on separate
+tubes):
+- **The cover.** `cad/jetson_case.py` reads your 3MF with `zipfile` and `xml.etree` only (nothing in it runs) and
+  checks its size and sha256. It sews the mesh into a solid, fills the four insert holes, adds an ear round each new
+  pocket (1.2 mm of wall, `CASE_POCKET_WALL`, with a 45° cone over it) and cuts the Ø6.4 × 3.2 mm pockets
+  (`CASE_COVER_POCKET`), 0.65 mm further out than the insert holes. `python -m cad.jetson_case` writes it as a 3MF
+  beside your file, rim up. Neither file is in git: the case names no licence and the repo is public. The numbers
+  measured from it are `params.py`'s `CASE_*`, and `tests/cad/test_jetson_case.py` re-measures them when the file is
+  there.
+- **In the model,** the cover is a body solid, `jetson_cover` (ASA, 116.33 × 105.23 mm with its ears), weighing
+  70.96 g with its eight magnets (`CASE_COVER_MASS_G`, 67.6 g, plus 8 × 0.42). The kit (`VENDOR["jetson"]`) is now
+  the case's inside at the rim less 0.3 mm a side, to its ceiling: 103.0 × 90.5 × 32.77 mm (was 100 × 79 × 60), its
+  mass still the estimated 175 g. Its four M3 holes (`JETSON_HOLE_PITCH`) are gone.
+- **The deck** takes the kit in a 1 mm recess the shape of the case's inside at the rim (103.6 × 91.1 mm,
+  `CASE_RECESS_D`), and the four deck magnets in Ø6.2 × 1.0 mm pockets under the cover's (`CASE_DECK_POCKET`), glued
+  so they stand 1 mm proud. The case's front (its ears) is on the deck's front edge, its centre at x −9.165
+  (`CASE_X`). The deck prints right side up on its flat underside: 122.3 × 180.0 × 3.0 mm, 33.9 g (was 38.7 with its
+  posts). Its posts are a new part, `deck_post`: four ASA tubes, 12 mm across and 29 mm long, 3.0 g each.
+- **The boards round the case:** the URT-2 stack moved out beside the case's −y face, the legs' board to
+  (10.0, −70.9) and the arm's to (−38.8, −70.9) (were (12.0, −59.8) and (−36.8, −59.8)). The PDB hangs under the
+  deck at (16.0, 57.24), turned 90°, and the diode box lies taped under the deck at (14.0, −15.0) (11.2 below). The straps
+  and their slots are gone (`TIED`, `DECK_TIE_SLOT`).
+- **Keep-outs:** "jetson_ports", the room off the case's port face to the deck's edge over the openings' measured
+  span; "pdb_plug", 16 mm at the PDB's XT60PW (`PDB_PLUG_ROOM`); and the air over the cover's top, not the kit's.
+  Two reported rows are new: "URT-2s beside the case" (the gap) and "Jetson case cover" (your mesh or the stand-in).
+- **The BOM** adds the eight magnets, four M3 × 10 countersunk screws (ISO 10642) for the PDB, the deck's and the
+  frame's loose nuts, the epoxy and foam tape, and a note to print the cover from the written 3MF. Two magnet coupons
+  (`cad/magnet_coupon.py`, `cad/out/step/test/`) test the fit before the deck and the cover are printed.
+
+**What it moved:**
+- The torso: 1924.1 g (was 1846.3 in main's mass file), 77.8 g heavier: the cover with its eight magnets 70.96 g,
+  the deck and its tubes 45.9 g (was 38.7 for the deck with its posts), and the adapter frame 3.5 g (3.7), to
+  rounding. The robot is 4165.9 g without the arm (4088.2) and 4939.9 g with it (4862.2). The sim reads these from
+  `cad/out/mass_properties.json`.
+- The CoM: (−8.39, −0.41, 29.71) mm without the arm (was (−8.23, −0.22, 29.75)), and (15.73, −0.28, 51.02) with it
+  stowed (was (16.25, −0.12, 51.40)). The battery rail would now need the pack at x −160.0 mm to centre it (−161.8),
+  still past the rail's −86; at −86 the CoM is at x 10.78 (11.2). The tripod margins are 114.4 mm without the arm
+  (114.7), 108.0 with it (107.7) and 112.4 with the battery rearmost (112.1). The pick's CoM margin is 193.0 mm
+  (192.2). The torso's box in the sim, which the payload block sits on, now tops out at the cover's top, z 103.9 mm
+  (129.2 at the old kit's 60 mm box).
+- The camera's USB route to the Jetson measures 1557 mm (1570): its last leg ends at the kit's box, which is lower
+  now. The cable still has to be at least 1.6 m.
+- All 170 hard rows pass (168 on main: the post tubes add a bed-fit and a nut-wall row), and 39 of 44 reported
+  rows, the same five FAILs as before. The two new reported rows pass: the URT-2s 1.1 mm off the case, and the
+  cover from your mesh.
+
+**Left open:**
+- The kit's height is the case's ceiling plus the recess, not a measurement; its mass is still an estimate. If the
+  kit rattles in the case, a 1 mm foam pad goes between its top and the cover's ceiling, clear of the fan.
+- The PDB's board (taken as 36 mm square, `PDB_BOARD`, with a 1.6 mm PCB) and where its holes sit on it are
+  estimates, and so is the diode box (28 × 25 × 13 mm, 8 g).
+- The magnets' pull isn't analysed: a 6 × 2 mm N52 pair pulls roughly 1 kg (unverified), against a 70.96 g cover.
+- There is no Jetson STEP. If one arrives, its shape replaces the box, and its corners lose the box's rounding.
+
+**Cost if wrong:** revert R70's commits and rebuild: the deck takes the bare kit on its four holes again, with its
+posts and the strapped PDB. The cover and the coupons are prints; nothing else changes.
+
+### 11.2 Calls made while planning (R70)
+
+The design left these details to the builder. Pinning them turned up problems, so the plan settled them, for you
+to check.
+
+1. **The post screws stay M3 × 40 socket heads, in 1.0 mm counterbores (`DECK_HEAD_SINK`), with no washer.** The
+   design put the head and a washer on the deck's top face. That needs an M3 × 45 (a 38.6 mm grip), whose end would
+   run about 1.5 mm into the top plate's wall under the nut: the hole stops near z 25.5, and an M3 × 45's end would
+   reach 24.65. The counterbore leaves 2.0 mm of deck under the head, the same as the recess's floor. The heads stand
+   2 mm proud.
+2. **No spigot.** The screws locate the deck and the tubes (Ø3.4 holes on an M3). A spigot's bore under a
+   counterbored head would leave only 1.4 mm of deck.
+3. **The tubes are Ø12 (`DECK_POST_D` 10 → 12).** A Ø10 tube standing on its end has a 69.5 mm² first layer, under
+   the 100 mm² minimum (`PRINT_FIRST_LAYER_MIN`); Ø12 gives 104 mm². The horn arms clear posts up to Ø18.
+4. **The PDB hangs turned 90° (its long side across the robot), its XT60PW toward the middle.** It sits on M3 nuts as
+   spacers, held by four flush M3 × 10 countersunk screws (ISO 10642) from the deck's top. The case's +y port
+   openings run about 102 of its 114 mm, so the plugs' room covers the whole left strip, and socket heads there would
+   sit under the plugs. Under the deck behind x −17 is the 110 mm wide battery pack, so the left strip is free only
+   ahead of the bay, too short for the board lengthwise with its plug's 16 mm.
+5. **The diode and capacitor box lies down (28 × 25 × 13 mm) under the deck, ahead of the bay,** held by
+   double-sided foam tape, so nothing passes through the recess's floor.
+6. **The legs' URT-2 sits 1.1 mm off the case (2 mm wanted), at the deck's edge.** The plan's figure was 1.9 mm. It
+   shrank in the build: the stack must also keep `MIN_WALL` (3.0 mm) of deck outside its outer bolt row, so it moved
+   out to y −70.9, and back to x 10.0 to clear the (42, −80) post. The case's −y face has a 51 mm side opening (from
+   the rim to 20 mm up) behind the stack; nothing of ours plugs in there.
+
+**Cost if wrong:** each is a `params.py` value or two and a rebuild, except the PDB lengthwise, which needs room the
+left strip doesn't have.
+
+### 11.3 Calls made while building (R70)
+
+- **The kit and the cover are mates** in the overlap checks (`body._SOLID_MATES`): the kit is an envelope box, and the
+  case was drawn round the real kit, so its ledges and ribs hang into the box.
+- **The cover's mass is a committed constant,** as the Fin-Ray blades' was, so the masses don't depend on your file
+  being there. Its CoM and inertia come from the mesh, or from the stand-in without it.
+- **The cover is exempt from the no-overhangs rule.** Its overhangs are the case designer's, printed as the case
+  prints. Only our edits must add none, and they add none (the ears' cones are 45°).
+- **The stand-in** without your file is the cover's 114 × 103 mm box with a post at each ear, inside the cover's plan
+  and height. A plain plan-size box would stand 0.015 mm into both URT-2s, so a clone without the file would fail the
+  overlap rows.
+- **Your mesh counts as a real source, like a vendor STEP** (`vendor_sources` records `"jetson_cover": "mesh"`). A
+  clone without it doesn't rewrite the committed mass file from the stand-in.
+- **The port openings' span is the measured (−51.5, 52.0) mm** about the case's centre (`CASE_PORT_SPAN`), not the
+  plan's probe, (−51.3, 51.3): the plugs' keep-out is 0.9 mm longer.
+- **The assembly order** changed so every post screw is driven from above. The arm's URT-2 covers
+  the (−42, −80) post's head, and with the stack at the deck's edge the adapter frame's outer rail does too. So the
+  frame and the arm's board go on after the deck is screwed down (`DECK_AFTER_POSTS`; `DECK_POST_PRELOAD` is empty).
+  The frame's four M3 × 25 go up through the deck on the bench, each held there by a nut run down onto the deck (or
+  the legs' board), and the frame's tube feet rise a nut's height to sit on them (8 loose nuts, was 4). If a top nut
+  turns its bolt, tighten the lower nut first, or swap to M3 hex standoffs.
+- **Tight spots:** the frame's inner rear tube, at about (−63.2, −56.5), stands about 0.89 mm off the cover's rear
+  right ear, and its lower nut about 0.7 mm (nuts aren't modelled). The two left post screws' heads, at (±42, 80),
+  stand 2 mm proud inside the plan of the ports' keep-out, 26 to 31 mm off the port face: a 2 mm bump under the
+  plugs' cables, low risk (heads aren't modelled).
+- **The BOM's "no 3MF row" test** bans .3mf in the tables' rows only, so the cover's note can name your file.
+
+**Cost if wrong:** the stand-in and the mates touch only the checks. The stack back at the plan's 1.9 mm off the case
+(y −71.7) would leave 2.2 mm of deck outside its outer bolts, under `MIN_WALL`; the frame's tube would gain the
+0.8 mm.

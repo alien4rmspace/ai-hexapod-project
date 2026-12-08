@@ -1,7 +1,8 @@
 # Hexapod CAD
 
 A build123d model of the hexapod's printed parts: six legs (coxa bracket, femur and its belly plate, a two-piece
-tibia, TPU foot cap), a body of two ASA plates with a battery rail and an electronics deck, and a two-part base (`arm_base` and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. The arm
+tibia, TPU foot cap), a body of two ASA plates with a battery rail and an electronics deck, and a two-part base (`arm_base` and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. The Jetson rides on
+the deck in its printed case, the case's cover held down by eight magnets instead of screws. The arm
 carries our own twin-jaw gripper, a wrist camera on a printed bracket, and a rest pad it folds onto while the robot
 walks. Every number lives in [`params.py`](params.py), which the MuJoCo sim in [`hexapod/`](../hexapod) imports too,
 so the CAD and the sim share one geometry. The build checks the design, writes a STEP file per part to print, and
@@ -16,7 +17,9 @@ their own: [the twin-jaw gripper](../docs/superpowers/specs/2026-12-03-arm-twin-
 [Fin-Ray blades](../docs/superpowers/specs/2026-12-02-arm-finray-gripper-design.md)),
 [the wrist camera](../docs/superpowers/specs/2026-12-03-arm-wrist-camera-design.md) and
 [the folded stow](../docs/superpowers/specs/2026-12-04-arm-stow-fold-design.md). The calls made on the arm, and what
-else was possible, are in [the arm's decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md).
+else was possible, are in [the arm's decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md). The
+deck's have specs too: [its electronics](../docs/superpowers/specs/2026-12-06-deck-electronics-design.md) and
+[the Jetson's case on it](../docs/superpowers/specs/2026-12-06-jetson-case-magnet-mount-design.md).
 
 ## Build
 
@@ -51,6 +54,15 @@ are built from the SO-101's STEPs (the claw is drawn from `params.py` alone).
 Without the camera's STLs, the arm's hard rows that need them fail and name the command. Without the
 others, only the URDF and the sim are affected: they draw that part as its collision boxes.
 
+**For the Jetson's case, copy your case download in and write its magnet cover.** Copy the case's cover,
+`Orin_nano_case_main (1).3MF`, to `cad/vendor/orin_case/Orin_nano_case_main.3MF`, then run
+`python -m cad.jetson_case`. It checks the file's size and sha256 (the manifest gives both) and writes the cover with
+its magnet pockets beside it, `Orin_nano_case_main_magnets.3mf`: that is the file you print (see
+[Printing](#printing)). Git carries neither, since the case names no licence. Without the file, the build puts a
+stand-in on the deck, the cover's 114 × 103 mm box with a post at each ear (its "Jetson case cover" row says which it
+used). The cover still weighs its measured `CASE_COVER_MASS_G`, and the build doesn't rewrite the committed mass file
+from the stand-in (see [The mass file](#the-mass-file)).
+
 ```powershell
 pip install -r requirements.txt -r requirements-cad.txt
 python -m cad.build
@@ -62,8 +74,8 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 18 minutes, most
    it has of the SO-101's files;
 2. runs every check (`cad/checks.py`);
 3. writes one STEP per printed part in its print pose, `cad/out/step/<part>_x<count>.step` (the arm's printed parts
-   in `cad/out/step/arm/`), and the whole robot at the walking stance with the arm stowed,
-   `cad/out/step/hexapod_walk.step`;
+   in `cad/out/step/arm/`), the two magnet coupons that test the Jetson case's magnet fit (`cad/out/step/test/`), and
+   the whole robot at the walking stance with the arm stowed, `cad/out/step/hexapod_walk.step`;
 4. writes the mass report, `cad/out/mass_report.md`, and refreshes `cad/out/mass_properties.json` if the CAD changed
    (see [The mass file](#the-mass-file));
 5. lists the URDF and MuJoCo model, with the arm, that the checks wrote into `cad/urdf/` (see [MuJoCo](#mujoco));
@@ -117,6 +129,12 @@ it):
 
 The manifest lists it, with its size and sha256.
 
+It also lists the Jetson case's cover, `cad/vendor/orin_case/Orin_nano_case_main.3MF`: your own download of the
+"Orin_nano_case" design (see [Build](#build)). It names no designer or licence, so neither it nor the magnet cover
+made from it is shared (`.gitignore`: `cad/vendor/orin_case/`). `cad.jetson_case` reads it, not the `VENDOR`
+mechanism, and checks its size and sha256. The numbers measured from it are `params.py`'s `CASE_*`, so a clone
+without it still builds.
+
 A missing STEP changes more than the masses and the model when printed parts are trimmed to it
 (`STEP_SHAPED_PRINTS` in `cad/vendor_parts.py`). Today that is the STS3215's: see [Build](#build). A STEP that
 loads as several solids is fused into one (or its largest is taken), and one with no solid of positive volume is
@@ -127,9 +145,10 @@ ignored for the box; the build warns, naming the file.
 - **Files.** Slice the STEP files in `cad/out/step/` as they lie, and the arm's in `cad/out/step/arm/`: each part is
   already in its print pose, its flat face on the bed. There are no STL files to print from.
 - **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
-  the battery rail, latch and caps, the deck and the adapter frame (`BODY_MATERIAL`, `BODY_PART_NAMES`). So does the
-  camera bracket (`wrist_cam_bracket`, as you printed it, 2026-12-07). The legs (coxa bracket, femur, tibia), the arm
-  base with its collar and the gripper's palm and jaws stay PETG.
+  the battery rail, latch and caps, the deck, its four post tubes and the adapter frame (`BODY_MATERIAL`,
+  `BODY_PART_NAMES`). So do the Jetson case's cover and the camera bracket (`wrist_cam_bracket`, as you printed it,
+  2026-12-07). The legs (coxa bracket, femur, tibia), the arm base with its collar and the gripper's palm and jaws
+  stay PETG.
   The six foot caps, the arm's rest pad and the gripper's two claws are TPU. ASA's figures (`params.py`, from
   Polymaker's technical data sheet and its "Technical Data at a Glance" page, read 2026-12-04): density 1.13 g/cm³
   (`ASA_DENSITY`), Young's modulus 1965 MPa (`ASA_E`, the Z direction's: the walls print upright, and the shell model
@@ -190,6 +209,19 @@ ignored for the box; the build warns, naming the file.
   the real figure). The bottom plate prints on its top face, as before.
 - **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
   are short bridges.
+- **The deck** (`deck`) prints right side up, on its flat underside: the Jetson's 1 mm recess, the four magnet
+  pockets, the posts' counterbores and the PDB's countersinks all open upward. Its posts are separate tubes now, so
+  nothing hangs under it.
+- **The post tubes** (`deck_post`, four, 12 mm across and 29 mm long) stand on their ends.
+- **Print the magnet coupons first,** `magnet_deck_coupon` and `magnet_cover_coupon` in `cad/out/step/test/`, in ASA,
+  pockets up. Glue a 6 × 2 mm magnet into the deck coupon's pocket: it should stand 1 mm proud. Turn the cover coupon
+  over onto it: it should sit flat, the proud magnet in its pocket with a little play. With a second magnet glued to
+  the floor of the cover coupon's pocket it should still sit flat. If either fit is wrong, change the pocket
+  (`CASE_DECK_POCKET`, `CASE_COVER_POCKET`) before you print the deck or the cover.
+- **The Jetson case's cover** prints rim up, as it lies in the 3MF that `python -m cad.jetson_case` writes,
+  `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf` (see [Build](#build)), in ASA at the frame's settings. Its
+  own overhangs are as the case's designer drew them; the magnet ears add none (a 45° cone over each). The case's
+  base isn't printed: the deck takes its place.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
   printer runs tight or loose, print one tibia first and try a 623 in its seat.
 - **Measure before printing:** a Feetech bus plug and lead (their sizes are estimates; the cable slots allow
@@ -215,13 +247,14 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.1 | `foot_cap_x6.step` |
 | belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 3.9 | `belly_plate_x6.step` |
 | body_bottom | 1 | ASA | 4 walls, 20% infill | 249.0 x 246.5 x 8.0 | 156.9 | `body_bottom_x1.step` |
-| body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 195.5 | `body_top_x1.step` |
+| body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 195.4 | `body_top_x1.step` |
 | body_servo_pad | 6 | ASA | 4 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.6 | `body_servo_pad_x6.step` |
 | battery_rail | 1 | ASA | 4 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.2 | `battery_rail_x1.step` |
 | battery_latch | 1 | ASA | 4 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
 | battery_cap | 2 | ASA | 4 walls, 20% infill | 7.6 x 109.6 x 55.6 | 15.6 | `battery_cap_x2.step` |
-| deck | 1 | ASA | 4 walls, 20% infill | 114.9 x 180.0 x 32.0 | 38.7 | `deck_x1.step` |
-| adapter_frame | 1 | ASA | 4 walls, 20% infill | 54.8 x 34.8 x 16.5 | 3.7 | `adapter_frame_x1.step` |
+| deck | 1 | ASA | 4 walls, 20% infill | 122.3 x 180.0 x 3.0 | 33.9 | `deck_x1.step` |
+| deck_post | 4 | ASA | 4 walls, 20% infill | 12.0 x 12.0 x 29.0 | 3.0 | `deck_post_x4.step` |
+| adapter_frame | 1 | ASA | 4 walls, 20% infill | 54.8 x 34.8 x 14.1 | 3.5 | `adapter_frame_x1.step` |
 | arm_base | 1 | PETG | 4 walls, 20% infill | 66.0 x 52.0 x 28.2 | 22.3 | `arm/arm_base_x1.step` |
 | arm_base_collar | 1 | PETG | 4 walls, 20% infill | 53.7 x 44.6 x 18.0 | 14.5 | `arm/arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 4 walls, 20% infill | 49.0 x 39.6 x 13.0 | 10.4 | `fuse_panel_x1.step` |
@@ -236,23 +269,26 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 `arm_rest_pad` is one print of its 2 pads, one per cheek of `upper_arm` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, flexible polyurethane adhesive (shoe-repair type).
 
+Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf`, made by `python -m cad.jetson_case` from the case download, in ASA, 67.6 g without its magnets. The case's base isn't printed.
+
 ### Claw gripper (our own TPU claws)
 
 `gripper_claw` is printed twice, one claw per jaw, in TPU 95A lying on its side with no supports: slice `cad/out/step/arm/gripper_claw_x2.step` as it lies. Our `gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b` are PETG.
 
 The twin-jaw gripper comes to 106.9 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1542 g of PETG, 55 g of TPU, 479 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1542 g of PETG, 55 g of TPU, 485 g of ASA; add some for brims and purging.
 
 ### Fasteners
 
-M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 2.4 mm), plain washers (ISO 7089) and heat-set inserts where listed, and for the gripper's pin a nyloc nut (4 mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.
+M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 2.4 mm), plain washers (ISO 7089), countersunk screws (ISO 10642) and heat-set inserts where listed, and for the gripper's pin a nyloc nut (4 mm). Lengths are the stocked ones (`M3_LENGTHS`) that span each joint.
 
 | Item | Count | Goes in |
 |---|---|---|
 | M3 x 6 | 8 | belly_plate 6, wrist_cam_bracket 2 |
 | M3 x 8 | 4 | deck 2, wrist_cam_bracket 2 |
 | M3 x 10 | 56 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 34, battery_rail 4 |
+| M3 x 10 countersunk (ISO 10642) | 4 | deck 4 |
 | M3 x 12 | 9 | battery_latch 1, arm_base 4, fuse_panel 4 |
 | M3 x 16 | 12 | tibia 12 |
 | M3 x 20 (jaw B's pin) | 1 | gripper_palm: the gripper's pin, through its two bosses and jaw B's hub into the nyloc |
@@ -260,10 +296,11 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 | M3 x 35 | 2 | arm_base 2 |
 | M3 x 35 | 4 | twin gripper: its claws, through the jaws' near ears into the far ears' tapped bores (no nuts) |
 | M3 x 40 | 4 | deck 4 |
-| M3 hex nut | 91 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 34, battery_rail 5, deck 2, adapter_frame 4, arm_base 2, gripper_palm 2 |
+| M3 hex nut | 103 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 34, battery_rail 5, deck 10, adapter_frame 8, arm_base 2, gripper_palm 2 |
 | M3 washer (ISO 7089) | 14 | tibia 12, gripper_palm 2 |
 | M3 heat-set insert, OD 5 x 4 mm | 6 | femur 6 |
 | M3 nyloc nut (ISO 10511) | 1 | gripper_palm: the gripper's pin |
+| 6 x 2 mm N52 disc magnet | 8 | deck 4 (glued, 1 mm proud), Jetson case cover 4 (glued at assembly) |
 
 `gripper_palm`'s 2 washers are the gripper's pin's, one each side of jaw B's hub.
 
@@ -271,7 +308,7 @@ Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`bo
 
 `wrist_cam_bracket`: 2 M3 x 6 into the camera's back holes, 2 M3 x 8 down into the nuts in `gripper_palm`'s bosses (2 of the hex nuts).
 
-Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, wiring, medium threadlocker.
+Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, wiring, medium threadlocker, two-part epoxy for the magnets, double-sided foam tape for the diode box, the kit's optional 1 mm foam pad.
 
 ### Bearings
 
@@ -288,15 +325,15 @@ Counted as the CAD places them, plus the arm's parts that it doesn't place: five
 | sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
 | sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
 | battery | 1 | 690 | datasheet box: no STEP | brief |
-| jetson | 1 | 175 | datasheet box: jetson_orin_nano_devkit.step isn't in cad/vendor/ | estimate until the NVIDIA STEP and NVIDIA's mass figure |
+| jetson | 1 | 175 | datasheet box: jetson_orin_nano_devkit.step isn't in cad/vendor/ | estimate: the case's inside at the rim; the height to its ceiling, unmeasured |
 | urt2 | 2 | 12.5 | datasheet box: no STEP | Evelta listing (Feetech FE-URT-2): 55.8 x 36.6 x 11.5 mm and 12.5 g; M3 holes 48.8 x 28.8 |
 | pdb | 1 | 11 | datasheet box: no STEP | GetFPV and Flymod listings (Matek PDB-XPW): 36 x 58 x 10.5 mm and 11 g with its XT60PW socket; M3 holes 30.5 x 30.5 |
-| jetson_diode | 1 | 8 | datasheet box: no STEP | estimate: the XL0401 ideal diode (15 x 12.8 x 3.4, an OnBuy listing) beside its 1000 uF 35 V capacitor standing; the parts sheet's Weight tab gives 5 to 10 g |
+| jetson_diode | 1 | 8 | datasheet box: no STEP | estimate: the XL0401 ideal diode (15 x 12.8 x 3.4, an OnBuy listing) beside its 1000 uF 35 V capacitor lying down; the parts sheet's Weight tab gives 5 to 10 g |
 | bno085 | 1 | 3 | datasheet box: no STEP | estimate |
 | fuse | 1 | 10 | datasheet box: no STEP | estimate |
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
 | gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | 99 | Orbbec STEP (`cad.wrist_camera`) | Orbbec's store and Seeed's wiki: 90 x 25 x 30.7 mm, 99 g; geometry from Orbbec's STEP, read by cad.wrist_camera |
-| USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a Jetson USB-A port: at least 1.6 m (its route along the arm with a slack loop at each joint, `wrist_camera.cable_length_mm`, is 1570 mm), its C end a right-angle plug (ruling P14) whose head is at most 5 mm thick, to fit the camera's +x notch (C1), its cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long enough cable (the adapter adds the cable's straight plug to the head's length) |
+| USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a Jetson USB-A port: at least 1.6 m (its route along the arm with a slack loop at each joint, `wrist_camera.cable_length_mm`, is 1557 mm), its C end a right-angle plug (ruling P14) whose head is at most 5 mm thick, to fit the camera's +x notch (C1), its cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long enough cable (the adapter adds the cable's straight plug to the head's length) |
 | so101 | 1 | 682 | official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. 682 g is the links with their five servos (official inertials, the STS3250 added), the gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `gripper_claw`, `wrist_cam_bracket`, `arm_rest_pad`, the claws and the `gemini_336` row are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
 <!-- BOM:END -->
 
@@ -317,15 +354,20 @@ bracket, the pad, the claws and the camera; but do count the pan servo's 55 g. T
 with its servos. The arm's URT-2, on the adapter frame over the legs' board, is in the *urt2* row with the legs' (see
 [Electronics](#electronics)).
 
+The *jetson* row is the dev kit alone. Its case isn't bought: you print its cover from your own download (the note
+under the printed parts; 67.6 g of ASA, 70.96 g with its eight magnets, which the mass model counts as a body
+solid), and the deck takes the place of its base. The eight 6 × 2 mm N52 magnets are in the fasteners table, and the
+epoxy that holds them is listed under it.
+
 ## Assembly
 
-You need a 2.5 mm hex key for the M3 socket head screws (a short L key for the tibia's joint bolts), zip ties, tape,
-medium (blue) threadlocker, and a soldering iron with an M3 insert tip for the femurs' heat-set inserts.
+You need a 2.5 mm hex key for the M3 socket head screws (a short L key for the tibia's joint bolts), a 2 mm hex key
+for the PDB's countersunk screws, zip ties, tape, double-sided foam tape, two-part epoxy, medium (blue) threadlocker,
+and a soldering iron with an M3 insert tip for the femurs' heat-set inserts.
 
-A **strap** or **tie** below is a zip tie up to 4 mm wide. The slots it passes are 4 × 2 mm (`DECK_TIE_SLOT`,
-`FEMUR_TIE_SLOT`), and the channels for it under the plates are 1.5 mm deep (`TIE_STRAP_RECESS`), sized for a tie
-about 1.1 mm thick. A board's strap goes over the board, down through the slot on each side of it, and closes
-under the deck.
+A **strap** or **tie** below is a zip tie up to 4 mm wide. The slots it passes are 4 × 2 mm (`FEMUR_TIE_SLOT`), and
+the channels for it under the plates are 1.5 mm deep (`TIE_STRAP_RECESS`), sized for a tie about 1.1 mm thick. The
+fuse's strap goes over the fuse, down through the slot on each side of it, and closes under its panel.
 
 **Before you start:**
 
@@ -437,7 +479,7 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      - Stand the fuse on the panel's plug and strap it down with a zip tie through the slot either side of it. The
        strap runs across the channel under the panel.
      - Offer the panel up from below into the opening and fit four M3 × 12 up through it into the nuts.
-     - Its leads go to the socket and up to the PDB on the deck. Leave both 30 mm of slack, so the panel can drop
+     - Its leads go to the socket and up to the PDB under the deck. Leave both 30 mm of slack, so the panel can drop
        out with the fuse on it (see [Changing the fuse](#changing-the-fuse)), and give the socket's lead slack for the
        rail's travel too.
 3. **Each hip.** Set a servo pad where the coxa servo's far end goes. Stand the coxa STS3215 on it, its connector
@@ -467,28 +509,44 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
      counterbored holes into the nuts. Leave them a little loose until the legs are on (step 11).
    - Fit each servo's two far-end top case screws.
 7. **Coxa horns** onto their splines through the top plate, servos centred, no centre screws.
-8. **Deck, on the bench.**
-   - The two URT-2s. Set the legs' board on the deck on the Jetson's right (-y), its ports forward by the notch, over
-     its four holes, and fit two M3 × 8 up from under the deck through its front holes, nuts on top. Stand the
-     adapter frame's two front tubes on the legs' board over its rear holes, its two rear tubes on the deck's tab
-     behind. Before the arm's board goes on, drop an M3 × 40 into the rear-right deck post, head up in its
-     counterbore, and tape over the head to keep it in: the arm's board overhangs that head by 0.85 mm, so it can't
-     go in afterwards (`DECK_POST_PRELOAD`). Set the arm's board on the frame's rails. Fit four M3 × 25 up from
-     under the deck through the tubes and the arm's board (the front two through the legs' board too), nuts on top.
-     Every head sits under the deck, in the room it keeps over the pack.
-   - Strap the PDB (its XT60PW to the front) and the Jetson's diode box (the XL0401 and its 1000 µF capacitor) on
-     the Jetson's left (+y). The PDB's strap goes across its middle, through a slot either side, clear of the
-     XT60PW's face (the plug goes in from the front); the inner slot is in the 2 mm gap by the Jetson, so strap it
-     first. The diode box's strap runs along it, through the slots at its ends. Then the Jetson. The
-     deck has four M3 clearance holes (3.4 mm) for the Jetson on the estimated pattern (`JETSON_HOLE_PITCH`).
-   - Screws for the Jetson: M3 screws and nuts of a length to suit the board (the deck is 3 mm thick), or the
-     board's own standoffs. Their length depends on the board's mounting thickness, which isn't known yet, so they
-     aren't in the BOM. Check the pattern against your board first.
-9. **Deck onto the body.** Plug the six body leads into the legs' URT-2 (see [Electronics](#electronics)), lay
-   the bundle into the notch in the deck's front edge and lower the deck onto its posts; the rear-right post's
-   M3 × 40, already in, finds the top plate's hole and leads the deck down. Fit the other three M3 × 40 from the top
-   into the nuts under the top plate, then drive the rear-right one through the tape with a 2.5 mm hex driver, down
-   past the arm board's edge (it clears it by about 0.3 mm: check yours, the board's size is its listing's).
+8. **Deck, on the bench.** Only the legs' URT-2 and the adapter frame's bolts go on here: the arm's URT-2 and its
+   frame cover the rear-right post's screw head, so they go on after the deck is screwed down (step 9).
+   - **The legs' URT-2.** Set it on the deck beside the Jetson case's place, on the robot's right (-y), its ports
+     forward by the notch, over its four holes. Fit two M3 × 8 up from under the deck through its front holes, nuts
+     on top.
+   - **The adapter frame's bolts.** Fit its four M3 × 25 up from under the deck: the front two through the legs'
+     board's rear holes, the rear two through the deck alone. Run a nut down each onto the deck's top (the front two
+     onto the legs' board) and tighten it firmly: it holds the bolt in the deck until the frame goes on. Every head
+     sits under the deck, in the room it keeps over the pack.
+9. **The deck onto the body, then its boards and the Jetson,** in this order:
+   1. **Tubes and deck.** Stand the four post tubes on the top plate over the posts' holes. Plug the six body leads
+      into the legs' URT-2 (see [Electronics](#electronics)), lay the bundle into the notch in the deck's front edge
+      and lower the deck onto the tubes. Fit the four M3 × 40 from the top, through the counterbores, the tubes and
+      the top plate, into the nuts under it, and drive them all now. Each head sits 1 mm down in its counterbore and
+      stands 2 mm proud of the deck. The two on the left (+y) stand in the room kept for the Jetson's port plugs,
+      26 to 31 mm off the case's port face: a 2 mm bump under the plugs' cables (heads aren't modelled).
+   2. **The arm's URT-2.** Set the adapter frame over the four bolt tips, its tubes down onto the lower nuts, then the
+      arm's URT-2 on the frame's rails, and fit the four nuts on top. If a top nut turns its bolt, tighten that
+      bolt's lower nut first; if that doesn't hold, swap the bolts and lower nuts for M3 hex standoffs.
+   3. **The PDB** hangs under the deck, behind the left front post's tube, turned with its XT60PW toward the middle
+      (-y). Fit its four M3 × 10 countersunk screws (ISO 10642) down through the deck's countersinks, a nut on each
+      under the deck as a spacer, then the board on the four screws and a nut under it on each. The heads sit flush
+      with the deck's top, at the edge of the cover's rim. Check the hole pattern against your board first: where
+      the holes sit on it is an estimate. Plug the fuse's lead into the XT60PW from the middle: 16 mm along the board
+      is kept free for the plug (`PDB_PLUG_ROOM`).
+   4. **The diode box** (the XL0401 and its 1000 µF capacitor, lying down) is taped under the deck with double-sided
+      foam tape, on the solid pad just right of the centre line, ahead of the battery bay. It is taped, not screwed:
+      it sits under the case's recess, which nothing may pass through.
+   5. **The deck's magnets.** Glue the four 6 × 2 mm magnets into the deck's pockets with epoxy, all the same way up:
+      take each from the same end of one stack. Each stands 1 mm proud. Let them cure.
+   6. **The cover's magnets.** Stand a loose magnet on each deck magnet: it flips to attract. Put a little epoxy on the
+      floor of each of the cover's four pockets, not enough to run down onto the deck magnet. Lower the cover onto the
+      deck, the proud magnets into its pockets and its rim flat on the deck, and let it cure. Each cover magnet is
+      then glued in the right way round, touching its deck magnet. Lower it straight down: its rear right (-x, -y)
+      ear passes about 0.9 mm from the adapter frame's inner rear tube, and about 0.7 mm from that tube's lower nut.
+   7. **The Jetson.** Lift the cover off, set the kit's flat bottom in the deck's 1 mm recess with its ports to the
+      left (+y), plug its leads in and put the cover back on: the magnets pull it down and locate it. If the kit
+      rattles in the case, put a 1 mm foam pad between its top and the cover's ceiling, clear of the fan.
 10. **Legs onto the body** (the yaw joint). Plug the leg's coxa lead onto the coxa servo's free connector from
     below, through the window. Bring it out onto the plate beside the servo's -y side, run it along the servo and tie it
     through the pair past the servo's near end (the strap runs in the channel under the plate). The rest is the
@@ -587,7 +645,7 @@ gripper servo. See [The arm](#the-arm) for how it works.
     that the folded arm keeps to. Run the cable up the arm, tied along each link with zip ties through existing holes or
     small printed clips. Leave a slack loop of about 30 mm radius at each joint: the wrist roll, the wrist flex,
     the elbow, the shoulder lift and the pan. Then take it out of the base's rear face, over the deck, to one of the
-    Jetson's USB-A ports, the way the pan servo's lead runs. That route measures 1570 mm, so the cable must be at least
+    Jetson's USB-A ports, the way the pan servo's lead runs. That route measures 1557 mm, so the cable must be at least
     1.6 m long.
 
 **The rest pad.**
@@ -621,8 +679,8 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
   the 60 mm first asked for. With the arm folded, the rail cannot centre the CoM: it
-  would need the battery at x −161.8 mm, past the rail's −86 to −52. At −86 the CoM is at x 11.2 mm (the "CoM:
-  arm_battery_rearmost" row), and the tripod's margin is 112.1 mm.
+  would need the battery at x −160.0 mm, past the rail's −86 to −52. At −86 the CoM is at x 10.8 mm (the "CoM:
+  arm_battery_rearmost" row), and the tripod's margin is 112.4 mm.
 
 ## Joint ranges
 
@@ -663,11 +721,14 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
   spliced leads, which also bring the PDB's servo power into each chain. Neither is placed in the CAD.
 - **The arm's bus** drives the arm's six servos, IDs 1–6. Its lead runs from the arm's URT-2 to the base's rear face
   and the pan servo, and the stock arm's leads chain the rest.
-- **Power:** the pack feeds a Matek PDB-XPW on the deck (no buck converters). Its outputs feed the left legs, the
-  right legs, the arm and the Jetson at the pack's 12.0 to 13.8 V (the Jetson's barrel jack takes 9 to 20 V), and its
-  5 V BEC the sensors. The Jetson's feed runs through an XL0401 ideal diode and a 1000 µF capacitor, in the box behind
-  the PDB, which hold it up when the servos dip the pack. The servo groups' and the 5 V line's capacitors, the
-  anti-spark module and the USB cables aren't placed in the CAD.
+- **Power:** the pack feeds a Matek PDB-XPW hung under the deck (no buck converters). Its outputs feed the left legs,
+  the right legs, the arm and the Jetson at the pack's 12.0 to 13.8 V (the Jetson's barrel jack takes 9 to 20 V), and
+  its 5 V BEC the sensors. The Jetson's feed runs through an XL0401 ideal diode and a 1000 µF capacitor, in a box
+  taped under the deck, which hold it up when the servos dip the pack. The servo groups' and the 5 V line's
+  capacitors, the anti-spark module and the USB cables aren't placed in the CAD.
+- **The Jetson** (the Orin Nano dev kit) rides in its printed case at the deck's front, its ports to the left (+y).
+  The build keeps the room off the case's port face, out to the deck's edge, free for its plugs, and 10 mm of air
+  over the cover's fan window (`AIRFLOW_GAP`).
 - **The arm's power:** the same 12 V servo rail as the legs (spec D3). The sim and the checks model all six arm
   servos as 12 V parts (the legs' STS3215 and, on the shoulder lift, an STS3250), and every arm torque figure
   here assumes it. Buy them as 12 V parts: 5 × STS3215-C018 and 1 × STS3250. A 7.4 V STS3215 gives about 2/3 of
@@ -809,9 +870,9 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (16.25, −0.12, 51.40) mm at the walk stance, and the tripod's stability margin is
-    107.7 mm (114.7 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 11.2 mm and the
-    margin 112.1 mm. The rail can't centre the CoM now: it would need the battery at x −161.8 mm, past the rail's end.
+  - **The robot's CoM** with it is at (15.73, −0.28, 51.02) mm at the walk stance, and the tripod's stability margin is
+    108.0 mm (114.4 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 10.8 mm and the
+    margin 112.4 mm. The rail can't centre the CoM now: it would need the battery at x −160.0 mm, past the rail's end.
   - In the sim, at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.38° of the stow with full limits, and 0.43° with the stow
     caps, both the wrist flex at the landing. The wrist flex's mean torque is 0.201 N·m (83 % of its cap). The elbow
@@ -829,7 +890,7 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   - A 150 g item needs 1.323 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 1.96, and 0.569 N·m at
     `elbow_flex`, of its STS3215's sustained 0.970. The heaviest item it can hold at the zone's far corners is 437 g,
     limited by `shoulder_lift`.
-  - The CoM stays 192.2 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
+  - The CoM stays 193.0 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
     and of itself (2 required; only the jaws may touch the ground). The closest pair is the wrist and jaw B.
   - In the sim, the scripted pick at the zone's centre and two opposite corners lifts the item 79.8 to 79.9 mm. The
     body drifts 0.73 mm at most and tilts less than 0.1° (5 mm and 2° allowed). The sim's fingers are rigid boxes
@@ -971,6 +1032,10 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   spine open behind it: a flap 0.6 to 2.8 mm thick over y 7 to 21. It stays: it is the solid the study's FE judged,
   it carries no corner load (the solid spine and the window's frame back its edges), and it prints as a vertical
   fin.
+- **Round the Jetson's case** (the case design's call, following yours not to thicken the deck). The recess's floor
+  and the deck magnets' pockets' floors are 2 mm, and so is the deck under each post screw's head. Each deck
+  magnet's pocket is 1.26 mm from the recess's corner, and the front two 1.3 mm from the deck's front edge. The
+  cover's pockets keep 1.2 mm of wall round them (`CASE_POCKET_WALL`), in a case whose own walls are about 2 mm.
 
 ## Assumptions
 
@@ -1015,10 +1080,31 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **STS3250-C002** (the femur servo): a parametric placeholder copied from the STS3215 until its drawing or caliper
   measurements arrive (R11). Every number is marked UNVERIFIED in `params.py`. The coxa bracket's windows and its
   crush ribs, and the femur's hip box, are drawn from it: they are final once it is measured.
-- **Jetson Orin Nano:** a 100 × 79 × 60 mm box; its mass is an estimate; its hole pattern (`JETSON_HOLE_PITCH`) is the
-  old Nano dev kit's. Check it before printing the deck.
-- **The deck's boards:** the URT-2 and the PDB-XPW are their listings' sizes and masses; the diode box (the XL0401
-  beside its capacitor standing, 28 × 13 × 25 mm, 8 g) is an estimate. Their underside parts aren't modelled.
+- **The Jetson Orin Nano dev kit:** a box the size of its case's inside at the rim less 0.3 mm a side (103.0 × 90.5
+  mm, `CASE_KIT_CLEAR`), its corners rounded like the recess's. Its height, 32.77 mm, is the case's inside ceiling
+  plus the 1 mm recess: the kit's own height isn't measured. Its mass (175 g) is an estimate. If it rattles in the
+  case, see [Body](#body), step 9.7.
+- **The deck's boards:** the URT-2 and the PDB-XPW are their listings' sizes and masses. The PDB's board (taken as
+  36 mm square, `PDB_BOARD`, with a 1.6 mm PCB, `PDB_PCB_T`) and where its four holes sit on it are estimates: check
+  them against your board before printing the deck. The diode box (the XL0401 beside its capacitor lying down,
+  28 × 25 × 13 mm, 8 g) is an estimate. Their underside parts aren't modelled.
+- **Tight spots round the Jetson's case:** the legs' URT-2 sits 1.1 mm off the case, not the 2 mm wanted: it would
+  otherwise leave less than `MIN_WALL` of deck outside its outer bolts (the "URT-2s beside the case" row reports the
+  gap). The adapter frame's inner rear tube stands about 0.9 mm off the cover's rear right ear, and that tube's lower
+  nut about 0.7 mm (nuts aren't modelled). The two left post screws' heads stand 2 mm proud in the room kept for the
+  Jetson's port plugs.
+- **Six calls made while planning the Jetson's case,** for you to check (each with its reason in
+  [the decisions](../docs/superpowers/specs/2026-11-26-hexapod-cad-decisions.md#112-calls-made-while-planning-r70),
+  R70):
+  1. the post screws stay M3 × 40 socket heads in 1 mm counterbores, with no washer, their heads 2 mm proud;
+  2. no spigot: the screws locate the deck and the tubes;
+  3. the post tubes are 12 mm across: at 10 mm one would stand on less than 100 mm² of bed;
+  4. the PDB hangs under the deck turned 90°, its XT60PW toward the middle, on nut spacers and four flush countersunk
+     screws;
+  5. the diode box lies down under the deck, taped, so nothing passes through the recess;
+  6. the legs' URT-2 sits 1.1 mm off the case, not 2 mm, to keep `MIN_WALL` of deck round its outer bolts.
+- **The magnets' pull** isn't analysed. A pair of 6 × 2 mm N52 discs pulls roughly 1 kg (unverified), against a cover
+  of 70.96 g with its magnets.
 - **The battery leads' pass** through the top plate (`BATT_LEAD_PASS`, 20 × 10 mm, beside the fuse): sized for the
   fuse's lead up to the PDB with its XT60 plug. Check your plug passes before printing the top plate.
 - **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): they decide whether the
@@ -1028,8 +1114,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **The STS3250's housing, horn and rear shaft** are taken equal to the STS3215's. Caliper them before printing the
   motor holder and the upper arm.
 - **`FIT_CRUSH`** depends on the printer. Print the collar first and try it on the servo.
-- **Estimated masses** in `VENDOR`: the Jetson, the diode box, BNO085, fuse and XT60. The URT-2's ports, the IMU's
-  holes and the bus plug and lead sizes are estimates too.
+- **Estimated masses** in `VENDOR`: the Jetson, the diode box, BNO085, fuse and XT60. So is a magnet's 0.42 g
+  (`MAGNET_MASS_G`, from NdFeB's density). The URT-2's ports, the IMU's holes and the bus plug and lead sizes are
+  estimates too.
 - **Supplied servo screws:** the horn screws are taken as M3 and the case screws as M2 self-tappers; their lengths
   aren't checked. The coxa bracket's case screws have 4 mm of bracket under their heads (R65): see its assembly
   step for the length check.
@@ -1051,9 +1138,9 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   sim's contact is soft, so the forearm sinks a little into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.4°. A software limit on the lift is your call.
-- **The robot's CoM** with the arm stowed is at x +16.3 mm, and the tripod's stability margin is 107.7 mm (106.7 mm
-  with the Fin-Ray blades, 120 mm with the arm's earlier stow and gripper). The battery rail can't bring the CoM back
-  to the centre: that would need the battery at x −161.8 mm, past the rail's end.
+- **The robot's CoM** with the arm stowed is at x +15.7 mm, and the tripod's stability margin is 108.0 mm (107.7 mm
+  before the Jetson's case, 106.7 mm with the Fin-Ray blades, 120 mm with the arm's earlier stow and gripper). The
+  battery rail can't bring the CoM back to the centre: that would need the battery at x −160.0 mm, past the rail's end.
 - **The camera's plug and cable** aren't in its mass, and the right-angle plug's size (`CAMERA_PLUG_RA`) is an
   estimate: measure the one you buy.
 
@@ -1077,14 +1164,14 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
     copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with those boxes when they
     aren't.
 - **The URDF row** checks that both models have the 25 joints (the legs' 18, the arm's 6 and jaw B's), no actuators
-  and the CAD's mass with the arm (4967.3 g), and that the MJCF has no contact at qpos 0 and the three stances, the
+  and the CAD's mass with the arm (4939.9 g), and that the MJCF has no contact at qpos 0 and the three stances, the
   arm at 0 and stowed.
 
 ## Changing params.py
 
 - **Derived values follow by themselves.** A value whose comment gives a formula is computed from it in
   `params.py`: for example `PITCH_HUB_D`, `PITCH_ARM_T`, `ARM_PAD_HALF`, `ARM_PAD_RIB_Y` and `BODY_FRONT_TAB_Y`
-  (from the walls' table, `BODY_WALLS`), `BODY_WALL_BOSS_H`, `DECK_POST_D`, `BUS_CABLE_W`, `BATT_RAIL_TRAVEL` and the
+  (from the walls' table, `BODY_WALLS`), `BODY_WALL_BOSS_H`, `BUS_CABLE_W`, `BATT_RAIL_TRAVEL` and the
   yaw stack's heights. The part counts (`PART_COUNTS`) come from `LEG_NAMES`, and the screws and nuts from each
   part, so the print list and the BOM follow too.
 - **Measured values are outputs stored as inputs.** When one stops holding, the row that guards it prints the value
@@ -1098,6 +1185,11 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 
   Other hand-set numbers (positions, sizes) are design calls: when one stops fitting, a hard row fails and names
   the part.
+- **The Jetson case's `CASE_*` values marked "measured" come from your case's mesh** (`cad.jetson_case`; each comment
+  names the function that measures it), and no build row re-measures them. After changing the case, its file or any
+  `CASE_*` value, run `python -m cad.jetson_case` to write the cover again, then its tests,
+  `python -m pytest tests/cad/test_jetson_case.py`: they re-measure the mesh and fail on a constant that no longer
+  matches. Without the mesh they skip.
 - **Then rebuild:** run `python -m cad.build`. It regenerates `cad/out/mass_properties.json`, since its hash of
   `params.py` no longer matches. Set any measured value the table reports and build again. Commit `params.py`, the
   new mass file and the README together. Until the mass file is rebuilt, the sim warns that it is out of date.
@@ -1107,5 +1199,6 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 `cad/out/mass_properties.json` is committed: the sim reads it, and it carries a hash of `params.py`. **Regenerate it
 after any change to `params.py` or after adding vendor STEPs:** run the build, then commit the file. The build
 rewrites it only when it is stale, or when its numbers changed and this machine has every vendor STEP it was written
-with (R45), so repeated builds don't dirty git, and a clone without the STEPs leaves it alone. The table's
-"mass_properties.json numbers vs this CAD" row says which bought parts came from a STEP and which from a box.
+with (R45), and the Jetson case's mesh if it was written with that, so repeated builds don't dirty git, and a clone
+without them leaves it alone. The table's "mass_properties.json numbers vs this CAD" row says which bought parts came
+from a STEP and which from a box, and whether the case's cover came from your mesh or its stand-in.
