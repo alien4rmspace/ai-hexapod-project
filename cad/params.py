@@ -1676,6 +1676,38 @@ PDB_PLUG_ROOM = 16.0       # the PDB's XT60PW end this far short of the deck's f
 DECK_TIE_GAP = 1.0         # tie slot to the component's edge
 JETSON_HOLE_PITCH = (86.0, 58.0)  # ESTIMATE (the Jetson Nano dev kit carrier's pattern): the Orin Nano dev kit's
                                   # holes await its STEP; M3_CLEAR through the deck, the kit's own screws
+# The Jetson's case (the 2026-12-06 jetson-case design; cad.jetson_case): the user's downloaded cover, its four screws
+# into heat-set inserts swapped for magnets. Case frame: the origin at the outer box's plan centre on the rim's plane,
+# +z to the cover's top, +y toward the port face. The values marked measured come from the user's mesh (never
+# committed): cad.jetson_case's function named with each re-measures it, and tests/cad/test_jetson_case.py checks them
+# all (test_measures_match_params, test_cover_mass_matches_params) when the mesh is in cad/vendor/orin_case/
+MAGNET_D, MAGNET_T = 6.0, 2.0  # the N52 disc magnets: 4 in the deck (glued, standing 1.0 proud), 4 in the cover
+MAGNET_MASS_G = 0.42       # ESTIMATE: NdFeB at 7.5 g/cm^3 times the disc (56.5 mm^3)
+CASE_MAGNETS = 4           # magnet pairs (deck and cover) holding the cover down
+CASE_COVER_POCKET = (6.4, 3.2)  # the cover's pockets (diameter, depth): the deck magnet's proud 1.0 slides in with 0.2
+                           # a side; 2.0 of cover magnet, 1.0 of the deck magnet's, 0.2 of glue
+CASE_DECK_POCKET = (6.2, 1.0)  # the deck's pockets (diameter, depth): each magnet glued in, 1.0 proud
+CASE_POCKET_WALL = 1.2     # the least wall round each cover pocket, inside (to the post's fillet) and out (the ear).
+                           # Deliberately under MIN_WALL: the case's own walls are about 2
+CASE_EAR_PAST = 1.0        # the ears (bosses round the cover's pockets) run this far past the pockets' floors, a 45 deg
+                           # cone over them so they print rim up
+CASE_OUTER = (114.0, 103.0, 34.77)  # measured (measure().outer): the cover's box (x, y, z)
+CASE_INNER = (103.6, 91.1)  # measured (measure().inner): the inside at the rim (x, y), 0.5 above it: the kit's
+                            # footprint plus about 0.3 a side; the walls step inward higher up
+CASE_INNER_R = 2.6         # measured (measure().inner_r): the inside's corner radius at the rim, the least of the four
+                           # corners' fits, rounded down to 0.1
+CASE_CEILING = 31.77       # measured (measure().ceiling): the inside's ceiling (the top's underside) above the rim
+CASE_INSERT_XY = (53.28, 47.78)  # measured (measure().insert_xy): the heat-set insert holes' centres (x, y +-)
+CASE_INSERT_HOLE = (4.5, 5.0)  # measured (measure().insert_hole): the insert holes (diameter, depth from the rim);
+                               # filled in the magnet cover
+CASE_POCKET_XY = (53.76, 48.21)  # measured (pocket_centres()): the cover pockets' centres (x, y +-): the insert holes
+                                 # moved out from the centre (0.65) until each keeps CASE_POCKET_WALL to the inside
+CASE_PLAN = (116.33, 105.23)  # measured (measure().plan): the magnet cover's plan size, its ears included (1.16 past
+                              # the box at each x end, 1.11 at each y end)
+CASE_PORT_SPAN = (-51.5, 52.0)  # measured (measure().port_span): the port face's (+y) openings along x, where its outer
+                                # skin breaks 2 mm above the rim (0.25 toward +x; the plan's (-51.3, 51.3) was rounder)
+CASE_COVER_MASS_G = 67.6   # measured (cover_mass_g()): the printed magnet cover (ASA, the frame's print class,
+                           # slicer-like skin), without its magnets
 # Body bus leads (R25, R28): from each hip's groove exit (BODY_LEAD_EXIT_X) on edge along the floor to a riser,
 # up through the top plate (a window, or an opening the plug passes) to BODY_LEAD_RUN_Z, then under the deck to
 # BODY_LEAD_GATHER_Y, along it to the deck's front edge, and up as one bundle through a notch there

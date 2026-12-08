@@ -66,3 +66,17 @@ copy stays on disk, as a record.
 | File | Part | Source | Downloaded | sha256 | License | Status |
 |---|---|---|---|---|---|---|
 | `finray/SO101_Fin-Ray_Gripper.3mf` (1548415 B) | SO101 Robot Arm Fin-Ray Gripper by GauravMM | MakerWorld design id `USb79c437c1394c3` | 2026-12-02 (by the user) | `8d124f8226e50da1bc47462f7dee930f6dbfc1aa9a8b8952ede28a113e959a3f` | MakerWorld Exclusive License (personal use; not re-shared: stays out of git) | user download; no longer read by the build |
+
+## Jetson Orin Nano case
+
+The user's own download, kept out of git (`.gitignore`: `cad/vendor/orin_case/`): the 3MF names no designer or licence,
+and the repo is public, so neither it nor the magnet cover made from it is committed. `cad.jetson_case` reads it (its
+size and sha256 checked against `jetson_case.SIZE` and `jetson_case.SHA256`), and `python -m cad.jetson_case` writes the
+magnet cover, `orin_case/Orin_nano_case_main_magnets.3mf`, beside it. The numbers measured from it are `cad/params.py`'s
+`CASE_*`, so a clone without it still builds; the tests that need the mesh skip.
+
+| File | Part | Source | Downloaded | sha256 | License | Status |
+|---|---|---|---|---|---|---|
+| `orin_case/Orin_nano_case_main.3MF` (59194 B) | "Orin_nano_case" cover ("main"), the Jetson Orin Nano dev kit's case | the user's download, `Orin_nano_case_main (1).3MF` (a PrusaSlicer 2.6 3MF) | 2026-12-06 (by the user) | `f9e736aa18e4a946c1a7b48b75f7ba6a72ff7e091f908fa5a0d4d40499866ce5` | unknown; not redistributed | present; gitignored. Read by `cad.jetson_case`, which writes the magnet cover beside it |
+
+The case's base (`Orin_nano_case_bottom`) is not used: the deck replaces it.

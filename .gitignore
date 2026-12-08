@@ -22,3 +22,6 @@ cad/vendor/so101/step/
 
 # Fin-Ray gripper (MakerWorld Exclusive License: never committed)
 cad/vendor/finray/
+
+# The Jetson Orin Nano case (the user's download, license unknown): never committed, nor the magnet cover cut from it
+cad/vendor/orin_case/
