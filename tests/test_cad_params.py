@@ -56,7 +56,7 @@ def _params_with(**inputs):
 
 def test_derived_values_follow_their_inputs():
     same = _params_with()
-    for name in ("PITCH_HUB_D", "PITCH_ARM_T", "DECK_POST_D", "ARM_PAD_HALF", "ARM_PAD_RIB_Y", "BODY_FRONT_TAB_Y",
+    for name in ("PITCH_HUB_D", "PITCH_ARM_T", "ARM_PAD_HALF", "ARM_PAD_RIB_Y", "BODY_FRONT_TAB_Y",
                  "BODY_WALL_BOSS_H", "DECK_NUT_BOSS_T", "BATT_RAIL_TRAVEL", "BUS_CABLE_W"):
         assert same[name] == getattr(P, name), name
     v = _params_with(ARM_MOUNT_PITCH=50.0, M3_CLEAR=3.6, M3_NUT_DEPTH=3.2, BATT_REAR_LIMIT_X=-126.0, MIN_WALL=3.5)
@@ -70,7 +70,6 @@ def test_derived_values_follow_their_inputs():
         assert gone not in v, gone
     assert v["PITCH_HUB_D"] == math.ceil(14 + 3.6 + 7.0) == 25.0
     assert v["PITCH_ARM_T"] == math.ceil(3.2 + 4.0) == 8.0
-    assert v["DECK_POST_D"] == math.ceil(3.6 + 7.0) == 11.0
     assert v["BATT_RAIL_TRAVEL"] == math.floor(-52 - 35 - 1 + 126.0) == 38.0
     assert v["BATT_X_MIN"] == v["BATT_X_MAX"] - 38.0
 

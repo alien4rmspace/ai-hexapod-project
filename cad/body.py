@@ -821,7 +821,7 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     bought part's VENDOR frame) and where it goes in the body frame (None: built in place). `body_solids` places
     them; the sweeps (cad.checks) place them without copying, so the six coxa servos share one solid."""
     from cad.parts import (adapter_frame, battery_latch, battery_rail, body_bottom,  # they import this module
-                           body_servo_pad, body_top, deck, fuse_panel)
+                           body_servo_pad, body_top, deck, deck_post, fuse_panel)
     out: list[tuple[str, Shape, Location | None, str]] = [
         ("body_bottom", body_bottom.build().solid, None, "printed:body_bottom"),
         ("body_top", body_top.build().solid, None, "printed:body_top"),
@@ -834,8 +834,10 @@ def body_parts(battery_x: float | None = None) -> list[tuple[str, Shape, Locatio
     batt = battery_location(battery_x)
     out += [("battery_rail", battery_rail.build().solid, batt, "printed:battery_rail"),
             ("battery_latch", battery_latch.build().solid, batt, "printed:battery_latch"),
-            ("deck", deck.build().solid, None, "printed:deck"),
-            ("adapter_frame", adapter_frame.build().solid, None, "printed:adapter_frame")]
+            ("deck", deck.build().solid, None, "printed:deck")]
+    post = deck_post.build().solid
+    out += [(f"deck_post_{i}", post, Location((x, y, 0)), "printed:deck_post") for i, (x, y) in enumerate(P.DECK_POSTS)]
+    out += [("adapter_frame", adapter_frame.build().solid, None, "printed:adapter_frame")]
     for name in P.COMPONENT_POS:
         loc = component_location(name, battery_x)
         part = component_part(name)
@@ -1441,7 +1443,8 @@ _ORANGE, _DARK = (0.9, 0.6, 0.25, 1.0), (0.15, 0.15, 0.18, 1.0)
 _COLOURS = {"printed:body_bottom": (0.55, 0.65, 0.8, 1.0), "printed:body_top": (0.75, 0.78, 0.85, 1.0),
             "printed:fuse_panel": (0.35, 0.45, 0.65, 1.0), "printed:body_servo_pad": _ORANGE,
             "printed:battery_rail": _ORANGE, "printed:battery_latch": (0.85, 0.2, 0.2, 1.0),
-            "printed:deck": (0.6, 0.75, 0.6, 1.0), "printed:adapter_frame": (0.6, 0.75, 0.6, 1.0),
+            "printed:deck": (0.6, 0.75, 0.6, 1.0), "printed:deck_post": (0.6, 0.75, 0.6, 1.0),
+            "printed:adapter_frame": (0.6, 0.75, 0.6, 1.0),
             "vendor:sts3215": _DARK,
             "vendor:battery": (0.3, 0.45, 0.85, 1.0), "vendor:jetson": (0.2, 0.5, 0.25, 1.0),
             "vendor:xt60": (0.95, 0.85, 0.2, 1.0)}
@@ -1469,7 +1472,7 @@ def render(out_dir: Path, views: Sequence[str] = ("iso", "top", "rear", "front")
 
 def main(argv: Sequence[str] | None = None) -> int:
     from cad.parts import (adapter_frame, battery_latch, battery_rail, body_bottom, body_servo_pad, body_top, deck,
-                           fuse_panel)
+                           deck_post, fuse_panel)
     from cad.render import summarize
     ap = argparse.ArgumentParser(prog="python -m cad.body")
     ap.add_argument("--out", type=Path, default=Path(__file__).parent / "out")
@@ -1478,7 +1481,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(p)
     print(f"leg max z {leg_max_z():.2f} mm")
     for part in (body_bottom.build(), body_top.build(), fuse_panel.build(), body_servo_pad.build(),
-                 battery_rail.build(), battery_latch.build(), deck.build(), adapter_frame.build()):
+                 battery_rail.build(), battery_latch.build(), deck.build(), deck_post.build(), adapter_frame.build()):
         s = summarize(part)
         print(f"{part.name}: bbox {s['bbox_mm'][0]:.1f} x {s['bbox_mm'][1]:.1f} x {s['bbox_mm'][2]:.1f} mm, "
               f"volume {s['volume_cm3']:.2f} cm^3, printed mass ~{s['mass_g']:.1f} g")

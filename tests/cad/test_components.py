@@ -5,16 +5,16 @@ import math
 import pytest
 from build123d import Location, Vector
 
-from cad import body, body_walls
+from cad import body, body_walls, parts
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
-from cad.part import first_layer_area, fits_bed
-from cad.parts import adapter_frame, battery_latch, battery_rail, body_bottom, body_top, deck
+from cad.part import first_layer_area, fits_bed, overhangs, print_bbox
+from cad.parts import adapter_frame, battery_latch, battery_rail, body_bottom, body_top, deck, deck_post
 from cad.paths import hits
 from hexapod.config import LEG_NAMES
 
 SERVOS = ("sts3215", "sts3250")
-NEW_PARTS = (battery_rail, battery_latch, deck, adapter_frame)
+NEW_PARTS = (battery_rail, battery_latch, deck, deck_post, adapter_frame)
 
 
 @pytest.fixture(scope="module")
@@ -207,37 +207,55 @@ def test_latch_holds_the_pack_and_releases_from_the_rear():
 # --- the deck ---
 
 def test_deck_on_posts_over_the_top_plate():
-    """The deck's posts stand on the top plate outside every horn arm's sweep; an M3 through each post and the
-    plate into a NutSlot in its column's boss under the plate (W5 or W6, BR24: BODY_WALL_BOSS_H deep, the slot
-    M3_NUT_WALL off its underside), head counterbored flush in the deck: an M3 x 40, its end in the boss's hole. The
-    deck stays inside the plates' outline (out of the legs' sweep) and behind the arm pad's keep-out. It is open at
-    every URT-2 hole; the legs' board's two holes the arm board doesn't share take an M3 x 8 up through the deck and the
-    board, a nut on top (loose: no pocket)."""
+    """The deck stands on four printed post tubes (deck_post) on the top plate outside every horn arm's sweep; an M3
+    through each tube and the plate into a NutSlot in its column's boss under the plate (W5 or W6, BR24:
+    BODY_WALL_BOSS_H deep, the slot M3_NUT_WALL off its underside), its head in a DECK_HEAD_SINK counterbore in the
+    deck's top, proud of it: an M3 x 40, its end in the boss's hole. The deck stays inside the plates' outline (out of
+    the legs' sweep) and behind the arm pad's keep-out. It is open at every URT-2 hole; the legs' board's two holes the
+    arm board doesn't share take an M3 x 8 up through the deck and the board, a nut on top (loose: no pocket)."""
     d = deck.build()
     top = body_top.build()
     assert body.horn_arm_problems() == []
+    seat, n = deck.post_screw()
+    assert seat == pytest.approx(P.DECK_Z + P.DECK_T - P.DECK_HEAD_SINK) and n == 40
+    nut_face = P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T + P.M3_NUT_WALL + P.M3_NUT_DEPTH
     for x, y in P.DECK_POSTS:
-        assert d.solid.is_inside(Vector(x + P.DECK_POST_D / 2 - 0.5, y, P.BODY_TOP_Z + 0.5))
-        assert top.solid.is_inside(Vector(x + P.DECK_POST_D / 2 - 0.5, y, P.BODY_TOP_Z - 0.5))
         assert not top.solid.is_inside(Vector(x, y, P.BODY_TOP_Z - 0.5))                    # the bolt's hole
-        assert not d.solid.is_inside(Vector(x + P.M3_HEAD_D / 2 - 0.3, y, P.DECK_Z + P.DECK_T - 0.5))  # head
+        hx = x + P.M3_HEAD_D / 2 - 0.3
+        assert not d.solid.is_inside(Vector(hx, y, seat + 0.5))                             # the counterbore is open
+        assert d.solid.is_inside(Vector(hx, y, seat - 0.5))                                 # deck under the head
         slot_z = P.BODY_TOP_Z - P.PITCH_PLATE_T - P.BODY_WALL_BOSS_H + P.M3_NUT_WALL
         assert any(isinstance(p, NutSlot) and math.hypot(p.position.X - x, p.position.Y - y) < 1e-6
                    and p.position.Z == pytest.approx(slot_z) for p in top.nut_pockets), (x, y)
+        assert seat - n <= nut_face - P.M3_NUT_H - P.M3_PROTRUDE + 1e-6
+        assert not top.solid.is_inside(Vector(x, y, seat - n + 0.2))                        # room for its end
     bb = d.solid.bounding_box()
-    assert bb.max.X <= P.DECK_FRONT_X + 1e-6 and bb.min.Z == pytest.approx(P.BODY_TOP_Z)
+    assert bb.max.X <= P.DECK_FRONT_X + 1e-6 and bb.min.Z == pytest.approx(P.DECK_Z)
     deck_plan = body.prism(body.leg_sweep(), P.DECK_Z - 1, P.DECK_Z + P.DECK_T + 1)
     assert hits(d.solid, deck_plan) < 0.01
-    grip = (P.DECK_Z + P.DECK_T - P.M3_HEAD_H) - (P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T
-                                                  + P.M3_NUT_WALL + P.M3_NUT_DEPTH)
-    assert d.screws == [screw_length(grip)] * len(P.DECK_POSTS) + [8] * 2 and screw_length(grip) == 40
+    assert d.screws == [n] * len(P.DECK_POSTS) + [8] * 2
     assert d.loose_nuts == 2 and screw_length(P.DECK_T + P.URT2_PCB_T) == 8
     for x, y in body.board_holes("urt2_legs") + body.board_holes("urt2_arm"):
         assert not d.solid.is_inside(Vector(x, y, P.DECK_Z + P.DECK_T / 2)), (x, y)
     assert P.DECK_NUT_BOSS_T == P.BODY_WALL_BOSS_H
-    tip = P.DECK_Z + P.DECK_T - P.M3_HEAD_H - screw_length(grip)
-    for x, y in P.DECK_POSTS:
-        assert not top.solid.is_inside(Vector(x, y, tip + 0.2)), (x, y)                    # room for its end
+
+
+def test_deck_posts_are_tubes(solids):
+    t = deck_post.build()
+    bb = t.solid.bounding_box()
+    assert parts.PART_COUNTS["deck_post"] == 4 and len(t.solid.solids()) == 1
+    assert (bb.min.Z, bb.max.Z) == (pytest.approx(P.BODY_TOP_Z), pytest.approx(P.DECK_Z))
+    assert first_layer_area(t) >= P.PRINT_FIRST_LAYER_MIN and fits_bed(t)
+    assert not t.solid.is_inside(Vector(0, 0, (P.BODY_TOP_Z + P.DECK_Z) / 2))
+    s = _by_label(solids)
+    for i, (x, y) in enumerate(P.DECK_POSTS):
+        assert s[f"deck_post_{i}"].bounding_box().center().X == pytest.approx(x)
+
+
+def test_deck_prints_on_its_underside():
+    d = deck.build()
+    assert print_bbox(d).size.Z == pytest.approx(P.DECK_T)
+    assert first_layer_area(d) >= P.PRINT_FIRST_LAYER_MIN and overhangs(d) == []
 
 
 def test_post_screws_go_in_from_above():
@@ -343,9 +361,9 @@ def test_new_parts_print_and_nut_walls(mod):
 
 
 def test_part_registry():
-    from cad import parts
     for name in ("battery_rail", "battery_latch", "deck", "adapter_frame"):
         assert parts.PART_COUNTS[name] == 1
+    assert parts.PART_COUNTS["deck_post"] == len(P.DECK_POSTS)
     built = parts.build_all()
     for mod in NEW_PARTS:
         part = mod.build()

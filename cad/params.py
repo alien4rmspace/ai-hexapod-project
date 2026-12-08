@@ -133,7 +133,7 @@ ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (
 # check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
-                   "battery_cap", "deck", "adapter_frame")     # cad.parts names: the torso's printed parts
+                   "battery_cap", "deck", "deck_post", "adapter_frame")     # cad.parts names: the torso's printed parts
 MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
 MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                            # MPa
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
@@ -1661,13 +1661,13 @@ DECK_WEB = 6.0             # deck rim and webs round its lightening windows (2 M
 DECK_POSTS = ((42.0, 80.0), (42.0, -80.0), (-42.0, 80.0), (-42.0, -80.0))  # post centres (x, y): on the top
                            # plate's side strips over W5 and W6, whose bosses take their M3s (cad.body_walls), clear of
                            # every horn arm's sweep
-DECK_POST_D = float(math.ceil(M3_CLEAR + 2 * MIN_WALL))
+DECK_POST_D = 12.0         # post tube diameter: a tube on its end prints on at least PRINT_FIRST_LAYER_MIN (was 10, from
+                           # M3_CLEAR + 2 MIN_WALL rounded up, while the posts were part of the deck)
+DECK_HEAD_SINK = 1.0       # the posts' M3 heads sit in counterbores this deep in the deck's top, the rest proud of it
 DECK_POST_PRELOAD = ((-42.0, -80.0),)  # posts whose M3 can't go in from above once the deck's boards are on: the
                            # arm's URT-2 overhangs the rear-right one's head (0.85 mm), so its M3 x 40 is dropped into
                            # the post before that board goes on (cad/README.md, step 8) and driven past the board's
                            # edge with a 2.5 mm hex driver (cad.body.post_screw_problems, final review 2026-12-07)
-                           # = 10: post diameter: M3_CLEAR + 2 MIN_WALL, rounded up; a counterbore at its top takes the
-                           # M3 head flush with the deck's top face
 DECK_NUT_BOSS_T = BODY_WALL_BOSS_H  # = 6.9: the deck nut's boss under the top plate, its column's boss in W5 or W6;
                            # the NutSlot M3_NUT_WALL off its underside, its channel outboard (BR24)
 DECK_TIE_SLOT = (4.0, 2.0)  # zip-tie slot through the deck either side of a tied component (along, across its edge)

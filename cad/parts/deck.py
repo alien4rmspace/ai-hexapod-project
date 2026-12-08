@@ -1,4 +1,4 @@
-"""Electronics deck: an ASA plate on four posts over the top plate, bridging the battery bay.
+"""Electronics deck: an ASA plate over the top plate on four printed post tubes, bridging the battery bay.
 
 Body frame (cad.body). DECK_T thick at z DECK_Z (1 mm over the pack's top, plus room for M3 heads under it over
 the bay), so the pack slides out under it.
@@ -7,9 +7,11 @@ the bay), so the pack slides out under it.
   buck and the kill switch, came off 2026-12-06). Lightening windows inside DECK_WEB webs (along y = 0, over the
   posts' lines and behind the Jetson), clear of every fixing; a window that would leave a fixing's pad as an island
   is split by a web through it.
-- Posts (DECK_POSTS, DECK_POST_D) stand on the top plate's side strips over W5 and W6, outside every horn arm's
-  sweep. Each takes an M3 from the deck's top (head counterbored flush) through the post and the top plate into a
-  NutSlot in its column's boss in the wall under the plate (`post_screw`, cad.parts.body_top; BR24).
+- Posts (DECK_POSTS) stand on the top plate's side strips over W5 and W6, outside every horn arm's sweep. Each is a
+  separate printed tube (cad.parts.deck_post, DECK_POST_D) under the deck's underside, so the deck's underside is flat.
+  An M3 from the deck's top (its head in a DECK_HEAD_SINK counterbore, the rest of the head proud of the top face)
+  runs through the deck, the tube and the top plate into a NutSlot in its column's boss in the wall under the plate
+  (`post_screw`, cad.parts.body_top; BR24).
 - On top: the Jetson (four M3_CLEAR holes, JETSON_HOLE_PITCH, ESTIMATE; the kit's own screws); the legs' URT-2
   beside it (its ports open upward) and the arm's on the adapter frame over it (cad.parts.adapter_frame), bolted
   through the deck: M3 up from under it, heads in the room DECK_Z keeps over the pack, nuts on the boards; a tab
@@ -17,7 +19,7 @@ the bay), so the pack slides out under it.
   other side are strapped down through DECK_TIE_SLOT pairs either side.
 - The bus leads gather under the deck and rise as one bundle through a notch in its front edge
   (DECK_LEAD_NOTCH, open to the edge so they are laid in) to the legs' URT-2's ports.
-Print pose: on its top face; the posts stand up.
+Print pose: as built, on its flat underside.
 """
 from __future__ import annotations
 
@@ -30,8 +32,7 @@ from cad import body
 from cad import params as P
 from cad.fasteners import clearance_hole, counterbore, screw_length
 from cad.part import BuiltPart
-from cad.parts.coxa_bracket import _zcyl
-from cad.parts.femur import _EPS, _OVER
+from cad.parts.femur import _OVER
 
 TIED = {"pdb": "y", "jetson_diode": "x"}  # boards strapped to the deck, the strap along x or y (the URT-2s are bolted;
                                           # the PDB's strap goes across it, clear of its XT60PW's plug)
@@ -141,10 +142,11 @@ def _windows() -> list[Face]:
 
 
 def post_screw() -> tuple[float, int]:
-    """A post's M3: its head's seat (body z, the counterbore's floor in the deck's top face) and its length, from there
+    """A post's M3: its head's seat (body z, the counterbore's floor, DECK_HEAD_SINK under the deck's top face) and its
+    length, from there
     through the post and the top plate into the nut in its column's boss under the plate (DECK_NUT_BOSS_T deep, the
     nut M3_NUT_WALL off its underside)."""
-    seat = P.DECK_Z + P.DECK_T - P.M3_HEAD_H
+    seat = P.DECK_Z + P.DECK_T - P.DECK_HEAD_SINK
     nut_face = P.BODY_TOP_Z - P.PITCH_PLATE_T - P.DECK_NUT_BOSS_T + P.M3_NUT_WALL + P.M3_NUT_DEPTH
     return seat, screw_length(seat - nut_face)
 
@@ -155,21 +157,18 @@ def build() -> BuiltPart:
     solid = body.prism(_sheet(), z0, z1)
     solid -= body.prism(_windows(), z0 - _OVER, z1 + _OVER)
     for x, y in P.DECK_POSTS:
-        solid += _zcyl(P.DECK_POST_D / 2, P.BODY_TOP_Z, z0 + _EPS, x, y)
-    for x, y in P.DECK_POSTS:
-        solid -= clearance_hole(z1 - P.BODY_TOP_Z + 2 * _OVER).moved(Location((x, y, P.BODY_TOP_Z - _OVER)))
-        solid -= counterbore(P.M3_HEAD_H + _OVER).moved(Location((x, y, z1 - P.M3_HEAD_H)))
+        solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
+        solid -= counterbore(P.DECK_HEAD_SINK + _OVER).moved(Location((x, y, z1 - P.DECK_HEAD_SINK)))
     own, frame = urt2_bolts()
     for x, y in jetson_holes() + own + frame:
         solid -= clearance_hole(P.DECK_T + 2 * _OVER).moved(Location((x, y, z0 - _OVER)))
     solid -= body.prism(tie_slots() + [lead_notch()], z0 - _OVER, z1 + _OVER)
     solid = Part(solid.wrapped)
 
-    turn = Location((0, 0, 0), (180, 0, 0))                       # print pose: on its top face
-    bb = solid.moved(turn).bounding_box()
+    bb = solid.bounding_box()                                      # print pose: as built, on its underside
     return BuiltPart(
         name="deck", solid=solid, material=P.BODY_MATERIAL, print_class="frame",
-        print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
+        print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),
         datums={"top": Location((0, 0, z1))},
         screws=[post_screw()[1]] * len(P.DECK_POSTS) + [screw_length(P.DECK_T + P.URT2_PCB_T)] * len(own), nuts=0,
         nut_pockets=[], loose_nuts=len(own),
