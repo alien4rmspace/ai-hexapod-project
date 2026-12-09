@@ -838,16 +838,27 @@ ARM_STOW_FRONT_REACH = 80.0  # mm: the stowed gripper link and what rides on it 
                            # plus 5 for the twin jaw and the camera)
 ARM_STOW_APPROACH_YAW_DEG = 15.0  # deg: the stowed gripper's approach axis points down and, in plan view, lies within
                            # this of +x, at any pitch (rule 2; cad.arm.forward_ok)
-ARM_STOW_LOOK_DEG = 15.0   # deg down: the stowed camera's pitch on its optical axis (cad.arm.look_pitch_deg) that the
-                           # stow search's ranking aims at, the user's choice (rule 2): an aim, not a rule
-ARM_STOW_DEG = (0.0, -70.0, 88.28, -18.0, -90.0, 96.0)   # measured (cad.arm.stow_search;
+ARM_STOW_LOOK_DEG = 30.0   # deg down: the stowed camera's pitch on its optical axis (cad.arm.look_pitch_deg) that the
+                           # stow search's ranking aims at, the user's choice (rule 2): an aim, not a rule. 30 since
+                           # 2026-12-07 (it was 15, out of reach: ~20 at the least, F2): the ground shows from 206 mm
+                           # past the front feet (304 at 20 deg) and the 0.5-2 m look-ahead (C4) still holds; the
+                           # steepest that passes every rule is ~34 (the open jaws then reach the legs' top + 3)
+ARM_STOW_LIFT_DEG = -83.0  # deg: the stowed shoulder lift, the user's choice (2026-12-07): the stow search screens it
+                           # beside its STOW_STEP_DEG grid and ranks it first after the opening (cad.arm._rank_key). The
+                           # lowest whole degree that keeps ARM_STOW_CLEAR from the Jetson's AIRFLOW_GAP (3.05 mm; -84
+                           # comes 1.83 mm near); 13 deg below the search's own pick, -70, it eases the shoulder's
+                           # holding torque from 0.260 to 0.219 N*m and drops the elbow 23 mm. None: the search ranks
+                           # every lift alike (the pitch, then the lowest CoM)
+ARM_STOW_DEG = (0.0, -83.0, 88.28, 5.0, -87.21, 96.0)   # measured (cad.arm.stow_search;
                            # test_stow_is_the_search_result re-runs it): the stowed arm's joint angles, deg
                            # (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper; spec D5 as the
-                           # 2026-12-04 fold design amends it). The SO-101 fold: the elbow at the seat
-                           # (ARM_REST_SEAT_DEG itself, the forearm on its rest pad), the wrist rolled -90 and the
-                           # gripper fully open (TWIN_GRIPPER_RANGE_DEG's open end, ruling SR10); the approach 0.28 deg
-                           # down, the camera 20.26 deg down (the ranking's aim, ARM_STOW_LOOK_DEG, is out of reach at
-                           # roll -90: F2)
+                           # 2026-12-04 fold design amends it). The SO-101 fold at ARM_STOW_LIFT_DEG: the elbow at the
+                           # seat (ARM_REST_SEAT_DEG itself, the forearm on its rest pad), the wrist rolled to the level
+                           # root near -90 (cad.arm.stow_rolls_deg: the official model's roll zero sits 2.79 deg off, so a
+                           # bare -90 rolled the camera's frame ~3 deg) and the gripper fully open (TWIN_GRIPPER_RANGE_DEG's
+                           # open end, ruling SR10); the camera 30.28 deg down, nearest ARM_STOW_LOOK_DEG (the user's
+                           # 30, 2026-12-07), the approach 10.28 deg down. Before it: (0, -83, 88.28, -5, -90, 96), the
+                           # camera 20.26 deg down, the least the approach allows
 ARM_PICK_X = (260.0, 340.0)  # mm: pick zone, ground points in the body frame x (27 to 107 mm ahead of the front feet; spec D6)
 ARM_PICK_Y = (-60.0, 60.0)   # mm: pick zone, y
 ARM_PICK_GRID = 5          # the reach check's grid is ARM_PICK_GRID x ARM_PICK_GRID over the zone

@@ -1225,11 +1225,13 @@ diode and a 1000 µF capacitor; and the robot switches on and off at the XT60 ("
   With the Fin-Ray blades it was 4887.8 g (4886.7 before `main`'s 46 mm camera bracket, 2.5 g heavier, was merged
   in; 4889.2 until that bracket went ASA, 1.4 g lighter, 2026-12-07).
   The sim reads these from `cad/out/mass_properties.json`.
-- The CoM moves forward: (−8.23, −0.22, 29.75) mm without the arm, (16.25, −0.12, 51.40) with it stowed,
-  with the claws ((17.42, −0.09, 52.06) with the Fin-Ray blades; (17.47, −0.09, 52.11) before the ASA bracket). The
-  battery rail would now need the pack at x −161.8 mm to centre it (−170 with the Fin-Ray blades; −163 before the
-  deck), past the rail's −86. The tripod margins are 114.7 mm without the arm and 107.7 mm with it, with the claws
-  (113.7 and 107.8 before the deck; 106.7 with the Fin-Ray blades, 106.6 before the ASA bracket).
+- The CoM moves forward: (−8.23, −0.22, 29.75) mm without the arm, (15.66, −0.04, 50.71) with it stowed,
+  with the claws at the −83° stow and 30° camera (the SO-101 arm decisions, §15; (16.25, −0.12, 51.40) at the −70°
+  stow; (17.42, −0.09, 52.06) with the Fin-Ray blades; (17.47, −0.09, 52.11) before the ASA bracket). The battery
+  rail would now need the pack at x −157.8 mm to centre it (−161.8 at the −70° stow; −170 with the Fin-Ray blades;
+  −163 before the deck), past the rail's −86. The tripod margins are 114.7 mm without the arm and 108.2 mm with it
+  (107.7 at the −70° stow; 113.7 and 107.8 before the deck; 106.7 with the Fin-Ray blades, 106.6 before the ASA
+  bracket).
 - All 165 hard rows pass: 167, less the three that went, and 10.2's "deck post screws go in".
 
 **My calls:**
@@ -1462,3 +1464,33 @@ deck's edge by the URT-2s' bolts by about 0.5 mm (measuring the stack's gap from
 
 **Cost if wrong:** set `CASE_Y` back to 0 and rebuild; the lift row then fails until the gap is found elsewhere.
 The other way was the stack 0.5 mm further out, its outer bolts 2.5 mm from the deck's edge, under `MIN_WALL`.
+
+### 11.5 Merged with `main`: the arm's −83° stow (2026-12-09)
+
+**Why:** your "Merge to main". `main` had moved on to the arm's −83° stow with its camera 30° down (`42ebe02`; the
+SO-101 arm decisions, §13 to §15), so `main` was merged into `jetson-case` first, and `main` was then fast-forwarded to
+the merge. The conflicts were all in prose and in the mass file: `main`'s stow prose and sim figures, with this
+branch's note that the sim's runs predate the case, and every figure that depends on both re-measured on the merge.
+The SO-101 arm decisions' §16 has the arm's side.
+
+**What it moved:** the stow moves no mass, so the torso stays 1924.1 g, the robot 4165.9 g without the arm and
+4939.9 g with it, and the CoM without the arm (−8.39, −0.38, 29.71) mm, its margin 114.4 mm. With the arm stowed
+(11.4's figures at the −70° stow first, then `main`'s at the −83° stow without the case):
+- The CoM is at (15.15, −0.17, 50.34) mm ((15.73, −0.26, 51.02); (15.66, −0.04, 50.71)), and the tripod's margin is
+  108.6 mm (108.1; 108.2).
+- With the battery rearmost, the CoM is at x 10.20 mm and the margin 113.0 mm (10.78 and 112.4; 10.6 and 112.6).
+  The rail would need the pack at x −156.0 mm to centre it (−160.0; −157.8), still past the rail's −86.
+- The pick's CoM margin is 193.0 mm (193.0).
+- The stowed arm's nearest pair is its own: the shoulder's servo 5.54 mm from the forearm's wrist holder. Over the
+  kit's old box, the −83° stow came 3.05 mm from the Jetson's air gap, which made −83° the lowest whole degree that
+  kept 3 mm (−84° came 1.83 mm near). Over the case that air sits lower and further off. The pick paths' closest box
+  gap is likewise the arm's own, 5.34 mm at the stow (2.95 to the air gap).
+- All 171 hard rows pass, and 40 of 44 reported rows. The 30° camera passes its grams row, which read FAIL at the
+  −70° stow, so four FAILs remain: the battery's travel, the low stance's ground clearance, the pan plug estimate
+  and the body's structure mass.
+- The sim wasn't re-run, for R70 or for this merge: the READMEs' stowed-walk figures are `main`'s, measured before
+  the case's 77.8 g.
+
+**Cost if wrong:** none of it is a choice of mine but where each side's prose went; the figures are the merge's
+build. `params.py`'s comment on `ARM_STOW_LIFT_DEG` still gives the old box's reason (3.05 mm, −84° 1.83 mm near):
+editing it changes `params.py`'s hash and with it the committed mass file, so it waits for the next change there.

@@ -14,9 +14,33 @@ This page is that summary. Each entry gives what I decided and why, what I'd oth
 recommended, and what switching would cost. Ruling labels (R-A…) match the build log in
 `.superpowers/sdd/2026-12-02-so101-arm/progress.md`. Sections 6–9, added on `arm-finray` on 2026-12-06, each name
 their own design, plan and build log, and use those logs' labels. Section 11, added on `arm-claws` on 2026-12-07, does
-the same, and §12 records its merge with `main`.
+the same, and §12 records its merge with `main`. Sections 13 and 14, added on `stow-lift-83` on 2026-12-07, record
+your −83° lift and 30° camera with the Fin-Ray gripper's figures, and §15 their merge with `main` and the stow's
+figures on the claws. §16 records that stow's merge with the Jetson's case on the deck (R70, branch `jetson-case`).
 
-**Status today (`main`, 2026-12-07: the claw gripper, §11, merged with `main`, §12):**
+**Status today (`main`, 2026-12-09: the stow of §15 merged with the Jetson's case, §16):**
+- The arm and its stow are §15's. On your "Merge to main", `main` (`42ebe02`, the stow) was merged into
+  `jetson-case`, and `main` was fast-forwarded to the merge (§16). The Jetson's case moves the robot's CoM and the
+  stowed arm's nearest item, not the arm.
+- `python -m cad.build` on the merge: all 171 hard checks pass (168 and R70's three), and 40 of 44 reported rows, with
+  the four FAILs below. The robot is 4939.9 g with the arm.
+- `python -m pytest tests -m "not slow"` on the merge: 1484 passed, 1 skipped (the slow four deselected):
+  `jetson-case`'s 1483 and `main`'s one new test since the split, `test_stow_rolls_are_level`.
+- Not pushed: GitHub's `main` is `42ebe02`.
+
+**Status on `stow-lift-83` before that (2026-12-08: your −83° stow and 30° camera, §13 and §14, merged with `main`,
+§15; the record):**
+- The stow is `ARM_STOW_DEG` (0, −83, 88.28, 5, −87.21, 96)°: your −83° lift (§13) and the camera 30° down, its frame
+  level (§14), now on the claw gripper (§11). `main` (`78d02bc`) was merged in (§15). This branch isn't merged into
+  `main`.
+- `python -m cad.build` on the merge: all 168 hard checks pass, and 38 of 42 reported rows. The four reported rows that
+  read FAIL are known: the battery's travel (34 of 60 mm), ground clearance at the low stance (90 of 100 mm), the pan
+  plug estimate and the body's structure mass (372.5 g: you chose twist over mass on 2026-12-04). The 30° camera's
+  grams row passes, 0 g.
+- `python -m pytest` on the merge: 1460 passed, 2 skipped (1456 on `main`; the four more are this branch's).
+- Nothing of it is pushed; GitHub's `main` is `78d02bc`.
+
+**Status on `main` before that merge (2026-12-07: the claw gripper, §11, merged with `main`, §12; the record):**
 - The twin jaws now carry two TPU claws drawn in code (§11), in place of the four Fin-Ray blades (§6, §7). The wrist
   camera (§8), the folded stow (§9) and the merge of `main` (§10) stand, re-measured on the claws. On your "Merge
   locally", `main` (`fc9c7d0`: the Apache-2.0 licence, the commit-hash map, the deck's R69 work and the camera
@@ -28,11 +52,7 @@ the same, and §12 records its merge with `main`.
   camera's grams row (no 15° pose; the camera sits at 20.3°, §9) and the body's structure mass (372.5 g: you chose
   twist over mass on 2026-12-04).
 - `python -m pytest` on the merge: 1456 passed, 2 skipped (1451 on `arm-claws` before it; the five more are `main`'s).
-- Nothing is pushed.
-- Since R70 (branch `jetson-case`, 2026-12-08, not on `main`; the hexapod CAD decisions' §11): the Jetson's case on
-  the deck. 171 of 171 hard checks pass (three more: the post tubes' bed fit and nut walls, the cover's lift-off) and
-  39 of 44 reported rows, the same five FAILs. The torso is 1924.1 g (77.8 g more), the robot 4939.9 g with the arm
-  and 4165.9 g without it. The arm itself doesn't change.
+- Pushed to GitHub on 2026-12-07 (`78d02bc`).
 
 **Status on `arm-claws` before the merge of `main` (2026-12-07; the record):**
 - `python -m cad.build` at `43e29a1`: 170 of 170 hard checks, 37 of 42 reported rows, the same five FAILs. The
@@ -74,13 +94,15 @@ the same, and §12 records its merge with `main`.
    - **A software limit on the shoulder lift.** Above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) the rest pad comes
      within 2 mm of the shoulder, and from 91° it touches it. No pick goes above 61.4°, and the joint keeps its
      official ±100° (S2-3). Whether to cap the lift at 65° in software is your call.
-   - **The stowed wrist flex.** It holds 0.221 N·m while the robot walks, 91 % of its stow cap of 0.243 N·m: the
-     thinnest margin of the stow. Whether that is enough on the real arm is your call.
-   - **The stowed elbow in the sim.** It carries about 0.120 N·m, 49 % of its stow cap, where the CAD's statics give
+   - **The stowed wrist flex.** It holds 0.211 N·m, 87 % of its stow cap of 0.243 N·m (0.212 N·m while the robot
+     walks in the sim): the thinnest margin of the stow (82 % at the 20° camera; 96 % with the Fin-Ray gripper, §14;
+     §15). Whether that is enough on the real arm is your call.
+   - **The stowed elbow in the sim.** It carries about 0.120 N·m, 50 % of its stow cap, where the CAD's statics give
      0. The sim's contact is soft: the forearm sinks about 0.25° into the pad. Whether that matters is your call.
-   - **The robot's CoM.** With the arm stowed it is at x +16.0 mm, and the tripod's stability margin is 107.8 mm (it
-     was 120 mm with the old stow, 109.8 mm before the merge of `main`, §10). The battery rail can't re-centre it:
-     that needs the battery at x −163 mm, and the rail runs from −86 to −52 mm.
+     Both sim figures were measured before R70 added the Jetson's case (77.8 g, §16).
+   - **The robot's CoM.** With the arm stowed it is at x +15.2 mm, and the tripod's stability margin is 108.6 mm (it
+     was 120 mm with the old stow, 109.8 mm before the merge of `main`, §10; §11 to §16 moved it). The battery rail
+     can't re-centre it: that needs the battery at x −156.0 mm, and the rail runs from −86 to −52 mm.
    - **On the real arm, before powering:** set the wrist roll's limits to −92° and 97° (`TWIN_WRIST_ROLL_DEG`; S31,
      S34). Past them a jaw's gear sector reaches the wrist's bracket, and the camera's clearance was checked only
      inside them. While stowed, set the stow torque limits (§9).
@@ -102,6 +124,7 @@ the same, and §12 records its merge with `main`.
      (83 % in the sim). The stowed elbow carries 0.116 N·m in the sim, 48 %. The robot's CoM with the arm stowed is
      at x +16.3 mm, the tripod's margin 107.7 mm, and the battery would have to sit at x −161.8 mm to re-centre it.
      The heaviest item at the far corners is 437 g. The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
+     *Update (§15):* those stow figures were at the −70° stow; at your −83° stow with the 30° camera they are item 4's.
 
 ---
 
@@ -971,4 +994,195 @@ claws they are these.
 
 **Left open:**
 - **`stow-lift-83`** (your stow with the shoulder lift at −83°) forked from `4ef731f`, before the claws and before
-  the deck. Merging it re-measures the stow on the claws: rule 5's torques, the walk and the clearances.
+  the deck. Merging it re-measures the stow on the claws: rule 5's torques, the walk and the clearances. *Done:*
+  merged on 2026-12-08 (§15).
+
+---
+
+## 13. The stow's lift at −83° (2026-12-07)
+
+**Your decision (2026-12-07):** "lets move the shoulder angle during stow to -83 degrees". The stow is now
+`ARM_STOW_DEG` (0, −83, 88.28, −5, −90, 96)°; the search's own pick was −70°.
+
+**Before it, what was measured and set aside:**
+- **Lowering the lift** only eases the shoulder: 0.260 → 0.219 N·m at −83°. The elbow stays on its pad (0), and the
+  wrist flex stays at 0.221 N·m (91 % of its cap): its load is the gripper and camera held level for the camera's
+  view, which no lift changes.
+- **A shelf under the stowed wrist**, on the shoulder bracket, would bring the wrist and the shoulder to 10–15 % of
+  their caps with 4–5 N on it, but it stands where the forearm and upper arm pass at every pick. A prop swung aside
+  clears the pick (5.5 mm or more); you set it aside.
+- **The upper arm resting on a taller motor holder**, as the stock SO-101 rests: it fits (a block about 15 mm over the
+  holder; the pick clears it by 8.8 mm or more), but the folded arm's CoM is 38 mm ahead of the lift axis at −83°
+  (45 at −70, 29 at the joint's −100), so gravity lifts the upper arm off it.
+- **The Jetson's air gap** is the 10 mm you asked for (`AIRFLOW_GAP`, already so). −83° keeps `ARM_STOW_CLEAR` from it.
+
+**My calls:**
+- **The wrist flex follows the lift** (lift + flex stays −88°), so the gripper and camera point as before: the
+  approach 0.28° down, the camera 20.3° down.
+- **The search keeps measuring the stow.** `ARM_STOW_LIFT_DEG` (−83) is screened beside the 5° grid, ranked first after
+  the opening, and left to the exact clearance rule: the screen's boxes come 2.95 mm from the air gap there (the
+  solids 3.05), under its 3 mm, so the box screen alone would have dropped it. `test_stow_is_the_search_result` still
+  re-runs the search.
+
+**What moved** (−70° → −83°): the elbow 23 mm lower; the gripper 21.1 mm past the front feet (28.1); the open jaws'
+lowest point past 60 mm 160.5 mm high (153.6); the nearest robot item the Jetson's air gap, 3.05 mm; the pad's force
+8.9 N (8.7); the robot's CoM x 15.1 mm (16.0), the tripod margin 108.6 mm (107.8). Build: 167 of 167 hard checks.
+
+---
+
+## 14. The stowed camera 30° down, its frame level (2026-12-07)
+
+**Your decisions (2026-12-07):** "yes, set to 30 degrees down", after "should we angle it down a little so it can see
+what it's walking up to?"; and, asked why the camera's render looked lopsided, "Level it too". The stow is now
+`ARM_STOW_DEG` (0, −83, 88.28, 5, −87.21, 96)°: the camera 30.28° down (20.26 before), straight ahead, its frame
+level.
+
+**Before it, what was measured** (the wrist flex alone, the lift at −83 and the elbow on its pad):
+- **How near it sees:** the ground shows from 304 mm past the front feet at 20°, 206 mm at 30°, 174 mm at 34° and
+  152 mm at 37°. Nothing of the robot hides any of it at these pitches.
+- **The look-ahead (C4)** holds up to 37.3° (its frame's far edge then 2.06 m out); at 38.3° the far points leave
+  the frame.
+- **The open jaws** set the steepest stow: tipping the gripper down lowers them toward the legs. At 34° (wrist flex
+  +9) their lowest point past 60 mm is 0.7 mm over the legs' top + 3; at 35° it fails rule 4, and from about 50° the
+  jaws meet the RF femur over the gait.
+- **The pick zone** (27–107 mm past the feet) needs about 45° to show at all and 65° to show whole: no stowed pitch
+  sees it with the 2 m look-ahead. The pick's unfold sees it; the near ground the walk passes over was in view a few
+  steps before.
+- **The wrist's load rises, not falls:** 0.221 N·m (91 % of its cap) at 20°, 0.232 (96 %) at 30°, 0.234 (97 %) at
+  34°. The camera rides above the gripper's axis, so tipping it down moves its weight further ahead of the wrist.
+
+**Why the render looked lopsided:** the official SO-101 model's wrist_roll joint turns the gripper 2.79° about the roll
+axis at 0 (its URDF origin's 0.0487 rad). At a bare −90° the jaws and the camera sat rolled that much: the camera's
+frame tilted 3.0° and its aim 1.0° off ahead (the 1.02° yaw of the −83 stow). The picks already level it
+(`hexapod.arm._level_roll`, −87.2°); the stow didn't.
+
+**My calls:**
+- **30° is the aim, not a fixed flex:** `ARM_STOW_LOOK_DEG` goes from 15 to 30, and the search takes the pose nearest
+  it, +5° of wrist flex (30.28°; +4 gives 29.3). 30 over the 34° limit keeps 7 mm of the jaws' room over the legs
+  (9.7 mm with the level roll).
+- **The search's rolls are measured from the level gripper:** `cad.arm.stow_rolls_deg` moves `STOW_ROLLS_DEG` (±90, 0)
+  by the level root nearest −90 (`_level_roll` with the pan ahead, the same at any lift and flex), rounded to 0.01°:
+  −87.21, 2.79, 92.79, all inside the roll's −92 to 97 window. The frame is level to 0.001°.
+- **The weight row** is named for the aim ("grams off the gripper for a 30 deg camera") and now passes, 0 g; the
+  ranking tests that use made-up pitches round 15° pin the aim at 15 (`look15`).
+- **The self-contact test (FOLDED)** checks it at the grid's roll near 0 (2.79) as well, so the screen's drop of it
+  still means something.
+
+**What moved** (20° → 30°, −90 → −87.21 roll): the gripper 16.2 mm past the front feet (21.1); the
+open jaws' lowest point past 60 mm 148.6 mm high (160.5), their |y| 111.3 mm (111.9); the camera within 45.0 mm of the
+centre line (48.3); the wrist flex 0.232 N·m, 96 % of its cap (0.221, 91 %); the shoulder lift 0.230 N·m (0.219); the
+pad's force 9.1 N (8.9); the robot's CoM (15.36, 0.37, 51.86) mm ((15.13, 0.28, 52.66)), the tripod margin 108.3 mm
+(108.6), the battery to centre it at x −158.6 mm (−157). Unchanged: the nearest robot item, the Jetson's air gap at
+3.05 mm, and the fold's 3.58 mm. The sim at 0.16 m/s: seated after the first second, touching nothing else; the joints
+within 0.44° of the stow on full limits and 0.69° on the caps (0.42 and 0.58), both the wrist flex at the landing; the
+wrist flex's mean 0.233 N·m, 96 % (0.223, 92 %); the elbow's 0.123 N·m, 51 % (the same). Build: 167 of 167 hard
+checks, and 36 of 42 reported rows (35: the weight row now passes).
+
+---
+
+## 15. Merged with `main` (2026-12-08)
+
+**Your decision (2026-12-08):** "Yes, merge it", to merging `main` into `stow-lift-83`, after "is the arm done?". The
+camera work of §14 was still uncommitted: it went in first as `c6c2d5d`. Then `main` (`78d02bc`: the claw gripper, §11
+and §12, the deck's R69, and the camera bracket's 46 mm holes and ASA) was merged in. The stow is the same pose,
+`ARM_STOW_DEG` (0, −83, 88.28, 5, −87.21, 96)°, and the search still picks it on the claws
+(`test_stow_is_the_search_result`).
+
+**How the conflicts were settled:**
+- **This page:** both branches added a §11 and a §12. `main`'s claw gripper and its merge keep §11 and §12. This
+  branch's two became §13 and §14, unchanged: they record the Fin-Ray gripper's figures. This section has the stow's
+  figures on the claws.
+- **The READMEs:** this branch's prose for the stow and `main`'s for the claws. Every figure that depends on the stow
+  or the gripper is re-measured on the merge (below). The reported FAIL list loses the 15° camera's grams row.
+- **`test_look_blockers_cull_nothing_that_hides`:** this branch's pose (the least pitched camera with every ground
+  point in view), in `main`'s words (the claws, not the blades).
+- **`cad/out/mass_properties.json`:** the build rewrote it for the merged `params.py`. Its masses are `main`'s, to the
+  last digit's noise: the stow moves no mass.
+- **The main checkout's meshes:** the claw gripper's STLs weren't made there yet, so the first build failed the five
+  camera rows that read them. `python -m cad.twin_jaw`, `python -m cad.wrist_camera` and `python -m cad.arm_rest`
+  made them, and the second build passed.
+
+**The stow on the claws**, against §14's figures (the same stow with the Fin-Ray gripper) and §12's (`main`'s −70°
+stow with the claws):
+
+| | Now | Fin-Ray, −83°, 30° (§14) | Claws, −70°, 20° (§12) |
+|---|---|---|---|
+| Wrist flex, CAD statics | 0.211 N·m, 87 % | 0.232, 96 % | 0.199, 82 % |
+| Shoulder lift | 0.203 N·m, 41 % | 0.230, 47 % | 0.231, 47 % |
+| The elbow's gravity torque into the pad | 0.779 N·m | 0.832 | 0.746 |
+| The pad's force (the range that keeps every cap) | 8.48 N (5.84–11.12) | 9.1 (6.4–11.7) | 8.12 (5.48–10.76) |
+| Open jaws: sideways reach, lowest point past 60 mm | 111.3 mm, 153.6 mm | 111.3, 148.6 | 111.7, 157.1 |
+| The camera's sideways reach | 45.05 mm | 45.0 | 48.3 |
+| The gripper past the front feet | 16.2 mm | 16.2 | 28.1 |
+| The robot's CoM at the walk stance | (15.66, −0.04, 50.71) mm | (15.36, 0.37, 51.86) | (16.25, −0.12, 51.40) |
+| Tripod margin | 108.2 mm | 108.3 | 107.7 |
+| Battery rearmost: CoM x, margin | 10.6 mm, 112.6 mm | 10.5, 112.6 | 11.2, 112.1 |
+| Battery x to centre the CoM | −157.8 mm | −158.6 | −161.8 |
+| Sim walk, worst off the stow (full limits; stow caps) | 0.40°; 0.50° | 0.44; 0.69 | 0.38; 0.43 |
+| Sim walk, the wrist flex's mean torque | 0.212 N·m, 87 % | 0.233, 96 % | 0.201, 83 % |
+| Sim walk, the elbow's mean torque | 0.120 N·m, 50 % | 0.123, 51 % | 0.116, 48 % |
+
+- **Why the wrist eased:** the claw gripper is lighter than the Fin-Ray one (§11). The 30° camera still costs the
+  wrist 0.012 N·m over the 20° one: 0.199 → 0.211 N·m on the claws.
+- **The shoulder at the 20° camera** is 0.191 N·m at −83° against 0.231 at −70° (§13 had 0.219 against 0.260 with the
+  Fin-Ray gripper). The 30° camera adds 0.012.
+- **Unchanged by the merge:** the nearest robot item, the Jetson's air gap, 3.05 mm away (the box screen's 2.95); the
+  fold's 3.58 mm; the look-ahead (all 112 ground points, the ground seen from 206 mm past the feet); the weight row
+  (0 g); the robot's mass, 4862.2 g with the arm.
+- **The picks** don't depend on the stow but leave from it and come back to it. In the sim at (300, 0), (340, 60) and
+  (260, −60) the item lifts 79.8–79.9 mm, no joint passes its limit, and the arm comes back within 0.36° of the stow.
+  The paths out of the stow and back clear over the whole zone. At (260, 60) the boxes touch at the pick pose itself
+  (jaw B's box 0.47 mm into the LF knee lead's), as on `main`; the solids clear it by 3.11 mm.
+
+**Build and suite:**
+- `python -m cad.build`: 168 of 168 hard checks, 38 of 42 reported rows, with the four FAILs of Status today; 1199 s.
+- `python -m pytest`: 1460 passed, 2 skipped (1456 on `main`; the four more are this branch's).
+
+**Left open:**
+- **Merging this branch into `main`**, and pushing it, are your calls.
+- **The hand-over points stand** (§1 item 4), with these figures. The wrist flex, at 87 % of its stow cap, is still
+  the stow's thinnest margin. The sim's elbow carries 50 % of its cap seated. The battery rail can't re-centre the CoM.
+
+## 16. Merged with the Jetson's case (2026-12-09)
+
+**Your decision (2026-12-09):** "Merge to main", for branch `jetson-case`: R70, the Jetson Orin Nano in its printed
+case on the deck, its cover held by magnets (the hexapod CAD decisions' §11). That branch split from `main` at
+`78d02bc`, before this stow (`42ebe02`), so `main` was merged into it, and `main` was fast-forwarded to the merge.
+The arm, its stow and its picks don't change.
+
+**How the conflicts were settled:**
+- **The READMEs and this page:** `main`'s stow prose and sim figures, with `jetson-case`'s note that the sim's runs
+  predate the case's 77.8 g. Every figure that depends on both (the CoM, the margins, the battery's place, the stowed
+  arm's nearest item) is re-measured on the merge (below).
+- **`cad/out/mass_properties.json`:** the build rewrote it for the merged `params.py`. Its masses are `jetson-case`'s,
+  to the last digit's noise: the stow moves no mass.
+
+**What the case moves for the stowed arm**, against §15's figures (the same stow, before the case):
+
+| | Now | Before the case (§15) |
+|---|---|---|
+| The robot's CoM at the walk stance | (15.15, −0.17, 50.34) mm | (15.66, −0.04, 50.71) |
+| Tripod margin | 108.6 mm | 108.2 |
+| Battery rearmost: CoM x, margin | 10.2 mm, 113.0 mm | 10.6, 112.6 |
+| Battery x to centre the CoM | −156.0 mm | −157.8 |
+| The stowed arm's nearest pair | 5.54 mm, the shoulder's servo to the forearm's wrist holder | 3.05, the upper arm to the Jetson's air gap |
+| The pick paths' closest box gap (at the stow) | 5.34 mm, the shoulder's box to the forearm's | 2.95, the upper arm's to the air gap |
+| The robot with the arm | 4939.9 g | 4862.2 |
+
+- **How the CoM moved:** R70 shifts it 0.5 mm back, 0.1 mm toward −y and 0.4 mm down, as it did at the −70° stow
+  (the hexapod CAD decisions' §11.1); the tripod's margin grows 0.4 mm.
+- **The −83° lift's reason (§13)** was the Jetson's air gap: −83° was the lowest whole degree that kept 3 mm from it
+  (−84° came 1.83 mm near). That air was over the kit's old box. Over the case it sits lower, and the stowed arm's
+  nearest pair is now its own, so that limit no longer binds. The lift stays your −83°; a lower one wasn't checked.
+- **The sim** wasn't re-run: §15's stowed-walk figures predate the case.
+
+**Build and suite:**
+- `python -m cad.build`: 171 of 171 hard checks, 40 of 44 reported rows, with §15's four FAILs; 981 s.
+- `python -m pytest tests -m "not slow"`: 1484 passed, 1 skipped (the slow four deselected): `jetson-case`'s 1483
+  and `main`'s one new test since the split, `test_stow_rolls_are_level`.
+
+**Left open:**
+- **Pushing `main`** is your call.
+- **The sim's stow figures** predate the case's 77.8 g; a run of the stowed walk would refresh them.
+- **`params.py`'s comment** on `ARM_STOW_LIFT_DEG` still gives §13's reason (3.05 mm; −84° 1.83 mm near). Editing it
+  changes `params.py`'s hash and with it the committed mass file, so it waits for the next change there.
