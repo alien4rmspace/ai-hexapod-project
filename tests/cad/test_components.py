@@ -281,6 +281,19 @@ def test_cover_lifts_off_clear(solids, monkeypatch):
     assert not on_y0.clears and on_y0.report.closest[:3] == (0.0, "jetson_cover", "urt2_arm")
 
 
+def test_stand_in_clears_the_body(solids):
+    """The stand-in that takes the cover's place in a clone without the case's mesh (cad.jetson_case._stand_in),
+    placed where the cover goes, with or without the mesh here: it overlaps no body solid by CLEAR_VOL but the kit, its
+    mate (it only touches the deck it sits on), and it lifts off as the cover must (the lift row's sweep)."""
+    stand_in = jetson_case._stand_in()
+    placed = stand_in.moved(jetson_case.cover_location())
+    for label, s, _ in solids:
+        if label not in ("jetson", "jetson_cover"):
+            assert hits(placed, s) < P.CLEAR_VOL, label
+    lift = checks.cover_lift(stand_in)
+    assert lift.clears, (lift.report.closest, lift.report.collisions[:3])
+
+
 def test_post_screws_go_in_from_above(monkeypatch):
     """Each deck post's M3 x 40 goes in from above along its axis, its head's way and a 2.5 mm hex key's (HEX_KEY_D)
     clear of every body solid but the deck and what goes on after the post screws are driven (DECK_AFTER_POSTS): the

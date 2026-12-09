@@ -2,6 +2,7 @@
 against cad.params' CASE_* constants, and edited to take magnets; the written 3MF; the refusals when the file is wrong
 or absent. The tests that need the mesh skip without it (it is never committed)."""
 import math
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -129,6 +130,13 @@ def test_main_without_the_file(tmp_path, monkeypatch, capsys):
 def test_case_mesh_never_in_git():
     r = subprocess.run(["git", "check-ignore", "-q", "cad/vendor/orin_case/x.3mf"], cwd=REPO)
     assert r.returncode == 0
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git isn't available")
+def test_case_files_untracked():
+    """Nothing under cad/vendor/orin_case/ is tracked: not the user's case, not the magnet cover made from it."""
+    r = subprocess.run(["git", "ls-files", "cad/vendor/orin_case"], cwd=REPO, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout == ""
 
 
 # --- the magnet coupons ---
