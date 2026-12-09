@@ -29,6 +29,10 @@ the same, and §12 records its merge with `main`.
   twist over mass on 2026-12-04).
 - `python -m pytest` on the merge: 1456 passed, 2 skipped (1451 on `arm-claws` before it; the five more are `main`'s).
 - Nothing is pushed.
+- Since R70 (branch `jetson-case`, 2026-12-08, not on `main`; the hexapod CAD decisions' §11): the Jetson's case on
+  the deck. 171 of 171 hard checks pass (three more: the post tubes' bed fit and nut walls, the cover's lift-off) and
+  39 of 44 reported rows, the same five FAILs. The torso is 1924.1 g (77.8 g more), the robot 4939.9 g with the arm
+  and 4165.9 g without it. The arm itself doesn't change.
 
 **Status on `arm-claws` before the merge of `main` (2026-12-07; the record):**
 - `python -m cad.build` at `43e29a1`: 170 of 170 hard checks, 37 of 42 reported rows, the same five FAILs. The

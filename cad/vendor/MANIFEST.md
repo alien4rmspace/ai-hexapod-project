@@ -7,7 +7,7 @@ Until a file is present, `cad.vendor_parts.load()` uses the datasheet box from
 | File | Part | Source | Downloaded | sha256 | License | Status |
 |---|---|---|---|---|---|---|
 | `STS3215_03a.step` (247082 B) | Feetech STS3215 servo (coxa, knee) | TheRobotStudio SO-ARM100: https://github.com/TheRobotStudio/SO-ARM100/blob/main/STEP/SO100/STS3215_03a.step | 2026-11-25 | `cacd717c2f22bec856fdace2c3bc9fa58084d54b6e70378eae90562f34df93ef` | Apache-2.0 | present; aligned, `STS3215_GEOM` measured from it |
-| `jetson_orin_nano_devkit.step` | Jetson Orin Nano (Super) developer kit | NVIDIA Jetson Download Center (login needed): https://developer.nvidia.com/embedded/downloads | | | | pending: user download |
+| `jetson_orin_nano_devkit.step` | Jetson Orin Nano (Super) developer kit | NVIDIA Jetson Download Center (login needed): https://developer.nvidia.com/embedded/downloads | | | | not wanted: `VENDOR["jetson"]` names no file since the case went on (R70); the kit is the case's inside at the rim, an envelope wanted as is |
 | none | Feetech STS3250-C002 servo (femur) | no public STEP found | | | | placeholder: `STS3250_GEOM` seeded from the STS3215, unverified; awaits the STS3250-C002 spec drawing or caliper measurements |
 | `gemini_336.step` (19733052 B) | Orbbec Gemini 336 depth camera (the arm's wrist camera) | `[3D][STP]Gemini 336 Asm with FOV_V2.0_20241107.stp` from `Gemini336_CAD_Files_V2.0.zip`, Orbbec's "Download CAD Files (Gemini 330 Series)" page | 2026-12-03 | `79ee563a2917d94a829e26d27ea72f8ca9a97e1be274763777b8ba3ab02b2051` | not stated; not redistributed | present; gitignored. Read by `cad.wrist_camera` (not `cad.vendor_parts`: its `VENDOR` file is ""), which checks its size and sha256 (`wrist_camera.SIZE`, `wrist_camera.SHA256`) |
 
@@ -77,6 +77,6 @@ magnet cover, `orin_case/Orin_nano_case_main_magnets.3mf`, beside it. The number
 
 | File | Part | Source | Downloaded | sha256 | License | Status |
 |---|---|---|---|---|---|---|
-| `orin_case/Orin_nano_case_main.3MF` (59194 B) | "Orin_nano_case" cover ("main"), the Jetson Orin Nano dev kit's case | the user's download, `Orin_nano_case_main (1).3MF` (a PrusaSlicer 2.6 3MF) | 2026-12-06 (by the user) | `f9e736aa18e4a946c1a7b48b75f7ba6a72ff7e091f908fa5a0d4d40499866ce5` | unknown; not redistributed | present; gitignored. Read by `cad.jetson_case`, which writes the magnet cover beside it |
+| `orin_case/Orin_nano_case_main.3MF` (59194 B) | "Orin_nano_case" cover ("main"), the Jetson Orin Nano dev kit's case | the user's download, `Orin_nano_case_main (1).3MF` (a PrusaSlicer 2.6 3MF) | 2026-12-06 (by the user) | `f9e736aa18e4a946c1a7b48b75f7ba6a72ff7e091f908fa5a0d4d40499866ce5` | unknown; not redistributed | the user's download, not in the repo (gitignored): copy it here. Read by `cad.jetson_case`; `python -m cad.jetson_case` makes the magnet cover from it, locally |
 
 The case's base (`Orin_nano_case_bottom`) is not used: the deck replaces it.
