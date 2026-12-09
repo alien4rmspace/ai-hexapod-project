@@ -35,7 +35,7 @@ def test_missing_step_falls_back_to_box(tmp_path, monkeypatch, request):
     assert (s.X, s.Y, s.Z) == pytest.approx(P.STS3215_GEOM.body, abs=0.01)
 
 
-@pytest.mark.parametrize("name", ["sts3215", "sts3250", "jetson"])
+@pytest.mark.parametrize("name", ["sts3215", "sts3250"])
 def test_step_matches_datasheet(name):
     vp = vendor_parts.load(name)
     if not vp.from_step:
@@ -82,6 +82,7 @@ def test_vendor_sizes():
     assert P.VENDOR["sts3215"].size == P.STS3215_GEOM.body
     assert P.VENDOR["sts3250"].size == P.STS3250_GEOM.body
     assert P.VENDOR["sts3250"].file == "" and "unverified" in P.VENDOR["sts3250"].source
+    assert P.VENDOR["jetson"].file == "" and "wanted as is" in P.VENDOR["jetson"].source   # the case's inside
     assert P.VENDOR["battery"].size == (P.BATT_L, P.BATT_W, P.BATT_H)
 
 

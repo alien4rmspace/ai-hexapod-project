@@ -5,7 +5,7 @@ import math
 import pytest
 from build123d import Location, Vector
 
-from cad import body, body_walls, jetson_case, parts
+from cad import body, body_walls, checks, jetson_case, parts
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs, print_bbox
@@ -238,7 +238,7 @@ def test_deck_prints_on_its_underside():
 
 def test_deck_recess_and_magnet_pockets():
     d, top = deck.build().solid, P.DECK_Z + P.DECK_T
-    edge = P.CASE_INNER[1] / 2
+    edge = P.CASE_Y + P.CASE_INNER[1] / 2                                           # the recess's +y edge
     assert not d.is_inside(Vector(P.CASE_X, edge - 2.0, top - 0.5))                 # the recess
     assert d.is_inside(Vector(P.CASE_X, edge - 2.0, top - P.CASE_RECESS_D - 0.5))    # its floor, in the web band
     assert d.is_inside(Vector(P.CASE_X, edge + 1.5, top - 0.5))                      # under the rim
@@ -252,8 +252,8 @@ def test_case_on_the_deck(solids):
     s, top = _by_label(solids), P.DECK_Z + P.DECK_T
     c, k = s["jetson_cover"].bounding_box(), s["jetson"].bounding_box()
     assert c.min.Z == pytest.approx(top) and c.max.X == pytest.approx(P.DECK_FRONT_X, abs=0.05)
-    assert c.center().Y == pytest.approx(0, abs=0.05) and k.min.Z == pytest.approx(top - P.CASE_RECESS_D)
-    assert (k.center().X, k.center().Y) == (pytest.approx(P.CASE_X), pytest.approx(0, abs=1e-6))
+    assert c.center().Y == pytest.approx(P.CASE_Y, abs=0.05) and k.min.Z == pytest.approx(top - P.CASE_RECESS_D)
+    assert (k.center().X, k.center().Y) == (pytest.approx(P.CASE_X), pytest.approx(P.CASE_Y, abs=1e-6))
     assert body._SOLID_MATES == {frozenset({"jetson", "jetson_cover"})}
 
 
@@ -263,6 +263,22 @@ def test_body_without_the_case_mesh(monkeypatch, tmp_path):
     shape, from_mesh = jetson_case.cover_or_box()
     bb = shape.bounding_box()
     assert not from_mesh and (bb.size.X, bb.size.Y, bb.size.Z) == pytest.approx((*P.CASE_PLAN, P.CASE_OUTER[2]))
+
+
+def test_cover_lifts_off_clear(solids, monkeypatch):
+    """The cover lifted straight up off its magnets, until its rim is over the kit's top, stays CASE_LIFT_CLEAR off
+    every body solid but the kit (its mate) and the deck it sits on, between the lift's steps too. A hard row in
+    run_all. Why the case sits CASE_Y toward +y (the final review's Important 1, the user's call): on y 0 its rear
+    right ear meets the arm's URT-2 on the way up."""
+    lift = checks.cover_lift()
+    assert lift.clears, (lift.report.closest, lift.report.collisions[:3])
+    assert lift.least >= P.CASE_LIFT_CLEAR and not lift.report.collisions
+    s = _by_label(solids)
+    kit_top = s["jetson"].bounding_box().max.Z
+    assert lift.lift == pytest.approx(kit_top - s["jetson_cover"].bounding_box().min.Z)
+    monkeypatch.setattr(P, "CASE_Y", 0.0)
+    on_y0 = checks.cover_lift()
+    assert not on_y0.clears and on_y0.report.closest[:3] == (0.0, "jetson_cover", "urt2_arm")
 
 
 def test_post_screws_go_in_from_above(monkeypatch):
@@ -354,8 +370,9 @@ def test_urt2s_beside_the_case(solids):
     deck's edge allow (Ruling 8), and clear of the (42, -80) post's counterbore and tube."""
     bb = _by_label(solids)["urt2_legs"].bounding_box()
     edge_y = P.DECK_HALF_W - P.MIN_WALL - P.M3_CLEAR / 2 - P.URT2_HOLE_PITCH[1] / 2     # the board's centre, at most
-    assert body.urt2_case_gap() == pytest.approx(edge_y - P.VENDOR["urt2"].size[1] / 2 - P.CASE_OUTER[1] / 2)
-    assert bb.max.Y == pytest.approx(-P.CASE_OUTER[1] / 2 - body.urt2_case_gap()) and bb.min.Y >= -P.DECK_HALF_W - 1e-6
+    face = P.CASE_Y - P.CASE_OUTER[1] / 2                                               # the case's -y face
+    assert body.urt2_case_gap() == pytest.approx(face + edge_y - P.VENDOR["urt2"].size[1] / 2)
+    assert bb.max.Y == pytest.approx(face - body.urt2_case_gap()) and bb.min.Y >= -P.DECK_HALF_W - 1e-6
     px, py = P.DECK_POSTS[1]                                    # (42, -80)
     assert bb.max.X <= px - (P.M3_HEAD_D + P.FIT_SLIP) / 2 - 0.5 + 1e-6
     for hx, hy in body.board_holes("urt2_legs"):
@@ -368,7 +385,7 @@ def test_pdb_hangs_under_the_deck_on_flush_screws(solids):
     assert bb.max.Z == pytest.approx(P.DECK_Z - P.PDB_SPACER)
     assert bb.min.Z > P.DECK_Z - P.BODY_LEAD_DROP - 1.0          # over the body leads' run
     for hx, hy in body.pdb_holes():
-        assert abs(hy) - (P.M3_CSK_D + P.FIT_SLIP) / 2 >= P.CASE_INNER[1] / 2 + 1.0   # off the recess
+        assert abs(hy - P.CASE_Y) - (P.M3_CSK_D + P.FIT_SLIP) / 2 >= P.CASE_INNER[1] / 2 + 1.0   # off the recess
         assert not d.solid.is_inside(Vector(hx + P.M3_CSK_D / 2 - 0.3, hy, top - 0.2))
         assert d.solid.is_inside(Vector(hx + P.M3_CSK_D / 2 - 0.3, hy, top - P.M3_CSK_H - 0.3))
     assert d.countersunk == [10] * 4 and d.loose_nuts == 2 + 8

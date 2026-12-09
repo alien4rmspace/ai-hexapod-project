@@ -12,7 +12,7 @@ the bay), so the pack slides out under it.
   An M3 from the deck's top (its head in a DECK_HEAD_SINK counterbore, the rest of the head proud of the top face)
   runs through the deck, the tube and the top plate into a NutSlot in its column's boss in the wall under the plate
   (`post_screw`, cad.parts.body_top; BR24).
-- On top: the Jetson in its case (cad.jetson_case), centred on y = 0 at CASE_X, its ports toward +y: the kit's flat
+- On top: the Jetson in its case (cad.jetson_case), centred at (CASE_X, CASE_Y), its ports toward +y: the kit's flat
   bottom in a CASE_RECESS_D recess the shape of the case's inside at the rim (`recess`), nothing passing through it;
   the cover's rim on the deck's top round it, held by four magnets glued into CASE_DECK_POCKET pockets under its own
   (`magnet_pockets`), standing proud into them. The legs' URT-2 beside the case's -y face (its ports open
@@ -60,14 +60,14 @@ def lead_notch() -> Face:
 
 def recess() -> Face:
     """The Jetson kit's recess (plan): the case's inside at the rim (CASE_INNER, corners CASE_INNER_R) where the case
-    stands, at (CASE_X, 0)."""
-    return RectangleRounded(*P.CASE_INNER, P.CASE_INNER_R).face().moved(Location((P.CASE_X, 0.0, 0.0)))
+    stands, at (CASE_X, CASE_Y)."""
+    return RectangleRounded(*P.CASE_INNER, P.CASE_INNER_R).face().moved(Location((P.CASE_X, P.CASE_Y, 0.0)))
 
 
 def magnet_pockets() -> list[tuple[float, float]]:
     """The deck magnets' pockets (x, y), under the cover's (CASE_POCKET_XY about the case's centre)."""
     px, py = P.CASE_POCKET_XY
-    return [(P.CASE_X + sx * px, sy * py) for sx in (-1, 1) for sy in (-1, 1)]
+    return [(P.CASE_X + sx * px, P.CASE_Y + sy * py) for sx in (-1, 1) for sy in (-1, 1)]
 
 
 def urt2_bolts() -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
@@ -129,7 +129,8 @@ def _windows() -> list[Face]:
     keep += [body._rect(x - pad, x + pad, y - pad, y + pad) for x, y in sum(urt2_bolts(), [])]
     hx, hy = P.CASE_PLAN[0] / 2, P.CASE_PLAN[1] / 2
     floor = body._one(offset(recess(), amount=-web, kind=Kind.ARC))
-    keep.append(body._one(body._rect(P.CASE_X - hx, P.CASE_X + hx, -hy, hy).cut(floor)))      # under the cover
+    cover = body._rect(P.CASE_X - hx, P.CASE_X + hx, P.CASE_Y - hy, P.CASE_Y + hy)
+    keep.append(body._one(cover.cut(floor)))                                                 # under the cover
     keep += [body._disc(P.CASE_DECK_POCKET[0] / 2 + web, x, y) for x, y in magnet_pockets()]
     csk = (P.M3_CSK_D + P.FIT_SLIP) / 2 + P.MIN_WALL
     keep += [body._rect(x - csk, x + csk, y - csk, y + csk) for x, y in body.pdb_holes()]

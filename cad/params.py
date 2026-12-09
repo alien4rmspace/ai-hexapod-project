@@ -310,10 +310,11 @@ VENDOR: dict[str, VendorSpec] = {
     "sts3250": VendorSpec("", STS3250_GEOM.body, STS3250_MASS_G, _NO_ALIGN,
                           "placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g"),
     "battery": VendorSpec("", (BATT_L, BATT_W, BATT_H), BATT_MASS_G, _NO_ALIGN, "brief"),
-    "jetson": VendorSpec("jetson_orin_nano_devkit.step",
+    "jetson": VendorSpec("",
                          (CASE_INNER[0] - 2 * CASE_KIT_CLEAR, CASE_INNER[1] - 2 * CASE_KIT_CLEAR, CASE_CEILING + 1.0),
                          175.0, _NO_ALIGN,
-                         "estimate: the case's inside at the rim; the height to its ceiling, unmeasured"),
+                         "estimate: the case's inside at the rim, an envelope wanted as is (no STEP of the kit); the "
+                         "height to its ceiling, unmeasured"),
     # The parts sheet's bus adapters (2026-12-06): two Feetech URT-2s on the Jetson's USB, the legs' bus and the arm's
     "urt2": VendorSpec("", (55.8, 36.6, 11.5), 12.5, _NO_ALIGN,
                        "Evelta listing (Feetech FE-URT-2): 55.8 x 36.6 x 11.5 mm and 12.5 g; M3 holes 48.8 x 28.8"),
@@ -1728,8 +1729,13 @@ PDB_PCB_T = 1.6            # ESTIMATE: its PCB
 PDB_SPACER = M3_NUT_H      # the PDB hangs under the deck on its four screws, a nut on each between the deck and the board
 DECK_TIE_GAP = 1.0         # tie slot to the component's edge: the fuse panel's tie slots, off the fuse's long sides
                            # (cad.parts.fuse_panel.tie_slots, FUSE_PANEL_NOTCH)
-CASE_X = DECK_FRONT_X - CASE_PLAN[0] / 2   # = -9.165: the Jetson's case's centre (x; centred on y = 0, its ports
-                           # toward +y), its ears' front on the deck's front edge
+CASE_X = DECK_FRONT_X - CASE_PLAN[0] / 2   # = -9.165: the Jetson's case's centre (x; its ports toward +y), its ears'
+                           # front on the deck's front edge
+CASE_Y = 0.5               # the case's centre (y): 0.5 toward +y (the user's call, 2026-12-08), so the cover's -y ears
+                           # clear the arm's URT-2 when it is lifted off (CASE_LIFT_CLEAR) and the deck keeps MIN_WALL at
+                           # its edge round the URT-2s' outer bolts (they stay where they were)
+CASE_LIFT_CLEAR = 0.3      # mm: the cover lifted straight up off its magnets clears every body solid but the kit and the
+                           # deck by this, all the way up (cad.checks.cover_lift)
 # Body bus leads (R25, R28): from each hip's groove exit (BODY_LEAD_EXIT_X) on edge along the floor to a riser,
 # up through the top plate (a window, or an opening the plug passes) to BODY_LEAD_RUN_Z, then under the deck to
 # BODY_LEAD_GATHER_Y, along it to the deck's front edge, and up as one bundle through a notch there
@@ -1792,9 +1798,9 @@ COMPONENT_POS: dict[str, tuple[float, float, float, float]] = {
     "bno085": (5.0, 13.0, BODY_FLOOR_TOP_Z, 0.0),           # on the bottom plate 13.9 off the centre, 1.5 ahead of W3
                                                             # (BODY_WALLS), its floor zone left of the y = 0 web (the
                                                             # XT60's reach is right of it)
-    "jetson": (CASE_X, 0.0, _DECK_TOP - CASE_RECESS_D, 0.0),  # in its case, the case's front (its ears) on the deck's
-                                                            # front edge, 1 mm behind the arm pad's keep-out; the kit
-                                                            # in the deck's recess (cad.parts.deck.recess)
+    "jetson": (CASE_X, CASE_Y, _DECK_TOP - CASE_RECESS_D, 0.0),  # in its case, the case's front (its ears) on the
+                                                            # deck's front edge, 1 mm behind the arm pad's keep-out; the
+                                                            # kit in the deck's recess (cad.parts.deck.recess)
     "urt2_legs": (10.0, -70.9, _DECK_TOP, 0.0),             # the legs' URT-2: beside the case, 2 mm off its -y face or
                                                             # with its outer holes MIN_WALL in from the deck's edge,
                                                             # whichever is nearer the case; its ports open upward at its

@@ -14,7 +14,7 @@ tests/cad/test_jetson_case.py re-measures them when the file is there.
   (nothing is written).
 - The 3MF is read with zipfile and xml.etree only: nothing in it runs.
 - On the deck (cad.body's solid "jetson_cover"): `cover_or_box` gives the cover, or without the file a stand-in box
-  of its plan size, and `cover_location` places the case frame on the deck's top at CASE_X.
+  of its plan size, and `cover_location` places the case frame on the deck's top at (CASE_X, CASE_Y).
 
 The case frame (mm, every function here): the origin at the outer box's plan centre on the rim's plane, +z from the
 rim to the cover's top, +y toward the port face: the long face whose openings, 2 mm above the rim, span more. The
@@ -352,8 +352,9 @@ def cover() -> Solid:
 def _stand_in() -> Solid:
     """What takes the cover's place without its file (the case frame): the outer box (CASE_OUTER) on the rim's plane,
     with a post at each pocket centre (CASE_POCKET_XY) as tall as an ear and its cone, out to the plan's edge: its box
-    is CASE_PLAN x CASE_OUTER[2]. Like the cover it reaches past the outer box only at the ears; a whole CASE_PLAN box
-    would stand 0.015 mm into the URT-2s, 1.1 mm off the case's -y face."""
+    is CASE_PLAN x CASE_OUTER[2]. Like the cover it reaches past the outer box only at the ears: a whole CASE_PLAN box
+    would also fill the room between them, beside the URT-2s 1.6 mm off the case's -y face (with the case on y 0 it
+    stood 0.015 mm into them)."""
     (px, py), (w, h) = P.CASE_POCKET_XY, P.CASE_PLAN
     r = max(w / 2 - px, h / 2 - py)                       # the posts reach the plan's edge both ways, clipped to it
     tall = P.CASE_COVER_POCKET[1] + P.CASE_EAR_PAST + P.CASE_COVER_POCKET[0] / 2 + P.CASE_POCKET_WALL
@@ -372,8 +373,9 @@ def cover_or_box() -> tuple[Shape, bool]:
 
 
 def cover_location() -> Location:
-    """Where the case frame goes in the body frame: its rim on the deck's top at (CASE_X, 0), the ports toward +y."""
-    return Location((P.CASE_X, 0.0, P.DECK_Z + P.DECK_T))
+    """Where the case frame goes in the body frame: its rim on the deck's top at (CASE_X, CASE_Y), the ports toward
+    +y."""
+    return Location((P.CASE_X, P.CASE_Y, P.DECK_Z + P.DECK_T))
 
 
 def edit_zones() -> Part:

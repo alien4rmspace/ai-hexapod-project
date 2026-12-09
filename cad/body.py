@@ -777,17 +777,17 @@ def pdb_holes() -> list[tuple[float, float]]:
 
 
 def urt2_case_gap() -> float:
-    """mm from the legs' URT-2's +y edge to the Jetson case's -y face (CASE_OUTER[1] / 2 off y = 0)."""
+    """mm from the legs' URT-2's +y edge to the Jetson case's -y face (CASE_OUTER[1] / 2 off CASE_Y)."""
     edge = P.COMPONENT_POS["urt2_legs"][1] + P.VENDOR[component_part("urt2_legs")].size[1] / 2
-    return -P.CASE_OUTER[1] / 2 - edge
+    return P.CASE_Y - P.CASE_OUTER[1] / 2 - edge
 
 
 def jetson_air() -> Part:
     """The air over the Jetson's fan face, the case cover's top (its fan window): the cover's plan (CASE_PLAN at
-    (CASE_X, 0)), AIRFLOW_GAP tall from its top (CASE_OUTER[2] over the deck's top, where its rim stands)."""
+    (CASE_X, CASE_Y)), AIRFLOW_GAP tall from its top (CASE_OUTER[2] over the deck's top, where its rim stands)."""
     z = P.DECK_Z + P.DECK_T + P.CASE_OUTER[2]
     hx, hy = P.CASE_PLAN[0] / 2, P.CASE_PLAN[1] / 2
-    return _box(P.CASE_X - hx, P.CASE_X + hx, -hy, hy, z, z + P.AIRFLOW_GAP)
+    return _box(P.CASE_X - hx, P.CASE_X + hx, P.CASE_Y - hy, P.CASE_Y + hy, z, z + P.AIRFLOW_GAP)
 
 
 @functools.cache
@@ -800,8 +800,8 @@ def component_keep_outs() -> tuple[KeepOut, ...]:
     mates); the room to plug both URT-2s' ports."""
     out = [KeepOut("jetson_airflow", "body", jetson_air(), ("jetson_cover",))]
     top = P.DECK_Z + P.DECK_T
-    ports = _box(P.CASE_X + P.CASE_PORT_SPAN[0], P.CASE_X + P.CASE_PORT_SPAN[1], P.CASE_OUTER[1] / 2, P.DECK_HALF_W,
-                 top, top + P.CASE_OUTER[2])
+    ports = _box(P.CASE_X + P.CASE_PORT_SPAN[0], P.CASE_X + P.CASE_PORT_SPAN[1], P.CASE_Y + P.CASE_OUTER[1] / 2,
+                 P.DECK_HALF_W, top, top + P.CASE_OUTER[2])
     out.append(KeepOut("jetson_ports", "body", ports, ("jetson", "jetson_cover")))
     pdb = vendor_parts.load("pdb").solid.moved(component_location("pdb")).bounding_box()   # its XT60PW end toward -y
     w, h = P.VENDOR["xt60"].size[:2]                  # the plug: 16 across x, 8 tall
@@ -1416,7 +1416,7 @@ def component_pos_targets() -> dict[tuple[str, int], float]:
     size = {n: P.VENDOR[component_part(n)].size for n in P.COMPONENT_POS}
     ul, uw = size["urt2_legs"][:2]
     hx, hy = P.URT2_HOLE_PITCH[0] / 2, P.URT2_HOLE_PITCH[1] / 2
-    uy = -min(P.CASE_OUTER[1] / 2 + _PLACEMENT_GAP + uw / 2,                              # off the case, or its outer
+    uy = -min(P.CASE_OUTER[1] / 2 - P.CASE_Y + _PLACEMENT_GAP + uw / 2,                   # off the case, or its outer
               P.DECK_HALF_W - P.MIN_WALL - P.M3_CLEAR / 2 - hy)            # holes MIN_WALL in from the deck's edge
     px, py = P.DECK_POSTS[1]                                                              # (42, -80)
     near = min(abs(uy + s * hy - py) for s in (-1, 1))                     # a front hole's y off the post's, the nearer

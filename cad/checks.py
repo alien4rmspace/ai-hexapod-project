@@ -1225,11 +1225,78 @@ def knee_floor_row(k: float) -> CheckResult:
                        f"{param:g}{why}", False)
 
 
+# --- the Jetson case's cover lifted off ---
+
+_LIFT_STEP = 0.1     # mm: the cover's lift steps (not a part dimension); between two steps a clearance falls at most
+                     # half a step under the nearer step's, as it changes no faster than the lift
+_LIFT_SKIP = ("jetson", "deck", "jetson_cover")   # what the lifting cover may touch: the kit (its mate), the deck it
+                                                  # sits on, and the cover itself where it sits
+
+
+class CoverLift(NamedTuple):
+    """The cover lifted straight off (cover_lift): the sweep's report (its closest pair, at a step, and every
+    collision), how far up it goes (mm: from its seat until its underside is level with the top of the highest body
+    solid within its plan; the last step is past it) and the step (mm)."""
+    report: SweepReport
+    lift: float
+    step: float
+
+    @property
+    def least(self) -> float:
+        """mm: the least clearance on the way up, between the steps too: the closest at a step less half a step."""
+        return max(0.0, self.report.closest.mm - self.step / 2)
+
+    @property
+    def clears(self) -> bool:
+        """No collision, and `least` is CASE_LIFT_CLEAR or more."""
+        return not self.report.collisions and self.least >= P.CASE_LIFT_CLEAR - _MM_TOL
+
+
+def cover_lift(cover: Shape | None = None) -> CoverLift:
+    """The Jetson case's cover lifted straight up off its magnets, from its seat (cad.jetson_case.cover_location)
+    every _LIFT_STEP until its underside is above the top of every body solid within its plan (their bounding boxes,
+    the kit's the highest), against every body solid the legs clear (`_obstacles`: the body's solids, the battery's
+    moving parts at the rail's ends and the latch open; not the keep-outs) but _LIFT_SKIP's, measured up to
+    CLEARANCE_CAP. `cover`, in the case frame, defaults to the body's (cad.jetson_case.cover_or_box: the user's mesh or
+    its stand-in). Steps, not a swept solid: the cover is the user's mesh of planar triangles, and the half-step bound
+    (CoverLift.least) makes the steps' minimum a bound for the whole lift."""
+    shape = jetson_case.cover_or_box()[0] if cover is None else cover
+    seat = jetson_case.cover_location()
+    solids = [it for it in _body_items() if not it.keep_out and it.name != "jetson_cover"]
+    seated = _Item("jetson_cover", _prep(shape), seat, "torso", "torso", False)
+    (x0, y0, z0), (x1, y1, _) = seated.box
+    tops = [b.box[1][2] for b in solids
+            if b.box[0][0] < x1 and b.box[1][0] > x0 and b.box[0][1] < y1 and b.box[1][1] > y0]
+    lift = float(max([0.0] + [z - z0 for z in tops]))
+    obstacles = [b for b in solids if b.name not in _LIFT_SKIP]
+    sweep = _Sweep(P.CLEARANCE_CAP)
+    for k in range(math.floor(lift / _LIFT_STEP) + 2):
+        h = k * _LIFT_STEP
+        moved = _Item("jetson_cover", seated.prep, Location((0.0, 0.0, h)) * seat, "torso", "torso", False)
+        sweep.add(f"lifted {h:.1f} mm", [(moved, b) for b in obstacles])
+    return CoverLift(sweep.run(), lift, _LIFT_STEP)
+
+
+def cover_lift_row() -> CheckResult:
+    """Hard: the cover comes off its magnets without touching anything (cover_lift): the least clearance on the way
+    up against CASE_LIFT_CLEAR, the closest step's pair and lift, and every collision."""
+    lift = cover_lift()
+    r, c = lift.report, lift.report.closest
+    text = (f"at least {lift.least:.3f} mm (CASE_LIFT_CLEAR {P.CASE_LIFT_CLEAR:g}): {c.mm:.3f} at the closest step, "
+            f"{c.a} to {c.b} {c.pose}, less half the {lift.step:g} mm step; lifted straight up to {lift.lift:.2f} mm, "
+            "its rim over the kit's top, every body solid but the kit and the deck")
+    if r.collisions:
+        text += f"; {len(r.collisions)} collisions: " + ", ".join(f"{k.a} into {k.b} {k.volume:g} mm^3 {k.pose}"
+                                                                  for k in r.collisions[:4])
+    return CheckResult("Jetson case cover lifts off", lift.clears, text, True)
+
+
 def body_checks() -> list[CheckResult]:
     """The body floor (the body, the coxa brackets, the battery's parts) and Task 12's component checks (cad.body),
-    the battery's way out past the rear legs (Important 6), and what is reported: the battery's travel against its
-    first target and how far the rear legs may swing for it to slide out. A placement row that fails adds the
-    COMPONENT_POS values its comments work out to today (cad.body.component_pos_hint)."""
+    the battery's way out past the rear legs (Important 6), the Jetson case's cover lifted off (`cover_lift_row`), and
+    what is reported: the battery's travel against its first target and how far the rear legs may swing for it to
+    slide out. A placement row that fails adds the COMPONENT_POS values its comments work out to today
+    (cad.body.component_pos_hint)."""
     out = []
     hint = body.component_pos_hint()
     z, label = body_floor()
@@ -1291,6 +1358,7 @@ def body_checks() -> list[CheckResult]:
                            True))
     out.append(CheckResult("Jetson case cover", True, "the user's mesh" if jetson_case.cover_or_box()[1] else
                            f"stand-in box (no case 3MF: {jetson_case.FETCH})", False))
+    out.append(cover_lift_row())
     out.append(CheckResult("arm keep-out empty", not (h := body.arm_keepout_hits() + body.arm_pad_problems()),
                            _listed(h) + (hint if h else ""), True))
     travel = P.BATT_X_MAX - P.BATT_X_MIN
