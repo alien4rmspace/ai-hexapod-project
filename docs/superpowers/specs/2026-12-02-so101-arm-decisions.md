@@ -16,17 +16,19 @@ recommended, and what switching would cost. Ruling labels (R-A…) match the bui
 their own design, plan and build log, and use those logs' labels. Section 11, added on `arm-claws` on 2026-12-07, does
 the same, and §12 records its merge with `main`. Sections 13 and 14, added on `stow-lift-83` on 2026-12-07, record
 your −83° lift and 30° camera with the Fin-Ray gripper's figures, and §15 their merge with `main` and the stow's
-figures on the claws. §16 records that stow's merge with the Jetson's case on the deck (R70, branch `jetson-case`).
+figures on the claws. §16 records that stow's merge with the Jetson's case on the deck (R70, branch `jetson-case`),
+and §17 the sim's stow and pick figures re-run with the case.
 
-**Status today (`main`, 2026-12-09: the stow of §15 merged with the Jetson's case, §16):**
+**Status today (`main`, 2026-12-10: the stow of §15 merged with the Jetson's case, §16, and the sim re-run with the
+case, §17):**
 - The arm and its stow are §15's. On your "Merge to main", `main` (`42ebe02`, the stow) was merged into
   `jetson-case`, and `main` was fast-forwarded to the merge (§16). The Jetson's case moves the robot's CoM and the
-  stowed arm's nearest item, not the arm.
+  stowed arm's nearest item, not the arm. Re-run with the case, the sim's stowed walk and picks are as before (§17).
 - `python -m cad.build` on the merge: all 171 hard checks pass (168 and R70's three), and 40 of 44 reported rows, with
-  the four FAILs below. The robot is 4939.9 g with the arm.
+  the four FAILs below. The robot is 4939.9 g with the arm. The same on §17's re-run.
 - `python -m pytest tests -m "not slow"` on the merge: 1484 passed, 1 skipped (the slow four deselected):
-  `jetson-case`'s 1483 and `main`'s one new test since the split, `test_stow_rolls_are_level`.
-- Not pushed: GitHub's `main` is `42ebe02`.
+  `jetson-case`'s 1483 and `main`'s one new test since the split, `test_stow_rolls_are_level`. The same on §17's re-run.
+- GitHub's `main` is `78079c6`, pushed 2026-12-10; §17's re-run isn't pushed.
 
 **Status on `stow-lift-83` before that (2026-12-08: your −83° stow and 30° camera, §13 and §14, merged with `main`,
 §15; the record):**
@@ -99,7 +101,7 @@ figures on the claws. §16 records that stow's merge with the Jetson's case on t
      §15). Whether that is enough on the real arm is your call.
    - **The stowed elbow in the sim.** It carries about 0.120 N·m, 50 % of its stow cap, where the CAD's statics give
      0. The sim's contact is soft: the forearm sinks about 0.25° into the pad. Whether that matters is your call.
-     Both sim figures were measured before R70 added the Jetson's case (77.8 g, §16).
+     Both sim figures hold with the Jetson's case (77.8 g, §16), re-run in §17.
    - **The robot's CoM.** With the arm stowed it is at x +15.2 mm, and the tripod's stability margin is 108.6 mm (it
      was 120 mm with the old stow, 109.8 mm before the merge of `main`, §10; §11 to §16 moved it). The battery rail
      can't re-centre it: that needs the battery at x −156.0 mm, and the rail runs from −86 to −52 mm.
@@ -1174,7 +1176,7 @@ The arm, its stow and its picks don't change.
 - **The −83° lift's reason (§13)** was the Jetson's air gap: −83° was the lowest whole degree that kept 3 mm from it
   (−84° came 1.83 mm near). That air was over the kit's old box. Over the case it sits lower, and the stowed arm's
   nearest pair is now its own, so that limit no longer binds. The lift stays your −83°; a lower one wasn't checked.
-- **The sim** wasn't re-run: §15's stowed-walk figures predate the case.
+- **The sim** wasn't re-run: §15's stowed-walk figures predate the case. *Update (§17):* re-run with it, they stand.
 
 **Build and suite:**
 - `python -m cad.build`: 171 of 171 hard checks, 40 of 44 reported rows, with §15's four FAILs; 981 s.
@@ -1182,7 +1184,45 @@ The arm, its stow and its picks don't change.
   and `main`'s one new test since the split, `test_stow_rolls_are_level`.
 
 **Left open:**
-- **Pushing `main`** is your call.
-- **The sim's stow figures** predate the case's 77.8 g; a run of the stowed walk would refresh them.
+- **Pushing `main`** is your call. *Done:* GitHub's `main` is `78079c6` since 2026-12-10.
+- **The sim's stow figures** predate the case's 77.8 g; a run of the stowed walk would refresh them. *Done (§17):*
+  the case moves none of them.
 - **`params.py`'s comment** on `ARM_STOW_LIFT_DEG` still gives §13's reason (3.05 mm; −84° 1.83 mm near). Editing it
   changes `params.py`'s hash and with it the committed mass file, so it waits for the next change there.
+
+## 17. The sim re-run with the Jetson's case (2026-12-10)
+
+**Why:** §16 left the sim's stowed-walk and pick figures as §15 measured them, before R70 put the Jetson's case
+(77.8 g) on the torso. They are re-run here on `main` (`78079c6`), whose mass file (`cad/out/mass_properties.json`,
+the torso 1924.1 g against 1846.3 g before the case) is the one the sim reads.
+
+**How:** the runs the READMEs' figures come from, `tests/test_arm_specs.py`'s: `_walk_stowed`, 4 s of the tripod at
+its top forward speed (0.16 m/s) from the stow, once on the full limits and once on the stow caps; and
+`test_scripted_pick` at (300, 0), (340, 60) and (260, −60). The same runs on `42ebe02`'s mass file (the stow before
+the case) give back §15's figures, so the method is theirs.
+
+| | With the case | Before the case (§15) |
+|---|---|---|
+| Sim walk, worst off the stow (full limits; stow caps), both the wrist flex at the landing | 0.40°; 0.50° | 0.40; 0.50 |
+| The wrist flex's mean torque | 0.212 N·m, 87 % | 0.212, 87 % |
+| The elbow's mean torque | 0.120 N·m, 50 % | 0.120, 50 % |
+| The shoulder lift's mean torque | 0.205 N·m, 42 % | 0.205, 42 % |
+| The elbow past its seat: worst, at the landing; mean, seated | 0.25°; 0.20° | 0.25; 0.20 |
+| Seated after the first second; touching anything else | every step; nothing | the same |
+| The picks: the item lifted | 79.8–79.9 mm | 79.8–79.9 |
+| The picks: the body's worst drift and tilt | 0.73 mm, 0.081° | 0.73, 0.082 |
+| The picks: the arm back at the stow | within 0.36° | 0.36 |
+
+- **Nothing moved at the docs' precision.** The largest change is the elbow's mean, 0.0003 N·m lower. The case
+  rides on the torso, which the legs carry; the stowed arm's loads are its own links' weight and the walk's
+  accelerations, which 77.8 g more on a 4.94 kg robot barely changes.
+- **No figure is near a new limit.** The walk's limits (5° on full limits, 1° on the caps, seated in 95 % of the
+  steps, each mean within its cap) and the pick's (5 mm, 2°) hold as before. The wrist flex, at 87 % of its stow cap,
+  is still the stow's thinnest margin (§1 item 4).
+- **The READMEs** lose their notes that the sim predates the case; their figures were already these.
+
+**Build and suite:**
+- `python -m cad.build` on `78079c6`, after `python -m cad.twin_jaw`, `cad.wrist_camera`, `cad.arm_rest` and
+  `cad.jetson_case`: 171 of 171 hard checks, 40 of 44 reported rows, with §15's four FAILs; 1039 s. It leaves the
+  mass file as it was.
+- `python -m pytest tests -m "not slow"`: 1484 passed, 1 skipped (the slow four deselected), as on the merge; 2496 s.

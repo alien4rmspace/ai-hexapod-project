@@ -1490,6 +1490,8 @@ The SO-101 arm decisions' §16 has the arm's side.
   and the body's structure mass.
 - The sim wasn't re-run, for R70 or for this merge: the READMEs' stowed-walk figures are `main`'s, measured before
   the case's 77.8 g.
+  *Update (2026-12-10):* re-run with the case on `main` (`78079c6`), the stowed walk's and the picks' figures
+  stand as the READMEs give them (the SO-101 arm decisions' §17).
 
 **Cost if wrong:** none of it is a choice of mine but where each side's prose went; the figures are the merge's
 build. `params.py`'s comment on `ARM_STOW_LIFT_DEG` still gives the old box's reason (3.05 mm, −84° 1.83 mm near):
