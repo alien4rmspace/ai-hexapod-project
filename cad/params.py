@@ -904,6 +904,14 @@ ARM_CARRY_CONTACT_DEG = {"box": 10.72, "can": 19.14, "bottle": 18.73, "can stand
 # The grip's lever, mm (cad.carry.grip_lever_mm): the largest, over the box, can and bottle, of a claw facet touching
 # the item at its contact angle, from its own jaw's hinge axis; measured 2026-12-12 (the claw's reach is 90.4):
 ARM_CARRY_GRIP_LEVER_MM = 74.2
+ARM_CARRY_DEG = (0.0, -85.0, -10.0, 89.0, -87.21, -4.5)   # measured (cad.carry.carry_search, 2026-12-12;
+                           # test_carry_is_the_search_result re-runs it): the carrying arm's joint angles, deg
+                           # (ARM_JOINTS order), the raised carry (spec amendment 2026-12-12): the forearm off its
+                           # rest, the elbow gridded every 5 deg, the gripper's target its closed end. Of the 2,427
+                           # poses the screen keeps, the least hidden that passes every rule hides 91.1 %; within
+                           # ARM_CARRY_HIDE_TOL of it this one loads the servos least. Hidden by the item and jaws:
+                           # box 76.8 %, can 95.5 %, bottle 95.5 % of the 112 look-ahead points; load 91.8 % of the
+                           # wrist flex's carry cap (no rest force); CoM 226.6 mm inside the feet
 ARM_BASE_EST_G = 100.0     # g: the arm base's mass in estimate mode only (no CAD mass properties for it)
 # The wrist camera's pose, grasp view and clearances (spec C2, C3, C5 of the 2026-12-03 wrist-camera design;
 # cad.wrist_camera's camera_pose_search, grasp_view, jaw_clearance_mm and wrist_roll_clearance_mm). The camera's own

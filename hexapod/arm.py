@@ -454,6 +454,12 @@ def stow_pose() -> np.ndarray:
     return np.radians(np.asarray(P.ARM_STOW_DEG, dtype=float))
 
 
+def carry_pose() -> np.ndarray:
+    """The carrying arm's joint angles (rad, ARM_JOINTS order), the gripper's target its closed end:
+    params.ARM_CARRY_DEG (measured by cad.carry.carry_search; the raised carry, the forearm off its rest)."""
+    return np.radians(np.asarray(P.ARM_CARRY_DEG, dtype=float))
+
+
 # --- the scripted pick (spec D6, D10) ---
 
 PICK_ABOVE = 0.060         # m: "above" holds the grasp point this far over its "down" spot; the fingers (at

@@ -279,6 +279,10 @@ def test_stow_pose_is_the_params_stow():
     assert arm.stow_pose() == pytest.approx(np.radians(P.ARM_STOW_DEG))
 
 
+def test_carry_pose_radians():
+    assert arm.carry_pose() == pytest.approx(np.radians(P.ARM_CARRY_DEG))
+
+
 # --- collision primitives ---
 
 def test_collision_primitives_per_link():

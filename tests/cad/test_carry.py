@@ -167,6 +167,30 @@ def test_rolls():
     assert len(rolls) == 13 and np.diff(rolls) == pytest.approx(15.0)
 
 
+@needs_steps
+@pytest.mark.slow
+def test_carry_is_the_search_result():
+    assert carry.carry_search() == pytest.approx(P.ARM_CARRY_DEG, abs=0.5)
+
+
+@needs_steps
+def test_carry_pose_passes_every_rule():
+    assert carry.carry_passes(P.ARM_CARRY_DEG)
+
+
+@needs_steps
+def test_fold_clearance_counts_the_pad_off_the_seat():
+    """Ruling R11 (the raised carry): off the seat nothing holds the forearm on its pad, so the carry's fold clearance
+    holds it ARM_STOW_CLEAR from the pad too. At 87 deg, 1.28 deg open of the seat, the forearm's wrist motor holder
+    comes ~2 mm from the pad: the stow's fold clearance (no pad) passes there and the carry's fails. On the seat the
+    carry's is the stow's."""
+    near = (*P.ARM_STOW_DEG[:2], 87.0, *P.ARM_STOW_DEG[3:])
+    assert arm_rest.fold_clearance(near).mm >= P.ARM_STOW_CLEAR
+    gap = carry.carry_fold_clearance(near)
+    assert gap.mm < P.ARM_STOW_CLEAR and "arm_rest_pad" in gap.b
+    assert carry.carry_fold_clearance(P.ARM_STOW_DEG).mm == pytest.approx(arm_rest.fold_clearance(P.ARM_STOW_DEG).mm)
+
+
 def test_search_picks_by_the_ranking_or_stops(monkeypatch):
     """carry_search on a stubbed screen (no STEPs): the ranking's pick (_pick with carry_passes), or the hard stop
     (_no_carry's text) when the screen keeps nothing."""

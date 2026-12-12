@@ -223,13 +223,14 @@ def pad_normal() -> tuple[float, float, float]:
     return tuple(float(v) for v in n / np.linalg.norm(n))
 
 
-def fold_clearance(q_deg: Sequence[float]) -> Gap:
+def fold_clearance(q_deg: Sequence[float], pad: bool = False) -> Gap:
     """Rule 1's fold clearance (SR9) at the arm's angles q_deg (ARM_JOINTS order, deg): the closest pair of the
-    forearm's solids against the upper arm's but the pad and the joint pairs (joint_pairs), as a cad.checks Gap (up to
-    P.CLEARANCE_CAP; past it the cap, unnamed). Only the elbow bears on it. Needs the official STEPs."""
+    forearm's solids against the upper arm's but the pad (with `pad`, the pad's too: cad.carry's off the seat, ruling
+    R11) and the joint pairs (joint_pairs), as a cad.checks Gap (up to P.CLEARANCE_CAP; past it the cap, unnamed). Only
+    the elbow bears on it. Needs the official STEPs."""
     from cad import checks
     sweep = checks._Sweep(P.CLEARANCE_CAP)
-    sweep.add(f"q {arm._q_text(q_deg)}", _fold_pairs(float(q_deg[ELBOW]), pad=False))
+    sweep.add(f"q {arm._q_text(q_deg)}", _fold_pairs(float(q_deg[ELBOW]), pad=pad))
     return sweep.run().closest
 
 

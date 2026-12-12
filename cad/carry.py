@@ -13,18 +13,21 @@ The carry's rules (spec "The rules"), one ordered table per item (`carry_rules`)
 the item's contact angle (P.ARM_CARRY_CONTACT_DEG), where the gripper commanded closed stops on it. They are the stow's
 (cad.arm's) with the item: its solid a sweep item that clears everything the arm clears but what holds it
 (`carry_pairs`, `carry_report`); the item and the jaw links the only parts that may hide the camera's look-ahead, their
-share reported (`carry_look`); the item inside the jaws' box (`carry_box_problems`); the holding torque with the rest
-against the carry caps, the item's mass at its centre (`carry_hold`); the CoM inside the feet (`carry_com_margin`).
-The grip (`grip_reading`) doesn't depend on the pose. `carry_passes` holds a pose to every rule for every required
-item.
+share reported (`carry_look`); the item inside the jaws' box (`carry_box_problems`); the holding torque against the
+carry caps, the item's mass at its centre (`carry_hold`: off the seat, the raised carry, no rest force); the forearm
+clear of the upper arm, and off the seat of the rest pad (`carry_fold_clearance`); the CoM inside the feet
+(`carry_com_margin`). The grip (`grip_reading`) doesn't depend on the pose. `carry_passes` holds a pose to every rule
+for every required item.
 
-The search (spec "The search and its ranking"), as the stow's: a cheap screen of boxes over a grid of seated poses
-(`carry_screen`), the ranking (`_pick`: the least hidden, then the easiest on the servos), the exact rules
-(`carry_passes`), and the hard stop with the closest pose's numbers when none passes (`_no_carry`).
+The search (spec "The search and its ranking", with its 2026-12-12 amendment, the raised carry), as the stow's: a cheap
+screen of boxes over a grid of poses with the elbow off the rest (`carry_grid`, `carry_screen`), the ranking (`_pick`:
+the least hidden, then the easiest on the servos), the exact rules (`carry_passes`), and the hard stop with the closest
+pose's numbers when none passes (`_no_carry`).
 """
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 from typing import TYPE_CHECKING, Callable, NamedTuple, Sequence
 
@@ -37,7 +40,7 @@ from hexapod import arm as shared
 
 if TYPE_CHECKING:
     from cad.arm_rest import RestHold
-    from cad.checks import SweepReport, _Item
+    from cad.checks import Gap, SweepReport, _Item
 
 CYLINDER_SEGMENTS = 96  # round: a facet sits within 0.1 mm of the true surface at the bottle's and can's radii
 
@@ -373,9 +376,10 @@ def _carry_look(q: tuple[float, ...], it: CarryItem, legs: str) -> CarryLook:
 
 
 def carry_hold(q_deg: Sequence[float], it: CarryItem) -> RestHold:
-    """Rule 4 with the arm at q_deg holding `it`: the holding torque with the rest (cad.arm_rest.rest_hold) at item_q,
-    the item's mass (cad.arm.item_kg: ARM_ITEM_MASS_G) at its centre (item_centre), against the carry caps
-    (hexapod.arm.carry_torque_limits). Needs no STEPs."""
+    """Rule 4 with the arm at q_deg holding `it`: the holding torque (cad.arm_rest.rest_hold) at item_q, the item's mass
+    (cad.arm.item_kg: ARM_ITEM_MASS_G) at its centre (item_centre), against the carry caps
+    (hexapod.arm.carry_torque_limits). Off the seat (the raised carry, the spec's 2026-12-12 amendment) rest_hold takes
+    no rest force: every servo's gravity torque within its cap. Needs no STEPs."""
     return arm_rest.rest_hold(item_q(q_deg, it), arm.item_kg(), caps=shared.carry_torque_limits(),
                               item_point=item_centre(it, q_deg))
 
@@ -391,6 +395,15 @@ def carry_com_margin(q_deg: Sequence[float], it: CarryItem) -> float:
     return mass_report.support_margin([v * arm.MM for v in com])
 
 
+def carry_fold_clearance(q_deg: Sequence[float]) -> Gap:
+    """Rule 1's fold clearance at q_deg (only the elbow bears on it): cad.arm_rest.fold_clearance, the stow's on the
+    seat (the elbow within cad.arm_rest.SEATED_TOL_DEG of ARM_REST_SEAT_DEG), and off it with the rest pad's solids
+    too (pad=True; ruling R11): nothing holds the raised forearm on the pad, so meeting it would be a collision. Needs
+    the official STEPs."""
+    elbow = float(q_deg[arm_rest.ELBOW])
+    return arm_rest.fold_clearance(q_deg, pad=abs(elbow - P.ARM_REST_SEAT_DEG) > arm_rest.SEATED_TOL_DEG)
+
+
 def grip_reading() -> tuple[bool, float, float]:
     """Rule 5, the grip, whatever the pose: (whether the gripper's carry cap gives the squeeze, the torque it needs
     (hexapod.arm.grip_need_nm: ARM_ITEM_MASS_G at ARM_CARRY_GRIP_G with friction ARM_CARRY_GRIP_MU on the lever
@@ -402,11 +415,11 @@ def grip_reading() -> tuple[bool, float, float]:
 def carry_rules(it: CarryItem) -> tuple[tuple[str, Callable[[Sequence[float]], bool]], ...]:
     """The carry's rules for `it`, one ordered table of (name, check), the dearest last: each check says whether the
     arm at q_deg holding `it` meets its rule exactly.
-    1. "torque": the holding torque with the rest against the carry caps (carry_hold);
+    1. "torque": the holding torque against the carry caps (carry_hold; off the seat with no rest force);
     2. "box": carry_box_problems finds nothing;
     3. "look": the camera looks ahead, only the item and the jaws hiding any of it (carry_look);
-    4. "fold clearance": the forearm's solids ARM_STOW_CLEAR or more from the upper arm's but the pad's at item_q
-       (cad.arm_rest.fold_clearance, the stow's SR9);
+    4. "fold clearance": the forearm's solids ARM_STOW_CLEAR or more from the upper arm's, the pad's too off the seat
+       (carry_fold_clearance at item_q: the stow's SR9, with ruling R11);
     5. "CoM": carry_com_margin ARM_PICK_MARGIN or more;
     6. "clearance": the arm and the item clear the robot and the arm itself by ARM_STOW_CLEAR (carry_report measured
        up to it, cad.arm.sweep_clears).
@@ -415,7 +428,7 @@ def carry_rules(it: CarryItem) -> tuple[tuple[str, Callable[[Sequence[float]], b
     return (("torque", lambda q: carry_hold(q, it).ok),
             ("box", lambda q: not carry_box_problems(q, it)),
             ("look", lambda q: carry_look(q, it).ok),
-            ("fold clearance", lambda q: arm_rest.fold_clearance(item_q(q, it)).mm >= P.ARM_STOW_CLEAR),
+            ("fold clearance", lambda q: carry_fold_clearance(item_q(q, it)).mm >= P.ARM_STOW_CLEAR),
             ("CoM", lambda q: carry_com_margin(q, it) >= P.ARM_PICK_MARGIN),
             ("clearance", lambda q: arm.sweep_clears(carry_report(q, it, P.ARM_STOW_CLEAR), P.ARM_STOW_CLEAR)))
 
@@ -438,9 +451,9 @@ def carry_passes(q_deg: Sequence[float]) -> bool:
 class CarryPose(NamedTuple):
     """A pose the carry screen keeps (carry_screen), with the ranking's numbers (_pick)."""
     hidden: float             # 0-1: the hidden share (carry_look) of the worst required item
-    load: float               # the most-loaded arm servo's holding torque with the rest over its carry cap, the worst
-                              # required item: carry_hold's at_seat (the rest's force that leaves the elbow holding
-                              # nothing) over hexapod.arm.carry_torque_limits
+    load: float               # the most-loaded arm servo's holding torque over its carry cap, the worst required
+                              # item: carry_hold's at_seat (off the seat, no rest force: its gravity torque) over
+                              # hexapod.arm.carry_torque_limits
     com_z: float              # mm: the turning links' CoM height (cad.arm_screen.com_z_many) at q
     q: tuple[float, ...]      # deg, ARM_JOINTS order, the gripper at the closed end (cad.arm.closed_gripper_deg)
 
@@ -453,6 +466,15 @@ def carry_rolls_deg() -> tuple[float, ...]:
     move = arm.level_roll_move_deg()
     return tuple(round(float(r) + move, arm.STOW_ROLL_DIGITS)
                  for r in arm._grid(-90.0, 90.0, P.ARM_CARRY_ROLL_STEP_DEG))
+
+
+def carry_grid() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The search's lift, elbow and wrist flex (deg): cad.arm.stow_grid's lift and wrist flex, and the elbow every
+    cad.arm.STOW_STEP_DEG over its range (the raised carry, the spec's 2026-12-12 amendment: the forearm off its rest,
+    no longer pinned at the seat). The wrist roll is carry_rolls_deg's."""
+    lift, flex = arm.stow_grid()
+    elbow = arm._grid(*np.degrees(shared.joint_limits())[arm_rest.ELBOW], arm.STOW_STEP_DEG)
+    return lift, elbow, flex
 
 
 @functools.cache
@@ -526,8 +548,7 @@ def _screen_item(q_deg: np.ndarray, it: CarryItem) -> np.ndarray:
 
 def _load(q_deg: Sequence[float], it: CarryItem) -> float:
     """The most-loaded arm servo's holding torque over its carry cap with the arm at q_deg holding `it`: carry_hold's
-    |at_seat| (the rest's force that leaves the elbow holding nothing) over hexapod.arm.carry_torque_limits, the
-    largest."""
+    |at_seat| (off the seat, no rest force: the gravity torque) over hexapod.arm.carry_torque_limits, the largest."""
     return float((np.abs(carry_hold(q_deg, it).at_seat) / shared.carry_torque_limits()).max())
 
 
@@ -538,26 +559,27 @@ def _order(pose: CarryPose) -> tuple:
 
 @functools.cache
 def carry_screen() -> tuple[CarryPose, ...]:
-    """The carry search's cheap screen (spec "The search and its ranking"; cad.arm.stow_screen's, with the item). The
-    poses: the pan at cad.arm.STOW_PAN_DEG, cad.arm.stow_grid's lift and wrist flex, the elbow at the seat
-    (ARM_REST_SEAT_DEG), the wrist roll at each of carry_rolls_deg and the gripper at the closed end
-    (cad.arm.closed_gripper_deg). Kept where the camera's RGB axis looks ahead (wrist_camera.look_axes_ok) with every
-    ground point (cad.arm.look_ground_points) in its view (wrist_camera.in_view, P.CAMERA_RGB_FOV_DEG), both exact (the
-    kinematics), and the boxes hold for every required item (_screen_item: the box rule, the robot and the arm itself
-    by ARM_STOW_CLEAR, the jaws at the item's contact angle). The boxes hold the solids, so a pose it keeps may still
-    fail the exact rules (carry_passes), and one it drops breaks them or comes within the boxes' slack of breaking
-    them. Then each kept pose's ranking numbers (CarryPose): its worst required item's hidden share (carry_look, cached)
-    and load (_load), and its CoM height. Sorted by _order. Needs the STEPs (FETCH)."""
+    """The carry search's cheap screen (spec "The search and its ranking" with its 2026-12-12 amendment;
+    cad.arm.stow_screen's, with the item). The poses: the pan at cad.arm.STOW_PAN_DEG, carry_grid's lift, elbow (off
+    the rest, every STOW_STEP_DEG) and wrist flex, the wrist roll at each of carry_rolls_deg and the gripper at the
+    closed end (cad.arm.closed_gripper_deg), screened one lift and elbow at a time. Kept where the camera's RGB axis
+    looks ahead (wrist_camera.look_axes_ok) with every ground point (cad.arm.look_ground_points) in its view
+    (wrist_camera.in_view, P.CAMERA_RGB_FOV_DEG), both exact (the kinematics), and the boxes hold for every required
+    item (_screen_item: the box rule, the robot and the arm itself by ARM_STOW_CLEAR, the jaws at the item's contact
+    angle). The boxes hold the solids, so a pose it keeps may still fail the exact rules (carry_passes), and one it
+    drops breaks them or comes within the boxes' slack of breaking them. Then each kept pose's ranking numbers
+    (CarryPose): its worst required item's hidden share (carry_look, cached) and load (_load), and its CoM height.
+    Sorted by _order. Needs the STEPs (FETCH)."""
     arm._need_steps()
-    lift, flex = arm.stow_grid()
+    lift, elbows, flex = carry_grid()
     cam_link, cam_pos, cam_quat = so101.wrist_cam()
     cam_rot = shared._quat_matrix(cam_quat)
     pts = arm.look_ground_points()
     w, r = np.meshgrid(flex, np.array(carry_rolls_deg()), indexing="ij")
     items, out = required_items(), []
-    for a in lift:
+    for a, e in itertools.product(lift, elbows):
         q = np.zeros((w.size, len(shared.ARM_JOINTS)))
-        q[:, 0], q[:, 1], q[:, 2], q[:, 3], q[:, 4] = arm.STOW_PAN_DEG, a, P.ARM_REST_SEAT_DEG, w.ravel(), r.ravel()
+        q[:, 0], q[:, 1], q[:, 2], q[:, 3], q[:, 4] = arm.STOW_PAN_DEG, a, e, w.ravel(), r.ravel()
         q[:, GRIPPER] = arm.closed_gripper_deg()
         frames = arm_screen.link_transforms_many(np.radians(q))
         cam = frames[cam_link]
@@ -593,7 +615,8 @@ def _pick(cands, passes, tol=P.ARM_CARRY_HIDE_TOL / 100):
 
 def _carry_readings(q: tuple[float, ...], it: CarryItem) -> dict[str, str]:
     """Each carry rule's numbers at q holding `it` (_no_carry's), by its name in carry_rules: carry_hold's worst joint
-    against its carry cap, the push into the rest and the pad's force; the box problems; the camera's axis and the
+    against its carry cap (on the seat with the pad's force there, the push into the rest and the pad's force range;
+    off it with no rest force); the box problems; the camera's axis and the
     look-ahead's counts; the fold clearance; the CoM margin; the clearance to the robot and itself. Needs the STEPs
     (FETCH)."""
     from cad import checks
@@ -601,15 +624,19 @@ def _carry_readings(q: tuple[float, ...], it: CarryItem) -> dict[str, str]:
     worst = shared.ARM_JOINTS.index(hold.worst)
     force = ("no force of the pad holds every joint" if hold.f_range is None else
              f"the pad's force {hold.f_range[0]:.2f} to {hold.f_range[1]:.2f} N")
+    rest = (f"with the pad's force at the seat, {hold.f_seat:.2f} N; the elbow pushes into the rest "
+            f"{hold.push_nm:.3f} N*m (at least {P.ARM_STOW_SEAT_MIN_NM:g}); {force}" if hold.seated
+            else "off the seat, no rest force")
     look, held = carry_look(q, it), item_q(q, it)
-    axis, pitch, fold = arm.look_axis(held), arm.look_pitch_deg(held), arm_rest.fold_clearance(held)
-    return {"torque": f"worst {hold.worst} {abs(hold.at_seat[worst]):.3f} of its carry cap {caps[worst]:.3f} N*m with "
-                      f"the pad's force at the seat, {hold.f_seat:.2f} N; the elbow pushes into the rest "
-                      f"{hold.push_nm:.3f} N*m (at least {P.ARM_STOW_SEAT_MIN_NM:g}); {force}",
+    axis, pitch, fold = arm.look_axis(held), arm.look_pitch_deg(held), carry_fold_clearance(held)
+    yaw = math.degrees(math.atan2(axis[1], axis[0]))
+    return {"torque": f"worst {hold.worst} {abs(hold.at_seat[worst]):.3f} of its carry cap {caps[worst]:.3f} N*m "
+                      + rest,
             "box": "; ".join(carry_box_problems(q, it)) or "inside the box",
-            "look": f"RGB axis yaw {math.degrees(math.atan2(axis[1], axis[0])):.1f} deg, {pitch:.2f} deg down; of the {look.points} ground points {look.out_of_view} out of the RGB view, "
-                    f"{look.robot_blocked} of the rest blocked by the robot, {look.hidden:.1%} hidden by the item and "
-                    f"the jaws" + (f", the most by {look.worst}" if look.worst else ""),
+            "look": f"RGB axis yaw {yaw:.1f} deg, {pitch:.2f} deg down; of the {look.points} ground points "
+                    f"{look.out_of_view} out of the RGB view, {look.robot_blocked} of the rest blocked by the robot, "
+                    f"{look.hidden:.1%} hidden by the item and the jaws"
+                    + (f", the most by {look.worst}" if look.worst else ""),
             "fold clearance": f"{fold.mm:.2f} mm, {fold.a} to {fold.b}" if fold.a else f"over {fold.mm:g} mm",
             "CoM": f"{carry_com_margin(q, it):.1f} mm inside the feet (at least {P.ARM_PICK_MARGIN:g})",
             "clearance": checks._sweep_text(carry_report(q, it, P.ARM_STOW_CLEAR))}
@@ -623,9 +650,9 @@ def _no_carry(cands: Sequence[CarryPose]) -> str:
     on the stance reading (carry_look(q, it, legs="stance"): the legs at the walk stance alone, the looser reading spec
     C4 offers the user), with the best of them by the ranking (_pick)."""
     if not cands:
-        lift, flex = arm.stow_grid()
+        lift, elbow, flex = carry_grid()
         return (f"no carry pose: the carry screen (carry_screen) keeps none of the grid's "
-                f"{len(lift) * len(flex) * len(carry_rolls_deg())} poses")
+                f"{len(lift) * len(elbow) * len(flex) * len(carry_rolls_deg())} poses (the elbow off the rest)")
     first = min(cands, key=_order)
     items = required_items()
     readings = {it.name: _carry_readings(first.q, it) for it in items}
