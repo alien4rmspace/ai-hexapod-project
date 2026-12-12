@@ -1681,6 +1681,14 @@ TT_HUB_BOTTOM_Z = TT_BEARING_Z[0] - TT_CLAMP_T                              # = 
 TT_SERVO_TOP_Z = math.ceil((BODY_FLOOR_TOP_Z + TT_NOSE_CLEAR - STS3215_GEOM.cable_exit[2] + BUS_PLUG[2]
                             + BUS_LEAD_BEND_R + BUS_LEAD[1] / 2) * 10) / 10   # = 37.8: the housing top, plugs off the floor
 TT_HORN_Z = TT_SERVO_TOP_Z + STS3215_GEOM.horn_h                            # = 39.5: the horn face
+# The pan coupling (spec 5.5): two flat PETG flexure discs and a floating spacer between the horn and the hub
+TT_COUPLING_TWIST_DEG = 0.25   # the most the coupling twists at the servo's sustained torque (the spec's)
+TT_COUPLING_SIDE_N = 20.0      # the most side load the horn takes from the pan axis's offset (the spec's)
+TT_COUPLING_OFFSET = 0.3       # the pan axis's assumed offset between servo and hub, mm (the spec's)
+TT_COUPLING_FLOAT = 0.5        # the axial float the coupling must allow, mm (the spec's)
+TT_COUPLING_FLOAT_N = 10.0     # the most axial force across that float: 10 N, the user's call 2026-12-11 (was 5)
+TT_DISC_BOSS_D = M3_HEAD_D + 1.0   # a disc's boss round each M3 bolt
+TT_DISCS = (12.75, 11.0, 0.8, 27.0)   # measured (cad.pan_coupling.discs_search): bolt circle R, link width b, thickness t, spacer L, mm
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
 BATT_RAIL_H = 11.0         # the pack's underside above the floor: the latch's pivot nut (a NutSlot, its grown hex
                            # (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 5.66 under the pivot) fits under the pack, and the
