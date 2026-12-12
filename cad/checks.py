@@ -872,6 +872,7 @@ TT_TWIST_ROW = "pan coupling twist at the sustained torque"
 TT_SIDE_ROW = "pan coupling sideways push at its offset"
 TT_FLOAT_ROW = "pan coupling axial push over its float"
 TT_STALL_ROW = "pan coupling discs at the pan servo's stall"
+TT_CARRIER_ROW = "servo fits: arm_pan_carrier (crush ribs, SERVO_CLEAR)"
 TT_NOSE_ROW = "pan servo, plugs and leads clear the body (TT_NOSE_CLEAR)"
 TT_RUN_ROW = "pan unit: turning parts clear the fixed ones"
 TT_REACH_ROW = "pan unit flange bolts reachable with the arm on (its other joints at zero)"
@@ -1516,6 +1517,24 @@ def coupling_rows() -> list[CheckResult]:
                     f"(PETG_YIELD_MPA / FATIGUE_FACTOR {fatigue:.2f}); {sizes}", True)]
 
 
+def tt_carrier_row() -> CheckResult:
+    """TT_CARRIER_ROW (spec 5.3, R5; the final review's F2, hard): the pan servo in its carrier
+    (cad.parts.arm_pan_carrier.fit_problems), as every other servo holder's fit row: its crush ribs crush it as
+    designed, the carrier less its ribs and its far case screws' pads stands SERVO_CLEAR off it, and the pads bear on
+    its top's shoulders. The ribs and pads are set against the STS3215 STEP's measured housing, so without it (the
+    datasheet box stands in) the row fails naming the file, as knee_rib_row does."""
+    from cad.parts import arm_pan_carrier, crush_rib
+    if not vendor_parts.load("sts3215").from_step:
+        return CheckResult(TT_CARRIER_ROW, False, f"cad/vendor/{P.VENDOR['sts3215'].file} is missing "
+                           "(cad/vendor/MANIFEST.md): the ribs are set against its measured housing", True)
+    n, h = len(arm_pan_carrier.ribs()), arm_pan_carrier.fit_problems()
+    return CheckResult(TT_CARRIER_ROW, not h,
+                       f"{n} ribs, FIT_CRUSH {P.FIT_CRUSH:g} mm, within {crush_rib.CRUSH_TOL:.0%} of their designed "
+                       f"crush; the rest {arm_pan_carrier.servo_gap():.3f} mm off the servo at the closest (SERVO_CLEAR "
+                       f"{P.SERVO_CLEAR:g}) but the far case screws' pads, which bear on its shoulders (R5): "
+                       f"{_listed(h)}", True)
+
+
 def tt_nose_row() -> CheckResult:
     """TT_NOSE_ROW (spec 5.3, Review Focus 2, R22, hard): cad.turntable.nose_gaps, the servo's housing to SERVO_CLEAR
     from body_top's window walls and everything else to TT_NOSE_CLEAR from every body solid, and nothing under
@@ -1578,12 +1597,14 @@ def tt_reach_row() -> CheckResult:
 def turntable_checks() -> list[CheckResult]:
     """The pan turntable unit's rows (the 2026-12-10 arm turntable spec 5.3, 5.5, 5.10), each with its numbers and its
     limit: the loads at SHOCK_FACTOR times the worst pick (load_rows; the bracket's section, tt_bracket_row), the
-    coupling (coupling_rows), the servo's nose under the pad (tt_nose_row), the parts that turn inside it (tt_run_row)
-    and the flange bolts' reach with the arm on (tt_reach_row). Hard where a printed part or a screw could fail, or a
-    part could hit; the bearings' rating and the coupling's float are reported. The bracket's row needs the official
-    STEPs and the reach's the whole arm's files: without them each fails, naming them."""
+    coupling (coupling_rows), the pan servo in its carrier (tt_carrier_row), the servo's nose under the pad
+    (tt_nose_row), the parts that turn inside it (tt_run_row) and the flange bolts' reach with the arm on
+    (tt_reach_row). Hard where a printed part or a screw could fail, or a part could hit; the bearings' rating and the
+    coupling's float are reported. The bracket's row needs the official STEPs, the carrier's the STS3215's and the
+    reach's the whole arm's files: without them each fails, naming them."""
     l = turntable.loads()
-    return [*load_rows(l), tt_bracket_row(l), *coupling_rows(), tt_nose_row(), tt_run_row(), tt_reach_row()]
+    return [*load_rows(l), tt_bracket_row(l), *coupling_rows(), tt_carrier_row(), tt_nose_row(), tt_run_row(),
+            tt_reach_row()]
 
 
 def _look_row(view: arm.LookAhead, pose: str) -> CheckResult:

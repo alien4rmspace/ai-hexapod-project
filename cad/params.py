@@ -1690,8 +1690,9 @@ TT_CLAMP_D = min(TT_CLAMP_BORE_D + 2 * MIN_WALL,
 TT_CLAMP_RIB_DEG = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)   # arm-frame angles of the clamp ring's radial crush ribs:
                            # six, evenly round, about 17 N each crushed (cad.parts.arm_pan_clamp.clamp_n): the upper race's
                            # clamp in the tens of N, not the kN the flat ring would take
-TT_BED_CHAMFER = FEMUR_BED_CHAMFER   # 45 deg lead-in on the hub's top outer edge, its bed edge, so the first layer's
-                           # flare stays off the press; also the edge that enters the races
+TT_BED_CHAMFER = FEMUR_BED_CHAMFER   # 45 deg lead-in on each press fit's bed edge, so the first layer's flare stays
+                           # off the press: the hub's top outer edge, also the edge that enters the races, and the
+                           # housing's lower seat's mouth on its flange's underside, where the lower race goes in
 TT_BORE_BOLT_R = TT_HUB_BORE_D / 2 - (M3_HEAD_D + FIT_SLIP) / 2   # = 14: the hub bolts' circle, their heads under
                            # the web a counterbore's clearance inside the bore
 TT_HUB_BOLT_DEG = (90.0, 180.0, 270.0)   # arm-frame angles of the hub's bolts up into the bracket (R10): the stock

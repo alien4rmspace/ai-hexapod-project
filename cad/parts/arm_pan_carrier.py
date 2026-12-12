@@ -19,6 +19,7 @@ cad.turntable.carrier_layout) and placed in the arm frame (cad.turntable.ARM_FRA
 - A lug outside each wall at the rear, its top on the flange's underside: an M3 (TT_CARRIER_SCREW) up through it from
   below into a nut in the flange (TT_CARRIER_BOLT), its head on the lug's underside.
 - The rear face is the torso plane x = TT_CARRIER_REAR_X, FIT_SLIP ahead of the window's rear edge.
+The servo's fit (fit_problems: the ribs, SERVO_CLEAR, the pads) is the build's hard row cad.checks.TT_CARRIER_ROW.
 Print pose: on the rear face (torso -x down). Everything rises from it or faces up; the ribs, lying down on walls the
 servo's yaw tilts, skew TT_RIB_SKEW toward print-up; the holes across the print are under PRINT_TEARDROP_MIN_D.
 """
@@ -26,14 +27,18 @@ from __future__ import annotations
 
 import functools
 
-from build123d import Location, Part, Plane
+from build123d import Location, Part, Plane, Shape
 
 from cad import params as P
-from cad import turntable
+from cad import turntable, vendor_parts
 from cad.fasteners import screw_length
 from cad.part import BuiltPart
 from cad.parts import crush_rib
 from cad.parts.femur import _OVER, _box, _zcyl
+from cad.paths import hits
+
+_GAP_TOL = 1e-6      # mm: float noise on a measured gap (not a dimension)
+_SEAT_PROBE = 0.05   # mm: the servo lifted this far toward the pads must meet them (they bear on it, as seated)
 
 
 def servo_datum() -> Location:
@@ -91,6 +96,44 @@ def screw_pads() -> Part:
     """The far case screws' pads (arm frame), where the carrier bears on the servo: the tests take them out of the
     SERVO_CLEAR check."""
     return Part(_pads_servo().moved(servo_datum()).wrapped)
+
+
+def _servo(at: Location | None = None) -> Shape:
+    """The pan servo's STEP (cad/vendor/STS3215_03a.step) at `at`, arm frame; seated (the `servo` datum) by default."""
+    return vendor_parts.load("sts3215").solid.moved(build().datums["servo"] if at is None else at)
+
+
+def _gap(servo: Shape) -> float:
+    """The carrier less its crush ribs and its case screws' pads, to the servo, mm."""
+    bare = build().solid - screw_pads()
+    for r in ribs():
+        bare = bare - crush_rib.solid(r)
+    return bare.distance_to(servo)
+
+
+@functools.cache
+def servo_gap() -> float:
+    """The seated servo's closest gap to the carrier less its ribs and pads (SERVO_CLEAR by design), mm."""
+    return _gap(_servo())
+
+
+def fit_problems(at: Location | None = None) -> list[str]:
+    """The pan servo in the carrier, against its STEP, seated (its `servo` datum) or at `at` (arm frame), as the other
+    servo holders' fit rows: the crush ribs crush it as designed and the carrier less its ribs clears it
+    (crush_rib.crush_problems); the carrier less its ribs and its far case screws' pads stands SERVO_CLEAR or more off
+    it; and the pads bear on its top's shoulders (R5), touching it, not in it. What fails, if anything. The ribs and
+    pads are set against the STEP's measured housing, so checks.tt_carrier_row asks for the STEP first."""
+    servo = _servo(at)
+    out = crush_rib.crush_problems(ribs(), servo, build().solid)
+    if (gap := servo_gap() if at is None else _gap(servo)) < P.SERVO_CLEAR - _GAP_TOL:
+        out.append(f"the carrier less its ribs and pads: {gap:.3f} mm from the servo (SERVO_CLEAR {P.SERVO_CLEAR:g})")
+    pads = screw_pads()
+    if (v := hits(pads, servo)) >= P.CLEAR_VOL:
+        out.append(f"the case screws' pads: {v:.3f} mm^3 in the servo (CLEAR_VOL {P.CLEAR_VOL:g})")
+    elif hits(pads, servo.moved(Location((0.0, 0.0, _SEAT_PROBE)))) < P.CLEAR_VOL:
+        out.append(f"the case screws' pads don't bear on the servo's shoulders: it can rise {_SEAT_PROBE:g} mm or "
+                   "more")
+    return out
 
 
 def _rear_cut() -> Part:

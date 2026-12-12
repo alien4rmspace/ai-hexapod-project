@@ -142,6 +142,32 @@ def test_seats_press_the_outer_races():
         assert (p.X, p.Y, p.Z) == pytest.approx(tuple(loc.position), abs=1e-9)
 
 
+def test_lower_seat_has_a_bed_lead_in():
+    """The final review's F3: the lower seat's bore opens on the flange's underside, the bed face, where the first
+    layer flares, and the lower race is started there and pushed up to its seat. Its mouth has a TT_BED_CHAMFER 45 deg
+    lead-in, the hub's bed-edge precedent: TT_BED_CHAMFER wider at the bed, back to the press fit's bore
+    TT_BED_CHAMFER up (probed round the axis, away from the throat behind it). The lead-in leaves MIN_WALL or more to
+    the flange's six bolt holes, the carrier's two and their nut pockets."""
+    from cad.fasteners import nut_pocket
+    h = _torso("arm_pan_housing")
+    r, c, z0 = (P.BEARING_6808[1] + P.FIT_PRESS) / 2, P.TT_BED_CHAMFER, P.BODY_TOP_Z
+    eps = 0.05
+    for deg in (0.0, 45.0, 90.0, -90.0, -45.0):           # the throat lies behind the axis (the servo's far end)
+        u = (math.cos(math.radians(deg)), math.sin(math.radians(deg)))
+
+        def at(rr, z):
+            return Vector(P.ARM_PAD_X + rr * u[0], rr * u[1], z)
+        for t in (0.1, c / 2, c - 0.1):                     # the 45 deg cone: r + c - t at height t
+            assert not h.is_inside(at(r + c - t - eps, z0 + t)) and h.is_inside(at(r + c - t + eps, z0 + t)), (deg, t)
+        assert not h.is_inside(at(r - eps, z0 + c + 0.1)) and h.is_inside(at(r + eps, z0 + c + 0.1))  # the press fit
+    cones = [f for f in h.faces() if f.geom_type == GeomType.CONE and f.bounding_box().max.Z < z0 + c + 1e-6]
+    assert cones, "no lead-in at the lower seat's mouth"
+    holes = [Cylinder(P.M3_CLEAR / 2, P.TT_HOUSING_FLANGE_T, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(
+        Location((x, y, z0))) for x, y in list(turntable.flange_bolts()) + list(turntable.carrier_bolts())]
+    pockets = [nut_pocket().moved(arm.pan_output() * loc) for loc in build_all()["arm_pan_housing"].nut_pockets]
+    assert min(f.distance_to(s) for f in cones for s in holes + pockets) >= P.MIN_WALL
+
+
 def test_unit_in_the_arm_keepout():
     for name in NAMES:
         bb = build_all()[name].solid.moved(arm.pan_output()).bounding_box()
@@ -186,6 +212,21 @@ def test_servo_in_its_carrier():
         assert carrier.solid.is_inside((on * Location((x + ring, y, z + 1.0))).position)
     for x, y, z in P.STS3215_GEOM.case_holes[0:2]:                                  # the near pair: no screws
         assert not carrier.solid.is_inside((carrier.datums["servo"] * Location((x, y, z + 1.0))).position)
+
+
+@needs_servo_step
+def test_carrier_fit_problems():
+    """The final review's F2: arm_pan_carrier.fit_problems, which the build's TT_CARRIER_ROW reads, finds nothing on
+    the seated servo (what test_servo_in_its_carrier probes), and finds the ribs, the SERVO_CLEAR gap and the pads once
+    the servo sits off its seat: 0.3 toward the +y wall, or 0.3 down, off the pads."""
+    from cad.parts import arm_pan_carrier
+    assert arm_pan_carrier.fit_problems() == []
+    assert arm_pan_carrier.servo_gap() >= P.SERVO_CLEAR - 1e-6
+    on = build_all()["arm_pan_carrier"].datums["servo"]
+    side = arm_pan_carrier.fit_problems(on * Location((0.0, 0.3, 0.0)))
+    assert any("+y" in p for p in side) and any("-y" in p for p in side) and any("SERVO_CLEAR" in p for p in side)
+    low = arm_pan_carrier.fit_problems(on * Location((0.0, 0.0, -0.3)))
+    assert any("pads" in p for p in low)
 
 
 @needs_servo_step

@@ -10,7 +10,11 @@ pan axis.
   fasteners.bearing_seat), the races TT_BEARING_Z apart. A ledge on the gap's side of each: under the upper race a flat
   ring at its bottom; over the lower race a 45 deg cone that meets its top outer corner (a flat ledge there would face
   the bed). Between them the bore is TT_LEDGE_D, so the ledges bear on the outer races alone. The lower race presses in
-  from below, through the flange, the upper from the top; the upper seat's top is the housing's top.
+  from below, through the flange, the upper from the top; the upper seat's top is the housing's top. The lower seat's
+  bore opens on the flange's underside, the bed face, where the first layer flares, and the lower race starts there
+  and is pushed up 18.2 mm to its seat: its mouth has a TT_BED_CHAMFER 45 deg lead-in, as the hub's bed edge has (the
+  final review's F3). It stands 4.2 mm off the flange's bolt holes at the closest, (90, +-33), and further off the
+  carrier's holes and nut pockets (MIN_WALL 3).
 - A throat through the flange for the carrier's top (its walls and plate, which rise above the pad's top face round
   the servo), FIT_SLIP round it: the bore, and behind the axis a band the carrier's width, out through the flange's
   rear edge. Where the band crosses the tube it is a doorway under a 45 deg hip roof, its eaves FIT_SLIP over the
@@ -54,6 +58,14 @@ def _prism(pts: list[tuple[float, float]], z0: float, z1: float) -> Part:
     return _plane_prism(pts, Plane(origin=(0, 0, z0), x_dir=(1, 0, 0), z_dir=(0, 0, 1)), z1 - z0)
 
 
+def _mouth(r: float, z0: float) -> Part:
+    """Cutter for a TT_BED_CHAMFER 45 deg lead-in round a bore of radius r at its bottom edge z0 (the bed face): r +
+    TT_BED_CHAMFER across at z0, back to r TT_BED_CHAMFER up. It runs _OVER past both ends, at 45 deg."""
+    c = P.TT_BED_CHAMFER
+    return Part(Cone(r + c + _OVER, r - _OVER, c + 2 * _OVER, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(
+        Location((0.0, 0.0, z0 - _OVER))).wrapped)
+
+
 def _throat(z0: float, z_top: float, r_out: float) -> Part:
     """The throat for the carrier's top, servo-aligned (x to the far end), z in the arm frame: the band behind the axis
     through the flange, outside the tube; and under the tube's hip roof, inside it."""
@@ -88,6 +100,7 @@ def build() -> BuiltPart:
     flange = _prism([(x - P.ARM_PAD_X, y) for x, y in turntable.flange_outline()], z0, z_top)
     solid = flange + _zcyl(r_out, z0, top)
     solid -= _zcyl(bore, z0 - _OVER, cone_z)                                      # the lower seat, open below
+    solid -= _mouth(bore, z0)                                                     # its lead-in, on the bed face
     solid -= Cone(bore, ledge, bore - ledge, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(
         Location((0, 0, cone_z)))                                                 # the lower ledge, 45 deg
     solid -= _zcyl(ledge, cone_z, up)                                             # between the ledges

@@ -3,16 +3,20 @@
 tension, the loads at SHOCK_FACTOR times the worst pick, the hanging servo's nose against the body, and the flange
 bolts' reach with the arm on, its other joints at zero (cad.turntable). The rows that need the arm's STEPs fail without
 them, naming them; their tests skip."""
+import dataclasses
 import math
 
 import pytest
 
-from cad import arm, checks, so101, turntable
+from cad import arm, checks, so101, turntable, vendor_parts
 from cad import params as P
+from cad.parts import arm_pan_carrier
 from hexapod import arm as shared
 
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
 needs_official_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
+needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
+                                      reason="cad/vendor/STS3215_03a.step isn't here")
 
 
 # --- the tipping and the weight (cad.arm) ---
@@ -184,16 +188,45 @@ def test_rows_gathered_after_the_arms():
 
 
 @needs_steps
+@needs_servo_step
 def test_rows_hard_as_designed():
     rows = {r.name: r for r in checks.turntable_checks()}
     assert tuple(rows) == (checks.TT_BEARING_ROW, checks.TT_SEAT_ROW, checks.TT_HUB_BOLT_ROW, checks.TT_FLANGE_BOLT_ROW,
                            checks.TT_BRACKET_ROW, checks.TT_TWIST_ROW, checks.TT_SIDE_ROW, checks.TT_FLOAT_ROW,
-                           checks.TT_STALL_ROW, checks.TT_NOSE_ROW, checks.TT_RUN_ROW, checks.TT_REACH_ROW)
+                           checks.TT_STALL_ROW, checks.TT_CARRIER_ROW, checks.TT_NOSE_ROW, checks.TT_RUN_ROW,
+                           checks.TT_REACH_ROW)
     hard = {checks.TT_SEAT_ROW, checks.TT_HUB_BOLT_ROW, checks.TT_FLANGE_BOLT_ROW, checks.TT_BRACKET_ROW,
-            checks.TT_TWIST_ROW, checks.TT_SIDE_ROW, checks.TT_STALL_ROW, checks.TT_NOSE_ROW, checks.TT_RUN_ROW,
-            checks.TT_REACH_ROW}
+            checks.TT_TWIST_ROW, checks.TT_SIDE_ROW, checks.TT_STALL_ROW, checks.TT_CARRIER_ROW, checks.TT_NOSE_ROW,
+            checks.TT_RUN_ROW, checks.TT_REACH_ROW}
     assert {n for n, r in rows.items() if r.hard} == hard
     assert all(r.ok for r in rows.values())
+
+
+# --- the pan servo in its carrier (the final review's F2) ---
+
+@needs_servo_step
+def test_carrier_row(monkeypatch):
+    """The carrier's servo fit is a hard row, as every other servo holder's is (the coxa bracket's, the femur's, the
+    knee's, the STS3250's, the coxa cradle's): arm_pan_carrier.fit_problems, its crush ribs, its SERVO_CLEAR and its
+    pads; the row gives the ribs' count and the closest gap."""
+    row = checks.tt_carrier_row()
+    assert row.name == checks.TT_CARRIER_ROW and row.hard and row.ok
+    assert f"{len(arm_pan_carrier.ribs())} ribs" in row.value
+    assert f"{arm_pan_carrier.servo_gap():.3f} mm" in row.value
+    monkeypatch.setattr(arm_pan_carrier, "fit_problems", lambda: ["arm_pan_carrier +y x 30: 0.000 mm^3 in the servo"])
+    row = checks.tt_carrier_row()
+    assert row.hard and not row.ok and "arm_pan_carrier +y x 30" in row.value
+
+
+def test_carrier_row_names_a_missing_step(monkeypatch):
+    """The carrier's ribs and pads are set against the STS3215 STEP's measured housing: without it, the datasheet box
+    standing in, the row fails hard naming the file (as knee_rib_row and cradle_row do), before any rib is checked."""
+    load = vendor_parts.load
+    monkeypatch.setattr(vendor_parts, "load", lambda name: dataclasses.replace(load(name), from_step=False))
+    monkeypatch.setattr(arm_pan_carrier, "fit_problems", lambda: pytest.fail("the ribs were checked without the STEP"))
+    row = checks.tt_carrier_row()
+    assert row.name == checks.TT_CARRIER_ROW and row.hard and not row.ok
+    assert "cad/vendor/STS3215_03a.step" in row.value and "ribs," not in row.value
 
 
 def test_step_rows_fail_naming_the_fetch(monkeypatch):
