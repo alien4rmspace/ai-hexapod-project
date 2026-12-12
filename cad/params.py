@@ -1686,9 +1686,12 @@ TT_COUPLING_TWIST_DEG = 0.25   # the most the coupling twists at the servo's sus
 TT_COUPLING_SIDE_N = 20.0      # the most side load the horn takes from the pan axis's offset (the spec's)
 TT_COUPLING_OFFSET = 0.3       # the pan axis's assumed offset between servo and hub, mm (the spec's)
 TT_COUPLING_FLOAT = 0.5        # the axial float the coupling must allow, mm (the spec's)
-TT_COUPLING_FLOAT_N = 10.0     # the most axial force across that float: 10 N, the user's call 2026-12-11 (was 5)
+TT_COUPLING_FLOAT_N = 12.5     # the most axial force across that float: the user's call 2026-12-11 (was 5, then 10):
+                               # 1.0 mm discs so the twist holds with the spacer counted
 TT_DISC_BOSS_D = M3_HEAD_D + 1.0   # a disc's boss round each M3 bolt
-TT_DISCS = (12.75, 11.0, 0.8, 27.0)   # measured (cad.pan_coupling.discs_search): bolt circle R, link width b, thickness t, spacer L, mm
+TT_DISCS = (12.75, 10.0, 1.0, 17.0)   # measured (cad.pan_coupling.discs_search): bolt circle R, link width b, thickness t, spacer L, mm;
+                           # the spacer's twist counted (R9), so the search stops where the discs' and the spacer's sum to
+                           # the twist limit (was (12.75, 11.0, 0.8, 27.0), the discs alone)
 # The turning parts (spec 5.4, 5.5; R8): the hub (cad.parts.arm_pan_hub) goes up through both inner races from below
 # and holds them by its own shoulder; the clamp ring (cad.parts.arm_pan_clamp) over the upper race, under the bracket's
 # flange; the coupling in the hub's bore. Torso z. The coupling's A axes join the horn adapter to the lower disc and the
@@ -1726,6 +1729,15 @@ TT_WEB_BOSS_Z = TT_HUB_TOP_Z - TT_CLAMP_T - M3_NUT_DEPTH - M3_NUT_WALL   # = 74.
                            # on the coupling's A axes, a walled NutSlot under the web's underside (R15: so the nut slides in
                            # under the web, with no groove past the hub's bolts); their pads stand TT_DISC_BOSS_H under it,
                            # on the upper disc's top face
+TT_DISC_Z = (TT_WEB_BOSS_Z - TT_DISC_BOSS_H - TT_DISCS[2] / 2 - TT_DISCS[3],
+             TT_WEB_BOSS_Z - TT_DISC_BOSS_H - TT_DISCS[2] / 2)   # the lower and upper discs' mid-planes, torso z: the
+                           # upper disc's flat top on the web's pads (R16: the stack takes the pads' 1 mm), the lower
+                           # TT_DISCS[3] under it
+TT_HORN_PLATE_T = SERVO_SCREW_GRIP + M3_HEAD_H   # = 6: the horn adapter's plate on the horn face, its horn screws'
+                           # heads counterbored into it over SERVO_SCREW_GRIP of plate
+TT_NUT_DRIVER_D = TT_HUB_BORE_D - 2 * TT_DISCS[0]   # = 8.3: the most a 5.5 mm nut driver's OD can be, to put the
+                           # coupling's B nuts on from below (cad.pan_coupling's order): on the B axis it reaches up into
+                           # the hub's bore
 # The unit's fixed parts (spec 5.3): the housing (cad.parts.arm_pan_housing) and the servo's carrier
 # (cad.parts.arm_pan_carrier); the flange's bolts, the window and the lead's route in cad.turntable. "Servo" x, y, z
 # are the pan servo's VENDOR frame (cad.turntable.servo_location: x to the far end, z 0 on the housing top)

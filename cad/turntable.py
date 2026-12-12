@@ -14,7 +14,8 @@ the floor by TT_NOSE_CLEAR.
 
 The first section holds the stack's layout; the second the fixed parts' (the carrier in the servo's frame, the
 window through the pad, the flange's outline and bolts, the lead's route); the third the turning parts' (the hub's
-bolts, and the running clearance of what turns against what doesn't).
+bolts, the coupling's discs, each part placed in the arm frame, and the running clearance of what turns against what
+doesn't).
 """
 from __future__ import annotations
 
@@ -218,6 +219,11 @@ def lead_route(port: int) -> list[tuple[Vector, tuple[float, float, float]]]:
 
 _SWEEP_TOL = 0.001   # mm, the tessellation tolerance _swept reads a slab's most radius at (not a part dimension)
 
+TURNING_PARTS = ("arm_pan_hub", "arm_pan_clamp", "arm_pan_spacer", "arm_pan_disc_upper")   # the shoulder link's
+FIXED_COUPLING = ("arm_pan_horn_adapter", "arm_pan_disc_lower", "arm_pan_nut_keeper")   # the torso's: spec 5.11's
+                                                                 # servo half (the keeper: R18)
+_DISC_NAMES = {"arm_pan_disc_lower": 0, "arm_pan_disc_upper": 1}
+
 
 def hub_bolts() -> list[tuple[float, float]]:
     """The hub's M3s up through its web into the new bracket's flange, arm-frame xy: on TT_BORE_BOLT_R at
@@ -288,3 +294,58 @@ def _running_gaps(turning: dict[str, Shape], fixed: dict[str, Shape],
             if gap < P.TT_RUN_CLEAR - 1e-6:
                 out.append(f"{t_name} turning comes {gap:.3f} mm from {f_name} (TT_RUN_CLEAR {P.TT_RUN_CLEAR:g})")
     return out
+
+
+def disc_locations() -> tuple[Location, Location]:
+    """(lower, upper) placements of cad.parts.arm_pan_disc in the arm frame: each on its mid-plane (TT_DISC_Z), turned
+    so its raised pair of bosses is the pair it sits on. The lower disc's is on the A axes (TT_COUPLING_DEG), on the
+    horn adapter's pads. The upper disc's is on the B' axes, 90 on, on the spacer."""
+    from cad.parts.arm_pan_disc import RAISED_DEG
+    pz = P.BODY_TOP_Z + P.ARM_BASE_PAN_Z
+    turn = (P.TT_COUPLING_DEG - RAISED_DEG[0], P.TT_COUPLING_DEG + 90.0 - RAISED_DEG[0])
+    lower, upper = (Location((0.0, 0.0, z - pz), (0.0, 0.0, a)) for z, a in zip(P.TT_DISC_Z, turn))
+    return lower, upper
+
+
+def part_solid(name: str) -> Shape:
+    """Each TURNING_PARTS and FIXED_COUPLING name as placed in the arm frame: a part's own solid, or the disc at its
+    disc_locations()."""
+    import importlib
+    if name in _DISC_NAMES:
+        disc = importlib.import_module("cad.parts.arm_pan_disc").build().solid
+        return disc.moved(disc_locations()[_DISC_NAMES[name]])
+    if name not in TURNING_PARTS + FIXED_COUPLING:
+        raise KeyError(f"{name} is not a turntable part")
+    return importlib.import_module(f"cad.parts.{name}").build().solid
+
+
+def _servo_without_horn() -> Shape:
+    """The pan servo in the arm frame, less its horn and centre screw, which turn with the coupling: everything inside
+    ARM_PAN_TURN_R from its housing top up through the coupling's room."""
+    pz = P.BODY_TOP_Z + P.ARM_BASE_PAN_Z
+    to_arm = Location((-P.ARM_PAD_X, 0.0, -pz))
+    servo = vendor_parts.load("sts3215").solid.moved(to_arm * servo_location())
+    return servo - _annulus(0.0, P.ARM_PAN_TURN_R, P.TT_SERVO_TOP_Z - pz, coupling_room().z1 - pz)
+
+
+def running_gap_problems() -> list[str]:
+    """Review Focus 5: one line for each turning part that comes within TT_RUN_CLEAR of a fixed one, each turned a full
+    turn about the pan axis (`_swept`).
+    - Turning: the hub, the clamp ring, the spacer, both discs, the horn adapter, the A-nut keeper, and both bearings'
+      inner rings.
+    - Fixed: the housing, the carrier, the servo without its horn, and both outer rings.
+    - The designed contacts are left out: each inner ring on its own outer ring. The plan's others are turning on
+      turning (the inner rings on the hub and the ring, the adapter on the horn) or fixed on fixed (the outer rings in
+      the housing), which this doesn't pair."""
+    import importlib
+    pz = P.BODY_TOP_Z + P.ARM_BASE_PAN_Z
+    to_arm = Location((-P.ARM_PAD_X, 0.0, -pz))
+    inner, outer = bearing_rings()
+    turning = {n: part_solid(n) for n in TURNING_PARTS + FIXED_COUPLING}
+    fixed = {n: importlib.import_module(f"cad.parts.{n}").build().solid for n in ("arm_pan_housing", "arm_pan_carrier")}
+    fixed["servo"] = _servo_without_horn()
+    for k, loc in zip(("lower", "upper"), bearing_locations()):
+        turning[f"inner ring {k}"] = inner.moved(to_arm * loc)
+        fixed[f"outer ring {k}"] = outer.moved(to_arm * loc)
+    contacts = frozenset((f"inner ring {k}", f"outer ring {k}") for k in ("lower", "upper"))
+    return _running_gaps(turning, fixed, contacts)

@@ -1,8 +1,11 @@
 """Task 3 of the arm turntable (spec 5.3): the unit's fixed parts, the housing (arm_pan_housing) and the servo's carrier
 (arm_pan_carrier), and cad.turntable's flange bolts, flange outline, window and lead route. Task 4a (spec 5.4, R8):
 the turning hub (arm_pan_hub) and its clamp ring (arm_pan_clamp), cad.turntable's hub bolts, and the running clearance
-of the two against the fixed parts. The tests that need the STS3215 STEP skip without it; the print checks don't.
-shapely isn't installed: the plan-view tests use the small polygon helpers below."""
+of the two against the fixed parts. Task 4b (spec 5.5, R9, R18): the coupling (arm_pan_disc x2, arm_pan_spacer,
+arm_pan_horn_adapter and the A-nut keeper arm_pan_nut_keeper), its sizes against cad.pan_coupling's, its hardware, the
+running clearance of everything that turns, and the coupling's assembly order (cad.pan_coupling) probed step by step.
+The tests that need the STS3215 STEP skip without it; the print checks don't. shapely isn't installed: the plan-view
+tests use the small polygon helpers below."""
 import math
 
 import pytest
@@ -21,7 +24,8 @@ needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step
                                       reason="cad/vendor/STS3215_03a.step isn't here")
 
 NAMES = ("arm_pan_housing", "arm_pan_carrier")
-TURNING = ("arm_pan_hub", "arm_pan_clamp")   # Task 4b adds the coupling's parts
+TURNING = ("arm_pan_hub", "arm_pan_clamp")
+COUPLING = ("arm_pan_disc", "arm_pan_spacer", "arm_pan_horn_adapter", "arm_pan_nut_keeper")
 
 
 # --- plan-view helpers (torso xy) ---
@@ -104,8 +108,8 @@ def test_parts_print(name):
 
 
 def test_part_registry():
-    for name in NAMES + TURNING:
-        assert PART_COUNTS[name] == 1 and build_all()[name].name == name
+    for name in NAMES + TURNING + COUPLING:
+        assert PART_COUNTS[name] == (2 if name == "arm_pan_disc" else 1) and build_all()[name].name == name
 
 
 def test_seats_press_the_outer_races():
@@ -340,10 +344,11 @@ def _seat_spans(solid, r: float) -> list[tuple[float, float]]:
     return spans
 
 
-@pytest.mark.parametrize("name", TURNING)
+@pytest.mark.parametrize("name", TURNING + COUPLING)
 def test_turning_parts_print(name):
-    """As test_parts_print, with one named exception each (their docstrings say why): the hub's shoulder's race face,
-    which faces down in its print pose, and the clamp ring's foot, under MIN_WALL wide."""
+    """As test_parts_print, with one named exception each for the hub and the ring (their docstrings say why): the
+    hub's shoulder's race face, which faces down in its print pose, and the clamp ring's foot, under MIN_WALL wide. The
+    coupling's parts have no overhang (the spacer's and the adapter's flat bridges are under the teardrop size)."""
     p = build_all()[name]
     assert fits_bed(p) and nut_wall_violations(p.solid, p.nut_pockets) == []
     assert first_layer_area(p) >= P.PRINT_FIRST_LAYER_MIN and p.nuts == len(p.nut_pockets)
@@ -357,6 +362,8 @@ def test_turning_parts_print(name):
         assert P.TT_HUB_SEAT_D / 2 - 0.1 <= math.hypot(x - axis.X, y - axis.Y) <= P.TT_RACE_FACE_D / 2 + 0.1
         r0, r1 = _radial_span(p.solid, _arm_z((P.TT_BEARING_Z[0] + P.TT_BEARING_Z[1]) / 2))   # the tube's wall
         assert r1 - r0 == pytest.approx(P.MIN_WALL, abs=1e-6)
+    elif name in COUPLING:
+        assert bad == []
     else:
         assert bad == []
         foot = _radial_span(p.solid, _arm_z(P.TT_BEARING_Z[1] + P.BEARING_6808[2] + P.TT_RUN_CLEAR / 2))
@@ -470,9 +477,9 @@ def test_ring_ribs_are_the_clamp():
 
 
 def test_hub_and_ring_run_clear():
-    """Review Focus 5, the hub and the clamp ring (Task 4b adds the coupling, the inner rings and the servo): each
-    turned a full turn about the pan axis clears the housing, the carrier and both outer rings by TT_RUN_CLEAR; the
-    check catches the ring set off the axis half that, beside the upper outer race."""
+    """Review Focus 5, the hub and the clamp ring on their own (test_turning_parts_clear_the_fixed takes the whole
+    turning side): each turned a full turn about the pan axis clears the housing, the carrier and both outer rings by
+    TT_RUN_CLEAR; the check catches the ring set off the axis half that, beside the upper outer race."""
     parts = build_all()
     _, outer = turntable.bearing_rings()
     to_arm = Location(tuple(-v for v in arm.pan_output().position))
@@ -483,3 +490,238 @@ def test_hub_and_ring_run_clear():
     low = parts["arm_pan_clamp"].solid.moved(Location((P.TT_RUN_CLEAR / 2, 0, 0)))
     bad = turntable._running_gaps({"arm_pan_clamp": low}, fixed)
     assert len(bad) == 1 and "outer ring upper" in bad[0]
+
+
+# --- the coupling (Task 4b: spec 5.5, R9, R18) ---
+
+_KEY_D = 2.5 / math.cos(math.radians(30))   # a 2.5 mm hex key across its corners (the coupling's order's key)
+_HORN_T = 2.5   # the horn's disc (STS3215_GEOM.horn_h's STEP note: 2.5 thick, its face horn_h over the housing top)
+
+
+def _arm(torso_z: float) -> float:
+    return torso_z - arm.pan_output().position.Z
+
+
+def _on(axis_deg: float, r: float, z0: float, z1: float, R: float | None = None):
+    """A cylinder r round the coupling axis at axis_deg (on TT_DISCS[0]), arm z z0..z1."""
+    from cad.parts.femur import _zcyl
+    R = P.TT_DISCS[0] if R is None else R
+    return _zcyl(r, z0, z1, R * math.cos(math.radians(axis_deg)), R * math.sin(math.radians(axis_deg)))
+
+
+def _hardware() -> dict:
+    """The coupling's screws and nuts, fitted, arm frame: heads and the B nuts as cylinders round their hexes'
+    corners (they sit at any turn); the A nuts as the keeper holds them, corners radial (M3_NUT_S)."""
+    from cad.fasteners import _hex
+    from cad.parts import arm_pan_horn_adapter as ad, arm_pan_spacer as sp
+    t = P.TT_DISCS[2]
+    lo, up = (_arm(z) for z in P.TT_DISC_Z)
+    nut_r = P.M3_NUT_AF / math.sqrt(3)
+    top = up + t / 2                                    # the upper disc's flat top
+    h = ad.heights()
+    hw = {}
+    for k, a in enumerate((P.TT_COUPLING_DEG + 90, P.TT_COUPLING_DEG + 270)):
+        hw[f"B' head {k}"] = _on(a, P.M3_HEAD_D / 2, top, top + P.M3_HEAD_H)
+        hw[f"B bolt {k}"] = _on(a, P.M3_D / 2, top - sp.bolt_screw(), top)
+        hw[f"B' nut {k}"] = _on(a, nut_r, lo + t / 2, lo + t / 2 + P.M3_NUT_H)
+        hw[f"B nut {k}"] = _on(a, nut_r, lo - t / 2 - P.M3_NUT_H, lo - t / 2)
+    for k, a in enumerate((P.TT_COUPLING_DEG, P.TT_COUPLING_DEG + 180)):
+        hw[f"A head {k}"] = _on(a, P.M3_HEAD_D / 2, h["seat"] - P.M3_HEAD_H, h["seat"])
+        hw[f"A screw {k}"] = _on(a, P.M3_D / 2, h["seat"], h["seat"] + ad.a_screw())
+        R = P.TT_DISCS[0]
+        hw[f"A nut {k}"] = _hex(P.M3_NUT_S, P.M3_NUT_H, corners_on_y=False, z0=lo + t / 2).moved(
+            Location((R * math.cos(math.radians(a)), R * math.sin(math.radians(a)), 0), (0, 0, a)))
+        hw[f"A' head {k}"] = _on(a, P.M3_HEAD_D / 2, up - t / 2 - P.M3_HEAD_H, up - t / 2)
+        hw[f"A' screw {k}"] = _on(a, P.M3_D / 2, up - t / 2, up - t / 2 + sp.a_screw())
+    return hw
+
+
+def test_disc_is_the_calculations():
+    """Measured on the disc's solid (its own frame, mid-plane z 0): t thick across a link, b wide, its four bolt holes
+    on radius R, the raised pair TT_DISC_BOSS_H proud of the lower face; the disc_locations()' mid-planes L apart."""
+    from cad.parts import arm_pan_disc
+    R, b, t, L = P.TT_DISCS
+    disc = build_all()["arm_pan_disc"].solid
+    m = Vector(R / 2, R / 2, 0)                          # mid-link, between the bosses at 0 and 90
+    n = Vector(1, 1, 0).normalized()
+    eps = 0.05
+    for sz in (-1, 1):
+        assert disc.is_inside(m + Vector(0, 0, sz * (t / 2 - eps)))
+        assert not disc.is_inside(m + Vector(0, 0, sz * (t / 2 + eps)))
+        assert disc.is_inside(m + n * (sz * (b / 2 - eps))) and not disc.is_inside(m + n * (sz * (b / 2 + eps)))
+    holes = []
+    for f in disc.faces():
+        r = BRepAdaptor_Surface(f.wrapped).Cylinder().Radius() if f.geom_type == GeomType.CYLINDER else None
+        if r is not None and abs(r - P.M3_CLEAR / 2) < 1e-6:
+            c = f.axis_of_rotation.position
+            holes.append(round(math.degrees(math.atan2(c.Y, c.X))) % 360)
+            assert math.hypot(c.X, c.Y) == pytest.approx(R, abs=1e-6)
+    assert sorted(set(holes)) == [0, 90, 180, 270]
+    for x, y, a in arm_pan_disc.boss_centres():
+        out = Vector(math.cos(math.radians(a)), math.sin(math.radians(a)), 0)
+        edge = Vector(x, y, 0) + out * (P.M3_CLEAR / 2 + 0.3)
+        raised = a in arm_pan_disc.RAISED_DEG
+        assert disc.is_inside(edge + Vector(0, 0, -t / 2 - P.TT_DISC_BOSS_H + eps)) == raised
+        assert not disc.is_inside(edge + Vector(0, 0, -t / 2 - P.TT_DISC_BOSS_H - eps))
+    lower, upper = turntable.disc_locations()
+    assert upper.position.Z - lower.position.Z == pytest.approx(L, abs=1e-9)
+    assert _arm(P.TT_WEB_BOSS_Z - P.TT_DISC_BOSS_H) == pytest.approx(upper.position.Z + t / 2)   # on the web's pads
+
+
+def test_coupling_fits_the_room():
+    """Every part of the coupling lies in coupling_room() (its height and radius), and the stack's levels are the
+    built parts' (cad.pan_coupling.stack, which the search checks)."""
+    from cad import pan_coupling
+    from cad.parts import arm_pan_horn_adapter as ad, arm_pan_spacer as sp
+    room = turntable.coupling_room()
+    past = turntable._annulus(room.r + 1e-3, 2 * room.r, _arm(P.TT_HUB_BOTTOM_Z), _arm(room.z1) + 1.0)   # in the bore
+    for name in ("arm_pan_disc_lower", "arm_pan_spacer", "arm_pan_disc_upper", "arm_pan_horn_adapter",
+                 "arm_pan_nut_keeper"):
+        solid = turntable.part_solid(name)
+        bb = solid.moved(arm.pan_output()).bounding_box()
+        assert room.z0 - 1e-6 <= bb.min.Z and bb.max.Z <= room.z1 + 1e-6, name
+        assert hits(solid, past) < P.CLEAR_VOL, name          # inside the room's radius wherever the hub is round it
+    s = pan_coupling.stack(pan_coupling.Discs(*P.TT_DISCS))
+    h, ah = sp._heights(), ad.heights()
+    assert _arm(s["spacer_bottom"]) == pytest.approx(h["bottom"])
+    assert _arm(s["groove_floor"]) == pytest.approx(h["floor"])
+    assert _arm(s["pad_top"]) == pytest.approx(ah["pad_top"]) and _arm(s["plate_top"]) == pytest.approx(ah["plate_top"])
+    assert pan_coupling.spacer_length(pan_coupling.Discs(*P.TT_DISCS)) == pytest.approx(h["top"] - h["bottom"])
+
+
+def test_coupling_hardware():
+    """The coupling's hardware as booked: the B/B' bolts reach their B nuts, the A' screws the web's nuts and the A
+    screws the keeper's, each with M3_PROTRUDE past its nut; fitted, none of it overlaps a part."""
+    from cad.parts import arm_pan_horn_adapter as ad, arm_pan_spacer as sp
+    parts = build_all()
+    t = P.TT_DISCS[2]
+    lo, up = (_arm(z) for z in P.TT_DISC_Z)
+    assert parts["arm_pan_spacer"].screws == [sp.bolt_screw()] * 2 + [sp.a_screw()] * 2 == [25, 25, 8, 8]
+    assert parts["arm_pan_spacer"].loose_nuts == 4 and parts["arm_pan_spacer"].nut_pockets == []
+    assert parts["arm_pan_horn_adapter"].screws == [ad.a_screw()] * 2 == [8, 8]
+    assert parts["arm_pan_horn_adapter"].loose_nuts == 0
+    assert parts["arm_pan_nut_keeper"].loose_nuts == 2 and parts["arm_pan_nut_keeper"].screws == []
+    assert parts["arm_pan_disc"].screws == [] and parts["arm_pan_disc"].loose_nuts == 0
+    tip_b = up + t / 2 - sp.bolt_screw()
+    assert tip_b <= lo - t / 2 - P.M3_NUT_H - P.M3_PROTRUDE                          # through the B nut
+    assert ad.heights()["seat"] + ad.a_screw() >= lo + t / 2 + P.M3_NUT_H + P.M3_PROTRUDE   # through the A nut
+    nut_face = _arm(P.TT_WEB_BOSS_Z + P.M3_NUT_WALL)
+    assert up - t / 2 + sp.a_screw() >= nut_face + P.M3_NUT_H + P.M3_PROTRUDE          # through the A' nut
+    solids = {n: turntable.part_solid(n) for n in turntable.TURNING_PARTS + turntable.FIXED_COUPLING}
+    for hn, hs in _hardware().items():
+        for pn, ps in solids.items():
+            assert hits(hs, ps) < P.CLEAR_VOL, (hn, pn)
+
+
+def test_keeper_holds_the_nuts():
+    """R18: the keeper's peg sits in the lower disc's open centre, clear of it, and stops the keeper turning (past
+    2.5 deg) or shifting (past FIT_SLIP); each pocket stops an A nut (M3_NUT_S) turning past a few degrees and keeps it
+    over its A hole; the pockets' walls are M3_NUT_WALL but on the two outer flats, which the room's radius cuts (the
+    docstring's named exception); its top is TT_DISC_BOSS_H under the spacer."""
+    from cad.fasteners import _hex
+    from cad.parts import arm_pan_nut_keeper as kp
+    keeper = turntable.part_solid("arm_pan_nut_keeper")
+    disc = turntable.part_solid("arm_pan_disc_lower")
+    assert hits(keeper, disc) < P.CLEAR_VOL and keeper.distance_to(disc) < 1e-6          # it lies on the disc
+    assert hits(keeper.moved(Location((0, 0, 0), (0, 0, 2.5))), disc) > P.CLEAR_VOL
+    assert hits(keeper.moved(Location((0, 0, 0), (0, 0, -2.5))), disc) > P.CLEAR_VOL
+    for dx, dy in ((P.FIT_SLIP, 0), (0, P.FIT_SLIP), (-P.FIT_SLIP, 0), (0, -P.FIT_SLIP)):
+        assert hits(keeper.moved(Location((dx, dy, 0))), disc) > P.CLEAR_VOL
+    h = kp.heights()
+    room = turntable.coupling_room()
+    w = P.M3_NUT_WALL - 0.05
+    for x, y, a in kp.a_axes():
+        nut = lambda phi: _hex(P.M3_NUT_S, P.M3_NUT_H, corners_on_y=False, z0=h["bottom"]).moved(
+            Location((x, y, 0), (0, 0, a + phi)))
+        assert hits(nut(0), keeper) < P.CLEAR_VOL
+        assert hits(nut(10), keeper) > P.CLEAR_VOL and hits(nut(-10), keeper) > P.CLEAR_VOL
+        radial = Vector(math.cos(math.radians(a)), math.sin(math.radians(a)), 0)
+        assert hits(nut(0).moved(Location(tuple(radial * 0.3))), keeper) > P.CLEAR_VOL   # held from sliding out
+        for k in range(6):                         # the flats' normals, from the radial: 30, 90, ... 330 deg
+            phi = math.radians(a + 30 + 60 * k)
+            d = P.M3_NUT_AF / 2 + w
+            probe = Vector(x + d * math.cos(phi), y + d * math.sin(phi), (h["bottom"] + h["top"]) / 2)
+            outer = k in (0, 5)
+            if not outer:
+                assert keeper.is_inside(probe), (a, k)
+            else:
+                assert math.hypot(probe.X, probe.Y) > room.r                         # the named exception
+    bb = keeper.bounding_box()
+    assert bb.max.Z == pytest.approx(_arm(P.TT_DISC_Z[0]) + P.TT_DISCS[2] / 2 + P.M3_NUT_H)   # level with the nuts
+    spacer_body = build_all()["arm_pan_spacer"].datums["bottom"].position.Z
+    assert spacer_body - bb.max.Z == pytest.approx(P.TT_DISC_BOSS_H)
+
+
+def test_turning_parts_clear_the_fixed():               # Review Focus 5
+    """Everything that turns, the coupling and both inner rings included, each swept a full turn, clears the housing,
+    the carrier, the servo less its horn and both outer rings by TT_RUN_CLEAR; the check catches the horn adapter set
+    TT_RUN_CLEAR down, onto the servo's top."""
+    assert turntable.running_gap_problems() == []
+    low = turntable.part_solid("arm_pan_horn_adapter").moved(Location((0, 0, -P.TT_RUN_CLEAR)))
+    bad = turntable._running_gaps({"arm_pan_horn_adapter": low}, {"servo": turntable._servo_without_horn()})
+    assert len(bad) == 1 and "servo" in bad[0]
+
+
+def test_coupling_goes_together():
+    """cad.pan_coupling's assembly order, probed where a solid shows it: each moving part, tool or screw, swept along
+    its way, against the solids already there at that step. The steps' hands-on parts (holding a subassembly up
+    while a screw starts, threading a nut on a bolt's end) aren't modelled.
+    - Step 3: the upper disc and spacer rise into the bore; the key goes up the key hole and pushes the A' screw from
+      the groove's floor to its seat.
+    - Step 4: the lower disc and keeper rise over the bolts' ends; the slim nut driver (TT_NUT_DRIVER_D) comes up each
+      B axis to the B nut.
+    - Step 5: the horn adapter and horn rise under the lower disc; each A screw comes up its notch from under the
+      housing to its seat, its shank on into the keeper's nut."""
+    from cad.parts import arm_pan_horn_adapter as ad, arm_pan_spacer as sp
+    from cad.parts.femur import _zcyl
+    parts = build_all()
+    hw = _hardware()
+    t = P.TT_DISCS[2]
+    lo, up = (_arm(z) for z in P.TT_DISC_Z)
+    below = _arm(P.BODY_TOP_Z) - 5.0                    # under the housing, where the tools come from
+    fixed = [parts[n].solid for n in ("arm_pan_housing", "arm_pan_hub", "arm_pan_clamp")]
+
+    def clear(moving, there, what):
+        for s in there:
+            assert hits(moving, s) < P.CLEAR_VOL, what
+
+    def rises(group, there, what, travel=30.0, step=1.0):
+        """The group, travel under its place, rising to it in steps."""
+        for k in range(1, int(travel / step) + 1):
+            for g in group:
+                clear(g.moved(Location((0, 0, -k * step))), there, (what, k))
+
+    # step 3
+    upper = [turntable.part_solid("arm_pan_spacer"), turntable.part_solid("arm_pan_disc_upper")] + \
+            [hw[f"B' head {k}"] for k in (0, 1)] + [hw[f"B' nut {k}"] for k in (0, 1)]
+    rises(upper, fixed, "step 3: the upper disc and spacer")
+    there = fixed + upper
+    floor, seat = sp._heights()["floor"], up - t / 2
+    for a in (P.TT_COUPLING_DEG, P.TT_COUPLING_DEG + 180):
+        clear(_on(a, _KEY_D / 2, below, floor), there, "step 3: the key")
+        clear(_on(a, P.M3_HEAD_D / 2, floor, seat), there, "step 3: the A' head")
+        clear(_on(a, P.M3_D / 2, floor + P.M3_HEAD_H, seat + sp.a_screw()), there, "step 3: the A' shank")
+    there += [hw[f"A' head {k}"] for k in (0, 1)] + [hw[f"B bolt {k}"] for k in (0, 1)]
+
+    # step 4
+    lower = [turntable.part_solid("arm_pan_disc_lower"), turntable.part_solid("arm_pan_nut_keeper")] + \
+            [hw[f"A nut {k}"] for k in (0, 1)]
+    rises(lower, there, "step 4: the lower disc and keeper")
+    there += lower
+    nut_r = P.M3_NUT_AF / math.sqrt(3)
+    for a in (P.TT_COUPLING_DEG + 90, P.TT_COUPLING_DEG + 270):    # its socket a tube round the B nut and bolt
+        socket = _on(a, P.TT_NUT_DRIVER_D / 2, below, lo - t / 2) - _on(a, nut_r, below - 1, lo - t / 2 + 1)
+        clear(socket, there, "step 4: the nut driver")
+    assert _on(P.TT_COUPLING_DEG + 90, P.TT_NUT_DRIVER_D / 2, below, lo - t / 2).distance_to(
+        parts["arm_pan_hub"].solid) == pytest.approx(0.0, abs=1e-6)   # TT_NUT_DRIVER_D is the most: it meets the bore
+    there += [hw[f"B nut {k}"] for k in (0, 1)]
+
+    # step 5
+    horn = _zcyl(P.STS3215_GEOM.horn_d / 2, _arm(P.TT_HORN_Z) - _HORN_T, _arm(P.TT_HORN_Z))
+    adapter = [turntable.part_solid("arm_pan_horn_adapter"), horn]
+    rises(adapter, there, "step 5: the adapter and horn")
+    there += adapter
+    seat_a = ad.heights()["seat"]
+    for a in (P.TT_COUPLING_DEG, P.TT_COUPLING_DEG + 180):
+        clear(_on(a, P.M3_HEAD_D / 2, below, seat_a), there, "step 5: the A head")
+        clear(_on(a, P.M3_D / 2, below, lo + t / 2), there, "step 5: the A shank, up to the keeper's nut")

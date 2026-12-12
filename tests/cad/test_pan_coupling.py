@@ -7,14 +7,19 @@ from cad import params as P
 
 def test_limits_are_the_specs():
     assert (P.TT_COUPLING_TWIST_DEG, P.TT_COUPLING_SIDE_N, P.TT_COUPLING_OFFSET, P.TT_COUPLING_FLOAT) == (0.25, 20.0, 0.3, 0.5)
-    assert P.TT_COUPLING_FLOAT_N == 10.0          # was 5.0; the user approved 10 N (2026-12-11)
+    assert P.TT_COUPLING_FLOAT_N == 12.5          # R9: the user's 12.5 N (2026-12-11; was 5, then 10), 1.0 mm discs
+                                                  # so the twist holds with the spacer counted
     assert pan_coupling.sustained_nm() == pytest.approx(0.9702)
     assert pan_coupling.stall_nm() == pytest.approx(2.94)
 
 
 def test_discs_model_by_hand():
-    r = pan_coupling.discs(pan_coupling.Discs(R=18, b=10, t=1, L=15))   # l = 18.96 with TT_DISC_BOSS_D 6.5
-    assert r.twist_deg == pytest.approx(0.181, abs=0.002)
+    d = pan_coupling.Discs(R=18, b=10, t=1, L=15)                       # l = 18.96 with TT_DISC_BOSS_D 6.5
+    r = pan_coupling.discs(d, j_spacer=32000.0)
+    # R9: the spacer in series, its body 15 - 1 - 2 x 1 - 2.4 = 9.6 long: 970.2 x 9.6 / (666.7 x 32000) rad = 0.0250 deg
+    assert pan_coupling.spacer_length(d) == pytest.approx(9.6)
+    assert pan_coupling.twist_split(d, 32000.0) == pytest.approx((0.181, 0.0250), abs=0.0005)
+    assert r.twist_deg == pytest.approx(0.206, abs=0.002)
     assert r.side_n == pytest.approx(9.1, abs=0.1)
     assert r.float_n == pytest.approx(2.6, abs=0.1)
     assert r.fatigue_mpa == pytest.approx(5.4, abs=0.1)
@@ -41,6 +46,27 @@ def test_coupling_survives_the_stall():                       # Review Focus 1
 
 def test_discs_fit_the_room():
     assert pan_coupling.room_problems(pan_coupling.Discs(*P.TT_DISCS)) == []
+    old = pan_coupling.room_problems(pan_coupling.Discs(12.75, 11.0, 0.8, 27.0))   # the discs alone's search (R9)
+    assert any("pads" in ln for ln in old) and any("bolts' tips" in ln for ln in old)
+
+
+def test_spacer_twist_is_the_built_ones():
+    """R9: the spacer's J is the built spacer's weakest section (cad.torsion's skin, as cad.stiffness measures a link):
+    the band through its A' grooves, beside the B bolts' holes. Its body is the built one's."""
+    from cad.parts import arm_pan_spacer
+    sections = pan_coupling.spacer_sections()
+    z0, z1 = arm_pan_spacer.body_span()
+    assert len(sections) >= 2 and all(z0 < z < z1 for z, _ in sections)
+    floor = arm_pan_spacer._heights()["floor"]
+    z_min, j_min = min(sections, key=lambda s: s[1])
+    assert z_min > floor and pan_coupling.spacer_j() == j_min
+    assert j_min == pytest.approx(32206, rel=0.02)                     # measured (cad.pan_coupling.spacer_j)
+    assert max(j for _, j in sections) > 1.3 * j_min                   # under the floor, holes only
+    assert pan_coupling.spacer_length(pan_coupling.Discs(*P.TT_DISCS)) == pytest.approx(z1 - z0)
+    d = pan_coupling.Discs(*P.TT_DISCS)
+    discs_part, spacer_part = pan_coupling.twist_split(d)
+    assert pan_coupling.design().twist_deg == pytest.approx(discs_part + spacer_part)
+    assert (discs_part, spacer_part) == pytest.approx((0.219, 0.030), abs=0.001)
 
 
 def test_discs_are_the_searchs():
