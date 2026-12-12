@@ -891,22 +891,24 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
       shoulder's lift-servo holder from 91°. No pick goes above 61.4°. A software lift limit is the user's call.
   - **The torque with the rest:** the elbow's gravity torque is 0.779 N·m, and the pad pushes back with 8.5 N (5.8 to
     11.1 N would keep every servo inside its cap). So the elbow holds nothing at the seat. The other servos hold
-    `shoulder_lift` 0.203 N·m (41 % of its cap of 0.490), `wrist_flex` 0.211 N·m (87 % of 0.2426, the thinnest; 82 %
+    `shoulder_lift` 0.203 N·m (52 % of its cap of 0.392; 41 % of 0.490 until 2026-12-12, when the STS3250's
+    sustained torque went from 40 % of stall to its rated 32 %), `wrist_flex` 0.211 N·m (87 % of 0.2426, the thinnest; 82 %
     at the 20° camera, as the camera tipped down sits further ahead of the wrist), and
     `wrist_roll`, `gripper` and `shoulder_pan` almost nothing. The caps are 25 % of each servo's sustained torque
     (`ARM_STOW_TORQUE_FRAC`).
   - **On the robot:** while stowed, set each arm servo's torque limit to `stow_torque_fractions()` of its stall
-    (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
+    (0.0825 for the STS3215s, 0.08 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
   - **The robot's CoM** with it is at (15.15, −0.17, 50.34) mm at the walk stance, and the tripod's stability margin is
     108.6 mm (114.4 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 10.2 mm and the
     margin 113.0 mm. The rail can't centre the CoM now: it would need the battery at x −156.0 mm, past the rail's end.
   - In the sim at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
-    second and touches nothing else. Its joints stay within 0.40° of the stow with full limits, and 0.50° with the
+    second and touches nothing else. Its joints stay within 0.40° of the stow with full limits, and 0.49° with the
     stow caps, both the wrist flex. The wrist flex's mean torque is 0.212 N·m (87 % of its cap). The elbow servo
-    carries about 0.120 N·m (50 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into
-    the pad. The Jetson's case (R70, 77.8 g) moves none of these figures.
+    carries about 0.120 N·m (49 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into
+    the pad. The Jetson's case (R70, 77.8 g) moves none of these figures. (Re-measured 2026-12-12 at the sim's rotor
+    inertia of 0.0280 kg·m² and the STS3250's 32 %.)
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
     paths from the stow to the pick clear over the whole zone. Their closest box gap is at the stow itself: the
     shoulder's box 5.34 mm from the forearm's (before R70, the upper arm's box 2.95 mm from the Jetson's air gap).
@@ -916,13 +918,14 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     leaning at most 20° from straight down (30 allowed).
   - The gripper opens to 22° for the pick (`PICK_OPEN`). Its claws are then at least 62.5 mm apart from the tool
     point's level up to the item's top, and the item spans up to 57.8 mm across the jaws.
-  - A 150 g item needs 1.323 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 1.96, and 0.569 N·m at
-    `elbow_flex`, of its STS3215's sustained 0.970. The heaviest item it can hold at the zone's far corners is 437 g,
+  - A 150 g item needs 1.323 N·m at worst, at `shoulder_lift`, 84 % of its STS3250's sustained 1.568 (the servo's
+    rated 16 kg·cm, 32 % of stall; taken as 40 %, 1.96, until 2026-12-12), and 0.569 N·m at `elbow_flex`, of its
+    STS3215's sustained 0.970. The heaviest item it can hold at the zone's far corners is 260 g (437 g at the 40 %),
     limited by `shoulder_lift`.
   - The CoM stays 193.0 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
     and of itself (2 required; only the jaws may touch the ground). The closest pair is the wrist and jaw B.
   - In the sim, the scripted pick at the zone's centre and two opposite corners lifts the item 79.8 to 79.9 mm. The
-    body drifts 0.73 mm at most and tilts less than 0.1° (5 mm and 2° allowed), with the Jetson's case as without it. The sim's fingers are rigid boxes over the claws, and they pinch the item's top edges (spec F8);
+    body drifts 0.72 mm at most and tilts less than 0.1° (5 mm and 2° allowed), with the Jetson's case as without it. The sim's fingers are rigid boxes over the claws, and they pinch the item's top edges (spec F8);
     the claws' bend isn't simulated.
 
 ## Strength and stiffness

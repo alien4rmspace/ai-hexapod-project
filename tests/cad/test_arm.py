@@ -201,7 +201,7 @@ def test_camera_box_counts_against_the_rest():
 
 def test_sustained_torques_follow_each_joints_servo():
     assert arm.sustained_torques() == pytest.approx(SUSTAINED)
-    assert arm.sustained_torques()[harm.ARM_JOINTS.index("shoulder_lift")] == pytest.approx(1.96)
+    assert arm.sustained_torques()[harm.ARM_JOINTS.index("shoulder_lift")] == pytest.approx(1.568)
     assert arm.sustained_torques()[harm.ARM_JOINTS.index("elbow_flex")] == pytest.approx(0.9702)
 
 

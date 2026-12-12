@@ -115,7 +115,8 @@ case, §17):**
      *Done:* `main` brought `sim-bam-armature` in at the merge of 2026-12-06 (§10), and `arm-finray`'s side was kept.
    - **After the merge of `main` (§10).** The heaviest item at the zone's far corners is now 415 g, not 487: `main`
      rates the STS3250 for 40 % of its stall sustained (1.96 N·m), and the shoulder lift now limits it. 150 g still
-     holds, at 70 % of the shoulder lift's sustained torque. Two calls of mine there are yours to overturn: the
+     holds, at 70 % of the shoulder lift's sustained torque. *Update (§18):* the STS3250 is now rated at 32 %
+     (1.568 N·m), its rated load. Two calls of mine there are yours to overturn: the
      gripper's palm and jaws keep the old mass rule, and one sim-only contact at a pose the robot doesn't use is
      pinned in a test (§10).
 5. **Added on `arm-claws` (2026-12-07): the claw gripper (§11).**
@@ -125,7 +126,7 @@ case, §17):**
      against its bolts' 250 N, so it now passes, just. The stowed wrist flex holds 0.199 N·m, 82 % of its stow cap
      (83 % in the sim). The stowed elbow carries 0.116 N·m in the sim, 48 %. The robot's CoM with the arm stowed is
      at x +16.3 mm, the tripod's margin 107.7 mm, and the battery would have to sit at x −161.8 mm to re-centre it.
-     The heaviest item at the far corners is 437 g. The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
+     The heaviest item at the far corners is 437 g (*§18:* 260 g on the STS3250's rated load). The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
      *Update (§15):* those stow figures were at the −70° stow; at your −83° stow with the 30° camera they are item 4's.
 
 ---
@@ -1226,3 +1227,76 @@ the case) give back §15's figures, so the method is theirs.
   `cad.jetson_case`: 171 of 171 hard checks, 40 of 44 reported rows, with §15's four FAILs; 1039 s. It leaves the
   mass file as it was.
 - `python -m pytest tests -m "not slow"`: 1484 passed, 1 skipped (the slow four deselected), as on the merge; 2496 s.
+
+## 18. The sim's rotor inertia and the STS3250's sustained torque corrected (2026-12-12)
+
+**Why:** you asked for every value in the sim to be checked against its source (2026-12-11). Two rested on the
+wrong one, and you approved both corrections ("Yes, apply both", 2026-12-12).
+
+- **The rotor inertia** (`servo_armature`, `hexapod/config.py`): 0.0261 → 0.0280 kg·m². 0.0261 was Rhoban BAM's fit
+  of the 7.4 V STS3215 (§10's `sim-bam-armature`). BAM also fits the 12 V one, which is ours:
+  `bam/params/feetech_sts3215_12V/m1.json`, 0.02798. The SO-101 model's 0.028 is the same value.
+- **The STS3250's sustained torque:** 40 % → 32 % of stall, 1.96 → 1.568 N·m. The ST-3250-C002's listing rates it
+  for 16 kg·cm (1.569 N·m) of its 50 kg·cm stall. The 40 % (`f134ad8`) was set before the rated load was looked
+  up. The STS3215's 33 % is its rated 10 of 30 kg·cm and stays. No datasheet was downloaded; the figure is from
+  the seller's page.
+
+**The legs** (each gait at its top speed, 9 s after 3 s to settle; the worst leg's 1 s RMS as a share of its
+sustained limit: coxa, femur, knee):
+
+| | Before (0.0261, femur 40 %) | Now (0.0280, femur 32 %) |
+|---|---|---|
+| Tripod forward | 74, 64, 83 % | 77, 82, 85 % |
+| Tripod sideways | 72, 77, 91 % | 75, 98, 93 % |
+| Ripple forward | 50, 55, 59 % | 52, 70, 62 % |
+| Ripple sideways | 47, 57, 63 % | 49, 73, 65 % |
+| Wave forward | 38, 51, 55 % | 40, 65, 56 % |
+| Wave sideways | 42, 50, 58 % | 43, 63, 59 % |
+| The worst peak (a tripod femur, sideways), of stall | 97.0 % | 97.8 % |
+
+- **The femur is now the tightest servo, not the knee:** 98 % of its limit in the tripod walking sideways. The
+  rotor inertia adds 1 to 3 points to each figure; the rest of the femur's rise is the limit itself (× 1.25).
+- **No servo goes over its limit.** Checked in all three gaits at top speed forward, backward, to either side, on
+  both diagonals, turning on the spot and turning while walking, 12 s each from a standing start. The worst is
+  98.5 % (a tripod femur walking to the right).
+
+**The arm** (its shoulder lift is the one STS3250):
+
+| | Before | Now |
+|---|---|---|
+| The shoulder lift's sustained torque | 1.96 N·m | 1.568 |
+| Its stow cap; as a share of its stall (`stow_torque_fractions()`) | 0.490 N·m; 0.1 | 0.392; 0.08 |
+| The stow, rule 5: the shoulder lift's 0.203 N·m against its cap | 41 % | 52 % |
+| 150 g at the far corner, (340, −60): the shoulder lift's 1.323 N·m against its sustained torque | 67 % | 84 % |
+| The heaviest item at the far corners | 437 g | 260 g |
+| Sim, 150 g held at (340, ±60): the shoulder lift's 1.28 N·m against its sustained torque | 0.65 | 0.82 |
+| Sim walk, worst off the stow (full limits; stow caps), both the wrist flex | 0.40°; 0.50° | 0.40; 0.49 |
+| The wrist flex's mean torque | 0.212 N·m, 87 % | 0.212, 87 % |
+| The elbow's mean torque | 0.120 N·m, 50 % | 0.120, 49 % |
+| The shoulder lift's mean torque | 0.205 N·m, 42 % | 0.205, 52 % |
+| The elbow past its seat: worst, at the landing; mean, seated | 0.25°; 0.20° | 0.25; 0.20 |
+| The picks: the item lifted | 79.8–79.9 mm | 79.8–79.9 |
+| The picks: the body's worst drift and tilt | 0.73 mm, 0.081° | 0.72, 0.081 |
+| The picks: the arm back at the stow | within 0.36° | 0.36 |
+
+- **The stow stands.** Only the elbow has a lever on the pad, and its cap didn't move: the pad's force range
+  (5.84 to 11.12 N, 8.48 N at the seat) and the wrist flex's 87 % are as they were. The wrist flex is still the
+  thinnest margin.
+- **The pick stands, with less room.** In the scripted pick at (340, 60) the shoulder lift's 1 s RMS reaches 92 % of
+  its limit, the pick's worst; at (300, 0) and (260, −60) the worst is the elbow, 80 % and 77 %. Nothing goes over.
+- **The heaviest item is 260 g, not 437 g.** 150 g still holds, but the margin for a heavier item is 110 g.
+
+**What this leaves open:**
+- **The carry pose** (branch `arm-carry`, `a994f8e`) sized its 50 % caps on the 1.96 N·m. Re-check them on 1.568
+  before it is built.
+- **The redesign study** (2026-12-12) measured at 0.0261 and 40 %. Its femur shares of the sustained limit are
+  1.25 × higher on the rated load; its question 8 is answered by this section.
+- **The STS3250's rotor inertia** is still taken as the STS3215's. It has a coreless motor and nobody has
+  measured it.
+- **`python -m cad.build` wasn't re-run.** `cad/params.py` is untouched, so the mass file, the STEPs and the
+  checks' verdicts stand. The three rows that quote the sustained torque (the 150 g hold, the heaviest item, the
+  stow's torques) will print the new numbers at the next build.
+
+**Tests:** `python -m pytest tests --ignore=tests/cad -m "not slow"`: 254 passed. `tests/cad/test_arm.py`,
+`test_arm_rest.py`, `test_arm_screen.py` and `test_arm_base.py`: 128 passed (1 slow deselected). The rest of
+`tests/cad` reads neither value and wasn't run.

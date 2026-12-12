@@ -27,7 +27,7 @@ Click the viewer window, then:
 | ↑ / ↓ | forward / back (0.02 m/s per press) |
 | ← / → | turn left / right (0.1 rad/s per press) |
 | Home / End | strafe left / right |
-| Page Up / Page Down | body up / down (5 mm per press, 80–170 mm) |
+| Page Up / Page Down | body up / down (5 mm per press, 110–129 mm: the CAD's low and tall stances) |
 | Insert | next gait (tripod → ripple → wave), switches at the end of the current cycle |
 | Delete | stop |
 
@@ -38,9 +38,9 @@ ripple and 0.032 in wave.
 
 The top-left panel shows the gait and command. The top-right panel shows each servo's
 load as a percentage of stall: the **1 s RMS / recent peak** (the peak fades over
-a few seconds). `!` marks a servo whose RMS is over its sustained limit: 40% for
-the STS3250 femurs, 33% for the STS3215s. The terminal also prints a line when a servo
-crosses its limit. Every run is logged to `logs/run_<date>_<time>.csv`.
+a few seconds). `!` marks a servo whose RMS is over its sustained limit, its rated load:
+32% for the STS3250s (the femurs and the arm's shoulder lift), 33% for the STS3215s. The
+terminal also prints a line when a servo crosses its limit. Every run is logged to `logs/run_<date>_<time>.csv`.
 
 Options for `view.py` and `record.py`:
 
@@ -142,8 +142,9 @@ holding the forearm up.
 
 While stowed, limit each arm servo's torque. Use `stow_torque_fractions()` in
 `hexapod/arm.py`. It gives each servo's cap as a fraction of its stall torque: 0.0825 for
-the five STS3215s (0.243 N·m of 2.94) and 0.1 for the STS3250 on the shoulder lift
-(0.49 N·m of 4.9). Write that fraction through the STS3215's torque-limit register.
+the five STS3215s (0.243 N·m of 2.94) and 0.08 for the STS3250 on the shoulder lift
+(0.392 N·m of 4.9; it holds 0.203 N·m there, 52 % of that). Write that fraction through
+the servo's torque-limit register.
 
 - Set the limits when the arm is stowed. Put them back to full before the arm unfolds.
 - Unfold the elbow first: it opens 30° off the seat, and then the other joints move. Fold
@@ -155,11 +156,12 @@ the five STS3215s (0.243 N·m of 2.94) and 0.1 for the STS3250 on the shoulder l
 
 In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seated on the
 pad in every step after the first second, and touches nothing else. With full limits it
-stays within 0.40° of the stow; with the stow limits, within 0.50°. Both worst cases are
+stays within 0.40° of the stow; with the stow limits, within 0.49°. Both worst cases are
 the wrist flex. The wrist flex's mean torque is 0.212 N·m, 87 % of its cap. The elbow
-servo carries about 0.120 N·m (50 % of its cap) while seated, because the sim's contact
+servo carries about 0.120 N·m (49 % of its cap) while seated, because the sim's contact
 is soft: the forearm sinks about 0.25° into the pad. These runs carry the Jetson's case
-on the deck (R70); its 77.8 g moves none of these figures.
+on the deck (R70); its 77.8 g moves none of these figures. (Re-measured 2026-12-12 at
+the rotor inertia and the STS3250 limit under Known limits.)
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. The gripper's, the camera's and the rest pad's meshes are made on your
@@ -276,9 +278,12 @@ to inspect it or open it in MuJoCo's own viewer.
   hardware:
   - servo speeds and masses;
   - link masses;
-  - rotor inertia (`servo_armature`: 0.0261 kg·m², Rhoban BAM's pendulum-bench fit
-    of the 7.4 V STS3215, its model m1; the SO-101 model's 0.028 is 7% higher; taken
-    for our 12 V STS3215 and the STS3250 too);
+  - rotor inertia (`servo_armature`: 0.0280 kg·m², Rhoban BAM's pendulum-bench fit
+    of the 12 V STS3215, its model m1, and the SO-101 model's own value; taken for the
+    STS3250 too, which nobody has measured);
+  - the sustained limits (each servo's rated load over its stall torque: 10 of
+    30 kg·cm for the STS3215, 16 of 50 kg·cm for the STS3250; the STS3250's was 40%
+    until 2026-12-12);
   - servo stiffness (`servo_stall_error_deg`, the position error at which a servo
     reaches stall);
   - the D term (`servo_damping_ratio`);
@@ -295,14 +300,17 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Gait switching.** A switch waits for the end of the cycle, but no gait has all
   six feet down at that moment. One or two feet jump between the ground and
   mid-swing, and those servos briefly spike. The robot stays upright.
-- **Tripod at full speed.** At its top speed the tripod's knee servos run closest to
-  their sustained limit: a 1 s RMS of 83% of it walking forward, 90% sideways.
-  Ripple and wave stay well inside every limit at theirs (knees 60% and 53% forward,
-  62% and 56% sideways). A longer `--swing` eases the tripod but lowers every gait's
-  top speed. No servo's peak reaches stall at any gait's top speed, forward or
-  sideways (97% at most, a tripod femur walking sideways). A servo being pushed
-  backwards can momentarily exceed its stall torque. (Measured 2026-12-06 with the
-  210 mm tibia, 9 s at top speed after 3 s to settle.)
+- **Tripod at full speed.** At its top speed the tripod runs close to the sustained
+  limits, and sideways it has almost no margin: the femur servos' 1 s RMS reaches 98%
+  of their limit walking sideways (the knees 93%), and forward the knees reach 85%
+  (the femurs 82%). No servo goes over, also backward, diagonally or turning. Ripple and wave
+  stay well inside every limit at theirs (the femurs 70% and 65% forward, 73% and 63%
+  sideways; the knees 62% and 56%, 65% and 59%). A longer `--swing` eases the tripod
+  but lowers every gait's top speed. No servo's peak reaches stall at any gait's top
+  speed, forward or sideways (98% at most, a tripod femur walking sideways). A servo
+  being pushed backwards can momentarily exceed its stall torque. (Measured
+  2026-12-12 with the arm stowed at −83° and the Jetson's case on the deck, 9 s at
+  top speed after 3 s to settle.)
 - **Knee at its stop.** The ranges in the table hold each option's other settings at
   their defaults: the start-up check tries the stride's ends and the swing's top at every
   height the keys reach (with the 210 mm tibia the low stance limits them; with the
