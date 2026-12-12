@@ -184,8 +184,11 @@ reaches 35 mm the other way.
     draft's T2);
   - the gap between them is 10–20 mm (the user's range; the builder's pick within it).
 - **The servo's carrier:**
-  - It sits in the window and holds the servo by the top of its housing, by its four top case screws (R13: the
-    supplied self-tappers), the way the coxa servos hang from the top plate.
+  - It sits in the window and holds the servo by the top of its housing, by its far pair of top case screws (R13: the
+    supplied self-tappers), the way the coxa servos hang from the top plate, with crush ribs on its walls as the coxa
+    cradles have.
+    - This said four screws. Building it found that the near pair's heads sit inside the coupling's room, 0.9 mm
+      from the turning horn; the coxa servos hang by the far pair too (execution ruling, 2026-12-11).
   - Its torque reaction goes into the carrier.
   - Below the carrier the servo hangs bare. With its plugs and leads it clears every body solid by at least 1 mm
     (my call) and stays above `BODY_FLOOR`.
