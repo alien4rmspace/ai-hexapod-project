@@ -1496,3 +1496,23 @@ The SO-101 arm decisions' §16 has the arm's side.
 **Cost if wrong:** none of it is a choice of mine but where each side's prose went; the figures are the merge's
 build. `params.py`'s comment on `ARM_STOW_LIFT_DEG` still gives the old box's reason (3.05 mm, −84° 1.83 mm near):
 editing it changes `params.py`'s hash and with it the committed mass file, so it waits for the next change there.
+
+### 11.6 Your call: the cover's 3MF with the print STEPs (2026-12-11)
+
+**Why:** you asked why the magnet cover sat in `cad/vendor/orin_case/` and not with the other print files, "so it's
+singular and less confusing", and said to move it. It had gone beside your download to keep everything made from it in
+one gitignored folder, but `cad/out/` is gitignored too. And only `python -m cad.jetson_case` wrote it, so a rebuild
+never refreshed it.
+
+**What changed:**
+- The build writes the cover with the print STEPs, `cad/out/step/jetson_case_cover_x1.3mf` (`jetson_case.OUT_NAME`,
+  named like them; `build.write_case_cover`), whenever your verified download is in `cad/vendor/orin_case/`. Without
+  it the build writes none and says why. `python -m cad.jetson_case` writes the same file, alone.
+- It stays a 3MF: the case is a mesh, and a STEP of its triangles would gain nothing. Your slicer opens both.
+- The BOM's cover line, the CAD README's build and printing notes and the vendor manifest name the new place. Tests
+  check that git ignores it there and tracks nothing of it, and that the build writes it, or nothing without the
+  download.
+- The old `Orin_nano_case_main_magnets.3mf` copies were deleted from `cad/vendor/orin_case/`; your download stays.
+
+**Cost if wrong:** none in the print: the mesh is the one written before, under a new name and folder. Put
+`OUT_3MF` back in `CASE_DIR` to undo it.

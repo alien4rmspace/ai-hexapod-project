@@ -1,6 +1,7 @@
 """Task 17: the build (python -m cad.build): checks, print STEPs, the mass file (R45), the BOM in the README."""
 import json
 import math
+import zipfile
 from dataclasses import replace
 from collections import Counter
 from unittest.mock import patch
@@ -8,7 +9,7 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import (arm, assembly, build, checks, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
+from cad import (arm, assembly, build, checks, jetson_case, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
                  wrist_camera)
 from cad import params as P
 from cad.build import fastener_bom
@@ -581,8 +582,9 @@ def test_bom_lists_the_magnet_mount(all_parts, bom):
     assert "| 6 x 2 mm N52 disc magnet | 8 | deck 4 (glued, 1 mm proud), Jetson case cover 4 (glued at assembly) |" in lines
     assert "| M3 x 10 countersunk (ISO 10642) | 4 | deck 4 |" in lines
     assert f"| deck_post | 4 | ASA |" in bom and PART_COUNTS["deck_post"] == 4
-    cover = next(l for l in lines if "Orin_nano_case_main_magnets.3mf" in l)
-    assert "python -m cad.jetson_case" in cover and f"{P.CASE_COVER_MASS_G:g} g" in cover and "base" in cover
+    cover = next(l for l in lines if jetson_case.OUT_NAME in l)
+    assert f"`cad/out/step/{jetson_case.OUT_NAME}`" in cover and "`cad/vendor/orin_case/`" in cover
+    assert f"{P.CASE_COVER_MASS_G:g} g" in cover and "base" in cover
     not_listed = next(l for l in lines if l.startswith("Not listed:"))
     assert "epoxy" in not_listed and "foam tape" in not_listed
     assert "countersunk screws (ISO 10642)" in bom
@@ -593,6 +595,21 @@ def test_bom_lists_the_magnet_mount(all_parts, bom):
     assert fastener_bom(all_parts)[1] - fastener_bom(without)[1] == deck.loose_nuts * PART_COUNTS["deck"]
     assert f"| M3 hex nut | {fastener_bom(all_parts)[1]} |" in bom
     assert build.countersunk_bom(all_parts) == Counter({10: 4})
+
+
+def test_case_cover_needs_the_case_download(tmp_path, monkeypatch):
+    """Without the user's verified case download the build writes no cover (a clone never has it)."""
+    monkeypatch.setattr(jetson_case, "verified", lambda: False)
+    assert build.write_case_cover(tmp_path) is None
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(not jetson_case.verified(), reason=f"no case 3MF: {jetson_case.FETCH}")
+def test_case_cover_written_with_the_print_steps(tmp_path):
+    """With the download, the build writes the magnet cover into the step folder, beside the print STEPs."""
+    path = build.write_case_cover(tmp_path)
+    assert path == tmp_path / jetson_case.OUT_NAME
+    assert zipfile.is_zipfile(path) and "3D/3dmodel.model" in zipfile.ZipFile(path).namelist()
 
 
 def test_countersunk_bom_multiplies_by_counts():

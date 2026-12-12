@@ -54,11 +54,11 @@ are built from the SO-101's STEPs (the claw is drawn from `params.py` alone).
 Without the camera's STLs, the arm's hard rows that need them fail and name the command. Without the
 others, only the URDF and the sim are affected: they draw that part as its collision boxes.
 
-**For the Jetson's case, copy your case download in and write its magnet cover.** Copy the case's cover,
-`Orin_nano_case_main (1).3MF`, to `cad/vendor/orin_case/Orin_nano_case_main.3MF`, then run
-`python -m cad.jetson_case`. It checks the file's size and sha256 (the manifest gives both) and writes the cover with
-its magnet pockets beside it, `Orin_nano_case_main_magnets.3mf`: that is the file you print (see
-[Printing](#printing)). Git carries neither, since the case names no licence. Without the file, the build puts a
+**For the Jetson's case, copy your case download in.** Copy the case's cover, `Orin_nano_case_main (1).3MF`, to
+`cad/vendor/orin_case/Orin_nano_case_main.3MF`. The build checks the file's size and sha256 (the manifest gives both)
+and writes the cover with its magnet pockets beside the print STEPs, `cad/out/step/jetson_case_cover_x1.3mf`: that is
+the file you print (see [Printing](#printing)). `python -m cad.jetson_case` writes it alone, without the rest of the
+build. Git carries neither, since the case names no licence. Without the file, the build puts a
 stand-in on the deck, the cover's 114 × 103 mm box with a post at each ear (its "Jetson case cover" row says which it
 used). The cover still weighs its measured `CASE_COVER_MASS_G`, and the build doesn't rewrite the committed mass file
 from the stand-in (see [The mass file](#the-mass-file)).
@@ -74,7 +74,8 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 18 minutes, most
    it has of the SO-101's files;
 2. runs every check (`cad/checks.py`);
 3. writes one STEP per printed part in its print pose, `cad/out/step/<part>_x<count>.step` (the arm's printed parts
-   in `cad/out/step/arm/`), the two magnet coupons that test the Jetson case's magnet fit (`cad/out/step/test/`), and
+   in `cad/out/step/arm/`), the two magnet coupons that test the Jetson case's magnet fit (`cad/out/step/test/`), the
+   Jetson case's magnet cover as a 3MF, `cad/out/step/jetson_case_cover_x1.3mf` (only with your case download), and
    the whole robot at the walking stance with the arm stowed, `cad/out/step/hexapod_walk.step`;
 4. writes the mass report, `cad/out/mass_report.md`, and refreshes `cad/out/mass_properties.json` if the CAD changed
    (see [The mass file](#the-mass-file));
@@ -130,9 +131,9 @@ The manifest lists it, with its size and sha256.
 
 It also lists the Jetson case's cover, `cad/vendor/orin_case/Orin_nano_case_main.3MF`: your own download of the
 "Orin_nano_case" design (see [Build](#build)). It names no designer or licence, so neither it nor the magnet cover
-made from it is shared (`.gitignore`: `cad/vendor/orin_case/`). `cad.jetson_case` reads it, not the `VENDOR`
-mechanism, and checks its size and sha256. The numbers measured from it are `params.py`'s `CASE_*`, so a clone
-without it still builds.
+made from it is shared (`.gitignore`: `cad/vendor/orin_case/`, and `cad/out/`, which holds the cover).
+`cad.jetson_case` reads it, not the `VENDOR` mechanism, and checks its size and sha256. The numbers measured from it
+are `params.py`'s `CASE_*`, so a clone without it still builds.
 
 A missing STEP changes more than the masses and the model when printed parts are trimmed to it
 (`STEP_SHAPED_PRINTS` in `cad/vendor_parts.py`). Today that is the STS3215's: see [Build](#build). A STEP that
@@ -142,7 +143,8 @@ ignored for the box; the build warns, naming the file.
 ## Printing
 
 - **Files.** Slice the STEP files in `cad/out/step/` as they lie, and the arm's in `cad/out/step/arm/`: each part is
-  already in its print pose, its flat face on the bed. There are no STL files to print from.
+  already in its print pose, its flat face on the bed. There are no STL files to print from. The one 3MF there,
+  `jetson_case_cover_x1.3mf`, is the Jetson case's cover, in its print pose too.
 - **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
   the battery rail, latch and caps, the deck, its four post tubes and the adapter frame (`BODY_MATERIAL`,
   `BODY_PART_NAMES`). So do the Jetson case's cover and the camera bracket (`wrist_cam_bracket`, as you printed it,
@@ -218,10 +220,11 @@ ignored for the box; the build warns, naming the file.
   the cover coupon as step 9.3 of [Body](#body) does the cover's: stand it on the deck coupon's proud magnet first, so
   it flips to attract, and glue it that way up, a piece of thin film between them. With it in, the coupon should
   still sit flat. If either fit is wrong, change the pocket (`CASE_DECK_POCKET`, `CASE_COVER_POCKET`) before you print
-  the deck or the cover, then re-run `python -m cad.jetson_case` and its tests (see
+  the deck or the cover, then re-run the build and the case's tests (see
   [Changing params.py](#changing-paramspy)).
-- **The Jetson case's cover** prints rim up, as it lies in the 3MF that `python -m cad.jetson_case` writes,
-  `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf` (see [Build](#build)), in ASA at the frame's settings. Its
+- **The Jetson case's cover** prints rim up, as it lies in the 3MF the build writes beside the STEPs,
+  `cad/out/step/jetson_case_cover_x1.3mf` (see [Build](#build)), in ASA at the frame's settings. It is a 3MF, not a
+  STEP, because the case is a mesh; your slicer opens both. Its
   own overhangs are as the case's designer drew them; the magnet ears add none (a 45° cone over each). The case's
   base isn't printed: the deck takes its place.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
@@ -271,7 +274,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 `arm_rest_pad` is one print of its 2 pads, one per cheek of `upper_arm` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, flexible polyurethane adhesive (shoe-repair type).
 
-Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf`, made by `python -m cad.jetson_case` from the case download, in ASA, 67.6 g without its magnets. The case's base isn't printed.
+Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print `cad/out/step/jetson_case_cover_x1.3mf`, which the build writes beside the STEPs from the case download in `cad/vendor/orin_case/`, in ASA, 67.6 g without its magnets. The case's base isn't printed.
 
 ### Claw gripper (our own TPU claws)
 
@@ -1219,7 +1222,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   the part.
 - **The Jetson case's `CASE_*` values marked "measured" come from your case's mesh** (`cad.jetson_case`; each comment
   names the function that measures it), and no build row re-measures them. After changing the case, its file or any
-  `CASE_*` value, run `python -m cad.jetson_case` to write the cover again, then its tests,
+  `CASE_*` value, run the build (or `python -m cad.jetson_case`) to write the cover again, then its tests,
   `python -m pytest tests/cad/test_jetson_case.py`: they re-measure the mesh and fail on a constant that no longer
   matches. Without the mesh they skip.
 - **Then rebuild:** run `python -m cad.build`. It regenerates `cad/out/mass_properties.json`, since its hash of
