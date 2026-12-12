@@ -177,10 +177,17 @@ holder on the deck or a body camera, knowing that. The details are in
 [decisions section 19](docs/superpowers/specs/2026-12-02-so101-arm-decisions.md).
 
 - **Getting in:** once the jaws hold the item (the pick's "lift"), go to the unfold pose with the jaws still
-  closed on it. Then move every joint but the elbow to the carry pose, and the elbow last (58.28° to −10°), off
-  the rest. Let it settle, then write the carry caps and command the gripper to −4.5°.
-- **Getting out:** put the full limits back first. Then move the elbow first (−10° to the unfold pose's 58.28°),
-  then the other joints. Then drop the item, or in the sim lower it, release and stow.
+  closed on it. Then open the elbow alone, from the unfold pose's 58.28° to −10°, off the rest, and only then move
+  the other joints to the carry pose. Let it settle, then write the carry caps and command the gripper to −4.5°.
+  The stow's order, the elbow last, drives a lying can or bottle into the arm's own shoulder on the way.
+- **Getting out:** stop walking and wait until every foot is down (1.5 s in the sim). Put the full limits back on
+  every servo but the gripper. Move the other joints back to the unfold pose's angles first, the elbow still at
+  −10°, then the elbow to 58.28°. Then drop the item, or in the sim lower it, open the jaws, give the gripper its
+  full limit back and stow.
+- **Keep the gripper on its carry cap, commanded to −4.5°, from the grasp to the release.** With its full limit
+  and that target it would squeeze at its stall torque, 2.94 N·m, six times its cap. The sim's pick holds the item
+  by a weld from "close" until the carry has settled, the gripper on its full limit at the angle where it stopped
+  on the item. The real robot has no weld, so its gripper should go onto its carry cap at the grasp.
 - **The gripper is commanded to its closed end,** −4.5°, never to the angle where the claws meet the item (10.7°
   for the box, 19.1° for the can, 18.7° for the bottle). The servo pushes against the item up to its cap, and the
   cap sets the squeeze. A servo held at the contact angle would squeeze almost nothing. The squeeze needs 0.437
@@ -200,9 +207,10 @@ holder on the deck or a body camera, knowing that. The details are in
   The wrist flex is the thinnest: it holds 0.445 N·m, 92 % of its cap. The elbow holds 0.350 N·m (72 %) and the
   shoulder lift 0.395 N·m (50 %).
 - **In the sim,** `PickScript(sim, (x, y), carry=4.0)` runs the pick, takes the item into the carry pose,
-  walks the tripod for 4 s at its top speed (0.16 m/s) and then unfolds, lowers, releases and stows. There is no
-  `view.py` flag for it yet. `RobotConfig(arm_item_shape="can")` or `"bottle"` swaps the box for a lying can or
-  bottle.
+  walks the tripod for 4 s at its top speed (0.16 m/s), stands 1.5 s while the gait stops, and then unfolds,
+  lowers, releases and stows. There is no `view.py` flag for it yet. `RobotConfig(arm_item_shape="can")` or
+  `"bottle"` swaps the box for a lying can or bottle. With each of the three, the item ends 0.66 m ahead of where
+  it was picked, and the arm touches it only with its jaws.
 
 In the sim at the tripod's top speed, forward and sideways, with the bottle held and the carry caps on, every arm
 joint stays within 0.79° of the carry pose (the wrist flex; the shoulder lift's worst is 0.48°). The wrist flex's

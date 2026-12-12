@@ -37,7 +37,14 @@ What changes below (each **my call** unless marked):
   ranks by the same load, now with no rest force.
 - **Rule 7, the sim:** no seated share. The only contacts allowed are the item's with the gripper and the jaw links.
   The 5° (full limits) and 1° (carry caps) bands stay.
-- **In and out:** the stow's order without the rest. Going in, the elbow moves last; coming out, it moves first.
+- **In and out:** the elbow first going in, last coming out. Going in, at the unfold pose the elbow opens to the
+  carry's −10°, then the other joints move; coming out, the other joints go back to the unfold pose's angles, then
+  the elbow. **Changed 2026-12-12 after the final review (ruling R15):** this line first gave the stow's order (the
+  elbow last going in, first coming out), and that drove a lying can or bottle into the arm's own shoulder (the
+  bottle into the upper arm too) on the way in and out. The reversed order touches nothing with the box, the can or
+  the bottle. Also from the final review (ruling R16): coming out, the full limits come back on every servo but the
+  gripper, which stays on its carry cap, commanded to its closed end, until the release. "Getting in and out of the
+  carry" below predates both.
 - **The anti-goal on pushing into the rest** doesn't apply to the carry, since nothing rests.
 
 ## Intent

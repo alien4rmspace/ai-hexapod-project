@@ -1343,14 +1343,18 @@ required):
 
 | Item | Hidden share (112 points) | In the image, across / up-down (deg) | Jaws touch at | Reach past front feet |
 |---|---|---|---|---|
-| Box 60 × 40 × 40 | 76.8 % | −33.1 to 18.1 / −27.5 to 1.5 | 10.72° | −53.9 mm |
-| Can Ø66 × 122 | 95.5 % | −34.0 to 21.2 / −27.5 to 14.7 | 19.14° | −37.8 mm |
-| Bottle Ø65 × 205 | 95.5 % | −33.9 to 21.1 / −27.5 to −7.5 | 18.73° | −33.9 mm |
-| Can standing | 90.2 % | −35.2 to 22.4 / −27.5 to 9.1 | 22.52° | |
-| Bottle standing | 90.2 % | −35.0 to 22.3 / −27.5 to 12.0 | 22.04° | past the limit (below) |
+| Box 60 × 40 × 40 | 76.8 % | −33.2 to 18.8 / −27.5 to 1.5 | 10.72° | −53.9 mm |
+| Can Ø66 × 122 | 95.5 % | −34.9 to 21.3 / −27.5 to 14.7 | 19.14° | −37.8 mm |
+| Bottle Ø65 × 205 | 95.5 % | −34.8 to 21.1 / −27.5 to 27.5 | 18.73° | −33.9 mm |
+| Can standing | 90.2 % | −35.8 to 22.4 / −27.5 to 9.1 | 22.52° | |
+| Bottle standing | 90.2 % | −35.7 to 22.3 / −27.5 to 12.0 | 22.04° | past the limit (below) |
 
 The hidden share counts only the item and the jaws; nothing else of the robot hides a point, and every point is in
-the camera's view. The image angles are the corners of the item's and the jaws' footprint, for the SLAM mask.
+the camera's view. The image angles bound every point of the item and of every jaw link's part that the camera sees,
+for the SLAM mask: their triangles are clipped to the view. The lying bottle crosses the whole height of the image.
+The first figures, before the final review, kept only the triangles' corners in view and the jaw parts a look-ahead
+ray reached; a lying bottle's corners all lie on its end caps, out of view, so its own reach up the image (to 27.5°,
+not −7.5°) was missed.
 
 **The holding torques** (150 g at the item's centre, no rest force, against the carry caps of 50 % of sustained):
 
@@ -1374,7 +1378,7 @@ the camera's view. The image angles are the corners of the item's and the jaws' 
 | Item | Torque (wrist flex, of its cap 0.485 N·m) | Box | Look, clearance, CoM |
 |---|---|---|---|
 | Can standing | 0.504 N·m: fails | passes | pass |
-| Bottle standing | 0.565 N·m: fails | fails: its centre at x 343.3 mm, the limit 232.9 + 80 = 312.9 | pass |
+| Bottle standing | 0.565 N·m: fails | fails: front end x 343.3 mm (centre 238.0), limit 232.9 + 80 = 312.9 | pass |
 
 If you want to carry them standing, the later pick design runs its own search.
 
@@ -1392,12 +1396,25 @@ sideways, after 1 s to settle: the walks start settled, ruling R13):
 
 - From the spawn's 5 mm landing the wrist flex sags 1.10 to 1.13°, over the 1° band, so the walks start settled
   (ruling R13), as a carry does after a pick.
-- **The tool point's peak is 1.07 g, under 2 g.** Nothing for you to decide.
+- **The tool point's peak is 1.07 g, under 2 g.** Nothing for you to decide. The walk tests assert it under 2 g, so
+  a gait change that passed it would fail them.
 - The peaks past 100 % of the carry cap are momentary, in the servo torque (actuator plus back-EMF). The mean is
   below the cap. The torque monitor flagged nothing over a sustained limit. The gripper's own force never passes its
   cap.
-- With the end-to-end pick (the box, carried 4 s, then lowered and released), the item ends 0.664 m ahead of where
-  it was picked, and nothing but the rest, the jaws and the ground by the item was touched.
+- With the end-to-end pick (the box, the lying can and the lying bottle, each carried 4 s, then lowered and
+  released), each item ends 0.664 to 0.666 m ahead of where it was picked, and nothing was touched but the rest
+  (stowed), the item and the ground, both by the jaws.
+- **In and out, changed after the final review (2026-12-12, rulings R15 and R16).** Going in, the elbow opens
+  first, from the unfold pose's 58.28° to −10°, then the other joints move. Coming out, the other joints go back to
+  the unfold pose's angles first, then the elbow. The first version used the stow's order (the elbow last in,
+  first out), and that drove a lying can into the arm's shoulder in 14 control steps of "carry" and 11 of "unfold",
+  and a lying bottle in 36 and 33 (the upper arm too, in 1 and 29). The new order touches nothing with any of the
+  three. Coming out, the full limits come back on every servo but the gripper: it stays on its carry cap,
+  commanded to its closed end, until the release. With its full limit and that target it would squeeze at its
+  2.94 N·m stall, six times the cap.
+- **After the walk the robot stands 1.5 s** (`CARRY_STOP`) before unfolding. The tripod needs 0.32 s to slow from
+  0.16 m/s and then up to a gait cycle (1 s) to step every leg back; the last foot comes down 1.02 to 1.06 s after
+  the walk. The end-to-end test holds all six feet on the ground at every step but the walk's.
 
 **The legs, carrying** (the bottle held, the carry caps on, each gait at its top speed, 9 s after 3 s to settle; the
 worst leg's 1 s RMS as a share of its sustained limit, then its peak as a share of stall, coxa / femur / knee):
