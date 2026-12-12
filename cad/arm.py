@@ -1384,17 +1384,25 @@ def _grid(lo: float, hi: float, step: float) -> np.ndarray:
 
 
 @functools.cache
+def level_roll_move_deg() -> float:
+    """deg: the roll that levels the gripper less a bare -90 (STOW_ROLLS_DEG[0]), about +2.79: what stow_rolls_deg
+    and cad.carry.carry_rolls_deg add to their rolls. The level root nearest -90 (hexapod.arm._level_roll, with the pan
+    ahead and the other joints at 0) less -90."""
+    q = np.zeros(len(shared.ARM_JOINTS))
+    q[shared.ARM_JOINTS.index("wrist_roll")] = math.radians(STOW_ROLLS_DEG[0])
+    return math.degrees(shared._level_roll(q)) - STOW_ROLLS_DEG[0]
+
+
+@functools.cache
 def stow_rolls_deg() -> tuple[float, ...]:
     """The wrist rolls the stow search tries (deg, STOW_ROLL_DIGITS decimals): STOW_ROLLS_DEG, each moved by the roll
     that levels the gripper. The official SO-101's wrist_roll joint turns the gripper 2.79 deg about the roll axis at
     roll 0 (its URDF origin's 0.0487 rad), so at a bare -90 the jaws' closing axis and the camera sit rolled ~3 deg (the
     camera's frame tilted, its aim ~1 deg off ahead). The level root nearest -90 (hexapod.arm._level_roll, the picks'
     -87.2, with the pan ahead and the other joints at 0: the pan ahead keeps every flex axis along y, so the root is
-    the same at any lift, elbow and wrist flex) less -90 is the move; the user's choice (2026-12-07)."""
-    q = np.zeros(len(shared.ARM_JOINTS))
-    roll = shared.ARM_JOINTS.index("wrist_roll")
-    q[roll] = math.radians(STOW_ROLLS_DEG[0])
-    move = math.degrees(shared._level_roll(q)) - STOW_ROLLS_DEG[0]
+    the same at any lift, elbow and wrist flex) less -90 is the move (level_roll_move_deg); the user's choice
+    (2026-12-07)."""
+    move = level_roll_move_deg()
     return tuple(round(r + move, STOW_ROLL_DIGITS) for r in STOW_ROLLS_DEG)
 
 

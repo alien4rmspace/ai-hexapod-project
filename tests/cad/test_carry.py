@@ -140,3 +140,46 @@ def test_carry_hold_uses_the_carry_caps_and_the_item_centre():
 def test_grip_holds():
     holds, need, cap = carry.grip_reading()
     assert holds and need <= cap and need == pytest.approx(harm.grip_need_nm())
+
+
+# --- Task 5: the screen, the ranking and the search ---
+
+def _pose(hidden, load, z=0.0, tag=0.0):
+    return carry.CarryPose(hidden, load, z, (0.0, tag, 0.0, 0.0, 0.0, 0.0))
+
+
+def test_ranking_takes_the_easiest_within_the_tolerance():
+    a, b, c = _pose(0.10, 0.9, tag=1), _pose(0.13, 0.5, tag=2), _pose(0.20, 0.1, tag=3)
+    assert carry._pick([a, b, c], lambda q: True) == b.q
+
+
+def test_ranking_least_is_the_first_that_passes():
+    a, b, c = _pose(0.10, 0.9, tag=1), _pose(0.13, 0.5, tag=2), _pose(0.17, 0.1, tag=3)
+    assert carry._pick([a, b, c], lambda q: q != a.q) == c.q      # least 0.13, band to 0.18
+
+
+def test_ranking_none_when_nothing_passes():
+    assert carry._pick([_pose(0.1, 0.1)], lambda q: False) is None
+
+
+def test_rolls():
+    rolls = carry.carry_rolls_deg()
+    assert len(rolls) == 13 and np.diff(rolls) == pytest.approx(15.0)
+
+
+def test_search_picks_by_the_ranking_or_stops(monkeypatch):
+    """carry_search on a stubbed screen (no STEPs): the ranking's pick (_pick with carry_passes), or the hard stop
+    (_no_carry's text) when the screen keeps nothing."""
+    a, b = _pose(0.10, 0.9, tag=1), _pose(0.12, 0.5, tag=2)
+    monkeypatch.setattr(arm, "_need_steps", lambda: None)
+    monkeypatch.setattr(carry, "carry_passes", lambda q: True)
+    monkeypatch.setattr(carry, "carry_screen", lambda: (a, b))
+    carry.carry_search.cache_clear()
+    try:
+        assert carry.carry_search() == b.q
+        carry.carry_search.cache_clear()
+        monkeypatch.setattr(carry, "carry_screen", lambda: ())
+        with pytest.raises(ValueError, match="keeps none of the grid's"):
+            carry.carry_search()
+    finally:
+        carry.carry_search.cache_clear()
