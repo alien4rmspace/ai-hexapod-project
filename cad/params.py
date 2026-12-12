@@ -299,6 +299,11 @@ class VendorSpec(NamedTuple):
     source: str                        # where the numbers come from; "estimate" when guessed
 
 
+BEARING_6808 = (40.0, 52.0, 7.0)   # the turntable's bearings: bore, OD and width
+BEARING_6808_MASS_G = 25.0         # an estimate, a typical 6808's; unverified
+BEARING_6808_C0_N = 3450.0         # the static rating: SKF 61808's catalogue value, standing in for the AXK listing; unverified
+BEARING_6808_RING_D = 46.0         # where the model splits the inner ring from the outer
+
 _NO_ALIGN = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))   # set from the STEP when it arrives
 
 VENDOR: dict[str, VendorSpec] = {
@@ -307,6 +312,8 @@ VENDOR: dict[str, VendorSpec] = {
     "sts3215": VendorSpec("STS3215_03a.step", STS3215_GEOM.body, STS3215_MASS_G,
                           ((12.5, 0.0, -17.0), (0.0, 0.0, 180.0)),
                           "datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP"),
+    "6808": VendorSpec("", (52.0, 52.0, 7.0), BEARING_6808_MASS_G, _NO_ALIGN,
+                       "AXK 6808-2RS listing 40 x 52 x 7; mass a typical 6808's; unverified"),
     "sts3250": VendorSpec("", STS3250_GEOM.body, STS3250_MASS_G, _NO_ALIGN,
                           "placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g"),
     "battery": VendorSpec("", (BATT_L, BATT_W, BATT_H), BATT_MASS_G, _NO_ALIGN, "brief"),
@@ -989,11 +996,13 @@ CAMERA_LOOK_GRID = 100.0   # mm: that ground's points (cad.arm.look_ground_point
 # arm frame of these comments: origin on the pan output (the official shoulder frame, on the pan servo's horn face),
 # x forward (the arm's direction at pan 0), y left, z up. The pan servo stands output up, its far end toward -x, so
 # its servo x is the arm's -x
-ARM_BASE_PAN_Z = 54.2      # measured (cad.arm.lowest_pan_z): the pan output above BODY_TOP_Z, the lowest (to 0.1 mm) at
+ARM_BASE_PAN_Z = 54.2      # a design value: kept from the stock base's measurement so the arm's poses hold (turntable
+                           # spec 5.9): the pan output above BODY_TOP_Z; the stock base's lowest (to 0.1 mm) at
                            # which the shoulder sweep clears: the bracket's lower arm reaches 46.2 below the output,
                            # ARM_SWEEP_CLEAR over the flange. The row "arm shoulder sweep clears (D2)" fails when it
                            # no longer clears
-ARM_PAN_RANGE_DEG = 104.0  # measured (cad.arm.pan_range_that_clears): the shoulder pan's range is +- this, the largest
+ARM_PAN_RANGE_DEG = 104.0  # a design value: kept from the stock base's measurement so the arm's poses hold (turntable
+                           # spec 5.9): the shoulder pan's range is +- this, the largest
                            # (whole deg, at most the official 110) the sweep clears: one degree past it the bracket's
                            # lower arm touches the pan servo's own connector pins (STS3215 STEP; the stock arm's fit).
                            # An upper bound: the plugs fitted over those pins (BUS_PLUG, unmeasured) aren't in the
@@ -1656,6 +1665,22 @@ PRINT_SETTINGS["claw"] = (4, 0.25)  # (walls, infill) of the claws' print class:
 # robot on and off.)
 BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4.85: the bottom plate's top face
 BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
+# The pan turntable (spec 5.1): two 6808 bearings in a hub through the arm pad, the pan servo hanging under the plate
+TT_BEARING_GAP = 10.0      # between the two bearings: the user's 10-20, the least, to leave the coupling the most height
+TT_FLANGE_T = 5.0          # the hub's top flange
+TT_BRACKET_CUT_Z = -4.0    # the shoulder bracket's cut, in the arm frame
+TT_HUB_LIP_T = MIN_WALL    # the hub's lip over the upper bearing
+TT_CLAMP_T = MIN_WALL      # the clamp ring under the lower bearing
+TT_SERVO_YAW_DEG = 5.0     # the hanging servo's far end turned toward +y about the pan axis
+TT_NOSE_CLEAR = 1.0        # the servo's plugs and lead bends clear the floor by this
+TT_RUN_CLEAR = 1.0         # the turning parts clear the fixed ones by this
+TT_HUB_TOP_Z = BODY_TOP_Z + ARM_BASE_PAN_Z + TT_BRACKET_CUT_Z - TT_FLANGE_T   # = 82.35: the hub's top face, torso z
+TT_BEARING_Z = (TT_HUB_TOP_Z - TT_HUB_LIP_T - 2 * BEARING_6808[2] - TT_BEARING_GAP,
+                TT_HUB_TOP_Z - TT_HUB_LIP_T - BEARING_6808[2])             # = (55.35, 72.35): lower, upper bottoms
+TT_HUB_BOTTOM_Z = TT_BEARING_Z[0] - TT_CLAMP_T                              # = 52.35
+TT_SERVO_TOP_Z = math.ceil((BODY_FLOOR_TOP_Z + TT_NOSE_CLEAR - STS3215_GEOM.cable_exit[2] + BUS_PLUG[2]
+                            + BUS_LEAD_BEND_R + BUS_LEAD[1] / 2) * 10) / 10   # = 37.8: the housing top, plugs off the floor
+TT_HORN_Z = TT_SERVO_TOP_Z + STS3215_GEOM.horn_h                            # = 39.5: the horn face
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
 BATT_RAIL_H = 11.0         # the pack's underside above the floor: the latch's pivot nut (a NutSlot, its grown hex
                            # (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 5.66 under the pivot) fits under the pack, and the
