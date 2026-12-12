@@ -186,7 +186,7 @@ def test_assets_present_needs_the_gripper_meshes(tmp_path, monkeypatch):
     monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
     for m in ET.parse(so101.XML_PATH).getroot().iter("mesh"):
         (tmp_path / m.get("file")).write_bytes(b"")
-    for name in so101.REST_MESHES:                       # the rest pad's: test_assets_present_needs_the_rest_pad's
+    for name in (*so101.REST_MESHES, *so101.TURNTABLE_MESHES):   # the rest pad's and the turntable's: their own tests
         (tmp_path / f"{name}.stl").write_bytes(b"")
     assert not so101.assets_present() and not so101.steps_present()
     steps = all((so101.STEP_DIR / v).is_file() for v in so101.STEP_FOR_MESH.values())
@@ -234,7 +234,8 @@ def _t(pos, quat):
 
 def test_gripper_meshes_are_twin():
     """The gripper's three links carry the twin-jaw gripper's meshes (twin_meshes: the palm, jaw A, and jaw B, each jaw
-    with its claw); no stock jaw is left on any link, and every other link has the XML's."""
+    with its claw); no stock jaw is left on any link, and every other link has the XML's, but the rest pad's link and
+    the shoulder (the turntable's: turntable_meshes, test_arm_shoulder_bracket)."""
     ls = {l.name: l for l in so101.links()}
     camera = {n: so101.camera_meshes() if n == "gripper" else () for n in GRIPPER_LINKS}   # the wrist camera's: on gripper
     assert {n: ls[n].meshes for n in GRIPPER_LINKS} == {n: (*m, *camera[n]) for n, m in so101.twin_meshes().items()}
@@ -242,7 +243,8 @@ def test_gripper_meshes_are_twin():
         "sts3215_03a_v1", "gripper_palm", "gripper_jaw_a", "gripper_jaw_b", "gripper_claw", *so101.CAMERA_MESHES}
     assert not any(m.name in STOCK_JAWS for l in so101.links() for m in l.meshes)
     off = {l.name: l for l in so101.official_links()}
-    assert all(ls[n].meshes == off[n].meshes for n in off if n not in (*GRIPPER_LINKS, P.ARM_REST_LINK))
+    assert all(ls[n].meshes == off[n].meshes for n in off if n not in (*GRIPPER_LINKS, P.ARM_REST_LINK, "shoulder"))
+    assert ls["shoulder"].meshes == so101.turntable_meshes()
     assert ls[P.ARM_REST_LINK].meshes == (*off[P.ARM_REST_LINK].meshes, *so101.rest_meshes())   # the pad's, last
 
 
@@ -461,12 +463,15 @@ def test_so101_is_stdlib_only():
 
 def test_every_mesh_has_a_step():
     """Every mesh of links() has a STEP but the waveshare plate, the twin gripper's parts (built from the official
-    STEPs, cad.parts, and its claw from params), the wrist camera's two (its hull, its bracket) and the
-    rest pad (cut from the upper arm's STEPs, cad.parts.arm_rest_pad); the stock jaws' STEPs stay listed (fetched and
-    checked, and the twin parts are cut from them), though no link carries them now."""
+    STEPs, cad.parts, and its claw from params), the wrist camera's two (its hull, its bracket), the
+    rest pad (cut from the upper arm's STEPs, cad.parts.arm_rest_pad) and the turntable's (the shoulder bracket, cut
+    from the stock bracket's STEP, cad.parts.arm_shoulder_bracket, and the turning parts, from params); the stock jaws'
+    and the stock bracket's STEPs stay listed (fetched and checked, and the twin parts and the new bracket are cut from
+    them), though no link carries them now."""
     meshes = {m.name for l in so101.links() for m in l.meshes}
-    assert meshes == ((set(so101.STEP_FOR_MESH) - set(STOCK_JAWS)) | {WAVESHARE}
-                      | set(so101.TWIN_MESHES) | set(so101.CAMERA_MESHES) | set(so101.REST_MESHES))
+    assert meshes == ((set(so101.STEP_FOR_MESH) - set(STOCK_JAWS) - {"rotation_pitch_so101_v1"}) | {WAVESHARE}
+                      | set(so101.TWIN_MESHES) | set(so101.CAMERA_MESHES) | set(so101.REST_MESHES)
+                      | set(so101.TURNTABLE_MESHES))
     steps = {v for k, v in so101.STEP_FOR_MESH.items() if not k.startswith("sts3215")}
     assert len(steps) == 10 == len({v for v in steps})
     # every value resolves from STEP_DIR when the files are here (the STS3215 ones to cad/vendor/STS3215_03a.step)

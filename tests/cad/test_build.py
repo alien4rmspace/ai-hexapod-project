@@ -320,9 +320,9 @@ def test_bom_claw_print_row_and_no_finray(bom):
 def test_bom_gripper_and_pad_rows(all_parts, bom):
     """The arm's STEP-built parts in the printed-parts table: the palm and the two jaws in PETG at the link class and
     the claw (printed twice) in TPU at its own class, their masses P.TWIN_PART_MASSES_G; the rest pad in TPU at the foot class, one
-    print of its two pads, its mass from its part, its bond named; their print STEPs in ARM_STEP_DIR. The filament
-    totals count them."""
-    assert set(build.ARM_STEP_PARTS) == {*so101.TWIN_MESHES, "arm_rest_pad"}
+    print of its two pads, its mass from its part, its bond named; the turntable's shoulder bracket in PETG at the link
+    class, one print, its mass from its part; their print STEPs in ARM_STEP_DIR. The filament totals count them."""
+    assert set(build.ARM_STEP_PARTS) == {*so101.TWIN_MESHES, "arm_rest_pad", "arm_shoulder_bracket"}
     assert set(build.ARM_STEP_PARTS) <= set(all_parts)
     assert not set(build.ARM_STEP_PARTS) & set(PART_COUNTS)
     for name in so101.TWIN_MESHES:
@@ -338,6 +338,13 @@ def test_bom_gripper_and_pad_rows(all_parts, bom):
     assert len(pad.solid.solids()) == len(P.ARM_REST_PAD_AT) == 2
     pad_line = _row(bom, "`arm_rest_pad` is one print of its 2 pads")
     assert P.ARM_REST_PAD_BOND in pad_line and "`ARM_REST_PAD_BOND`" in pad_line
+    bracket = all_parts["arm_shoulder_bracket"]
+    bb = print_bbox(bracket)
+    g = mass_report.solid_inertial(bracket.solid, effective_density(bracket)).mass / mass_report.KG_PER_G
+    assert (build.part_count("arm_shoulder_bracket"), bracket.material, bracket.print_class) == (1, "PETG", "link")
+    walls, infill = P.PRINT_SETTINGS["link"]
+    assert (f"| arm_shoulder_bracket | 1 | PETG | {walls} walls, {infill:.0%} infill | {bb.size.X:.1f} x "
+            f"{bb.size.Y:.1f} x {bb.size.Z:.1f} | {g:.1f} | `arm/arm_shoulder_bracket_x1.step` |") in bom
     grams = Counter()
     for name, part in all_parts.items():
         each = (P.TWIN_PART_MASSES_G[name] if name in P.TWIN_PART_MASSES_G else
@@ -351,8 +358,9 @@ def test_bom_gripper_and_pad_rows(all_parts, bom):
 @needs_steps
 def test_bom_pin_stack_and_the_palms_boss_nuts(all_parts, bom):
     """Jaw B's pin on rows of its own, each naming it: one M3 bolt of twin_jaw.pin_bolt_length() mm, one nyloc, two
-    washers; the palm's other nuts, the camera bosses' two (camera ruling C4), in the hex nut count; the bracket's
-    screws into them and into the camera named under the table."""
+    washers; the palm's other nuts, the camera bosses' two (camera ruling C4), and the shoulder bracket's three, one
+    on each of the hub's bolts, in the hex nut count; the camera bracket's screws into them and into the camera named
+    under the table."""
     n = twin_jaw.pin_bolt_length()
     rows = [_row(bom, f"| M3 x {n} (jaw B's pin) | 1 |"), _row(bom, "| M3 nyloc nut (ISO 10511) | 1 |"),
             _row(bom, "| M3 washer (ISO 7089) |")]
@@ -363,7 +371,8 @@ def test_bom_pin_stack_and_the_palms_boss_nuts(all_parts, bom):
     assert _goes_in(hex_row)["gripper_palm"] == len(P.CAMERA_BOSSES) == 2
     nuts = fastener_bom(all_parts)[1]
     assert f"| M3 hex nut | {nuts} |" in bom and nuts == sum(_goes_in(hex_row).values())
-    assert nuts == fastener_bom(build_all())[1] + len(P.CAMERA_BOSSES)
+    assert _goes_in(hex_row)["arm_shoulder_bracket"] == all_parts["arm_shoulder_bracket"].nuts == 3
+    assert nuts == fastener_bom(build_all())[1] + len(P.CAMERA_BOSSES) + all_parts["arm_shoulder_bracket"].nuts
     boss, cam = gripper_palm.camera_boss_screw(), wrist_cam_bracket.camera_screw()
     assert _goes_in(_row(bom, f"| M3 x {cam} |"))["wrist_cam_bracket"] == 2
     assert _goes_in(_row(bom, f"| M3 x {boss} |"))["wrist_cam_bracket"] == 2

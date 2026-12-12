@@ -9,7 +9,10 @@ is in mm. A link's STEP solids sit in its frame by the official mesh poses (each
 test_step_alignment_matches_meshes measures it), so nothing is placed by hand. The three gripper links carry the
 twin-jaw gripper in place of the stock jaws (spec G8, G9 of the 2026-12-03 twin-jaw design): its palm and jaws as
 solids built by cad.parts from the official STEPs and its claws (the 2026-12-06 claw design) from the params
-(`mesh_solid`), where so101.links() puts them.
+(`mesh_solid`), where so101.links() puts them. The shoulder link carries the pan turntable's (spec 5.6 of the
+2026-12-10 arm turntable design): the new shoulder bracket, cut from the stock one's STEP with the hub's flange under
+it, in the stock bracket's place, and the parts that turn inside the unit (cad.turntable.TURNING_PARTS) at the arm
+frame (so101.turntable_meshes).
 
 The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod's own: `arm_base` on the pad and
 `arm_base_collar` round the pan servo's output end (cad.parts), with the pan STS3215 where the official model puts it
@@ -88,7 +91,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from cad import params as P
-from cad import arm_screen, so101, vendor_parts
+from cad import arm_screen, so101, turntable, vendor_parts
 from hexapod import arm as shared
 
 if TYPE_CHECKING:
@@ -285,8 +288,13 @@ def mesh_solid(mesh: str) -> Shape:
     cad.parts.wrist_cam_bracket's build().solid (in the gripper frame), the Gemini 336's the polyhedron of
     cad.wrist_camera.hull_tris() (ruling R2: the convex hull of its STL, in the camera frame); the rest pad's
     (so101.REST_MESHES) is cad.parts.arm_rest_pad's build().solid (its two solids, in P.ARM_REST_LINK's frame, cut from
-    that link's STEPs)."""
-    if mesh in so101.TWIN_MESHES or mesh in so101.REST_MESHES or mesh == "wrist_cam_bracket":
+    that link's STEPs); the turntable's on the shoulder (so101.TURNTABLE_MESHES): the new bracket's is
+    cad.parts.arm_shoulder_bracket's build().solid (cut from the stock bracket's STEP, in its mesh frame), each turning
+    part's turntable.part_solid(name) (in the arm frame)."""
+    if mesh in turntable.TURNING_PARTS:
+        return turntable.part_solid(mesh)
+    if (mesh in so101.TWIN_MESHES or mesh in so101.REST_MESHES or mesh == "wrist_cam_bracket"
+            or mesh == so101.SHOULDER_BRACKET):
         return importlib.import_module(f"cad.parts.{mesh}").build().solid
     if mesh == "gemini_336":
         from cad import wrist_camera
@@ -295,14 +303,14 @@ def mesh_solid(mesh: str) -> Shape:
 
 
 def _placements(link: so101.Link) -> list[tuple[str, so101.Mesh]]:
-    """The link's meshes that have a solid (a STEP, a twin gripper part, the wrist camera's or
-    the rest pad's: mesh_solid), one per placement (the XML lists most meshes twice at one pose, as visual and as
-    collision geom), each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for a mesh placed again on
-    the link at another pose, so no two of a link's solids share a label."""
+    """The link's meshes that have a solid (a STEP, a twin gripper part, the wrist camera's,
+    the rest pad's or the turntable's: mesh_solid), one per placement (the XML lists most meshes twice at one pose, as
+    visual and as collision geom), each with its label: the mesh's name, and "<mesh>_2", "<mesh>_3" ... for a mesh
+    placed again on the link at another pose, so no two of a link's solids share a label."""
     out, seen, count = [], set(), {}
     for m in link.meshes:
         has_solid = (m.name in so101.STEP_FOR_MESH or m.name in so101.TWIN_MESHES or m.name in so101.CAMERA_MESHES
-                     or m.name in so101.REST_MESHES)
+                     or m.name in so101.REST_MESHES or m.name in so101.TURNTABLE_MESHES)
         if has_solid and (m.name, m.pos, m.quat) not in seen:
             seen.add((m.name, m.pos, m.quat))
             count[m.name] = count.get(m.name, 0) + 1

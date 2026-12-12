@@ -333,7 +333,9 @@ def _posed(vertices_m: np.ndarray, loc: Location) -> np.ndarray:
 @needs_meshes
 def test_step_alignment_matches_meshes():
     """Each STEP_FOR_MESH solid where cad.arm places it (a turning link's in its link frame, the stock base's and our
-    pan STS3215 in the torso frame) has its official mesh's bounding box there, within 0.2 mm."""
+    pan STS3215 in the torso frame) has its official mesh's bounding box there, within 0.2 mm. The stock shoulder
+    bracket, which no link carries now (the turntable's bracket is cut from it in its mesh frame), at its official
+    pose on the shoulder."""
     files = _mesh_files()
     placed: list[tuple[str, object, Location]] = []
     for link, items in arm.link_solids().items():
@@ -341,6 +343,10 @@ def test_step_alignment_matches_meshes():
         # only the STEPs are placed against their meshes here: the rest are built in their frames
         placed += [(name, s, arm.frame(meshes[name].pos, meshes[name].quat)) for name, s in items
                    if name in so101.STEP_FOR_MESH]
+    stock = "rotation_pitch_so101_v1"
+    bracket = next(m for l in so101.official_links() if l.name == arm.SHOULDER for m in l.meshes if m.name == stock)
+    pose = arm.frame(bracket.pos, bracket.quat)
+    placed.append((stock, arm.step_solid(stock).moved(pose), pose))
     base = {m.name: m for m in so101.links()[0].meshes}
     mount = arm.mount_location()
     placed += [(name, s, mount * arm.frame(base[name].pos, base[name].quat)) for name, s in arm.stock_base().items()]

@@ -14,12 +14,17 @@ the floor by TT_NOSE_CLEAR.
 
 The first section holds the stack's layout; the second the fixed parts' (the carrier in the servo's frame, the
 window through the pad, the flange's outline and bolts, the lead's route); the third the turning parts' (the hub's
-bolts, the coupling's discs, each part placed in the arm frame, and the running clearance of what turns against what
-doesn't).
+bolts, the coupling's discs, each part placed in the arm frame, the arm frame in the shoulder link's meshes'
+(`arm_to_mesh`), and the running clearance of what turns against what doesn't); the fourth writes the STLs of the
+shoulder link's turntable meshes, the new bracket (cad.parts.arm_shoulder_bracket) and the turning parts
+(`write_assets`, `python -m cad.turntable`), which cad.so101 places on that link.
 """
 from __future__ import annotations
 
 import math
+import sys
+from collections.abc import Sequence
+from pathlib import Path
 from typing import NamedTuple
 
 from build123d import Align, Box, Cylinder, Edge, Location, Part, Shape, Vector
@@ -319,6 +324,21 @@ def part_solid(name: str) -> Shape:
     return importlib.import_module(f"cad.parts.{name}").build().solid
 
 
+def arm_to_mesh(mesh: str) -> Location:
+    """The arm frame in shoulder mesh `mesh`'s frame: the mesh's pose in the shoulder link, inverted, times the arm
+    frame in that link (`link_locations(0)["shoulder"].inverse() * pan_output()`). A solid built in the arm frame,
+    moved by it, sits in the mesh's frame. The mesh is looked up on the fitted shoulder (so101.links(): the new
+    bracket, the turning parts), then on the official one (the stock bracket). KeyError if neither carries it."""
+    from cad import arm, so101                  # here, not at the top: cad.arm imports this module
+    fitted, official = (next(l for l in links if l.name == arm.SHOULDER).meshes
+                        for links in (so101.links(), so101.official_links()))
+    m = next((m for m in (*fitted, *official) if m.name == mesh), None)
+    if m is None:
+        raise KeyError(f"the shoulder link carries no mesh {mesh!r}")
+    arm_in_link = arm.link_locations([0.0] * len(so101.joint_names()))[arm.SHOULDER].inverse() * arm.pan_output()
+    return arm.frame(m.pos, m.quat).inverse() * arm_in_link
+
+
 def _servo_without_horn() -> Shape:
     """The pan servo in the arm frame, less its horn and centre screw, which turn with the coupling: everything inside
     ARM_PAN_TURN_R from its housing top up through the coupling's room."""
@@ -349,3 +369,41 @@ def running_gap_problems() -> list[str]:
         fixed[f"outer ring {k}"] = outer.moved(to_arm * loc)
     contacts = frozenset((f"inner ring {k}", f"outer ring {k}") for k in ("lower", "upper"))
     return _running_gaps(turning, fixed, contacts)
+
+
+# --- the shoulder link's meshes: the new bracket (cad.parts.arm_shoulder_bracket) and the turning parts ---
+
+def write_assets() -> list[Path]:
+    """Write so101.ASSETS_DIR / f"{name}.stl" for each so101.TURNTABLE_MESHES name, in m in its mesh frame (as the
+    official meshes): the bracket in the stock bracket's (cad.parts.arm_shoulder_bracket, from the SO-101 STEPs), each
+    turning part in the arm frame (part_solid). Each is arm.mesh_solid's solid over 1000 (twin_jaw.metres), meshed at
+    cad.urdf.VISUAL_TOL, the linear deflection over 1000 too, as twin_jaw.write_assets."""
+    from cad import arm, so101, twin_jaw, urdf
+    so101.ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    tol = (urdf.VISUAL_TOL[0] / 1000, urdf.VISUAL_TOL[1])
+    out = []
+    for name in so101.TURNTABLE_MESHES:
+        path = so101.ASSETS_DIR / f"{name}.stl"
+        urdf.write_stl([twin_jaw.metres(arm.mesh_solid(name))], path, tol)
+        out.append(path)
+    return out
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """`python -m cad.turntable`: build the shoulder bracket from the official STEPs and the turning parts, and write
+    their STLs (write_assets), naming each. Without the STEPs, say what's missing and how to fetch it
+    (arm.official_steps_missing) and return 1."""
+    import argparse
+
+    from cad import arm, so101
+    argparse.ArgumentParser(prog="python -m cad.turntable", description=main.__doc__).parse_args(argv)
+    if not so101.official_steps_present():
+        print(arm.official_steps_missing())
+        return 1
+    for path in write_assets():
+        print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

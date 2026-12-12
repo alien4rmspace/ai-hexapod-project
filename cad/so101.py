@@ -16,6 +16,10 @@ its TPU claw (the 2026-12-06 claw design). The parts' STLs are built by `python 
 and jaws from the official STEPs, the claw from the params); all are gitignored. The wrist roll's range is the window the twin jaws clear the
 wrist over (P.TWIN_WRIST_ROLL_DEG). Likewise `site()` gives the tool point (`gripperframe`) on the jaws' mirror plane
 between the fingertips (P.TWIN_TOOL_POS); `official_site()` gives the XML's.
+
+On the shoulder link `links()` carries the pan turntable (the 2026-12-10 arm turntable design, spec 5.6):
+`turntable_meshes()`, the new shoulder bracket in the stock one's place and the parts that turn inside the unit, their
+STLs built by `python -m cad.turntable` (TURNTABLE_FETCH; the bracket from the official STEPs), gitignored.
 """
 from __future__ import annotations
 
@@ -84,6 +88,16 @@ REST_MESHES = ("arm_rest_pad",)
 REST_FETCH = "run python -m cad.arm_rest (it builds the rest pad from the SO-101 STEPs)"
 _TWIN_FOR_STOCK = {"wrist_roll_follower_so101_v1": "gripper_palm", "moving_jaw_so101_v1": "gripper_jaw_a"}
 _JAW_B_FOR_STOCK = {"moving_jaw_so101_v1": "gripper_jaw_b"}  # on JAW_B, at the stock moving jaw's mesh pose
+# The pan turntable (spec 5.6, 5.11 of the 2026-12-10 arm turntable design): on the shoulder link, the new shoulder
+# bracket (the stock Rotation_Pitch_SO101 cut at P.TT_BRACKET_CUT_Z, a flange under it on the hub: built from the
+# official STEPs by cad.parts.arm_shoulder_bracket, in the stock bracket's mesh frame and at its pose), then the parts
+# that turn with it inside the unit (cad.turntable.TURNING_PARTS, written out here: this module stays stdlib-only), in
+# the arm frame. Their STLs are built by TURNTABLE_FETCH into ASSETS_DIR, gitignored.
+_SHOULDER = "shoulder"
+SHOULDER_BRACKET = "arm_shoulder_bracket"
+TURNTABLE_MESHES = (SHOULDER_BRACKET, "arm_pan_hub", "arm_pan_clamp", "arm_pan_spacer", "arm_pan_disc_upper")
+TURNTABLE_FETCH = "run python -m cad.turntable (it builds the shoulder bracket from the SO-101 STEPs)"
+_TURNTABLE_FOR_STOCK = {"rotation_pitch_so101_v1": SHOULDER_BRACKET}
 
 
 @dataclass(frozen=True)
@@ -249,6 +263,19 @@ def camera_meshes() -> tuple[Mesh, ...]:
     return tuple(Mesh(name, *poses[name], collision) for name in CAMERA_MESHES for collision in (False, True))
 
 
+def turntable_meshes() -> tuple[Mesh, ...]:
+    """The shoulder link's meshes on the turntable (TURNTABLE_MESHES; spec 5.6): the official shoulder's, with the stock
+    bracket's entries renamed SHOULDER_BRACKET (same poses and classes: _swap_meshes, no claws), then one visual-only
+    entry for each turning part. Their STLs are in the arm frame, so each sits at the arm frame's pose in the shoulder
+    link: the base is level, so the arm frame is the base's turned, and that pose is pos 0 and the conjugate of the
+    shoulder body's own quat (the pan at 0; R2: test_turning_parts_sit_at_the_arm_frame holds it to cad.arm's frames)."""
+    shoulder = _official_link(_SHOULDER)
+    w, x, y, z = shoulder.quat
+    arm_frame = (w, -x, -y, -z)
+    return (*_swap_meshes(shoulder.meshes, _TURNTABLE_FOR_STOCK, {}),
+            *(Mesh(name, _ORIGIN, arm_frame, False) for name in TURNTABLE_MESHES[1:]))
+
+
 def rest_meshes() -> tuple[Mesh, ...]:
     """The rest pad's mesh on P.ARM_REST_LINK (REST_MESHES; rulings SR1, S2-2): its STL is in that link's frame, so it
     sits at the origin with the identity quaternion, listed as a visual and as a collision-class entry, as the XML
@@ -261,6 +288,9 @@ def links() -> tuple[Link, ...]:
     """The arm as fitted on the hexapod: official_links() with
     - the shoulder-lift servo's extra mass (STS3250 over the official STS3215; spec S1 of the 2026-12-02 grip and
       STS3250 design) added to the shoulder link as a point mass at the servo's box centre;
+    - the pan turntable (spec 5.6 of the 2026-12-10 arm turntable design) on the shoulder: turntable_meshes(), the new
+      bracket where the stock one was and the parts that turn inside the unit (its inertial is still the official
+      one's, with the STS3250's mass);
     - the twin-jaw gripper (spec G8, G9 of the 2026-12-03 twin-jaw design): on `gripper` and `moving_jaw_so101_v1`,
       twin_meshes()' palm and jaw A where the stock follower and moving jaw were, and their inertials from the twin
       parts (P.TWIN_INERTIALS), not the XML's;
@@ -279,8 +309,8 @@ def links() -> tuple[Link, ...]:
     twin = twin_meshes()
     out = []
     for l in official_links():
-        if l.name == "shoulder":
-            l = replace(l, inertial=_plus_point_mass(l.inertial, extra, at))
+        if l.name == _SHOULDER:
+            l = replace(l, meshes=turntable_meshes(), inertial=_plus_point_mass(l.inertial, extra, at))
         if l.name in twin:
             l = replace(l, meshes=twin[l.name], inertial=Inertial(*P.TWIN_INERTIALS[l.name]))
         if l.name == _ROLL_LINK:
@@ -351,21 +381,25 @@ def site(name: str) -> tuple[str, tuple[float, float, float], tuple[float, float
 
 def assets_present() -> bool:
     """Every mesh links() names has its STL in ASSETS_DIR: the official ones (cad.vendor_fetch), the twin gripper's
-    parts' with its claw (TWIN_FETCH), the wrist camera's (CAMERA_FETCH) and the rest pad's (REST_FETCH). The stock
-    jaws' aren't needed: no link carries them."""
+    parts' with its claw (TWIN_FETCH), the wrist camera's (CAMERA_FETCH), the rest pad's (REST_FETCH) and the
+    turntable's, the shoulder bracket and the turning parts (TURNTABLE_FETCH). The stock jaws' and the stock shoulder
+    bracket's aren't needed: no link carries them."""
     return all((ASSETS_DIR / f"{name}.stl").is_file() for name in {m.name for l in links() for m in l.meshes})
 
 
 def assets_missing(camera: bool = True) -> str:
     """'' when assets_present(), else which meshes are missing and how to get them: the official ones from FETCH, the
     twin gripper's parts' from TWIN_FETCH, the wrist camera's
-    from CAMERA_FETCH (left out with camera=False, for a caller that names it itself), the rest pad's from REST_FETCH."""
+    from CAMERA_FETCH (left out with camera=False, for a caller that names it itself), the rest pad's from REST_FETCH,
+    the turntable's from TURNTABLE_FETCH."""
     missing = {m.name for l in links() for m in l.meshes if not (ASSETS_DIR / f"{m.name}.stl").is_file()}
     out = []
-    if missing - set(TWIN_MESHES) - set(CAMERA_MESHES) - set(REST_MESHES):
+    if missing - set(TWIN_MESHES) - set(CAMERA_MESHES) - set(REST_MESHES) - set(TURNTABLE_MESHES):
         out.append(f"the SO-101's meshes aren't in cad/vendor/so101/assets: {FETCH}")
     if missing & set(REST_MESHES):
         out.append(f"the rest pad's STL isn't in cad/vendor/so101/assets: {REST_FETCH}")
+    if missing & set(TURNTABLE_MESHES):
+        out.append(f"the turntable's STLs aren't in cad/vendor/so101/assets: {TURNTABLE_FETCH}")
     if camera and missing & set(CAMERA_MESHES):
         out.append(f"the wrist camera's STLs aren't in cad/vendor/so101/assets: {CAMERA_FETCH}")
     if missing & set(TWIN_MESHES):

@@ -8,8 +8,8 @@ bill of materials.
 In order:
 1. Every printed part (cad.parts.build_all; the part modules cache their builds for what follows) and, with the
    SO-101's official STEPs, the arm's parts (`arm_step_parts`): the twin-jaw gripper's four (the palm and two jaws, cut
-   from those STEPs, and the claw, drawn from params) and the rest pad, cut from them too. Without those STEPs the
-   gripper's part rows fail hard in step 3, so the build writes nothing.
+   from those STEPs, and the claw, drawn from params), the rest pad and the shoulder bracket, cut from them too.
+   Without those STEPs the gripper's part rows fail hard in step 3, so the build writes nothing.
 2. The bought parts' status: each VENDOR part from its STEP in cad/vendor/ or, without it, its datasheet box, and
    the SO-101's meshes and STEPs (`so101_status`). A missing STEP that printed parts are trimmed to
    (vendor_parts.STEP_SHAPED_PRINTS, R47) gets a loud line naming the print STEPs that differ from the validated
@@ -68,11 +68,12 @@ ARM_STEP_DIR = "arm"                             # the arm's print STEPs go in t
 _ARM_PREFIXES = ("arm_", "gripper_", "wrist_cam")   # a part whose name starts so is the arm's
 ARM_STEP_PARTS: dict[str, int] = {name: (sum(len(poses) for poses in P.TWIN_CLAW_POSES.values())
                                          if name == twin_jaw.CLAW else 1)
-                                  for name in (*so101.TWIN_MESHES, *so101.REST_MESHES)}
+                                  for name in (*so101.TWIN_MESHES, *so101.REST_MESHES, so101.SHOULDER_BRACKET)}
 """The arm's printed parts, with the copies printed per robot: the twin-jaw gripper's palm and two jaws (cut from the
-SO-101's official STEPs), its claw (drawn from params, one print per jaw: P.TWIN_CLAW_POSES, so two) and the rest pad
-(cut from the STEPs; one print of its two pads). Out of PART_COUNTS, so build_all works on a fresh clone (twin-jaw plan
-D1); arm_step_parts builds them when the STEPs are here."""
+SO-101's official STEPs), its claw (drawn from params, one print per jaw: P.TWIN_CLAW_POSES, so two), the rest pad
+(cut from the STEPs; one print of its two pads) and the turntable's shoulder bracket (cut from the stock bracket's
+STEP, the hub's flange under it: cad.parts.arm_shoulder_bracket). Out of PART_COUNTS, so build_all works on a fresh
+clone (twin-jaw plan D1; turntable Review Focus 3); arm_step_parts builds them when the STEPs are here."""
 CLAW_SCREW_PARTS = tuple(P.TWIN_CLAW_POSES)     # the jaws that carry the claws: their screws (BuiltPart.screws)
                                                  # are the claws' (twin_jaw.claw_screw_length), on a row of their own
                                                  # (P.CLAW_SCREWS)
