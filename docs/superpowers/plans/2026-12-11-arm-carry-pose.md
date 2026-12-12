@@ -20,7 +20,8 @@ pose; the sim gains cylinder items and a carrying `PickScript`. `cad/checks.py` 
 
 ## Global Constraints
 
-- **Work in a worktree:** `.superpowers/worktrees/arm-carry`, branch `arm-carry`, from `main` at aee976b. Never
+- **Work in a worktree:** `.superpowers/worktrees/arm-carry`, branch `arm-carry`, on 2f08862 (main aee976b plus the
+  servo data: the STS3250 at 1.568 N·m sustained, armature 0.0280). Never
   `git checkout main` in the main folder (it sits on `stow-lift-83`).
 - **Vendor files:** the worktree needs the main folder's untracked `cad/vendor/` contents (`STS3215_03a.step`,
   `gemini_336.step`, `finray/`, `so101/`, `orin_case/`): copy them in, then run `python -m cad.build` once (about
@@ -502,8 +503,8 @@ def test_carry_pose_radians():                  # tests/test_arm_kinematics.py
 
 **Files:**
 - Modify: `README.md` (beside the stow caps: "Commanding the carry"), `cad/README.md` (the carry's rows and what the
-  build reports), `docs/superpowers/specs/2026-12-02-so101-arm-decisions.md` (a new section, "18. The carry pose"),
-  `cad/out/mass_properties.json` (the build refreshes it)
+  build reports), `docs/superpowers/specs/2026-12-02-so101-arm-decisions.md` (a new section, "19. The carry
+  pose"; 18 is 2f08862's), `cad/out/mass_properties.json` (the build refreshes it)
 - Test: the full suite
 
 - [ ] **Step 1: Measure the sim's figures** with a scratch script (not committed): for the bottle at the carry pose,

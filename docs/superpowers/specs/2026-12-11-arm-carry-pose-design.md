@@ -2,6 +2,10 @@
 
 Date: 2026-12-11. Base: `main` at 3f790e1 (the −83° stow, the 30° camera, the Jetson's case).
 
+Amended 2026-12-12: built on 2f08862, which puts the STS3250 shoulder lift at its rated 32 % of stall, 1.568 N·m
+sustained (was 1.96). Its stow cap is now 0.392 N·m and its carry cap 0.784 N·m; the shoulder figures below that
+cite 0.98, 0.49 or "98 % of its cap" predate it (with 150 g at the stow it now needs 122 % of its stow cap).
+
 This design adds a second folded pose, the carry, beside the stow of `2026-12-04-arm-stow-fold-design.md`. It amends
 nothing in that design: the empty stow, its rules and its 25 % caps stay as they are. It reuses the stow's rules and
 search wherever it can, and says below what differs.
@@ -199,7 +203,8 @@ The carry pose must meet all of these, with each required item (box, can, bottle
 ## The carry caps
 
 - `ARM_CARRY_TORQUE_FRAC` = 0.50: each arm servo's carry cap is half its sustained torque (0.485 N·m for the STS3215s,
-  0.98 for the STS3250 shoulder lift), twice the stow's 0.25 **(the user's, as offered: "with 50 % caps")**.
+  0.784 for the STS3250 shoulder lift since 2f08862), twice the stow's 0.25 **(the user's, as offered: "with 50 %
+  caps")**.
 - **The gripper's** is the larger of that and what rule 5 needs, and at most its sustained torque **(my call: the
   grip, not the weight, sets it)**.
 - Written to the servos' torque-limit registers as fractions of stall, as the stow caps are
