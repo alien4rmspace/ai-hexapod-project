@@ -485,36 +485,18 @@ def _item_box_tool(it: CarryItem) -> tuple[np.ndarray, np.ndarray]:
     return (lo + hi) / 2, (hi - lo) / 2
 
 
-def _robot_clear(c: np.ndarray, ax: np.ndarray, half: np.ndarray, corners: np.ndarray) -> np.ndarray:
-    """(n,) bool: whether each pose's oriented box (centres (n, 3), axes as columns (n, 3, 3), half sizes (3,), corners
-    (n, 8, 3), torso frame, mm) lies more than ARM_STOW_CLEAR from every cad.arm._screen_obstacles box: their
-    axis-aligned boxes' gap first, then the separating axes (cad.arm_screen.obb_apart), as cad.arm.stow_screen tests
-    the arm's boxes."""
-    clear = P.ARM_STOW_CLEAR
-    olo, ohi, oc, oa, oh = arm._screen_obstacles()
-    lo, hi = corners.min(1), corners.max(1)
-    d = np.maximum(0.0, np.maximum(lo[:, None, :] - ohi[None], olo[None] - hi[:, None, :]))
-    near = np.argwhere(np.sqrt((d * d).sum(-1)) <= clear)
-    good = np.ones(len(c), dtype=bool)
-    if len(near):
-        p, o = near[:, 0], near[:, 1]
-        good[p[~arm_screen.obb_apart(c[p], ax[p], half, oc[o], oa[o], oh[o], clear)]] = False
-    return good
-
-
 def _screen_item(q_deg: np.ndarray, it: CarryItem) -> np.ndarray:
     """(n,) bool: carry_screen's boxes for each row of q_deg (n, 6) holding `it`, the jaws at its contact angle
-    (item_q). The arm's ARM_COLLISION boxes (cad.arm_screen.placed_boxes) and the item's box (_item_box_tool, placed
-    by the tool frame: hexapod.arm.tool_transform) keep the box (rule 3, cad.arm.stow_screen's test with the item
-    counted with the jaws: above the top plate; the gripper links' and the item up to ARM_STOW_FRONT_REACH past the
+    (item_q). The arm's ARM_COLLISION boxes (cad.arm_screen.placed_boxes) and the item's box (_item_box_tool, placed by
+    the tool frame: hexapod.arm.tool_transform) keep the box (rule 3: cad.arm._box_ok, stow_screen's kernel, with the
+    item counted as a jaw box: above the top plate; the gripper links' and the item up to ARM_STOW_FRONT_REACH past the
     front feet, the others behind them; the jaw links' and the item within ARM_STOW_JAW_HALF_Y of the centre line and
     past ARM_STOW_HALF_Y only with their lowest corner at the legs' top, cad.body.leg_max_z, + ARM_STOW_CLEAR or above,
     the others' within ARM_STOW_HALF_Y); the arm's boxes but the shoulder's (which don't move: the exact rule has them)
-    and the item's lie more than ARM_STOW_CLEAR from the robot's (_robot_clear); the arm's from each other
-    (cad.arm_screen.self_clear: the sim's pairs) and the item's from every arm box but the gripper links'
-    (so101.GRIPPER_LINKS: they hold it), by the separating axes."""
-    from cad import body
-    clear, front = P.ARM_STOW_CLEAR, arm.stow_front_x()
+    and the item's lie more than ARM_STOW_CLEAR from the robot's (cad.arm._robot_clear, stow_screen's kernel); the arm's
+    from each other (cad.arm_screen.self_clear: the sim's pairs) and the item's from every arm box but the gripper
+    links' (so101.GRIPPER_LINKS: they hold it), by the separating axes."""
+    clear = P.ARM_STOW_CLEAR
     q = np.array(q_deg, dtype=float)
     q[:, GRIPPER] = P.ARM_CARRY_CONTACT_DEG[it.name]
     frames = arm_screen.link_transforms_many(np.radians(q))
@@ -527,19 +509,14 @@ def _screen_item(q_deg: np.ndarray, it: CarryItem) -> np.ndarray:
     icorners = ic[:, None, :] + np.einsum("nij,kj->nki", iax, arm_screen.CORNER_SIGNS * half)
     boxes = arm_screen.collision_boxes()
     links = [b[0] for b in boxes]
-    reach = np.array([P.ARM_STOW_FRONT_REACH if link in so101.GRIPPER_LINKS else 0.0 for link in links]
-                     + [P.ARM_STOW_FRONT_REACH])
-    jaw = np.array([link in so101.JAW_LINKS for link in links] + [True])
-    half_y, above_legs = np.where(jaw, P.ARM_STOW_JAW_HALF_Y, P.ARM_STOW_HALF_Y), body.leg_max_z() + clear
-    every = np.concatenate([corners, icorners[:, None]], axis=1)
-    low, wide = every[..., 2].min(2), np.abs(every[..., 1]).max(2)
-    ok = ((low.min(1) >= P.BODY_TOP_Z) & (every[..., 0].max(2) <= front + reach).all(1)
-          & (wide <= half_y).all(1) & (~jaw | (wide <= P.ARM_STOW_HALF_Y) | (low >= above_legs)).all(1))
+    reach, jaw = arm._box_kinds(links)
+    ok = arm._box_ok(np.concatenate([corners, icorners[:, None]], axis=1),           # the item: a jaw box at the reach
+                     np.append(reach, P.ARM_STOW_FRONT_REACH), np.append(jaw, True))
     halves = np.array([b[2] for b in boxes])
     for b, link in enumerate(links):
         if link != arm.SHOULDER:
-            ok &= _robot_clear(c[:, b], ax[:, b], halves[b], corners[:, b])
-    ok &= _robot_clear(ic, iax, half, icorners)
+            ok &= arm._robot_clear(c[:, b], ax[:, b], halves[b], corners[:, b])
+    ok &= arm._robot_clear(ic, iax, half, icorners)
     ok &= arm_screen.self_clear(c, ax, clear)
     free = [b for b, link in enumerate(links) if link not in so101.GRIPPER_LINKS]
     ok &= arm_screen.obb_apart(ic[:, None], iax[:, None], half, c[:, free], ax[:, free], halves[free], clear).all(1)
