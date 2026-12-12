@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from cad import arm, arm_rest, carry, so101
+from cad import arm, arm_rest, carry, so101, wrist_camera
 from cad import params as P
 from hexapod import arm as harm
 
@@ -45,6 +45,19 @@ def test_item_placed_at_the_tool_point():
 def test_can_solid_volume():
     assert carry.item_solid(carry.item("can"), P.ARM_STOW_DEG).volume == pytest.approx(
         math.pi * 33 ** 2 * 122, rel=1e-3)
+
+
+@pytest.mark.parametrize("name", [i.name for i in carry.ITEMS])
+def test_item_solid_lies_as_its_triangles(name):
+    """T1 of the final review: item_solid_tool's bounding box (what rules 1 and 3 read) is item_tris_tool's extents
+    (what the look and the footprint read), item by item, to 0.01 mm: a wrong Rot would quietly stand a lying cylinder
+    up for rules 1 and 3 alone. A cylinder's facets reach its radius on both cross axes (CYLINDER_SEGMENTS is a
+    multiple of 4)."""
+    it = carry.item(name)
+    bb = carry.item_solid_tool(it).bounding_box()
+    pts = carry.item_tris_tool(it).reshape(-1, 3)
+    assert (bb.min.X, bb.min.Y, bb.min.Z) == pytest.approx(tuple(pts.min(0)), abs=0.01)
+    assert (bb.max.X, bb.max.Y, bb.max.Z) == pytest.approx(tuple(pts.max(0)), abs=0.01)
 
 
 # --- Task 2: where the claws touch each item, and the grip's lever ---
@@ -209,10 +222,43 @@ def test_search_picks_by_the_ranking_or_stops(monkeypatch):
         carry.carry_search.cache_clear()
 
 
+FOOTPRINT_GRID = 40      # the footprint test samples each of the item's triangles on this barycentric grid (861 points)
+AXIS_SAMPLES = 201       # and the item's centre line at this many points
+ANGLE_TOL = 1e-6         # deg: a sample on the footprint's edge may read this far past it in floating point
+
+
+def _view_angles(points, lens, axes):
+    """deg: the points (any shape (..., 3), torso frame, mm) in the RGB lens's view (wrist_camera.in_view), each as its
+    angle from the optical axis across the image (camera x) and up/down it (camera y)."""
+    d = (np.asarray(points, dtype=float).reshape(-1, 3) - lens) @ axes
+    d = d[wrist_camera.in_view(d, P.CAMERA_RGB_FOV_DEG)]
+    return np.degrees(np.arctan2(d[:, 0], d[:, 2])), np.degrees(np.arctan2(d[:, 1], d[:, 2]))
+
+
 @needs_steps
-def test_carry_footprint_inside_the_rgb_view():
-    """The bottle's and the jaws' corners in the RGB view at ARM_CARRY_DEG lie inside the lens's field of view, as
-    angles from the optical axis (width, then height)."""
-    w0, w1, h0, h1 = carry.carry_footprint(P.ARM_CARRY_DEG, carry.item("bottle"))
-    half_w, half_h = (a / 2 for a in P.CAMERA_RGB_FOV_DEG)
-    assert -half_w <= w0 < w1 <= half_w and -half_h <= h0 < h1 <= half_h
+@pytest.mark.parametrize("name", [i.name for i in carry.required_items()])
+def test_carry_footprint_bounds_what_the_camera_sees(name):
+    """I2 of the final review: carry_footprint bounds every point of the held item and the jaws that the RGB lens sees
+    at ARM_CARRY_DEG, not only the triangles' corners in view (a lying cylinder's corners all lie on its end caps, both
+    out of view, so the bottle had none). Points sampled along the item's centre line (the tool frame's y through the
+    tool point, over the item's length), over its surface (each triangle of item_tris on a FOOTPRINT_GRID barycentric
+    grid) and at every jaw link part's triangles' centroids (cad.carry._jaw_parts), those in view, lie inside the
+    footprint as angles from the optical axis; each set has some in view."""
+    it = carry.item(name)
+    w0, w1, h0, h1 = carry.carry_footprint(P.ARM_CARRY_DEG, it)
+    lens, axes = arm._look_frame(carry.item_q(P.ARM_CARRY_DEG, it))
+    tool = harm.tool_transform(np.radians(P.ARM_CARRY_DEG))
+    half = carry.item_tris_tool(it)[..., 1].max()
+    line = tool[:3, 3] * 1000 + np.linspace(-half, half, AXIS_SAMPLES)[:, None] * tool[:3, 1]
+    tris, n = carry.item_tris(it, P.ARM_CARRY_DEG), FOOTPRINT_GRID
+    w = np.array([(i / n, j / n) for i in range(n + 1) for j in range(n + 1 - i)])
+    surface = tris[:, :1] + w[None, :, :1] * (tris[:, 1:2] - tris[:, :1]) + w[None, :, 1:] * (tris[:, 2:] - tris[:, :1])
+
+    def inside(what, pts):
+        across, up = _view_angles(pts, lens, axes)
+        assert len(across), what
+        assert w0 - ANGLE_TOL <= across.min() and across.max() <= w1 + ANGLE_TOL, (what, across.min(), across.max())
+        assert h0 - ANGLE_TOL <= up.min() and up.max() <= h1 + ANGLE_TOL, (what, up.min(), up.max())
+    inside("centre line", line)
+    inside("surface", surface)
+    inside("jaws", np.concatenate([t.mean(axis=1) for _, t in carry._jaw_parts(carry.item_q(P.ARM_CARRY_DEG, it))]))

@@ -375,21 +375,67 @@ def _carry_look(q: tuple[float, ...], it: CarryItem, legs: str) -> CarryLook:
                      worst=arm._most_hidden(allowed + robot, s[either], e[either]) if either.any() else "")
 
 
+FOOTPRINT_RAY_MM = 1.0e5   # mm: _clipped_angles casts the view's four edges this far from the lens, past anything held
+FOOTPRINT_TOL_DEG = 1e-6   # deg: a point computed on a face of the view may read this far outside it in floating point
+
+
+def _jaw_parts(q_deg: Sequence[float]) -> list[tuple[str, np.ndarray]]:
+    """(name, triangles (n, 3, 3), torso frame, mm) of every jaw link's part (so101.JAW_LINKS) with the arm at q_deg:
+    cad.arm._arm_preps' solids, tessellated as cad.arm._look_parts tessellates them (cad.arm._prep_tris, LOOK_TESS) and
+    placed by their link's frame (hexapod.arm.link_transforms), named "<link> <label>". All of them, not only those
+    whose box a look-ahead ray crosses (_look_split's). Needs the STEPs (FETCH)."""
+    arm._need_steps()
+    t = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))
+    parts = []
+    for link, label, prep in arm._arm_preps():
+        if link in so101.JAW_LINKS:
+            m = t[link][:3].copy()
+            m[:, 3] *= arm.MM
+            parts.append((f"{link} {label}", arm._by_matrix(arm._prep_tris(prep)[0], m)))
+    return parts
+
+
+def _clipped_angles(d: np.ndarray, fov_deg: Sequence[float]) -> tuple[np.ndarray, np.ndarray]:
+    """deg: the triangles d (n, 3, 3), in the camera's axes (z the optical axis), clipped to a lens's view (fov_deg,
+    full angles along camera x then y: the pyramid |x| <= z tan(fov_x / 2), |y| <= z tan(fov_y / 2), as
+    wrist_camera.in_view), as the clipped polygons' corners' angles from the optical axis, across (atan2(x, z)) and
+    up/down (atan2(y, z)). The corners: each triangle's own corners in view; where its edges cross the pyramid's four
+    faces; and the pyramid's four edges where they pierce it (wrist_camera.segments_hit, out to FOOTPRINT_RAY_MM). On
+    a flat polygon in front of the lens x / z and y / z are linear-fractional, so least and greatest at its corners:
+    the angles' extremes over these are their extremes over every point of the triangles in view, exactly."""
+    half = np.radians(np.asarray(fov_deg, dtype=float)) / 2
+    tx, ty = np.tan(half)
+    a, b = d.reshape(-1, 3), np.roll(d, -1, axis=1).reshape(-1, 3)       # each triangle's three edges, a to b
+    points = [a]
+    for n in ((1.0, 0.0, -tx), (-1.0, 0.0, -tx), (0.0, 1.0, -ty), (0.0, -1.0, -ty)):   # the faces, n . p <= 0 inside
+        sa, sb = a @ n, b @ n
+        cross = sa * sb < 0
+        f = sa[cross] / (sa[cross] - sb[cross])
+        points.append(a[cross] + (b[cross] - a[cross]) * f[:, None])
+    edges = np.array([(sx * tx, sy * ty, 1.0) for sx in (-1, 1) for sy in (-1, 1)])
+    points.append(edges[wrist_camera.segments_hit(np.zeros((4, 3)), edges * FOOTPRINT_RAY_MM, d)])
+    p = np.concatenate(points)
+    p = p[p[:, 2] > 0]
+    across, up = np.degrees(np.arctan2(p[:, 0], p[:, 2])), np.degrees(np.arctan2(p[:, 1], p[:, 2]))
+    lim = np.degrees(half)
+    keep = (np.abs(across) <= lim[0] + FOOTPRINT_TOL_DEG) & (np.abs(up) <= lim[1] + FOOTPRINT_TOL_DEG)
+    return np.clip(across[keep], -lim[0], lim[0]), np.clip(up[keep], -lim[1], lim[1])
+
+
 def carry_footprint(q_deg: Sequence[float], it: CarryItem) -> tuple[float, float, float, float]:
-    """deg: where the item and the jaws sit in the RGB image at q_deg holding `it`, for the SLAM mask: the corners of
-    the item's triangles (item_tris) and of the jaw links' (_look_split's allowed parts but the item), each as the angle
-    from the optical axis in the camera's frame (cad.arm._look_frame), those inside the RGB view (P.CAMERA_RGB_FOV_DEG;
-    wrist_camera.in_view) only. (least, greatest across the image's width (camera x), then across its height (camera
-    y)); NaN each where no corner is in view. Needs the STEPs (FETCH)."""
+    """deg: where the item and the jaws sit in the RGB image at q_deg holding `it`, for the SLAM mask: the item's
+    triangles (item_tris) and every jaw link's part (_jaw_parts, at item_q), in the camera's frame
+    (cad.arm._look_frame), clipped to the RGB view (P.CAMERA_RGB_FOV_DEG; _clipped_angles), as angles from the optical
+    axis: (least, greatest across the image's width (camera x), then across its height (camera y)). It bounds every
+    point of them in view, not only their triangles' corners: a lying cylinder's corners all lie on its end caps. The
+    triangles are the item's to within 0.1 mm (CYLINDER_SEGMENTS) and the jaws' to cad.arm.LOOK_TESS. NaN each where
+    none of them is in view. Needs the STEPs (FETCH)."""
     q = item_q(q_deg, it)
     lens, axes = arm._look_frame(q)
-    allowed = _look_split(q, it)[0]
-    corners = np.concatenate([t.reshape(-1, 3) for _, t in allowed])
-    d = (corners - lens) @ axes
-    d = d[wrist_camera.in_view(d, P.CAMERA_RGB_FOV_DEG)]
-    if not len(d):
+    tris = np.concatenate([item_tris(it, q_deg)] + [t for _, t in _jaw_parts(q)])
+    across, up = _clipped_angles((tris - lens) @ axes, P.CAMERA_RGB_FOV_DEG)
+    if not len(across):
         return (math.nan,) * 4
-    across, up = np.degrees(np.arctan2(d[:, 0], d[:, 2])), np.degrees(np.arctan2(d[:, 1], d[:, 2]))
     return float(across.min()), float(across.max()), float(up.min()), float(up.max())
 
 

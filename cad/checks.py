@@ -1631,7 +1631,7 @@ def _carry_torque_row(q: Sequence[float]) -> CheckResult:
 
 def _footprint_text(fp: tuple[float, float, float, float]) -> str:
     if math.isnan(fp[0]):
-        return "no corner in the RGB view"
+        return "nothing in the RGB view"
     return f"across {fp[0]:.1f} to {fp[1]:.1f} deg, up/down {fp[2]:.1f} to {fp[3]:.1f} deg"
 
 
@@ -1719,8 +1719,8 @@ def arm_carry_checks() -> list[CheckResult]:
         f"{_footprint_text(carry.carry_footprint(q, it))}"
         for it in carry.ITEMS)
     view_row = CheckResult(ARM_CARRY_VIEW_ROW, all(v.ok for v in looks.values()),
-                           f"{view} (the item's and the jaws' corners in the RGB view, as angles from the optical "
-                           f"axis); at {pose}", False)
+                           f"{view} (every point of the item and the jaws in the RGB view, their triangles clipped to "
+                           f"it, as angles from the optical axis); at {pose}", False)
     return [clear_row, look_row, box_row, torque, grip, com, view_row, _carry_standing_row(q)]
 
 
