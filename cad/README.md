@@ -912,6 +912,43 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
     paths from the stow to the pick clear over the whole zone. Their closest box gap is at the stow itself: the
     shoulder's box 5.34 mm from the forearm's (before R70, the upper arm's box 2.95 mm from the Jetson's air gap).
+- **Carry** (`cad/carry.py`, `ARM_CARRY_DEG`; design `docs/superpowers/specs/2026-12-11-arm-carry-pose-design.md`
+  with its 2026-12-12 amendment, results in decisions section 19). The arm holds 150 g (`ARM_ITEM_MASS_G`) in closed
+  jaws, the forearm raised off its rest: pan 0°, lift −85°, elbow −10°, wrist flex 89°, wrist roll −87.21°, gripper
+  −4.5° (the closed end). No folded pose passed every rule, so the search grids the elbow too and the user chose this
+  raised pose. The required items are the pick's box (60 × 40 × 40 mm), a lying soda can (Ø66 × 122) and a lying
+  500 ml bottle (Ø65 × 205), each centred on the tool point. A standing can and bottle are measured and reported,
+  not required. The caps are 50 % of each servo's sustained torque (`ARM_CARRY_TORQUE_FRAC`): 0.485 N·m, and
+  0.784 for the STS3250. The build prints eight rows:
+  - `arm carry clear (carry rule 1)` (hard): every arm part and each item keeps `ARM_STOW_CLEAR` (3 mm) from the body,
+    deck, Jetson case, arm base, itself and the legs, the item's holders aside; the forearm keeps it from the
+    rest's pad too, since nothing holds it on the pad. The text gives the closest gap (3.50 mm, forearm to upper
+    arm).
+  - `arm carry camera looks ahead (carry rule 2)` (hard): the camera's pitch (14.0° down), and for each item the
+    share of the 112 look-ahead ground points hidden by the item and the jaws: the box 76.8 %, the can 95.5 %, the
+    bottle 95.5 %. It passes when the camera looks ahead and every point lies in its view (0 out of view, 0 blocked
+    by the robot). The share is reported, not limited.
+  - `arm carry inside its box (carry rule 3)` (hard): the stow's box with the item counted: nothing under the top
+    plate (lowest z 45.15 mm, the plate at 37.15), the arm within |y| 60 mm but the jaw links (within 120 mm), and
+    the reach past the front feet (gripper −64.2 mm; items −53.9, −37.8, −33.9 mm; 80 allowed).
+  - `arm carry holding torque (carry rule 4)` (hard): each item's holding torque at its centre with no rest force
+    against the carry caps. The wrist flex is the worst, 0.445 N·m of 0.485 (92 %); the elbow 0.350 (72 %), the
+    shoulder lift 0.395 of 0.784 (50 %).
+  - `arm carry grip (carry rule 5)` (hard): the squeeze 150 g needs at 2 g with friction 0.5 and the claws' 74.2 mm
+    lever, 0.437 N·m, against the gripper's carry cap of 0.485 N·m.
+  - `arm carry CoM margin (carry rule 6)` (hard): the CoM with the item inside the six feet's polygon, 226.6 mm
+    (50 required).
+  - `arm carry: what each item hides of the camera's view` (reported): the hidden shares again, with the standing
+    can and bottle (90.2 % each), and where each item and the jaws sit in the RGB image as angles from the optical
+    axis (for the SLAM mask): the box across −33.1 to 18.1°, up/down −27.5 to 1.5°; the can −34.0 to 21.2° and
+    −27.5 to 14.7°; the bottle −33.9 to 21.1° and −27.5 to −7.5°.
+  - `arm carry: standing items` (reported, reads FAIL): each standing item's verdict per rule. The can fails
+    the torque (wrist flex 0.504 N·m against 0.485), the bottle the torque (0.565) and the box (its centre at x
+    343.3 mm, past the front feet's 232.9 plus 80). Both pass the look, the clearances and the CoM.
+  - In the sim (`python -m pytest tests/test_arm_specs.py -k carry`): with the bottle in the jaws on the carry caps,
+    the tripod's top-speed walks, forward and sideways, keep every arm joint within 0.79° of the carry pose, with
+    the tool point's peak acceleration 1.07 g (2 g allowed). `python -m pytest tests/cad/test_carry.py -m slow`
+    re-runs the search that gives `ARM_CARRY_DEG`.
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
   at the walk stance with all six feet down.
   - All 25 points of a 5 × 5 grid over it are reachable, the tool point 20 mm over the ground and the gripper

@@ -1300,3 +1300,131 @@ sustained limit: coxa, femur, knee):
 **Tests:** `python -m pytest tests --ignore=tests/cad -m "not slow"`: 254 passed. `tests/cad/test_arm.py`,
 `test_arm_rest.py`, `test_arm_screen.py` and `test_arm_base.py`: 128 passed (1 slow deselected). The rest of
 `tests/cad` reads neither value and wasn't run.
+
+## 19. The carry pose (2026-12-12)
+
+**What it is:** the arm holds a 150 g item (`ARM_ITEM_MASS_G`) in closed jaws while the robot walks to a bin. Design:
+`2026-12-11-arm-carry-pose-design.md` and its amendment of 2026-12-12. Built on 2f08862 (§18's STS3250 at 32 %).
+
+**Your choice.** No folded pose passed every rule: with the camera seeing every look-ahead point, a lying can or
+bottle sits 14 or 19 mm past the front reach or under the top plate, and the closed claws break the reach too (the
+search's screen kept 0 of 101,270 poses). You chose the raised carry, the forearm off its rest, and kept it ("i meant
+raised carry anyway") after being shown that a can or bottle hides about 95 % of the camera's look-ahead ground. A
+holder on the deck and a body camera were the alternatives you declined.
+
+Two relaxations were measured first, against the design's exact rules (scratch, not the build's code):
+
+| Option | Passes | Ground ahead hidden: box / can / bottle | Most-loaded servo, of its carry cap |
+|---|---|---|---|
+| On the rest, front reach 110 mm (not 80) | (0, −95, 88.28, 2, −87.21) | 46 / 90 / 89 % | wrist flex 92 % |
+| On the rest, out-of-view ground counted as hidden | none | | |
+| **Off the rest, the elbow searched** | (0, −85, −10, 89, −87.21) | 77 / 95.5 / 95.5 % | wrist flex 92 % |
+
+The wrist camera looks between the jaws, so a held item sits in the middle of its view: inside the box rules the
+lying bottle never hides less than 86.6 %.
+
+**The pose** (`ARM_CARRY_DEG`, `cad/params.py`; measured by `cad.carry.carry_search`; a slow test re-runs it):
+
+| Joint | Angle |
+|---|---|
+| shoulder_pan | 0° |
+| shoulder_lift | −85° |
+| elbow_flex | −10° (off the rest; the stow's is 88.28°) |
+| wrist_flex | 89° |
+| wrist_roll | −87.21° |
+| gripper | −4.5° (the closed end: the target) |
+
+The camera looks 14.0° below horizontal. The gripper ends 64.2 mm behind the front feet (80 mm past them allowed).
+The lowest arm part is 45.15 mm high (the top plate's top is 37.15). The closest gap is 3.50 mm, forearm to upper arm
+(3 mm required).
+
+**The items** (each lying across the jaws, its centre on the tool point; the standing ones are reported, not
+required):
+
+| Item | Hidden share (112 points) | In the image, across / up-down (deg) | Jaws touch at | Reach past front feet |
+|---|---|---|---|---|
+| Box 60 × 40 × 40 | 76.8 % | −33.1 to 18.1 / −27.5 to 1.5 | 10.72° | −53.9 mm |
+| Can Ø66 × 122 | 95.5 % | −34.0 to 21.2 / −27.5 to 14.7 | 19.14° | −37.8 mm |
+| Bottle Ø65 × 205 | 95.5 % | −33.9 to 21.1 / −27.5 to −7.5 | 18.73° | −33.9 mm |
+| Can standing | 90.2 % | −35.2 to 22.4 / −27.5 to 9.1 | 22.52° | |
+| Bottle standing | 90.2 % | −35.0 to 22.3 / −27.5 to 12.0 | 22.04° | past the limit (below) |
+
+The hidden share counts only the item and the jaws; nothing else of the robot hides a point, and every point is in
+the camera's view. The image angles are the corners of the item's and the jaws' footprint, for the SLAM mask.
+
+**The holding torques** (150 g at the item's centre, no rest force, against the carry caps of 50 % of sustained):
+
+| Servo | Holds | Carry cap | Share |
+|---|---|---|---|
+| shoulder_lift (STS3250) | 0.395 N·m | 0.784 | 50 % |
+| elbow_flex | 0.350 | 0.485 | 72 % |
+| wrist_flex | 0.445 | 0.485 | 92 % (the thinnest margin) |
+| shoulder_pan, wrist_roll, gripper | about 0 | 0.485 | 0 % |
+
+- The wrist flex's share is 91.7 to 91.8 % for all three required items.
+- **The caps as register fractions** (`carry_torque_fractions()`): 0.165 for the STS3215s (0.485 of 2.94 N·m), 0.16
+  for the STS3250 (0.784 of 4.9).
+- **The grip:** the squeeze needs 0.437 N·m to hold 150 g at 2 g (`ARM_CARRY_GRIP_G`) with friction 0.5 and the
+  claws' 74.2 mm lever. The gripper's carry cap is 0.485 N·m, so it holds with 11 % to spare. It is commanded to its
+  closed end, not to the contact angle, so it squeezes at its cap.
+- **The CoM** stays 226.6 mm inside the six feet's polygon with each item (50 mm required).
+
+**The standing items** (reported, not required; the row reads FAIL by design):
+
+| Item | Torque (wrist flex, of its cap 0.485 N·m) | Box | Look, clearance, CoM |
+|---|---|---|---|
+| Can standing | 0.504 N·m: fails | passes | pass |
+| Bottle standing | 0.565 N·m: fails | fails: its centre at x 343.3 mm, the limit 232.9 + 80 = 312.9 | pass |
+
+If you want to carry them standing, the later pick design runs its own search.
+
+**The sim** (bottle welded in the jaws at the carry pose, the tripod at its top speed 0.16 m/s for 4 s, forward and
+sideways, after 1 s to settle: the walks start settled, ruling R13):
+
+| | Forward | Sideways |
+|---|---|---|
+| Worst sag on the carry caps, the wrist flex | 0.790° | 0.787° |
+| The other joints' worst sag (lift, elbow) | 0.48°, 0.69° | 0.41°, 0.63° |
+| The wrist flex's mean torque, of its cap | 92 % | 92 % |
+| The wrist flex's peak torque, of its cap | 109 % | 110 % |
+| The elbow's peak torque, of its cap | 99 % | 84 % |
+| `peak_accel_g` of the tool point (gravity included, 50 ms window) | 1.070 g | 1.067 g |
+
+- From the spawn's 5 mm landing the wrist flex sags 1.10 to 1.13°, over the 1° band, so the walks start settled
+  (ruling R13), as a carry does after a pick.
+- **The tool point's peak is 1.07 g, under 2 g.** Nothing for you to decide.
+- The peaks past 100 % of the carry cap are momentary, in the servo torque (actuator plus back-EMF). The mean is
+  below the cap. The torque monitor flagged nothing over a sustained limit. The gripper's own force never passes its
+  cap.
+- With the end-to-end pick (the box, carried 4 s, then lowered and released), the item ends 0.664 m ahead of where
+  it was picked, and nothing but the rest, the jaws and the ground by the item was touched.
+
+**The legs, carrying** (the bottle held, the carry caps on, each gait at its top speed, 9 s after 3 s to settle; the
+worst leg's 1 s RMS as a share of its sustained limit, then its peak as a share of stall, coxa / femur / knee):
+
+| Gait, direction | 1 s RMS, of sustained | Peak, of stall |
+|---|---|---|
+| Tripod forward | 77, 82, 87 % | 81, 91, 83 % |
+| Tripod sideways | 75, **99.5**, 94 % | 81, 98, 84 % |
+| Ripple forward | 53, 70, 63 % | 67, 83, 81 % |
+| Ripple sideways | 49, 75, 65 % | 68, 89, 82 % |
+| Wave forward | 49, 62, 52 % | 57, 77, 69 % |
+| Wave sideways | 36, 77, 62 % | 55, 81, 80 % |
+
+- **The tightest leg servo is the tripod's femur walking sideways, at 99.5 % of its sustained limit.** With the arm
+  stowed and empty (§18) it was 98 %. No leg servo passes 100 % of sustained, and no peak passes 100 % of stall (the
+  highest, 97.8 %, is the same femur). It is a thin margin, though: a little more load would pass it. This is a
+  finding for you, not something I fixed.
+- The knee in the tripod walking sideways is at 94 % (93 % stowed and empty). The other gaits have room.
+
+**What this leaves open:**
+- **The camera.** While carrying, the robot sees about 5 % of the look-ahead ground with a can or bottle (23 % with
+  the box). SLAM has to mask the item's footprint above and walk blind to the rest.
+- **The femur at 99.5 %** in the tripod walking sideways. The redesign study's software refit targets it; it
+  isn't part of this.
+- **Real trash weighs less** (about 15 g and 25 g for an empty can and bottle), so all of this is the cautious case.
+- **The turntable** (`arm-turntable`) would move the arm's base. If it lands, the carry search re-runs.
+- **No `view.py` flag.** `PickScript(sim, xy, carry=seconds)` is the only way in the sim.
+
+**Tests:** `python -m cad.build`: 177 of 177 hard checks pass, 41 of 46 reported rows (the standing-items row is
+one of the reported FAILs, by design).

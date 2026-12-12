@@ -203,6 +203,8 @@ The carry pose must meet all of these, with each required item (box, can, bottle
      servo within its carry cap, and the elbow's gravity pushes into the rest by `ARM_STOW_SEAT_MIN_NM` (0.05 N·m) or
      more.
    - The elbow is at the seat, `ARM_REST_SEAT_DEG`, as in the stow.
+   - (Superseded by the 2026-12-12 amendment: the raised carry takes no rest force and has no seat push. Every arm
+     servo's gravity torque, with the item at its centre, stays within its carry cap, and the elbow is off the seat.)
 5. **The grip holds the item.** A static check: the gripper servo at its carry cap squeezes the item hard enough to
    hold 150 g at `ARM_CARRY_GRIP_G` = 2 g, with friction `ARM_CARRY_GRIP_MU` = 0.5 between the TPU claws and the item
    **(my call on both: TPU is grippy, 0.5 is on the low side)**.
@@ -223,6 +225,8 @@ The carry pose must meet all of these, with each required item (box, can, bottle
      rest and the item in the jaws, the forearm stays seated (rest contact force > 0 in at least 95 % of control steps
      after the first second), and every arm servo's mean torque is within its carry cap.
    - **On the carry caps:** every arm joint stays within 1° of the carry pose, and the forearm stays seated as above.
+   - (Superseded by the 2026-12-12 amendment: no seated share. The forearm is off its rest, and the only contacts
+     allowed are the item's with the gripper and the jaw links. The 5° and 1° bands stay.)
    - With the bottle lying, the biggest item and the largest inertia, welded in the jaws from the start **(my call:
      every item weighs the same, so one walk covers the load; the static rules cover the others' clearances)**.
    - **End to end once, with the box:** the scripted pick, then the fold to the carry pose (below) instead of
@@ -242,7 +246,8 @@ The carry pose must meet all of these, with each required item (box, can, bottle
 
 ## The search and its ranking
 
-- **The poses:** pan 0; the elbow at the seat; the lift every `STOW_STEP_DEG` (5°) and the wrist flex every
+- **The poses:** pan 0; the elbow at the seat (superseded by the 2026-12-12 amendment: the elbow is gridded every
+  `STOW_STEP_DEG` over its range, like the lift); the lift every `STOW_STEP_DEG` (5°) and the wrist flex every
   `STOW_FLEX_STEP_DEG` (1°) over their ranges, as the stow's; the wrist roll every 15° over ±90° from the level
   gripper **(my call: the scan's best rolls fell between the stow's −90, 0 and 90)**; the jaws at each item's contact
   angle.
@@ -252,7 +257,8 @@ The carry pose must meet all of these, with each required item (box, can, bottle
   1. the hidden share of the worst required item, poses within `ARM_CARRY_HIDE_TOL` = 5 percentage points of the
      least counting as equal **(my call: about 6 of the 112 ground points, so the servos get a say)**;
   2. the most-loaded arm servo's holding torque over its carry cap, the worst required item, at the rest's force that
-     leaves the elbow holding nothing;
+     leaves the elbow holding nothing (superseded by the 2026-12-12 amendment: no rest force, so the plain holding
+     torque over the carry cap);
   3. the lowest arm CoM;
   4. q, so the result is repeatable.
 - If nothing passes, the search stops and reports the closest pose: which item breaks which rule, by how much.

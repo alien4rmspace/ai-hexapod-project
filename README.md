@@ -163,6 +163,53 @@ is soft: the forearm sinks about 0.25° into the pad. These runs carry the Jetso
 on the deck (R70); its 77.8 g moves none of these figures. (Re-measured 2026-12-12 at
 the rotor inertia and the STS3250 limit under Known limits.)
 
+### Commanding the carry
+
+The arm can also carry a 150 g item to a bin. It holds the item in its closed jaws with the forearm raised off its
+rest, then the robot walks. The pose is `ARM_CARRY_DEG` in `cad/params.py`: pan 0°, shoulder lift −85°, elbow −10°,
+wrist flex 89°, wrist roll −87.21°, gripper −4.5° (the closed end). Unlike the stow, nothing rests: the servos hold
+the whole arm, so the carry has caps of its own, 50 % of each servo's sustained torque.
+
+The camera sees little while it carries. It looks 14° below horizontal, and the item sits between the jaws, in the
+middle of its view. A lying soda can or 500 ml bottle hides about 95 % of the ground 0.5 to 2 m ahead, the pick's
+box 77 %. The robot walks to the bin seeing almost none of the ground ahead. You chose this on 2026-12-12 over a
+holder on the deck or a body camera, knowing that. The details are in
+[decisions section 19](docs/superpowers/specs/2026-12-02-so101-arm-decisions.md).
+
+- **Getting in:** once the jaws hold the item (the pick's "lift"), go to the unfold pose with the jaws still
+  closed on it. Then move every joint but the elbow to the carry pose, and the elbow last (58.28° to −10°), off
+  the rest. Let it settle, then write the carry caps and command the gripper to −4.5°.
+- **Getting out:** put the full limits back first. Then move the elbow first (−10° to the unfold pose's 58.28°),
+  then the other joints. Then drop the item, or in the sim lower it, release and stow.
+- **The gripper is commanded to its closed end,** −4.5°, never to the angle where the claws meet the item (10.7°
+  for the box, 19.1° for the can, 18.7° for the bottle). The servo pushes against the item up to its cap, and the
+  cap sets the squeeze. A servo held at the contact angle would squeeze almost nothing. The squeeze needs 0.437
+  N·m to hold 150 g at 2 g with friction 0.5; the gripper's cap is 0.485 N·m.
+- **The caps as register fractions:** `carry_torque_fractions()` in `hexapod/arm.py` gives each servo's cap as a
+  fraction of its stall torque, joint by joint:
+
+  | Joint | Cap (N·m) | Register fraction |
+  |---|---|---|
+  | shoulder_pan | 0.485 | 0.165 |
+  | shoulder_lift (STS3250) | 0.784 | 0.16 |
+  | elbow_flex | 0.485 | 0.165 |
+  | wrist_flex | 0.485 | 0.165 |
+  | wrist_roll | 0.485 | 0.165 |
+  | gripper | 0.485 | 0.165 |
+
+  The wrist flex is the thinnest: it holds 0.445 N·m, 92 % of its cap. The elbow holds 0.350 N·m (72 %) and the
+  shoulder lift 0.395 N·m (50 %).
+- **In the sim,** `PickScript(sim, (x, y), carry=4.0)` runs the pick, takes the item into the carry pose,
+  walks the tripod for 4 s at its top speed (0.16 m/s) and then unfolds, lowers, releases and stows. There is no
+  `view.py` flag for it yet. `RobotConfig(arm_item_shape="can")` or `"bottle"` swaps the box for a lying can or
+  bottle.
+
+In the sim at the tripod's top speed, forward and sideways, with the bottle held and the carry caps on, every arm
+joint stays within 0.79° of the carry pose (the wrist flex; the shoulder lift's worst is 0.48°). The wrist flex's
+mean torque is 92 % of its cap, with peaks of 109 to 110 %. The tool point's peak acceleration, gravity included, is
+1.07 g (the grip is sized for 2 g). The walks start settled; from the spawn's 5 mm landing the wrist flex sags 1.10 to
+1.13°. The leg servos' loads with the arm carrying are in decisions section 19.
+
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. The gripper's, the camera's and the rest pad's meshes are made on your
 machine from those files and the camera's STEP (the claws are drawn from our own
