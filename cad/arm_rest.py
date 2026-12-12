@@ -334,9 +334,10 @@ def rest_hold(q_deg: Sequence[float], item_kg: float = 0.0, caps: Sequence[float
     frame, m; default the tool point). caps (N*m per joint) default to hexapod.arm.stow_torque_limits.
     Seated (the elbow within SEATED_TOL_DEG of P.ARM_REST_SEAT_DEG): the pad pushes the forearm with some F >= 0, and
     each joint's torque is its gravity's less F times its lever. A joint with a lever keeps within its cap for F in
-    [(g - cap) / a, (g + cap) / a], one without needs |g| <= cap; f_range is their intersection with [0, inf). ok: f_range
-    is not None and the elbow's gravity pushes into the rest by P.ARM_STOW_SEAT_MIN_NM or more. Off the seat the forearm isn't on the pad: F = 0, and ok is every joint's
-    |g| <= cap [F4]. The rows report each servo at f_seat. Needs no STEPs."""
+    [(g - cap) / a, (g + cap) / a], one without needs |g| <= cap; f_range is their intersection with [0, inf).
+    ok: f_range is not None and the elbow's gravity pushes into the rest by P.ARM_STOW_SEAT_MIN_NM or more. Off the
+    seat the forearm isn't on the pad: F = 0, and ok is every joint's |g| <= cap [F4]. The rows report each servo at
+    f_seat. Needs no STEPs."""
     q = np.asarray(q_deg, dtype=float)
     gravity = shared.holding_torques(np.radians(q), item_kg)
     if item_point is not None:
