@@ -246,6 +246,27 @@ def stow_torque_fractions() -> np.ndarray:
     return stow_torque_limits() / np.array([s.stall_torque for s in arm_servos()])
 
 
+def grip_need_nm(lever_mm: float | None = None) -> float:
+    """N*m: the gripper torque that holds the item (P.ARM_ITEM_MASS_G) at P.ARM_CARRY_GRIP_G times gravity (GRAVITY)
+    with the claws' friction P.ARM_CARRY_GRIP_MU: lever * m * g * G / mu. Each claw pushes torque / (2 * lever), and the
+    friction on both carries m * g * G. lever_mm defaults to P.ARM_CARRY_GRIP_LEVER_MM."""
+    lever = P.ARM_CARRY_GRIP_LEVER_MM if lever_mm is None else lever_mm
+    return lever / 1000.0 * P.ARM_ITEM_MASS_G / 1000.0 * GRAVITY * P.ARM_CARRY_GRIP_G / P.ARM_CARRY_GRIP_MU
+
+
+def carry_torque_limits() -> np.ndarray:
+    """N*m per arm joint: what the carrying arm may need of each servo, P.ARM_CARRY_TORQUE_FRAC of its sustained torque;
+    the gripper's the larger of that and grip_need_nm(), at most its sustained torque."""
+    caps = P.ARM_CARRY_TORQUE_FRAC * sustained_torques()
+    caps[-1] = min(sustained_torques()[-1], max(caps[-1], grip_need_nm()))
+    return caps
+
+
+def carry_torque_fractions() -> np.ndarray:
+    """Per arm joint, its carry cap over its servo's stall torque: what the robot's torque-limit register takes."""
+    return carry_torque_limits() / np.array([s.stall_torque for s in arm_servos()])
+
+
 @dataclass(frozen=True, eq=False)
 class RestPoints:
     """The stow's rest contact (P.ARM_REST_CONTACT) as two points that meet at the seat, m."""

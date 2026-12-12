@@ -389,3 +389,15 @@ def test_stow_torque_limits():
     fractions = arm.stow_torque_fractions()
     assert fractions == pytest.approx(caps / np.array([s.stall_torque for s in arm_servos()]))
     assert fractions[arm.ARM_JOINTS.index("elbow_flex")] == pytest.approx(0.243 / 2.94, abs=1e-3)
+
+
+def test_grip_need_at_the_full_reach():
+    assert arm.grip_need_nm(90.4) == pytest.approx(0.0904 * 0.150 * 9.81 * 2.0 / 0.5, rel=1e-6)   # 0.532
+
+
+def test_carry_caps():
+    from hexapod.config import arm_servos
+    caps, sustained = arm.carry_torque_limits(), arm.sustained_torques()
+    assert caps[:5] == pytest.approx(0.5 * sustained[:5])
+    assert caps[5] == pytest.approx(min(sustained[5], max(0.5 * sustained[5], arm.grip_need_nm())))
+    assert arm.carry_torque_fractions() == pytest.approx(caps / np.array([s.stall_torque for s in arm_servos()]))

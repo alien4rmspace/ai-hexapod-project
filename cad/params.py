@@ -890,7 +890,8 @@ ARM_LIFT = 80.0            # mm: the scripted pick lifts the item this far
 ARM_GRASP_RADIUS = 15.0    # mm: the grasp weld turns on only with the tool point this close to the item's centre
 # The carry pose (spec 2026-12-11-arm-carry-pose-design.md): the arm folded with a 150 g item held in the jaws.
 ARM_CARRY_TORQUE_FRAC = 0.50  # each arm servo's carry cap, of its sustained torque (spec "The caps")
-ARM_CARRY_GRIP_G = 2.0     # g: the jaws' total grip force on the item, gravity included (spec: the grip)
+ARM_CARRY_GRIP_G = 2.0     # multiples of g: the grip holds the item at this times gravity (1 g of the walk's jolts
+#                            on top of gravity; spec: the grip)
 ARM_CARRY_GRIP_MU = 0.5    # friction between the TPU claws and the item (spec: the grip)
 ARM_CARRY_HIDE_TOL = 5.0   # percentage points: carry poses within this of the least hidden share count as ties
 ARM_CARRY_ROLL_STEP_DEG = 15.0  # deg: the carry search's wrist-roll sampling, over +-90 from the level gripper
