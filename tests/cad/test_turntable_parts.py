@@ -346,9 +346,10 @@ def _seat_spans(solid, r: float) -> list[tuple[float, float]]:
 
 @pytest.mark.parametrize("name", TURNING + COUPLING)
 def test_turning_parts_print(name):
-    """As test_parts_print, with one named exception each for the hub and the ring (their docstrings say why): the
-    hub's shoulder's race face, which faces down in its print pose, and the clamp ring's foot, under MIN_WALL wide. The
-    coupling's parts have no overhang (the spacer's and the adapter's flat bridges are under the teardrop size)."""
+    """As test_parts_print, with the hub's and the ring's named exceptions (their docstrings say why): the hub's
+    shoulder's race face, which faces down in its print pose; the clamp ring's foot, and its top face, under MIN_WALL
+    wide (R17: the 45 deg step from the 43 mm foot reaches only TT_CLAMP_D under the top). The coupling's parts have
+    no overhang (the spacer's and the adapter's flat bridges are under the teardrop size)."""
     p = build_all()[name]
     assert fits_bed(p) and nut_wall_violations(p.solid, p.nut_pockets) == []
     assert first_layer_area(p) >= P.PRINT_FIRST_LAYER_MIN and p.nuts == len(p.nut_pockets)
@@ -366,10 +367,15 @@ def test_turning_parts_print(name):
         assert bad == []
     else:
         assert bad == []
-        foot = _radial_span(p.solid, _arm_z(P.TT_BEARING_Z[1] + P.BEARING_6808[2] + P.TT_RUN_CLEAR / 2))
-        wide = _radial_span(p.solid, _arm_z(P.TT_HUB_TOP_Z - P.TT_CLAMP_GAP - 0.15))       # under the ribs' roots
-        assert wide[1] - wide[0] >= P.MIN_WALL - 1e-6
-        assert foot[1] - foot[0] == pytest.approx((P.TT_RACE_FACE_D - P.TT_CLAMP_BORE_D) / 2, abs=1e-6)  # the exception
+        z_step = P.TT_BEARING_Z[1] + P.BEARING_6808[2] + P.TT_RUN_CLEAR            # where the 45 deg step starts
+        z_top = P.TT_HUB_TOP_Z - P.TT_CLAMP_GAP
+        foot = _radial_span(p.solid, _arm_z(z_step - P.TT_RUN_CLEAR / 2))
+        wide = _radial_span(p.solid, _arm_z(z_top - 0.15))                           # under the ribs' roots
+        assert foot[1] - foot[0] == pytest.approx((P.TT_RACE_FACE_D - P.TT_CLAMP_BORE_D) / 2, abs=1e-6)  # exception 1
+        assert wide[1] == pytest.approx(P.TT_RACE_FACE_D / 2 + (z_top - 0.15 + 0.005 - z_step), abs=1e-6)  # on the
+        # step, at the 0.01 slice's top
+        assert P.TT_CLAMP_D / 2 == pytest.approx(P.TT_RACE_FACE_D / 2 + z_top - z_step)    # the step's top, the most
+        assert (P.TT_CLAMP_D - P.TT_CLAMP_BORE_D) / 2 == pytest.approx(2.85)       # exception 2: 0.15 under MIN_WALL
 
 
 def test_hub_seats_and_top():
@@ -479,7 +485,8 @@ def test_ring_ribs_are_the_clamp():
 def test_hub_and_ring_run_clear():
     """Review Focus 5, the hub and the clamp ring on their own (test_turning_parts_clear_the_fixed takes the whole
     turning side): each turned a full turn about the pan axis clears the housing, the carrier and both outer rings by
-    TT_RUN_CLEAR; the check catches the ring set off the axis half that, beside the upper outer race."""
+    TT_RUN_CLEAR; the check catches the ring set off the axis 0.1 mm past its slack, beside the upper outer race
+    (R17's 43 mm foot stands (BEARING_6808_RING_D - TT_RACE_FACE_D) / 2 = 1.5 inside the model's outer ring)."""
     parts = build_all()
     _, outer = turntable.bearing_rings()
     to_arm = Location(tuple(-v for v in arm.pan_output().position))
@@ -487,7 +494,8 @@ def test_hub_and_ring_run_clear():
     fixed.update({f"outer ring {k}": outer.moved(to_arm * loc)
                   for k, loc in zip(("lower", "upper"), turntable.bearing_locations())})
     assert turntable._running_gaps({n: parts[n].solid for n in TURNING}, fixed) == []
-    low = parts["arm_pan_clamp"].solid.moved(Location((P.TT_RUN_CLEAR / 2, 0, 0)))
+    slack = (P.BEARING_6808_RING_D - P.TT_RACE_FACE_D) / 2 - P.TT_RUN_CLEAR
+    low = parts["arm_pan_clamp"].solid.moved(Location((slack + 0.1, 0, 0)))
     bad = turntable._running_gaps({"arm_pan_clamp": low}, fixed)
     assert len(bad) == 1 and "outer ring upper" in bad[0]
 
@@ -725,3 +733,67 @@ def test_coupling_goes_together():
     for a in (P.TT_COUPLING_DEG, P.TT_COUPLING_DEG + 180):
         clear(_on(a, P.M3_HEAD_D / 2, below, seat_a), there, "step 5: the A head")
         clear(_on(a, P.M3_D / 2, below, lo + t / 2), there, "step 5: the A shank, up to the keeper's nut")
+
+
+# --- Task 4a fix round 1: the A' nuts before the bracket; the race faces at the inner ring's abutment (R17) ---
+
+def _a_prime_nut_way(x: float, y: float, slot) -> list:
+    """An A' nut's (M3_NUT_S, corners along the channel) way into its slot, arm frame: up the bore from under the hub
+    beside its boss, its corner just clear of the boss's inner face, to the slot's height, then along the channel to
+    the slot. Two prisms: the rise, and the slide's sweep (the hull of its ends)."""
+    from build123d import Part, Polygon, extrude
+    r, s = P.M3_NUT_S / math.sqrt(3), P.M3_NUT_S
+    toward = -1.0 if x > 0 else 1.0                                   # the channel runs along x toward the axis
+    boss_face = x + toward * (P.M3_NUT_AF + 2 * P.M3_NUT_WALL) / math.sqrt(3)
+    x0 = boss_face + toward * (r + 0.01)
+    z0 = slot.position.Z - slot.depth                                 # it rests on the slot's floor
+    z_low = _arm(P.TT_HUB_BOTTOM_Z) - 5.0
+    hexagon = [(x0 + r * math.cos(math.radians(60 * k)), y + r * math.sin(math.radians(60 * k))) for k in range(6)]
+    rise = Part(extrude(Polygon(*hexagon, align=None), amount=z0 + P.M3_NUT_H - z_low).moved(
+        Location((0, 0, z_low))).wrapped)
+    a, b = sorted((x0, x))
+    hull = [(a - r, y), (a - r / 2, y - s / 2), (b + r / 2, y - s / 2), (b + r, y), (b + r / 2, y + s / 2),
+            (a - r / 2, y + s / 2)]
+    slide = Part(extrude(Polygon(*hull, align=None), amount=P.M3_NUT_H).moved(Location((0, 0, z0))).wrapped)
+    return [rise, slide]
+
+
+def test_a_prime_nuts_go_in_before_the_bracket():
+    """Fix round 1: each A' nut's way into its web slot (up beside its boss, then along its channel) clears every solid
+    there at that step: the hub, the clamp ring, the housing and both bearings. The hub's bolts' heads, fitted, would
+    stand in it, which is why the nuts go in before the bracket and its bolts (cad.parts.arm_pan_hub's order)."""
+    from cad.parts import arm_pan_hub
+    from cad.parts.femur import _zcyl
+    parts = build_all()
+    to_arm = Location(tuple(-v for v in arm.pan_output().position))
+    inner, outer = turntable.bearing_rings()
+    there = [parts[n].solid for n in ("arm_pan_hub", "arm_pan_clamp", "arm_pan_housing")]
+    there += [ring.moved(to_arm * loc) for loc in turntable.bearing_locations() for ring in (inner, outer)]
+    z_web = _arm(P.TT_HUB_TOP_Z - P.TT_CLAMP_T)
+    heads = [_zcyl(P.M3_HEAD_D / 2, z_web - P.M3_HEAD_H, z_web, x, y) for x, y in turntable.hub_bolts()]
+    for (x, y), slot in zip(arm_pan_hub.a_axes(), arm_pan_hub.a_slots()):
+        way = _a_prime_nut_way(x, y, slot)
+        for w in way:
+            for s in there:
+                assert hits(w, s) < P.CLEAR_VOL
+        assert sum(hits(w, h) for w in way for h in heads) > P.CLEAR_VOL      # the bolts' heads would block it
+
+
+def test_race_faces_clear_the_seals():
+    """R17: the hub's shoulder and the clamp ring's foot bear on the inner races out to TT_RACE_FACE_D, the inner ring's
+    abutment; past it (the 2RS seal and the outer ring) nothing of either comes within TT_RUN_CLEAR of the bearing's
+    face: under the lower bearing for the hub, over the upper for the ring."""
+    hub, ring = (build_all()[n].solid for n in ("arm_pan_hub", "arm_pan_clamp"))
+    assert P.TT_RACE_FACE_D == 43.0
+    lower, upper = (loc.position.Z for loc in turntable.bearing_locations())
+    w = P.BEARING_6808[2]
+    r0, r1 = P.TT_RACE_FACE_D / 2 + 1e-3, P.BEARING_6808[1] / 2
+    under = turntable._annulus(r0, r1, _arm(lower) - P.TT_RUN_CLEAR, _arm(lower))
+    over = turntable._annulus(r0, r1, _arm(upper + w), _arm(upper + w) + P.TT_RUN_CLEAR)
+    assert hits(hub, under) < P.CLEAR_VOL and hits(ring, over) < P.CLEAR_VOL
+    assert hits(hub, over) < P.CLEAR_VOL and hits(ring, under) < P.CLEAR_VOL
+    face = turntable._annulus(P.TT_HUB_SEAT_D / 2 + 0.2, P.TT_RACE_FACE_D / 2 - 0.2, _arm(lower) - 0.1, _arm(lower))
+    assert hits(hub, face) > P.CLEAR_VOL                                         # the shoulder bears on the race
+    top = _arm(upper + w)
+    face = turntable._annulus(P.TT_CLAMP_BORE_D / 2 + 0.2, P.TT_RACE_FACE_D / 2 - 0.2, top, top + 0.1)
+    assert hits(ring, face) > P.CLEAR_VOL                                        # the foot bears on the race

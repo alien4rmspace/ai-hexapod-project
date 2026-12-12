@@ -4,9 +4,11 @@ bracket on its top face, with the coupling's hub-side half in its web.
 Arm frame (cad.turntable.ARM_FRAME: origin on the pan output, torso axes); arm.pan_output() places it in the torso.
 Heights below are torso z.
 - Shoulder (TT_HUB_LIP_T, TT_HUB_BOTTOM_Z up to the lower bearing's bottom): under the lower inner race, out to
-  TT_RACE_FACE_D, TT_RUN_CLEAR inside the outer ring. It is the hub's hard stop: the hub goes into the bearings from
-  below (R8), so above its shoulder nothing of it is wider than the seat; the outer races' seating error (Task 3's
-  carry-forward) becomes the hub's axial play, not preload.
+  TT_RACE_FACE_D (43), the inner ring's abutment (R17): the 2RS seal lies outside it, and nothing of the hub reaches
+  past it, so the hub clears the seal's face. The land is unverified: measure the inner ring's shoulder on the
+  bearings in hand. It is the hub's hard stop: the hub goes into the bearings from below (R8), so above its shoulder
+  nothing of it is wider than the seat; the outer races' seating error (Task 3's carry-forward) becomes the hub's
+  axial play, not preload.
 - Tube (TT_HUB_SEAT_D, the races' 40 mm bore: R14, a light press, since a printed outside comes out at or a little
   over nominal; unverified until printed) through both inner races, up to the top face (TT_HUB_TOP_Z), where the clamp
   ring (cad.parts.arm_pan_clamp) slides over it onto the upper inner race. Between the two seats it is relieved
@@ -31,20 +33,23 @@ Heights below are torso z.
     from the 90 and 270 deg holes, and turning them the 36 deg it takes to leave MIN_WALL would put their heads on the
     coupling's B' heads at 135 and 315; with the slots under the web there is no groove.
 
-Assembly (R8, R10):
+Assembly (R8, R10; the A' nuts before the bracket):
 1. Press the hub up through both bearings from below (back the upper inner race from above), its shoulder under the
    lower one.
 2. Clamp ring over the top.
-3. The bracket, its flange on the hub's top, with the hub's bolts from below through the bore.
-4. The A' nuts into the web's slots.
-5. The coupling from below (Task 4b).
+3. The A' nuts into the web's slots, through the empty bore: each goes up beside its boss, its corner clear of the
+   boss's inner face (its centre within 0.18 mm of the arm's y-z plane), to under the web, then slides along its
+   channel into the slot, where it rests on the slot's floor. The hub's bolts aren't in yet: the heads of those at 90
+   and 270 deg would stand in that way.
+4. The bracket, its flange on the hub's top, with the hub's bolts from below through the bore.
+5. The coupling from below (cad.pan_coupling's order).
 
 Print pose: upside down, on the top face. The bed chamfer is on the tube's edge. The web's underside, the bosses and
 the pads face up. The NutSlots' floors are flat bridges a nut's width (M3_NUT_AF) across, carried along their long
 edges, their channels square to y.
 
 The one exception to the print rules is the shoulder's race face. It faces down in this pose: a flat ring
-(TT_RACE_FACE_D - TT_HUB_SEAT_D) / 2 = 2.0 mm wide (about five perimeters) out from the tube, which the slicer prints
+(TT_RACE_FACE_D - TT_HUB_SEAT_D) / 2 = 1.5 mm wide (about four perimeters) out from the tube, which the slicer prints
 unsupported. Upright, the web's 33.8 mm underside would be a far wider bridge, and a 45 deg support under the ring
 would fill the lower inner race's seat. The face is the hard stop under the lower race, so any droop on it shows as
 the hub's axial play.

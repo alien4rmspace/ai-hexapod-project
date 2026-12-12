@@ -1704,15 +1704,23 @@ TT_HUB_RELIEF = FIT_PRESS / 2   # the tube between the two seats stands this far
                            # presses on its own seat's width only, and passes the relief as a slip
 TT_HUB_BORE_D = TT_HUB_SEAT_D - 2 * (MIN_WALL + TT_HUB_RELIEF)   # = 33.8: the hub's bore, MIN_WALL inside the relief:
                            # r 16.9, the coupling's room (r 16) and 0.9 more
-TT_RACE_FACE_D = BEARING_6808_RING_D - 2 * TT_RUN_CLEAR   # = 44: the shoulder's and the clamp ring's foot's outside,
-                           # where they bear on an inner race, TT_RUN_CLEAR inside the outer ring
+TT_RACE_FACE_D = 43.0      # the shoulder's and the clamp ring's foot's outside, where they bear on an inner race: its
+                           # abutment (R17). A 40x52x7's inner ring shoulder d1 is about 43.1 and its abutment da max about
+                           # 43; the 2RS seal lies outside it, and a 44 mm face may ride the seal. UNVERIFIED: measure the
+                           # inner ring's land on the bearings in hand. Past it, what turns clears the seals' faces by
+                           # TT_RUN_CLEAR
 TT_CLAMP_BORE_D = TT_HUB_SEAT_D + FIT_SLIP   # = 40.3: the clamp ring slides over the hub's top
-TT_CLAMP_D = TT_CLAMP_BORE_D + 2 * MIN_WALL  # = 46.3: the clamp ring's outside over the outer race's top, MIN_WALL round
-                           # its bore; under that it steps in at 45 deg to its foot, TT_RACE_FACE_D
 TT_CLAMP_GAP = CRUSH_RIB_H - FIT_CRUSH   # = 0.5: the clamp ring's top under the hub's top (R13), so the bracket's flange
                            # stops on the hub and flattens the ring's crush ribs (the repo's CRUSH_RIB_H) by FIT_CRUSH
+TT_CLAMP_D = min(TT_CLAMP_BORE_D + 2 * MIN_WALL,
+                 TT_RACE_FACE_D + 2 * (TT_HUB_TOP_Z - TT_CLAMP_GAP - TT_BEARING_Z[1] - BEARING_6808[2] - TT_RUN_CLEAR))
+                           # = 46.0: the clamp ring's outside at its top face. Over its foot (TT_RACE_FACE_D) it steps out
+                           # at PRINT_OVERHANG_DEG from TT_RUN_CLEAR over the upper race to its top face, 1.5 higher, so
+                           # it reaches 46.0, not the 46.3 that would put MIN_WALL round its bore: its wall there is 2.85,
+                           # a named exception (R17's foot, ruled R19: the ring carries only the ribs' ~100 N in
+                           # compression; cad.parts.arm_pan_clamp)
 TT_CLAMP_RIB_DEG = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)   # arm-frame angles of the clamp ring's radial crush ribs:
-                           # six, evenly round, about 19 N each crushed (cad.parts.arm_pan_clamp.clamp_n): the upper race's
+                           # six, evenly round, about 17 N each crushed (cad.parts.arm_pan_clamp.clamp_n): the upper race's
                            # clamp in the tens of N, not the kN the flat ring would take
 TT_BED_CHAMFER = FEMUR_BED_CHAMFER   # 45 deg lead-in on the hub's top outer edge, its bed edge, so the first layer's
                            # flare stays off the press; also the edge that enters the races
