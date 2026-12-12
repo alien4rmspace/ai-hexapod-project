@@ -897,6 +897,12 @@ ARM_CARRY_ROLL_STEP_DEG = 15.0  # deg: the carry search's wrist-roll sampling, o
 ARM_CARRY_STAND_GRIP = 20.0     # mm: a standing item is gripped this far below its top end
 ARM_CARRY_CAN = (66.0, 122.0)     # mm: diameter, length: a 330 ml drink can (spec "The items")
 ARM_CARRY_BOTTLE = (65.0, 205.0)  # mm: diameter, length: a 500 ml drink bottle (spec "The items")
+# Where the closing claws first touch each item (cad.carry.contact_deg: the last gripper angle clear of it, closing from
+# the open end, 0.01 deg; the TPU claw meshes, gap tolerance CONTACT_TOL 0.05 mm), measured 2026-12-12:
+ARM_CARRY_CONTACT_DEG = {"box": 10.72, "can": 19.14, "bottle": 18.73, "can standing": 22.52, "bottle standing": 22.04}
+# The grip's lever, mm (cad.carry.grip_lever_mm): the largest, over the box, can and bottle, of a claw facet touching
+# the item at its contact angle, from its own jaw's hinge axis; measured 2026-12-12 (the claw's reach is 90.4):
+ARM_CARRY_GRIP_LEVER_MM = 74.2
 ARM_BASE_EST_G = 100.0     # g: the arm base's mass in estimate mode only (no CAD mass properties for it)
 # The wrist camera's pose, grasp view and clearances (spec C2, C3, C5 of the 2026-12-03 wrist-camera design;
 # cad.wrist_camera's camera_pose_search, grasp_view, jaw_clearance_mm and wrist_roll_clearance_mm). The camera's own

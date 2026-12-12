@@ -109,3 +109,103 @@ def item_solid(it: CarryItem, q_deg):
     solid = Pos(centre_offset_mm(it), 0, 0) * solid
     plane = Plane(origin=tuple(t[:3, 3] * 1000), x_dir=tuple(t[:3, 0]), z_dir=tuple(t[:3, 2]))
     return Location(plane) * solid
+
+
+# --- where the closing claws first touch an item, and the grip's lever ---
+
+CONTACT_TOL = 0.05   # mm: the claws "touch" the item at this gap or less (contact_deg)
+CONTACT_STEP_DEG = 1.0     # contact_deg's coarse search step, from the open end
+CONTACT_RES_DEG = 0.01     # contact_deg's bisection resolution
+LEVER_NEAR_MM = 0.5        # grip_lever_mm: a claw facet counts as touching within this of the item
+
+
+def item_tris_gripper(it: CarryItem) -> np.ndarray:
+    """The item's triangles in the gripper frame (the frame cad.twin_jaw's meshes are in), (n, 3, 3) mm. The tool
+    frame lies in it with the approach axis along the gripper's -z, the closing axis along its +x and y along y, at
+    P.TWIN_TOOL_POS (checked against hexapod.arm.tool_transform in the tests)."""
+    tool = item_tris_tool(it)
+    gripper = np.stack([tool[..., 2], tool[..., 1], -tool[..., 0]], axis=-1)
+    return gripper + np.array(P.TWIN_TOOL_POS)
+
+
+def _claws(deg: float) -> list[np.ndarray]:
+    from cad import twin_jaw
+    return [np.vstack(c) for c in twin_jaw._fingers(deg)]
+
+
+def claw_gap_mm(it: CarryItem, deg: float) -> float:
+    """The distance from the item to the nearer claw at gripper angle deg, mm, in the gripper frame (0.0 where a
+    claw's surface crosses the item's). Surface to surface: it is not 0 for a claw wholly inside the item."""
+    from cad.mesh_geom import mesh_distance
+    tris = item_tris_gripper(it)
+    return min(mesh_distance(tris, claw) for claw in _claws(deg))
+
+
+def contact_deg(it: CarryItem) -> float:
+    """The gripper angle, deg (to CONTACT_RES_DEG), where the closing claws first touch the item: the last angle
+    still clear of it (the claws more than CONTACT_TOL away). It closes from the open end in CONTACT_STEP_DEG steps to
+    the first step that touches, then bisects: mesh_distance is positive for a mesh wholly inside another, so a search
+    from the closed end would find a false clearance."""
+    from cad import arm
+    clear = arm.open_gripper_deg()
+    if claw_gap_mm(it, clear) <= CONTACT_TOL:
+        raise ValueError(f"{it.name}: the claws touch it with the gripper fully open")
+    closed = arm.closed_gripper_deg()
+    while True:
+        step = max(clear - CONTACT_STEP_DEG, closed)
+        if claw_gap_mm(it, step) <= CONTACT_TOL:
+            break
+        if step <= closed:
+            raise ValueError(f"{it.name}: the claws never touch it")
+        clear = step
+    touch = step
+    while clear - touch > CONTACT_RES_DEG:
+        mid = (clear + touch) / 2
+        if claw_gap_mm(it, mid) <= CONTACT_TOL:
+            touch = mid
+        else:
+            clear = mid
+    return clear
+
+
+def grip_lever_mm(it: CarryItem) -> float:
+    """The grip's lever, mm: at contact_deg, the claw facets whose centroids lie within LEVER_NEAR_MM of the item,
+    each centroid's distance from its own jaw's hinge axis (along the gripper's y: jaw A's at cad.twin_jaw.hinge_a(),
+    jaw B's at cad.twin_jaw.pin_axis()); the largest."""
+    from cad import twin_jaw
+    deg = contact_deg(it)
+    item_pts = item_tris_gripper(it)
+    lo, hi = item_pts.reshape(-1, 3).min(0) - LEVER_NEAR_MM, item_pts.reshape(-1, 3).max(0) + LEVER_NEAR_MM
+    hinges = (np.array(twin_jaw.hinge_a()), np.array(twin_jaw.pin_axis()[0])[[0, 2]])
+    best = 0.0
+    for claws, (hx, hz) in zip(twin_jaw._fingers(deg), hinges):
+        cen = np.vstack(claws).mean(1)
+        near = cen[((cen >= lo) & (cen <= hi)).all(1)]
+        if not len(near):
+            continue
+        d = _point_mesh_distance(near, item_pts)
+        hit = near[d <= LEVER_NEAR_MM]
+        if len(hit):
+            best = max(best, float(np.hypot(hit[:, 0] - hx, hit[:, 2] - hz).max()))
+    return best
+
+
+def _point_mesh_distance(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """Each point's distance to the nearest triangle (closest point on the triangle), mm."""
+    out = np.full(len(points), np.inf)
+    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+    ab, ac = b - a, c - a
+    for i, p in enumerate(points):
+        ap = p - a
+        d1, d2 = (ab * ap).sum(1), (ac * ap).sum(1)
+        d00, d01, d11 = (ab * ab).sum(1), (ab * ac).sum(1), (ac * ac).sum(1)
+        den = d00 * d11 - d01 ** 2
+        den = np.where(np.abs(den) < 1e-12, 1e-12, den)
+        v = np.clip((d11 * d1 - d01 * d2) / den, 0, 1)
+        w = np.clip((d00 * d2 - d01 * d1) / den, 0, 1)
+        over = v + w > 1
+        s = np.where(over, v + w, 1.0)
+        v, w = np.where(over, v / s, v), np.where(over, w / s, w)
+        q = a + v[:, None] * ab + w[:, None] * ac
+        out[i] = np.linalg.norm(q - p, axis=1).min()
+    return out

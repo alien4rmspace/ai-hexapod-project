@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from cad import carry
+from cad import arm, carry, so101
 from cad import params as P
 from hexapod import arm as harm
 
@@ -45,3 +45,56 @@ def test_item_placed_at_the_tool_point():
 def test_can_solid_volume():
     assert carry.item_solid(carry.item("can"), P.ARM_STOW_DEG).volume == pytest.approx(
         math.pi * 33 ** 2 * 122, rel=1e-3)
+
+
+# --- Task 2: where the claws touch each item, and the grip's lever ---
+
+needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
+
+
+def test_gripper_frame_mapping_matches_the_tool_transform():
+    """The tool frame in the gripper frame (approach = -z, closing = +x, y = y, tool point P.TWIN_TOOL_POS) puts an
+    item's points where hexapod.arm's tool_transform puts them, at several joint angles."""
+    for q in (P.ARM_STOW_DEG, (10.0, -30.0, 40.0, 20.0, -15.0, 25.0)):
+        rad = np.radians(q)
+        t_tool = harm.tool_transform(rad)
+        body = harm._site()[0]
+        t_grip = harm.link_transforms(rad)[body]
+        for it in carry.ITEMS:
+            tool_pts = carry.item_tris_tool(it).reshape(-1, 3)
+            want = tool_pts @ t_tool[:3, :3].T + t_tool[:3, 3] * 1000
+            grip_pts = carry.item_tris_gripper(it).reshape(-1, 3)
+            got = grip_pts @ t_grip[:3, :3].T + t_grip[:3, 3] * 1000
+            assert got == pytest.approx(want, abs=0.05), it.name
+
+
+@needs_steps
+@pytest.mark.parametrize("name", [i.name for i in carry.ITEMS])
+def test_claws_touch_at_the_contact_angle(name):
+    """Review Focus 2: just open of the contact the claws clear the item; just closed of it their surfaces cross."""
+    it = carry.item(name)
+    deg = carry.contact_deg(it)
+    assert carry.claw_gap_mm(it, deg + 0.5) > carry.CONTACT_TOL
+    assert carry.claw_gap_mm(it, deg - 0.5) == 0.0
+
+
+@needs_steps
+def test_contact_angles_in_the_expected_band():
+    assert 10.0 <= carry.contact_deg(carry.item("box")) <= 18.0     # the pick closes to about 13-14 deg
+    assert 15.0 <= carry.contact_deg(carry.item("can")) <= 25.0     # the builder check's hand figure: about 19
+    assert carry.contact_deg(carry.item("can")) > carry.contact_deg(carry.item("box"))
+
+
+@needs_steps
+@pytest.mark.slow
+def test_contact_angles_and_lever_are_measured():
+    for it in carry.ITEMS:
+        assert P.ARM_CARRY_CONTACT_DEG[it.name] == pytest.approx(carry.contact_deg(it), abs=0.01), it.name
+    assert P.ARM_CARRY_GRIP_LEVER_MM == pytest.approx(
+        max(carry.grip_lever_mm(it) for it in carry.required_items()), abs=0.1)
+
+
+@needs_steps
+def test_lever_inside_the_claw():
+    for it in carry.required_items():
+        assert 40.0 <= carry.grip_lever_mm(it) <= 90.4 + 0.5    # the claw's full reach, cad.claw.lever_mm
