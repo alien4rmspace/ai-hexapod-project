@@ -82,14 +82,26 @@ def test_json_round_trip_and_fresh(tmp_path):
     md = (tmp_path / "m.md").read_text(encoding="utf-8")
     assert f"{props.total_mass * 1000:.0f}" in md
     assert all(case in md for case in com_report())
-    assert "the STS3250's extra 19.5 g on the shoulder" in md and "TWIN_INERTIALS" in md
+    assert f"the shoulder's `SHOULDER_INERTIAL` from its parts ({mass_report.shoulder_g():.1f} g" in md
+    assert "TWIN_INERTIALS" in md and "STS3250's extra" not in md
 
 
-def test_shoulder_figure_is_the_sts3250_only():
-    """The report's shoulder figure is the STS3250's 19.5 g, not every link's difference from the official model (the
-    Fin-Ray gripper links differ too)."""
-    assert mass_report.shoulder_extra_g() == pytest.approx(
-        P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G, abs=1e-9) == pytest.approx(19.5, abs=1e-9)
+def test_shoulder_figure_is_its_parts():
+    """The report's shoulder figure is the fitted shoulder's whole mass from its parts (SHOULDER_INERTIAL, the
+    2026-12-10 turntable spec 5.11, the STS3250 in it), not a difference from the official model's."""
+    assert mass_report.shoulder_g() == pytest.approx(P.SHOULDER_INERTIAL[0] * 1000, abs=1e-9)
+    assert not hasattr(mass_report, "shoulder_extra_g")
+
+
+def test_6808_mass_is_in_its_rings():
+    """A 6808's BEARING_6808_MASS_G spreads through its two rings (cad.turntable.bearing_rings), not its 52 x 52 x 7
+    box: its inner ring (the shoulder's) and its outer ring (the torso's) add up to it, each by its volume."""
+    from cad import turntable
+    inner, outer = turntable.bearing_rings()
+    rho = mass_report._density("6808")
+    g = [mass_report.solid_inertial(r, rho).mass / mass_report.KG_PER_G for r in (inner, outer)]
+    assert sum(g) == pytest.approx(P.BEARING_6808_MASS_G, rel=1e-9)
+    assert g[0] == pytest.approx(P.BEARING_6808_MASS_G * inner.volume / (inner.volume + outer.volume), rel=1e-9)
 
 
 def test_com_centred_without_arm():

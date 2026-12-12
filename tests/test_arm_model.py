@@ -105,6 +105,21 @@ def test_arm_mass_is_its_base_and_the_official_links():
     assert cfg.mass_with_payload() - RobotConfig(arm=False).mass_with_payload() == pytest.approx(arm_kg)
 
 
+def test_sim_shoulder_mass_is_the_parts():
+    """Both models carry the shoulder's inertial from its parts (P.SHOULDER_INERTIAL; the 2026-12-10 turntable spec
+    5.11): the sim's arm_shoulder body (hexapod.model_builder) and the CAD export's arm_shoulder link (cad.urdf)."""
+    import xml.etree.ElementTree as ET
+
+    from cad import urdf
+    mass, com, _ = P.SHOULDER_INERTIAL
+    assert load_model().body("arm_shoulder").mass[0] == pytest.approx(mass, rel=1e-9)
+    robot = ET.Element("robot")
+    urdf._arm(robot, RobotConfig(mass_props=None), meshes=False)
+    inertial = next(l for l in robot.iter("link") if l.get("name") == "arm_shoulder").find("inertial")
+    assert float(inertial.find("mass").get("value")) == pytest.approx(mass, rel=1e-9)
+    assert [float(v) for v in inertial.find("origin").get("xyz").split()] == pytest.approx(com, abs=1e-12)
+
+
 def test_estimate_mode_with_arm():
     cfg = RobotConfig(mass_props=None)
     assert load_model(cfg).body_mass.sum() == pytest.approx(cfg.mass_with_payload(), abs=1e-6)

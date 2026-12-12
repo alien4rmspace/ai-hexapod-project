@@ -30,26 +30,26 @@ def test_joints_match_the_official_model():
 def test_arm_mass_above_the_base():
     assert sum(l.inertial.mass for l in so101.official_links() if l.name != "base") == pytest.approx(0.485006, abs=1e-6)
     assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(
-        0.485006 + 0.0195 + sum(P.TWIN_INERTIALS[n][0] for n in P.TWIN_INERTIALS) - 0.087 - 0.012
-        + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
-    # + the STS3250's extra 19.5 g, and the twin-jaw gripper's three links for the official 87 g and 12 g, the wrist
-    # camera's 112.93 g (the camera, its bracket, four screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g
-    # (ARM_REST_INERTIAL, on main's slicer skin since the merge): 0.485006 + 0.0195 + (0.095603 + 0.034669 + 0.031730)
-    # - 0.099 + 0.112925 + 0.001725 = 0.682158 (the palm with the bosses; each jaw with its claw and two M3x35; the
-    # camera's plate 5 mm and its bracket ASA since 2026-12-07)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.682158, abs=1e-6)
+        0.485006 - 0.100006 + P.SHOULDER_INERTIAL[0] + sum(P.TWIN_INERTIALS[n][0] for n in P.TWIN_INERTIALS)
+        - 0.087 - 0.012 + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
+    # the shoulder's parts (SHOULDER_INERTIAL, the 2026-12-10 turntable spec 5.11: the new bracket, the turning parts,
+    # the inner rings, their fasteners, the stock holder and the STS3250) for the official 100.006 g, the twin-jaw
+    # gripper's three links for the official 87 g and 12 g, the wrist camera's 112.93 g (the camera, its bracket, four
+    # screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g (ARM_REST_INERTIAL, on main's slicer skin since the
+    # merge): 0.485006 - 0.100006 + 0.196646 + (0.095603 + 0.034669 + 0.031730) - 0.099 + 0.112925 + 0.001725
+    # = 0.759298 (the palm with the bosses; each jaw with its claw and two M3x35; the camera's plate 5 mm and
+    # its bracket ASA since 2026-12-07)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.759298, abs=1e-6)
 
 
-def test_shoulder_carries_the_sts3250():
-    from cad import mass_report
+def test_shoulder_is_its_parts():
+    """The shoulder's inertial is P.SHOULDER_INERTIAL (the 2026-12-10 turntable spec 5.11: its parts, the STS3250
+    among them; cad.turntable.shoulder_inertial, test_shoulder_inertial_is_params), not the official model's: no point
+    mass on top of it."""
     off = {l.name: l for l in so101.official_links()}
     fit = {l.name: l for l in so101.links()}
-    assert P.ARM_LIFT_SERVO_AT == pytest.approx((-30.4, 0.0, -41.7))
-    want = mass_report.combine([off["shoulder"].inertial,
-                                Inertial(0.0195, tuple(v / 1000 for v in P.ARM_LIFT_SERVO_AT), (0.0,) * 6)])
-    got = fit["shoulder"].inertial
-    assert got.mass == pytest.approx(want.mass, abs=1e-12)
-    assert got.com == pytest.approx(want.com, abs=1e-12) and got.inertia == pytest.approx(want.inertia, abs=1e-12)
+    assert fit["shoulder"].inertial == Inertial(*P.SHOULDER_INERTIAL) != off["shoulder"].inertial
+    assert not hasattr(P, "ARM_LIFT_SERVO_AT") and not hasattr(so101, "_plus_point_mass")
     # every other official link is the XML's but for the gripper links' meshes (test_gripper_meshes_are_twin), the
     # gripper's range (P.TWIN_GRIPPER_RANGE_DEG), the wrist roll's (P.TWIN_WRIST_ROLL_DEG, ruling S31), the gripper
     # links' inertials (P.TWIN_INERTIALS) and the rest pad's link's mesh and mass (test_rest_pad_on_its_link); jaw_b

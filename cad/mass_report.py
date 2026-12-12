@@ -10,10 +10,11 @@ their link frames (cad.leg.link_solids; all six legs share them). The SO-101's b
 unit's fixed parts and the pan STS3215: `arm_base_inertial`, its own entry in the JSON with its collision box) is left
 out of the torso: it is the arm's (spec D8). The CoM report stands the robot at the walk stance, every coxa at 0; with
 the arm it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from
-cad.so101.links' inertials (the official model's, with the STS3250's extra 19.5 g on the shoulder, the twin-jaw parts,
-the camera and its hardware on the gripper link, and the rest pad on the upper arm). A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of
-the triangle its three feet's contact points make, negative outside; the support margin is the same to the six feet's
-polygon (`support_margin`, the pick's CoM rule, spec D6).
+cad.so101.links' inertials (the official model's, but the shoulder's from its parts, P.SHOULDER_INERTIAL with the
+STS3250 in it; the twin-jaw parts, the camera and its hardware on the gripper link, and the rest pad on the upper arm).
+A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of the triangle its three feet's
+contact points make, negative outside; the support margin is the same to the six feet's polygon (`support_margin`, the
+pick's CoM rule, spec D6).
 
 The JSON also records `vendor_sources`, which bought parts came from a vendor STEP and which from a datasheet box, and
 whether the Jetson case's cover came from the user's mesh or its stand-in: the STEPs and the mesh aren't in git, so a
@@ -37,7 +38,7 @@ from build123d import Location, Shape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 
-from cad import arm, assembly, body, jetson_case, leg, so101, twin_jaw, vendor_parts
+from cad import arm, assembly, body, jetson_case, leg, so101, turntable, twin_jaw, vendor_parts
 from cad import params as P
 from cad.part import effective_density          # R1: it lives in cad.part (the render CLI uses it); used from here
 from cad.parts import PART_COUNTS, build_all
@@ -78,12 +79,17 @@ def solid_inertial(solid: Shape, density_kg_m3: float) -> Inertial:
 def _density(name: str) -> float:
     """kg/m^3 of a printed part (a cad.parts name: its effective density), the Jetson case's cover ("jetson_cover":
     CASE_COVER_MASS_G and its 2 CASE_MAGNETS magnets spread through its solid, the mesh or its stand-in,
-    jetson_case.cover_or_box) or a bought part (a VENDOR key: its mass_g spread through its solid)."""
+    jetson_case.cover_or_box), the 6808 ("6808": BEARING_6808_MASS_G spread through its two rings,
+    cad.turntable.bearing_rings, as the unit places them: the inner on the shoulder, the outer on the torso) or another
+    bought part (a VENDOR key: its mass_g spread through its solid)."""
     if name in PART_COUNTS:
         return effective_density(build_all()[name])
     if name == "jetson_cover":
         g = P.CASE_COVER_MASS_G + 2 * P.CASE_MAGNETS * P.MAGNET_MASS_G
         return g * KG_PER_G / (jetson_case.cover_or_box()[0].volume * M_PER_MM ** 3)
+    if name == "6808":
+        inner, outer = turntable.bearing_rings()
+        return P.BEARING_6808_MASS_G * KG_PER_G / ((inner.volume + outer.volume) * M_PER_MM ** 3)
     vp = vendor_parts.load(name)
     return vp.mass_g * KG_PER_G / (vp.solid.volume * M_PER_MM ** 3)
 
@@ -383,10 +389,9 @@ def _row(name: str, i: Inertial, frame: str) -> str:
     return f"| {name} | {i.mass / KG_PER_G:.1f} | {com} | {inertia} | {frame} |"
 
 
-def shoulder_extra_g() -> float:
-    """The STS3250's extra mass over the official STS3215 that links() adds to the shoulder, g."""
-    by = {l.name: l for l in so101.official_links()}
-    return (next(l for l in so101.links() if l.name == "shoulder").inertial.mass - by["shoulder"].inertial.mass) / KG_PER_G
+def shoulder_g() -> float:
+    """The fitted shoulder link's mass, g: its inertial from its parts (so101.links, P.SHOULDER_INERTIAL)."""
+    return next(l for l in so101.links() if l.name == "shoulder").inertial.mass / KG_PER_G
 
 
 def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[str, str]) -> str:
@@ -395,7 +400,7 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
     leg_g = sum(i.mass for i in (props.coxa, props.femur, props.tibia)) / KG_PER_G
     stowed = arm_stowed()
     arm_g, base_g = stowed.mass / KG_PER_G, arm_base_inertial().mass / KG_PER_G
-    lift_g = shoulder_extra_g()
+    shoulder = shoulder_g()
     ax, ay, az = (v / M_PER_MM for v in stowed.com)
     stow = ", ".join(f"{v:g}" for v in P.ARM_STOW_DEG)
     where = {"no_arm": f"battery at BATT_X {P.BATT_X:g}",
@@ -420,8 +425,10 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         _row("arm base (the pan turntable unit's fixed parts, pan STS3215)", props.arm_base, "body"), "",
         f"Each leg {leg_g:.1f} g, six legs {6 * leg_g:.1f} g, torso {props.torso.mass / KG_PER_G:.1f} g. "
         f"**Total {props.total_mass / KG_PER_G:.0f} g** without the arm. The arm adds {arm_g:.0f} g: its base "
-        f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials, with "
-        f"the STS3250's extra {lift_g:.1f} g on the shoulder, and the twin-jaw gripper links' `TWIN_INERTIALS`).", "",
+        f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials but "
+        f"the shoulder's `SHOULDER_INERTIAL` from its parts ({shoulder:.1f} g: the new bracket, the stock holder, the "
+        "STS3250, the turntable's turning parts, the bearings' inner rings and their fasteners), and the twin-jaw "
+        "gripper links' `TWIN_INERTIALS`).", "",
         f"The gripper: {twin_jaw.gripper_mass_g():.1f} g (palm, jaws, claws, screws, pin stack) against the "
         f"{P.TWIN_MASS_TARGET_G:g} g of the Fin-Ray parts it replaces (spec G7) and {P.TWIN_FINRAY_SLICER_G:g} g for "
         "the Fin-Ray gripper on the same slicer rule (K6).", "",

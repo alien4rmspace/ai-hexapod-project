@@ -551,17 +551,19 @@ def _contact_poses() -> dict[str, tuple[float, float, float] | None]:
 
 def test_no_self_contact(model, mjcf):
     """R44: the MJCF has no contact in any of the poses, the arm's joints at 0 or stowed; the URDF compiled as it is
-    has only the ones the MJCF excludes: base_link-coxa, base_link-arm_shoulder, the twin jaws' and the wrist's with
-    each jaw link (the femurs and tibias clear base_link's pieces: one hull of the body or of a plate fills the plates'
-    cut-outs for the legs' sweeps, where the femurs pass at the ends of the coxa range; the shoulder turns on the arm
-    base's pan servo, which is base_link's; at 0 the jaw links' boxes meet each other and the wrist's, S30). The one
-    exception is BOX_ONLY_TOUCHES', exactly: jaw B's box and a foot at a corner pose, the meshes clear."""
+    has only ones the MJCF excludes: base_link-coxa, the twin jaws' and the wrist's with each jaw link (the femurs and
+    tibias clear base_link's pieces: one hull of the body or of a plate fills the plates' cut-outs for the legs'
+    sweeps, where the femurs pass at the ends of the coxa range; at 0 the jaw links' boxes meet each other and the
+    wrist's, S30). base_link-arm_shoulder, which the MJCF still excludes, no longer touches: on the pan turntable (the
+    2026-12-10 design) the shoulder's lowest box is the new bracket's, which stops at its flange on the hub's top,
+    3 mm over the unit's fixed parts (the upper outer ring's top), at every pan angle. The one exception is
+    BOX_ONLY_TOUCHES', exactly: jaw B's box and a foot at a corner pose, the meshes clear."""
     poses = {(p, arm): a for p, a in _contact_poses().items() for arm in (None, P.ARM_STOW_DEG)}
     assert {p: h for p, a in poses.items() if (h := urdf.self_contacts(mjcf, a, p[1]))} == BOX_ONLY_TOUCHES
     assert {p: h for p, a in poses.items()
             if (h := set(urdf.self_contacts(model, a, p[1])) - BASE_COXA - ARM_EXCLUDED)} == \
         {p: set(h) for p, h in BOX_ONLY_TOUCHES.items()}
-    assert set(urdf.self_contacts(model)) == BASE_COXA | ARM_EXCLUDED
+    assert set(urdf.self_contacts(model)) == BASE_COXA | (ARM_EXCLUDED - {BASE_SHOULDER})
 
 
 @needs_meshes

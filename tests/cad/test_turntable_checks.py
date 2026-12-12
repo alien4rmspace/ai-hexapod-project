@@ -27,6 +27,45 @@ def test_turning_weight_is_every_turning_link_and_the_item():
     assert arm.turning_weight_n() == pytest.approx(kg * shared.GRAVITY, rel=1e-12)
 
 
+# --- the shoulder link's inertial from its parts (spec 5.11) ---
+
+@needs_official_steps
+def test_shoulder_inertial_is_params():
+    i = turntable.shoulder_inertial()
+    want = P.SHOULDER_INERTIAL
+    assert i.mass == pytest.approx(want[0], rel=1e-6)
+    assert i.com == pytest.approx(want[1], abs=1e-9)
+    assert i.inertia == pytest.approx(want[2], abs=1e-12)
+
+
+@needs_official_steps
+def test_bracket_box_is_params():
+    """The shoulder's third collision box is the new bracket's, refit as ARM_COLLISION's comment fits the official
+    meshes: the stock bracket's (42.1 half-tall) reached down round the pan servo; the new one stops at its flange."""
+    assert P.ARM_COLLISION["shoulder"][2] == turntable.bracket_box()
+    assert turntable.bracket_box() == ("box", (35.4, 23.2, 23.5), (-12.2, 0.0, -14.5), (1.0, 0.0, 0.0, 0.0))
+
+
+@needs_official_steps
+def test_shoulder_fasteners_are_the_booked_ones():
+    """Each fastener the shoulder's parts book once (spec 5.11): the hub's three bolts and its two A' nuts, the
+    bracket's three nuts, the spacer's two B/B' bolts, its two A' screws and its four nuts on the bolts; a screw at its
+    length's M3_SCREW_G_PER_MM, a nut at M3_NUT_MASS_G. None of the servo half's: the horn adapter's A screws and the
+    keeper's A nuts are the torso's."""
+    import importlib
+    parts = [importlib.import_module(f"cad.parts.{n}").build()
+             for n in ("arm_pan_hub", "arm_shoulder_bracket", "arm_pan_spacer", "arm_pan_clamp", "arm_pan_disc")]
+    screws = sorted(n for p in parts for n in p.screws)
+    nuts = sum(p.nuts + p.loose_nuts for p in parts)
+    got = turntable.shoulder_fasteners()
+    assert sorted(f.length for f in got if f.length) == screws == [8, 8, 10, 10, 10, 25, 25]
+    assert sum(1 for f in got if not f.length) == nuts == 9
+    for f in got:
+        want = f.length * P.M3_SCREW_G_PER_MM if f.length else P.M3_NUT_MASS_G
+        assert f.grams == pytest.approx(want, rel=1e-12), f.what
+    assert len({f.at for f in got}) == len(got)                  # each in its own place: none counted twice
+
+
 # --- a bolt group's tension ---
 
 def test_bolt_tension_by_hand():           # 4 bolts on a square of half-side 10, 1000 N*mm: worst at 45 deg

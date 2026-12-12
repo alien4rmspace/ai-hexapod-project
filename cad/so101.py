@@ -1,15 +1,16 @@
 """The LeRobot SO-101 follower arm's official model (TheRobotStudio/SO-ARM100, Simulation/SO101/so101_new_calib.xml),
 parsed with the standard library only: the kinematic tree, joint ranges, link inertials, mesh placements and sites.
 `official_links()` is the XML as parsed; `links()` is the arm as fitted on the hexapod (spec S1 of the 2026-12-02 grip
-and STS3250 design): the official model's, with the STS3250's extra 19.5 g on the shoulder for its shoulder lift, the
-twin-jaw gripper on its gripper links (carrying the wrist camera and its hardware, with the gripper and wrist roll
-ranges the twin jaws measured), and the stow's rest pad on the upper arm. Everything else reads `links()`.
+and STS3250 design): the official model's, with the shoulder's inertial from its parts (the STS3250 for its shoulder
+lift among them: P.SHOULDER_INERTIAL), the twin-jaw gripper on its gripper links (carrying the wrist camera and its
+hardware, with the gripper and wrist roll ranges the twin jaws measured), and the stow's rest pad on the upper arm.
+Everything else reads `links()`.
 
 Units are the XML's: metres, radians, kilograms; quaternions are MuJoCo's (w, x, y, z); every position and
 orientation is in the parent body's frame. The XML is committed (cad/vendor/so101/); its meshes and the STEP files
 are gitignored and come from `python -m cad.vendor_fetch so101`. Parsing needs none of them.
 
-`links()` is the arm as fitted on the hexapod: the STS3250's mass on the shoulder, and the twin-jaw gripper (the
+`links()` is the arm as fitted on the hexapod: the shoulder's parts' inertial, and the twin-jaw gripper (the
 2026-12-03 twin-jaw design) in place of the stock jaws: `twin_meshes()` on its three links (the palm on `gripper`, jaw A
 on `moving_jaw_so101_v1`, and jaw B on the JAW_B link at `jaw_b_pose()`, a mimic of the gripper joint), each jaw with
 its TPU claw (the 2026-12-06 claw design). The parts' STLs are built by `python -m cad.twin_jaw` (TWIN_FETCH: the palm
@@ -189,11 +190,6 @@ def _combine(a: Inertial, b: Inertial) -> Inertial:
     return Inertial(m, c, (t[0][0], t[1][1], t[2][2], t[0][1], t[0][2], t[1][2]))
 
 
-def _plus_point_mass(i: Inertial, kg: float, at: tuple[float, float, float]) -> Inertial:
-    """i with a point mass kg at `at` (same frame, m) added (_combine)."""
-    return _combine(i, Inertial(kg, at, (0.0,) * 6))
-
-
 def _qmul(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, float, float, float]:
     """The quaternion product a b (w, x, y, z): b's rotation, then a's."""
     w1, x1, y1, z1 = a
@@ -286,11 +282,11 @@ def rest_meshes() -> tuple[Mesh, ...]:
 @functools.lru_cache(maxsize=None)
 def links() -> tuple[Link, ...]:
     """The arm as fitted on the hexapod: official_links() with
-    - the shoulder-lift servo's extra mass (STS3250 over the official STS3215; spec S1 of the 2026-12-02 grip and
-      STS3250 design) added to the shoulder link as a point mass at the servo's box centre;
-    - the pan turntable (spec 5.6 of the 2026-12-10 arm turntable design) on the shoulder: turntable_meshes(), the new
-      bracket where the stock one was and the parts that turn inside the unit (its inertial is still the official
-      one's, with the STS3250's mass);
+    - the pan turntable (spec 5.6, 5.11 of the 2026-12-10 arm turntable design) on the shoulder: turntable_meshes(), the
+      new bracket where the stock one was and the parts that turn inside the unit, and its inertial from its parts
+      (P.SHOULDER_INERTIAL, cad.turntable.shoulder_inertial: the bracket, the stock holder, the shoulder-lift STS3250
+      of spec S1 of the 2026-12-02 grip and STS3250 design, the turning parts, the bearings' inner rings and their
+      fasteners), not the official one's;
     - the twin-jaw gripper (spec G8, G9 of the 2026-12-03 twin-jaw design): on `gripper` and `moving_jaw_so101_v1`,
       twin_meshes()' palm and jaw A where the stock follower and moving jaw were, and their inertials from the twin
       parts (P.TWIN_INERTIALS), not the XML's;
@@ -304,13 +300,11 @@ def links() -> tuple[Link, ...]:
     - jaw B's link, last (jaw_b_link, from the fitted moving jaw: a mimic of the gripper joint), with its twin_meshes()
       and P.TWIN_INERTIALS.
     Everything else is the XML's."""
-    extra = (P.VENDOR[P.ARM_LIFT_SERVO].mass_g - P.STS3215_MASS_G) / 1000
-    at = tuple(v / 1000 for v in P.ARM_LIFT_SERVO_AT)
     twin = twin_meshes()
     out = []
     for l in official_links():
         if l.name == _SHOULDER:
-            l = replace(l, meshes=turntable_meshes(), inertial=_plus_point_mass(l.inertial, extra, at))
+            l = replace(l, meshes=turntable_meshes(), inertial=Inertial(*P.SHOULDER_INERTIAL))
         if l.name in twin:
             l = replace(l, meshes=twin[l.name], inertial=Inertial(*P.TWIN_INERTIALS[l.name]))
         if l.name == _ROLL_LINK:

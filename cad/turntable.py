@@ -19,9 +19,11 @@ bolts, the coupling's discs, each part placed in the arm frame, the arm frame in
 reads (spec 5.3, 5.10): the loads at SHOCK_FACTOR times the worst pick (`loads`: the bearings, their seats and the
 upper ledge, the hub's and the flange's bolts by `bolt_tension`, the new bracket's section, `bracket_section`), the
 hanging servo, its plugs and its leads against the body (`nose_gaps`, R22) and the flange bolts' reach with the arm on,
-its other joints at zero (`bolt_reach`, R23); the last writes the STLs of the shoulder link's turntable meshes, the new
-bracket (cad.parts.arm_shoulder_bracket) and the turning parts (`write_assets`, `python -m cad.turntable`), which
-cad.so101 places on that link.
+its other joints at zero (`bolt_reach`, R23); then the shoulder link's inertial from its parts (spec 5.11:
+`shoulder_inertial`, P.SHOULDER_INERTIAL, printed by `python -m cad.turntable --inertial`; its fasteners,
+`shoulder_fasteners`) and its new bracket's collision box (`bracket_box`); the last writes the STLs of the shoulder
+link's turntable meshes, the new bracket (cad.parts.arm_shoulder_bracket) and the turning parts (`write_assets`,
+`python -m cad.turntable`), which cad.so101 places on that link.
 """
 from __future__ import annotations
 
@@ -671,6 +673,134 @@ def bolt_reach_problems(reach: Sequence[BoltReach] | None = None) -> list[str]:
             f"key's way (at pan 0: {', '.join(r.blockers)})" for r in reach if r.pan_deg is None]
 
 
+# --- the shoulder link's inertial (spec 5.11): its parts, the new bracket and the STS3250 down to the inner rings ---
+
+STOCK_HOLDER = "motor_holder_so101_base_v1"   # the shoulder link's stock motor holder's mesh (its STEP: so101)
+LIFT_SERVO_MESH = "sts3215_03a_v1"            # the shoulder link's servo mesh, where the shoulder-lift STS3250 sits
+_DENSITY_OF = {"arm_pan_disc_upper": "arm_pan_disc"}   # a TURNING_PARTS name -> its cad.parts part (its density)
+
+
+class Fastener(NamedTuple):
+    what: str                        # which screw or nut
+    length: int                      # mm, a screw's (0: a nut)
+    grams: float
+    at: tuple[float, float, float]   # its middle, arm frame, mm
+
+
+def shoulder_fasteners() -> list[Fastener]:
+    """The shoulder link's fasteners, each once, as its parts book them (spec 5.11; cad.pan_coupling's assembly), with
+    their middles in the arm frame:
+    - the hub's: its three bolts (hub_bolts) up from the web's underside into the bracket's flange, and the two A' nuts
+      in the web's slots (cad.parts.arm_pan_hub.a_slots);
+    - the bracket's: the bolts' nuts in its flange's pockets (cad.parts.arm_shoulder_bracket.nut_pockets);
+    - the spacer's: the two A' screws up from the upper disc's underside (its flush A' bosses) into the web's nuts, the
+      two B/B' bolts down from its top through the spacer and the lower disc, a B' nut on each on the lower disc's flat
+      top and a B nut under its flush B boss.
+    A screw weighs its length at M3_SCREW_G_PER_MM, at the middle of its length from its head's seat; a nut
+    M3_NUT_MASS_G, at the middle of its M3_NUT_H where it bears (a slot's or pocket's floor, the face toward the
+    screw's head). The servo half's (the horn adapter's A screws and the keeper's A nuts) are the torso's."""
+    from cad.parts import arm_pan_hub, arm_pan_spacer, arm_shoulder_bracket
+    pz = P.BODY_TOP_Z + P.ARM_BASE_PAN_Z
+    t = P.TT_DISCS[2]
+    z_lo, z_up = (z - pz for z in P.TT_DISC_Z)
+    z_web = P.TT_HUB_TOP_Z - P.TT_CLAMP_T - pz
+
+    def screw(what: str, length: int, x: float, y: float, seat: float, down: bool) -> Fastener:
+        middle = seat - length / 2 if down else seat + length / 2
+        return Fastener(what, length, length * P.M3_SCREW_G_PER_MM, (x, y, middle))
+
+    def nut(what: str, x: float, y: float, z: float) -> Fastener:
+        return Fastener(what, 0, P.M3_NUT_MASS_G, (x, y, z))
+
+    def floor_nut(what: str, loc: Location, depth: float) -> Fastener:
+        p = (loc * Location((0.0, 0.0, depth - P.M3_NUT_H / 2))).position
+        return nut(what, p.X, p.Y, p.Z)
+
+    out = [screw("hub bolt", arm_pan_hub.bolt_screw(), x, y, z_web, False) for x, y in hub_bolts()]
+    out += [floor_nut("hub bolt's nut", loc, P.M3_NUT_DEPTH) for loc in arm_shoulder_bracket.nut_pockets()]
+    out += [floor_nut("A' nut", slot, slot.depth) for slot in arm_pan_hub.a_slots()]
+    out += [screw("A' screw", arm_pan_spacer.a_screw(), x, y, z_up - t / 2, False) for x, y in arm_pan_spacer.a_axes()]
+    for x, y in arm_pan_spacer.b_axes():
+        out += [screw("B/B' bolt", arm_pan_spacer.bolt_screw(), x, y, z_up + t / 2, True),
+                nut("B' nut", x, y, z_lo + t / 2 + P.M3_NUT_H / 2), nut("B nut", x, y, z_lo - t / 2 - P.M3_NUT_H / 2)]
+    return out
+
+
+def stock_holder():
+    """The shoulder's stock motor holder (STOCK_HOLDER's STEP solid, its mesh frame) as a printed PETG part at the
+    "link" class (cad.part.BuiltPart), for cad.part.effective_density: printed as its STEP stands, its lowest point on
+    the bed. Its walls are thin enough that its skin is its whole volume in any pose, so the pose doesn't change its
+    density. Needs the official STEPs (FileNotFoundError naming them)."""
+    from cad import arm
+    from cad.part import BuiltPart
+    arm._need_official_steps()
+    solid = arm.step_solid(STOCK_HOLDER)
+    bb = solid.bounding_box()
+    return BuiltPart(name=STOCK_HOLDER, solid=solid, material="PETG", print_class="link",
+                     print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)), datums={}, screws=[], nuts=0,
+                     nut_pockets=[])
+
+
+def shoulder_inertial():
+    """The shoulder link's inertial from its parts (spec 5.11; P.SHOULDER_INERTIAL), SI in its frame, as
+    cad.twin_jaw.link_inertials builds one (cad.mass_report.combine):
+    - the new bracket (cad.parts.arm_shoulder_bracket) at its effective density, at its mesh pose;
+    - the stock holder (stock_holder) at its effective density, at its mesh pose;
+    - the STS3250: VENDOR[ARM_LIFT_SERVO].mass_g spread through LIFT_SERVO_MESH's STEP solid, at its mesh pose;
+    - each TURNING_PARTS part at its density (cad.mass_report._density: the upper disc arm_pan_disc's), at its mesh
+      pose (the arm frame's);
+    - both bearings' inner rings (bearing_rings, at bearing_locations), at the 6808's mass over its two rings'
+      volume (mass_report._density("6808"));
+    - the fasteners its parts book (shoulder_fasteners), point masses at their middles.
+    The servo half of the coupling, the pan servo, the housing, the carrier and the outer rings are the torso's
+    (cad.assembly.arm_base_parts). Needs the official STEPs (FileNotFoundError naming them)."""
+    from cad import arm, so101
+    from cad.mass_report import _density, combine, solid_inertial
+    from cad.part import effective_density
+    from cad.parts import arm_shoulder_bracket
+    from hexapod.cad_props import Inertial
+    arm._need_official_steps()
+    link = next(l for l in so101.links() if l.name == arm.SHOULDER)
+    pose = {m.name: arm.frame(m.pos, m.quat) for m in link.meshes}
+    in_torso = arm.link_locations([0.0] * len(so101.joint_names()))[arm.SHOULDER]
+    arm_in_link = in_torso.inverse() * arm.pan_output()
+    bracket, holder = arm_shoulder_bracket.build(), stock_holder()
+    servo = arm.step_solid(LIFT_SERVO_MESH).moved(pose[LIFT_SERVO_MESH])
+    items = [solid_inertial(bracket.solid.moved(pose[so101.SHOULDER_BRACKET]), effective_density(bracket)),
+             solid_inertial(holder.solid.moved(pose[STOCK_HOLDER]), effective_density(holder)),
+             solid_inertial(servo, P.VENDOR[P.ARM_LIFT_SERVO].mass_g * 1e-3 / (servo.volume * 1e-9))]
+    items += [solid_inertial(part_solid(name).moved(pose[name]), _density(_DENSITY_OF.get(name, name)))
+              for name in TURNING_PARTS]
+    inner, _ = bearing_rings()
+    items += [solid_inertial(inner.moved(in_torso.inverse() * loc), _density("6808")) for loc in bearing_locations()]
+    for f in shoulder_fasteners():
+        p = (arm_in_link * Location(f.at)).position
+        items.append(Inertial(f.grams * 1e-3, (p.X * 1e-3, p.Y * 1e-3, p.Z * 1e-3), (0.0,) * 6))
+    return combine(items)
+
+
+def bracket_box() -> tuple:
+    """The new bracket's collision box (P.ARM_COLLISION["shoulder"][2]), its form, mm in the shoulder link's frame:
+    as ARM_COLLISION's comment fits the official meshes, the bracket's bounding box at its mesh pose, square to the
+    link (cad.mesh_geom._box over its tessellation's vertices, mesh_geom._mesh_of): the centre to the nearest 0.1, the
+    half sizes up to the 0.1 that still covers. Needs the official STEPs (FileNotFoundError naming them)."""
+    import numpy as np
+
+    from cad import arm, so101
+    from cad.mesh_geom import _box, _mesh_of
+    link = next(l for l in so101.links() if l.name == arm.SHOULDER)
+    m = next(m for m in link.meshes if m.name == so101.SHOULDER_BRACKET and m.collision)
+    return _box(_mesh_of(arm.mesh_solid(m.name), arm.frame(m.pos, m.quat)).reshape(-1, 3), np.eye(3))
+
+
+def inertial_text(i) -> str:
+    """An inertial as P.SHOULDER_INERTIAL's literal (mass kg, CoM m (3), fullinertia kg m^2 (6)), 9 significant
+    digits."""
+    def g(v: float) -> str:
+        return f"{v:.9g}"
+    return (f"({g(i.mass)},\n ({', '.join(g(v) for v in i.com)}),\n ({', '.join(g(v) for v in i.inertia)}))")
+
+
 # --- the shoulder link's meshes: the new bracket (cad.parts.arm_shoulder_bracket) and the turning parts ---
 
 def write_assets() -> list[Path]:
@@ -691,15 +821,21 @@ def write_assets() -> list[Path]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """`python -m cad.turntable`: build the shoulder bracket from the official STEPs and the turning parts, and write
-    their STLs (write_assets), naming each. Without the STEPs, say what's missing and how to fetch it
-    (arm.official_steps_missing) and return 1."""
+    their STLs (write_assets), naming each. With --inertial, print the shoulder link's inertial from its parts
+    (shoulder_inertial) as P.SHOULDER_INERTIAL's literal instead. Without the STEPs, say what's missing and how to
+    fetch it (arm.official_steps_missing) and return 1."""
     import argparse
 
     from cad import arm, so101
-    argparse.ArgumentParser(prog="python -m cad.turntable", description=main.__doc__).parse_args(argv)
+    parser = argparse.ArgumentParser(prog="python -m cad.turntable", description=main.__doc__)
+    parser.add_argument("--inertial", action="store_true", help="print SHOULDER_INERTIAL's measured literal")
+    args = parser.parse_args(argv)
     if not so101.official_steps_present():
         print(arm.official_steps_missing())
         return 1
+    if args.inertial:
+        print("SHOULDER_INERTIAL =", inertial_text(shoulder_inertial()))
+        return 0
     for path in write_assets():
         print(path)
     return 0

@@ -1258,11 +1258,13 @@ ARM_COLLISION = {          # the SO-101 links' collision shapes for the sim (spe
                            # (cad.twin_jaw.fit_collision), fitted to its parts as built.
                            # test_collision_primitives_cover_the_meshes re-measures: every vertex within 1 mm (all
                            # inside), the volume at most 2.5 x the meshes' hulls. The stock base has none: the hexapod's
-                           # arm base replaces it
+                           # arm base replaces it. The shoulder's third, the new bracket's (the 2026-12-10 arm turntable
+                           # design, spec 5.6: the stock rotation_pitch's was (30.0, 23.1, 42.1) at (-17.7, 0.0, 4.1)),
+                           # is measured the same way (cad.turntable.bracket_box; test_bracket_box_is_params)
     "shoulder": (
         ("box", (12.5, 19.9, 22.8), (-30.4, 0.0, -41.7), (1.0, 0.0, 0.0, 0.0)),     # the shoulder-lift STS3215
         ("box", (19.1, 27.6, 14.1), (-31.6, 1.2, -24.0), (1.0, 0.0, 0.0, 0.0)),     # its holder
-        ("box", (30.0, 23.1, 42.1), (-17.7, 0.0, 4.1), (1.0, 0.0, 0.0, 0.0)),      # the bracket (rotation_pitch)
+        ("box", (35.4, 23.2, 23.5), (-12.2, 0.0, -14.5), (1.0, 0.0, 0.0, 0.0)),    # the new bracket
     ),
     "upper_arm": (
         ("box", (12.5, 22.8, 19.9), (-112.6, -15.5, 18.3), (1.0, 0.0, 0.0, 0.0)),  # the elbow STS3215
@@ -1281,8 +1283,20 @@ ARM_COLLISION = {          # the SO-101 links' collision shapes for the sim (spe
 }
 ARM_COLLISION["gripper"] = (*TWIN_COLLISION["gripper"], *CAMERA_COLLISION)   # the camera's two boxes last (spec C7): code
                            # that wants the twin gripper's own boxes takes TWIN_COLLISION's, not a position here
-ARM_LIFT_SERVO_AT = ARM_COLLISION["shoulder"][0][2]  # mm, the shoulder link's frame: the shoulder-lift servo's box
-                           # centre, where the STS3250's extra mass sits (cad.so101.links, spec S1)
+SHOULDER_INERTIAL = (      # measured (cad.turntable.shoulder_inertial; the 2026-12-10 arm turntable design, spec 5.11;
+                           # python -m cad.turntable --inertial prints it): the shoulder link's inertial from its parts,
+                           # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in its body frame, SI
+                           # like TWIN_INERTIALS. Each at its mesh pose: the new bracket
+                           # (cad.parts.arm_shoulder_bracket) and the stock holder, PETG at the "link" class
+                           # (cad.part.effective_density); the STS3250 (its VENDOR mass spread through the STS3215
+                           # STEP); the turning parts (cad.turntable.TURNING_PARTS, at their densities); both bearings'
+                           # inner rings (BEARING_6808_MASS_G over the two rings' volume); the fasteners those parts
+                           # book (cad.turntable.shoulder_fasteners, point masses at their middles). The official
+                           # model's shoulder (100.006 g, the STS3215 in it) isn't used. cad.so101.links() carries it.
+                           # test_shoulder_inertial_is_params re-measures it
+    0.196645722,
+    (-0.0199176084, -2.13231113e-05, -0.0120455646),
+    (0.000196628728, 0.000234340909, 9.5387828e-05, -2.08044118e-07, -7.10501545e-05, 1.11272382e-07))
 # The stowed arm's rest (spec "The rest" of docs/superpowers/specs/2026-12-04-arm-stow-fold-design.md; rulings SR1, SR2)
 ARM_REST_LINK = "upper_arm"  # the link the rest pad is bonded to (ruling SR1): the folding forearm lands on the upper
                            # arm, its parent, so the seat doesn't move with the lift
