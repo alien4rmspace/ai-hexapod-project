@@ -49,7 +49,10 @@ joint's range), leg_checks (FK, self-collision, range of motion, the bus keep-ou
 body_checks (BODY_FLOOR and Task 11's and Task 12's checks), assembly_checks (every assembly path: servos, plugs,
 lay-ins, riders, insertions), robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's shoulder sweep over its
 pan range on the pan turntable unit, the pan servo's lead among its obstacles, and its plugs reported, spec D2; it uses
-this kernel), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4),
+this kernel), turntable_checks (the pan turntable unit, the 2026-12-10 arm turntable spec 5.3, 5.5, 5.10: its loads at
+2x the worst pick on the bearings, seats, bolts and the new shoulder bracket, the coupling, the hanging servo's nose
+against the body, the parts that turn inside it, and its flange bolts' reach with the arm on; cad.turntable,
+cad.pan_coupling), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4),
 arm_pick_checks (the pick zone, spec D6: reach, clearance, the item's torque, the CoM and the heaviest item),
 gripper_checks (the twin-jaw gripper, spec G6, G7, G10, K6: the hold's friction margin and the teeth's stress, and
 its mass under the Fin-Ray gripper's on the slicer rule, hard; its range and its mass against the Fin-Ray parts it
@@ -132,8 +135,8 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from cad import (arm, assembly, body, body_stiffness, jetson_case, leg, loads, mass_report, so101, stiffness,
-                 twin_jaw, urdf, vendor_parts, wrist_camera)
+from cad import (arm, assembly, body, body_stiffness, jetson_case, leg, loads, mass_report, pan_coupling, so101,
+                 stiffness, turntable, twin_jaw, urdf, vendor_parts, wrist_camera)
 from cad import params as P
 from cad.stances import STANCES
 from hexapod.config import LEG_NAMES, GaitParams, RobotConfig, arm_servo
@@ -860,18 +863,30 @@ PICK_UNFOLD_ROW = "pick unfold and above paths clear over the zone (D6)"
 PICK_TORQUE_ROW = "150 g held within sustained torque (D6)"
 PICK_COM_ROW = "pick CoM margin (D6)"
 PICK_HEAVIEST_ROW = "heaviest item at the far corners (D6)"
+TT_BEARING_ROW = "pan bearings: radial load vs the 6808's static rating (unverified)"
+TT_SEAT_ROW = "pan bearing seats and ledges at 2x the worst pick"
+TT_HUB_BOLT_ROW = "pan hub-to-bracket bolts stay clamped at 2x the worst pick"
+TT_FLANGE_BOLT_ROW = "pan unit flange bolts stay clamped at 2x the worst pick"
+TT_BRACKET_ROW = "shoulder bracket section at 2x the worst pick"
+TT_TWIST_ROW = "pan coupling twist at the sustained torque"
+TT_SIDE_ROW = "pan coupling sideways push at its offset"
+TT_FLOAT_ROW = "pan coupling axial push over its float"
+TT_STALL_ROW = "pan coupling discs at the pan servo's stall"
+TT_NOSE_ROW = "pan servo, plugs and leads clear the body (TT_NOSE_CLEAR)"
+TT_RUN_ROW = "pan unit: turning parts clear the fixed ones"
+TT_REACH_ROW = "pan unit flange bolts reachable with the arm on (its other joints at zero)"
 GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed fit", "nut walls"))
 """The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11). The palm and the
 two jaws are cut from the official STEPs; the claw is drawn from params, but its rows are read with theirs, so all of
 them fail without the STEPs."""
 ARM_STEP_ROWS = (ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW, PICK_CLEAR_ROW,
-                 PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS)
+                 PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS, TT_BRACKET_ROW, TT_REACH_ROW)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
 without the STEPs or the camera's STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
-ARM_OFFICIAL_STEP_ROWS = (ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
-"""Of ARM_STEP_ROWS, those on the stock parts alone (the shoulder) and the gripper's parts (the palm and
-jaws cut from them, the claw read with them): they need the official STEPs (arm.official_steps_missing), not the
-camera's STLs."""
+ARM_OFFICIAL_STEP_ROWS = (ARM_SWEEP_ROW, *GRIPPER_PART_ROWS, TT_BRACKET_ROW)
+"""Of ARM_STEP_ROWS, those on the stock parts alone (the shoulder, and the new shoulder bracket cut from its stock
+one) and the gripper's parts (the palm and jaws cut from them, the claw read with them): they need the official STEPs
+(arm.official_steps_missing), not the camera's STLs."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 
 
@@ -1414,6 +1429,161 @@ def arm_plug_row() -> CheckResult:
              (f"{b.mm:.3f} mm ({b.a} to {b.b} at {b.pose}; ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g})" if b.a else
               f"clears ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}"))
     return CheckResult(ARM_PLUG_ROW, ps.worst is None and b.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, text, False)
+
+
+# --- the pan turntable unit (the 2026-12-10 arm turntable spec 5.3, 5.5, 5.10; cad.turntable, cad.pan_coupling) ---
+
+def _tipping_text(l: turntable.Loads) -> str:
+    return f"at {P.SHOCK_FACTOR:g}x the worst pick's tipping, {l.moment_nm:.2f} N*m (cad.arm.pan_tipping_moment)"
+
+
+def _bolt_text(l: turntable.Loads, tension: float, bolts: Sequence[tuple[float, float]], where: str) -> str:
+    cx, cy = (sum(c) / len(bolts) for c in zip(*bolts))
+    return (f"{tension:.0f} N in the worst of the {len(bolts)} {where}, measured from their centroid ({cx:.2f}, "
+            f"{cy:.2f}), against M3_CLAMP_N {P.M3_CLAMP_N:g} (an estimate), tipping every 1 deg round "
+            f"(cad.turntable.bolt_tension), {_tipping_text(l)}")
+
+
+def load_rows(l: turntable.Loads) -> list[CheckResult]:
+    """Spec 5.10's loads (cad.turntable.loads): the bearings' radial load against the 6808's static rating, reported
+    (BEARING_6808_C0_N stands in for the AXK listing's: unverified); hard, the seats' and the upper ledge's bearing
+    stress against PETG_STRENGTH_MPA (R8: the weight bears on the flat upper ledge), and the hub's and the flange's
+    worst bolts against M3_CLAMP_N."""
+    spacing = P.BEARING_6808[2] + P.TT_BEARING_GAP
+    hub = ", ".join(f"{a:g}" for a in P.TT_HUB_BOLT_DEG)
+    return [
+        CheckResult(TT_BEARING_ROW, l.radial_n <= P.BEARING_6808_C0_N,
+                    f"{l.radial_n:.0f} N on each 6808 (the moment over their centres {spacing:g} mm apart) against "
+                    f"its static rating {P.BEARING_6808_C0_N:g} N (BEARING_6808_C0_N: SKF 61808's, standing in for "
+                    f"the AXK listing; unverified), {P.BEARING_6808_C0_N / l.radial_n:.0f}x; axially "
+                    f"{l.axial_n:.1f} N ({P.SHOCK_FACTOR:g}x the turning weight); {_tipping_text(l)}", False),
+        CheckResult(TT_SEAT_ROW, max(l.seat_mpa, l.ledge_mpa) <= P.PETG_STRENGTH_MPA,
+                    f"each seat {l.seat_mpa:.2f} MPa ({l.radial_n:.0f} N over {P.BEARING_6808[1]:g} x "
+                    f"{P.BEARING_6808[2]:g}); the upper ledge, flat under the upper race where the weight bears (R8), "
+                    f"{l.ledge_mpa:.3f} MPa ({l.axial_n:.1f} N over {turntable.upper_ledge_area():.0f} mm^2, "
+                    f"TT_LEDGE_D {P.TT_LEDGE_D:g} to the race's OD); against PETG_STRENGTH_MPA "
+                    f"{P.PETG_STRENGTH_MPA:g}, {_tipping_text(l)}", True),
+        CheckResult(TT_HUB_BOLT_ROW, l.hub_bolt_n <= P.M3_CLAMP_N,
+                    _bolt_text(l, l.hub_bolt_n, turntable.hub_bolts(),
+                               f"hub bolts, arm frame r {P.TT_BORE_BOLT_R:g} at {hub} deg"), True),
+        CheckResult(TT_FLANGE_BOLT_ROW, l.flange_bolt_n <= P.M3_CLAMP_N,
+                    _bolt_text(l, l.flange_bolt_n, turntable.flange_bolts(), "flange bolts, torso TT_FLANGE_BOLTS"),
+                    True)]
+
+
+def tt_bracket_row(l: turntable.Loads) -> CheckResult:
+    """TT_BRACKET_ROW (spec 5.6, 5.10, hard): the new bracket's section where its top arm meets the flange
+    (cad.turntable.bracket_section), M c / I about the worse of the arm frame's x and y plus the axial load over its
+    skin, against its print pose's limit. Without the official STEPs it fails naming them."""
+    missing = arm.official_steps_missing()
+    if missing:
+        return CheckResult(TT_BRACKET_ROW, False, missing, True)
+    s, nmm = turntable.bracket_section(), l.moment_nm * arm.MM
+    limit = "PETG_STRENGTH_MPA" if s.limit_mpa == P.PETG_STRENGTH_MPA else "PETG_YIELD_MPA"
+    return CheckResult(TT_BRACKET_ROW, l.bracket_mpa <= l.bracket_limit_mpa,
+                       f"{l.bracket_mpa:.2f} MPa against {limit} {l.bracket_limit_mpa:g} (the section's normal "
+                       f"{s.layer_angle_deg:.0f} deg off the print's z, so "
+                       f"{'across' if s.limit_mpa == P.PETG_STRENGTH_MPA else 'along'} the layers) at arm z {s.z:g}, "
+                       f"its skin alone: M c / I {nmm * s.cx / s.ix:.2f} about x (I {s.ix:.0f} mm^4, c {s.cx:.1f} mm) "
+                       f"and {nmm * s.cy / s.iy:.2f} about y (I {s.iy:.0f}, c {s.cy:.1f}), the worse plus "
+                       f"{l.axial_n:.1f} N over {s.area:.0f} mm^2; {_tipping_text(l)}", True)
+
+
+def coupling_rows() -> list[CheckResult]:
+    """Spec 5.5 (R9), from cad.pan_coupling.design() at TT_DISCS: hard, its twist at the sustained torque, the spacer's
+    counted, and its sideways push at its offset; reported, its axial push over its float; hard, the discs at the pan
+    servo's whole stall within PETG_YIELD_MPA, and the offset's cyclic bend within PETG_YIELD_MPA / FATIGUE_FACTOR
+    (Review Focus 1): a printed part that could fail, as the gripper's teeth."""
+    r, d = pan_coupling.design(), pan_coupling.Discs(*P.TT_DISCS)
+    discs, spacer = pan_coupling.twist_split(d)
+    fatigue = P.PETG_YIELD_MPA / P.FATIGUE_FACTOR
+    sizes = f"TT_DISCS R {d.R:g}, b {d.b:g}, t {d.t:g}, L {d.L:g} mm"
+    return [
+        CheckResult(TT_TWIST_ROW, r.twist_deg <= P.TT_COUPLING_TWIST_DEG,
+                    f"{r.twist_deg:.3f} deg (TT_COUPLING_TWIST_DEG {P.TT_COUPLING_TWIST_DEG:g}) at the sustained "
+                    f"{pan_coupling.sustained_nm():.4f} N*m: the discs {discs:.3f}, the spacer {spacer:.3f} (R9; the "
+                    f"bolted joints, the hub's web and the horn adapter taken as rigid; calculated, unverified); "
+                    f"{sizes}", True),
+        CheckResult(TT_SIDE_ROW, r.side_n <= P.TT_COUPLING_SIDE_N,
+                    f"{r.side_n:.2f} N (TT_COUPLING_SIDE_N {P.TT_COUPLING_SIDE_N:g}) on the servo's output at "
+                    f"TT_COUPLING_OFFSET {P.TT_COUPLING_OFFSET:g} mm off the bearings' axis; {sizes}", True),
+        CheckResult(TT_FLOAT_ROW, r.float_n <= P.TT_COUPLING_FLOAT_N,
+                    f"{r.float_n:.2f} N (TT_COUPLING_FLOAT_N {P.TT_COUPLING_FLOAT_N:g}, the user's call) over "
+                    f"TT_COUPLING_FLOAT +-{P.TT_COUPLING_FLOAT:g} mm; {sizes}", False),
+        CheckResult(TT_STALL_ROW, r.stall_mpa <= P.PETG_YIELD_MPA and r.fatigue_mpa <= fatigue,
+                    f"{r.stall_mpa:.1f} MPa in the tension links at the stall {pan_coupling.stall_nm():.2f} N*m "
+                    f"(PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}), of it the offset's cyclic bend {r.fatigue_mpa:.2f} MPa "
+                    f"(PETG_YIELD_MPA / FATIGUE_FACTOR {fatigue:.2f}); {sizes}", True)]
+
+
+def tt_nose_row() -> CheckResult:
+    """TT_NOSE_ROW (spec 5.3, Review Focus 2, R22, hard): cad.turntable.nose_gaps, the servo's housing to SERVO_CLEAR
+    from body_top's window walls and everything else to TT_NOSE_CLEAR from every body solid, and nothing under
+    BODY_FLOOR (cad.turntable.nose_problems)."""
+    gaps = turntable.nose_gaps()
+    walls = min((g for g in gaps if g.limit_name == "SERVO_CLEAR"), key=lambda g: g.mm)
+    near = min((g for g in gaps if g.limit_name == "TT_NOSE_CLEAR"), key=lambda g: g.mm)
+    under = min((g for g in gaps if g.piece == "the servo's housing under the plate"), key=lambda g: g.mm)
+    z, low = turntable.nose_lowest()
+    bad = turntable.nose_problems(gaps)
+    return CheckResult(TT_NOSE_ROW, not bad,
+                       "; ".join(bad + [
+                           f"the servo's housing {walls.mm:.3f} mm from {walls.body}'s window walls (SERVO_CLEAR "
+                           f"{P.SERVO_CLEAR:g}: its fit through the window)",
+                           f"the rest TT_NOSE_CLEAR {P.TT_NOSE_CLEAR:g} or more (to cad.turntable.NOSE_TOL "
+                           f"{turntable.NOSE_TOL:g}) from every body solid: the closest {near.piece} to {near.body}, "
+                           f"{near.mm:.3f} mm; the housing from TT_NOSE_CLEAR under the window walls' foot (z "
+                           f"{turntable.window_foot_z():g}) down {under.mm:.3f} mm from {under.body}, its closest",
+                           f"the lowest point z {z:.2f} ({low}; BODY_FLOOR {P.BODY_FLOOR:g})"]), True)
+
+
+def tt_run_row() -> CheckResult:
+    """TT_RUN_ROW (Review Focus 5, hard): every part that turns inside the unit, swept a full turn, clears every fixed
+    one by TT_RUN_CLEAR but at the designed contacts (cad.turntable.running_gaps)."""
+    gaps = turntable.running_gaps()
+    bad = turntable.running_gap_problems(gaps)
+    (t, f), mm = min(gaps.items(), key=lambda kv: kv[1])
+    turning = len({t for t, _ in gaps})
+    fixed = len({f for _, f in gaps})
+    closest = (f"the closest {t} to {f}, {mm:.3f} mm" if math.isfinite(mm) else
+               "every pair's boxes over TT_RUN_CLEAR apart")
+    return CheckResult(TT_RUN_ROW, not bad,
+                       "; ".join(bad + [f"{turning} turning parts swept a full turn against {fixed} fixed ones, each "
+                                        f"inner ring on its own outer ring left out (TT_RUN_CLEAR "
+                                        f"{P.TT_RUN_CLEAR:g}): {closest}"]), True)
+
+
+def tt_reach_row() -> CheckResult:
+    """TT_REACH_ROW (spec 5.3, Review Focus 4, hard): each flange bolt's key's way clear of the whole arm at some pan
+    angle in range, the other joints at zero (R23: cad.turntable.REACH_REST_DEG; the stow folds the arm over the pad,
+    so before a swap the arm is set to zero), with the pan angle nearest straight ahead that reaches each
+    (cad.turntable.bolt_reach). It poses every link, the wrist camera's too, so it needs the official STEPs and the
+    camera's STLs both: without either it fails naming arm.steps_missing(), not only arm.official_steps_missing()."""
+    missing = arm.steps_missing()
+    if missing:
+        return CheckResult(TT_REACH_ROW, False, missing, True)
+    reach = turntable.bolt_reach()
+    bad = turntable.bolt_reach_problems(reach)
+    z0, z1 = P.BODY_TOP_Z + P.TT_HOUSING_FLANGE_T, P.BODY_TOP_Z + P.ARM_KEEPOUT[2]
+    found = ", ".join(f"({r.bolt[0]:g}, {r.bolt[1]:g}) at pan {r.pan_deg:+g}" for r in reach if r.pan_deg is not None)
+    return CheckResult(TT_REACH_ROW, not bad,
+                       "; ".join(bad + ([f"reached: {found}"] if found else [])
+                                 + [f"a {turntable.KEY_D:g} mm key's way from each head (z {z0:g}) up to "
+                                    f"ARM_KEEPOUT's top (z {z1:g}), clear of every arm solid, its other joints at "
+                                    f"zero (R23, the arm set there before a swap), the pan every "
+                                    f"{arm.PAN_STEP_DEG:g} deg over +-{P.ARM_PAN_RANGE_DEG:g}, nearest straight "
+                                    f"ahead first"]), True)
+
+
+def turntable_checks() -> list[CheckResult]:
+    """The pan turntable unit's rows (the 2026-12-10 arm turntable spec 5.3, 5.5, 5.10), each with its numbers and its
+    limit: the loads at SHOCK_FACTOR times the worst pick (load_rows; the bracket's section, tt_bracket_row), the
+    coupling (coupling_rows), the servo's nose under the pad (tt_nose_row), the parts that turn inside it (tt_run_row)
+    and the flange bolts' reach with the arm on (tt_reach_row). Hard where a printed part or a screw could fail, or a
+    part could hit; the bearings' rating and the coupling's float are reported. The bracket's row needs the official
+    STEPs and the reach's the whole arm's files: without them each fails, naming them."""
+    l = turntable.loads()
+    return [*load_rows(l), tt_bracket_row(l), *coupling_rows(), tt_nose_row(), tt_run_row(), tt_reach_row()]
 
 
 def _look_row(view: arm.LookAhead, pose: str) -> CheckResult:
@@ -2022,7 +2192,8 @@ def camera_checks() -> list[CheckResult]:
 
 
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
-                                                 robot_checks, arm_checks, arm_stow_checks, arm_pick_checks,
+                                                 robot_checks, arm_checks, turntable_checks, arm_stow_checks,
+                                                 arm_pick_checks,
                                                  gripper_checks, camera_checks,
                                                  mass_checks, stiffness_checks, body_stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""

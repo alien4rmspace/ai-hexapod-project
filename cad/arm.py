@@ -364,21 +364,40 @@ def pan_housing_extent() -> tuple[float, float]:
 
 # --- the pan's tipping (the turntable's loads take it) ---
 
+def _tipping(q_rad: Sequence[float]) -> np.ndarray:
+    """N*m: the moment (torso frame) through the pan output at q_rad of the weight on the pan servo's output: the links
+    it turns (so101.links(), the shoulder lift's STS3250 included, posed by hexapod.arm.link_transforms) and
+    ARM_ITEM_MASS_G at the held item's centre (held_item_point)."""
+    frames = shared.link_transforms(q_rad)
+    o = frames[SHOULDER][:3, 3]                         # the shoulder frame's origin: the pan output
+    loads = [(l.inertial.mass, frames[l.name][:3, :3] @ np.asarray(l.inertial.com) + frames[l.name][:3, 3])
+             for l in _links().values() if l.parent is not None]
+    loads.append((item_kg(), held_item_point(q_rad)))
+    return sum(np.cross(p - o, (0.0, 0.0, -kg * shared.GRAVITY)) for kg, p in loads)
+
+
 def pan_tipping_moments() -> tuple[float, float]:
     """N*m: the largest |moment| over the pick poses (pick_poses) about the torso's x axis (roll) and about its y axis
-    (pitch), through the pan output, of the weight on the pan servo's output: the links it turns (so101.links(), the
-    shoulder lift's STS3250 included, posed by hexapod.arm.link_transforms) and ARM_ITEM_MASS_G at the held item's
-    centre (held_item_point). The base link is the unit's, fixed on the pad, so it isn't in it."""
+    (pitch), through the pan output, of the weight on the pan servo's output (`_tipping`), each axis on its own. The
+    base link is the unit's, fixed on the pad, so it isn't in it."""
     mx = my = 0.0
     for _, r in pick_poses():
-        frames = shared.link_transforms(r.q)
-        o = frames[SHOULDER][:3, 3]                     # the shoulder frame's origin: the pan output
-        loads = [(l.inertial.mass, frames[l.name][:3, :3] @ np.asarray(l.inertial.com) + frames[l.name][:3, 3])
-                 for l in _links().values() if l.parent is not None]
-        loads.append((item_kg(), held_item_point(r.q)))
-        m = sum(np.cross(p - o, (0.0, 0.0, -kg * shared.GRAVITY)) for kg, p in loads)
+        m = _tipping(r.q)
         mx, my = max(mx, abs(float(m[0]))), max(my, abs(float(m[1])))
     return mx, my
+
+
+def pan_tipping_moment() -> float:
+    """N*m: the largest, over the pick poses, of the tipping moment's resultant |(Mx, My)| at one pose
+    (pan_tipping_moments' terms, taken together at each pose): what the turntable's loads take (cad.turntable.loads)."""
+    return max(math.hypot(*(float(v) for v in _tipping(r.q)[:2])) for _, r in pick_poses())
+
+
+def turning_weight_n() -> float:
+    """N: the weight of every link that turns on the pan (so101.links() but the base) and ARM_ITEM_MASS_G, which the
+    pan bearings carry (cad.turntable.loads' axial load)."""
+    kg = sum(l.inertial.mass for l in _links().values() if l.parent is not None) + item_kg()
+    return kg * shared.GRAVITY
 
 
 # --- the shoulder sweep ---

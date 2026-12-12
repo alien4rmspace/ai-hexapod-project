@@ -15,19 +15,24 @@ the floor by TT_NOSE_CLEAR.
 The first section holds the stack's layout; the second the fixed parts' (the carrier in the servo's frame, the
 window through the pad, the flange's outline and bolts, the lead's route); the third the turning parts' (the hub's
 bolts, the coupling's discs, each part placed in the arm frame, the arm frame in the shoulder link's meshes'
-(`arm_to_mesh`), and the running clearance of what turns against what doesn't); the fourth writes the STLs of the
-shoulder link's turntable meshes, the new bracket (cad.parts.arm_shoulder_bracket) and the turning parts
-(`write_assets`, `python -m cad.turntable`), which cad.so101 places on that link.
+(`arm_to_mesh`), and the running clearance of what turns against what doesn't); then what cad.checks.turntable_checks
+reads (spec 5.3, 5.10): the loads at SHOCK_FACTOR times the worst pick (`loads`: the bearings, their seats and the
+upper ledge, the hub's and the flange's bolts by `bolt_tension`, the new bracket's section, `bracket_section`), the
+hanging servo, its plugs and its leads against the body (`nose_gaps`, R22) and the flange bolts' reach with the arm on,
+its other joints at zero (`bolt_reach`, R23); the last writes the STLs of the shoulder link's turntable meshes, the new
+bracket (cad.parts.arm_shoulder_bracket) and the turning parts (`write_assets`, `python -m cad.turntable`), which
+cad.so101 places on that link.
 """
 from __future__ import annotations
 
+import functools
 import math
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from build123d import Align, Box, Cylinder, Edge, Location, Part, Shape, Vector
+from build123d import Align, Box, Cylinder, Edge, Location, Part, Plane, Shape, Vector
 
 from cad import params as P
 from cad import vendor_parts
@@ -277,11 +282,12 @@ def _swept(solid: Shape) -> list[Part]:
     return rings
 
 
-def _running_gaps(turning: dict[str, Shape], fixed: dict[str, Shape],
-                  contacts: frozenset[tuple[str, str]] = frozenset()) -> list[str]:
-    """One line for each turning part (arm frame, swept a full turn: `_swept`) that comes within TT_RUN_CLEAR of a
-    fixed one (arm frame), but at the designed contacts, (turning, fixed) pairs."""
-    out = []
+def _gap_table(turning: dict[str, Shape], fixed: dict[str, Shape],
+               contacts: frozenset[tuple[str, str]] = frozenset()) -> dict[tuple[str, str], float]:
+    """(turning, fixed) -> how near the turning part (arm frame, swept a full turn: `_swept`) comes to the fixed one
+    (arm frame), mm: measured where a swept ring's box comes within TT_RUN_CLEAR of the fixed part's, inf where none
+    does; the designed contacts, (turning, fixed) pairs, left out."""
+    out = {}
     for t_name, t_solid in turning.items():
         rings = _swept(t_solid)
         for f_name, f_solid in fixed.items():
@@ -296,9 +302,21 @@ def _running_gaps(turning: dict[str, Shape], fixed: dict[str, Shape],
                                                                (rb.min.Z, fb.max.Z), (fb.min.Z, rb.max.Z))):
                     continue
                 gap = min(gap, ring.distance_to(f_solid))
-            if gap < P.TT_RUN_CLEAR - 1e-6:
-                out.append(f"{t_name} turning comes {gap:.3f} mm from {f_name} (TT_RUN_CLEAR {P.TT_RUN_CLEAR:g})")
+            out[(t_name, f_name)] = gap
     return out
+
+
+def _gap_lines(table: dict[tuple[str, str], float]) -> list[str]:
+    """One line for each pair of `_gap_table` under TT_RUN_CLEAR."""
+    return [f"{t_name} turning comes {gap:.3f} mm from {f_name} (TT_RUN_CLEAR {P.TT_RUN_CLEAR:g})"
+            for (t_name, f_name), gap in table.items() if gap < P.TT_RUN_CLEAR - 1e-6]
+
+
+def _running_gaps(turning: dict[str, Shape], fixed: dict[str, Shape],
+                  contacts: frozenset[tuple[str, str]] = frozenset()) -> list[str]:
+    """One line for each turning part (arm frame, swept a full turn: `_swept`) that comes within TT_RUN_CLEAR of a
+    fixed one (arm frame), but at the designed contacts, (turning, fixed) pairs."""
+    return _gap_lines(_gap_table(turning, fixed, contacts))
 
 
 def disc_locations() -> tuple[Location, Location]:
@@ -348,9 +366,9 @@ def _servo_without_horn() -> Shape:
     return servo - _annulus(0.0, P.ARM_PAN_TURN_R, P.TT_SERVO_TOP_Z - pz, coupling_room().z1 - pz)
 
 
-def running_gap_problems() -> list[str]:
-    """Review Focus 5: one line for each turning part that comes within TT_RUN_CLEAR of a fixed one, each turned a full
-    turn about the pan axis (`_swept`).
+def running_gaps() -> dict[tuple[str, str], float]:
+    """Review Focus 5: (turning, fixed) -> how near each turning part comes to each fixed one, each turned a full turn
+    about the pan axis (`_gap_table`: measured within TT_RUN_CLEAR of their boxes, else inf).
     - Turning: the hub, the clamp ring, the spacer, both discs, the horn adapter, the A-nut keeper, and both bearings'
       inner rings.
     - Fixed: the housing, the carrier, the servo without its horn, and both outer rings.
@@ -368,7 +386,289 @@ def running_gap_problems() -> list[str]:
         turning[f"inner ring {k}"] = inner.moved(to_arm * loc)
         fixed[f"outer ring {k}"] = outer.moved(to_arm * loc)
     contacts = frozenset((f"inner ring {k}", f"outer ring {k}") for k in ("lower", "upper"))
-    return _running_gaps(turning, fixed, contacts)
+    return _gap_table(turning, fixed, contacts)
+
+
+def running_gap_problems(gaps: dict[tuple[str, str], float] | None = None) -> list[str]:
+    """Review Focus 5: one line for each turning part that comes within TT_RUN_CLEAR of a fixed one (running_gaps(),
+    or the table given)."""
+    return _gap_lines(running_gaps() if gaps is None else gaps)
+
+
+# --- the loads (spec 5.10): SHOCK_FACTOR times the worst pick's tipping and the turning weight, through the unit ---
+
+_PIVOT_TOL = 1e-9               # mm^2: a bolt group whose sum of d^2 is under this pivots on its bolts (no dimension)
+BRACKET_SECTION_ABOVE = 0.5     # mm: the bracket's section is checked this far over its cut, in the stock part just
+                                # clear of the flange's fused join (the plan's; not a part dimension)
+LAYER_LIMIT_DEG = 45.0          # a section whose plane's normal lies within this of its part's print z bends across the
+                                # layers (PETG_STRENGTH_MPA); past it, along them (PETG_YIELD_MPA)
+
+
+def bolt_tension(points: Sequence[tuple[float, float]], moment_nmm: float, step_deg: float = 1.0) -> float:
+    """N: the worst bolt's tension in a group (xy, mm) holding a tipping moment (N*mm) that may point any way: over the
+    tipping directions every step_deg, each bolt's M d_i / sum(d_j^2), d its distance from the pattern's centroid along
+    the direction (the group pivots on the centroidal axis square to it; the bolts on the far side take none). inf
+    where some direction finds every bolt on that axis (one bolt, or a row along it)."""
+    n = len(points)
+    cx, cy = sum(x for x, _ in points) / n, sum(y for _, y in points) / n
+    worst = 0.0
+    for k in range(math.ceil(360.0 / step_deg - 1e-9)):
+        a = math.radians(k * step_deg)
+        d = [(x - cx) * math.cos(a) + (y - cy) * math.sin(a) for x, y in points]
+        s = sum(v * v for v in d)
+        if s < _PIVOT_TOL:
+            return math.inf
+        worst = max(worst, moment_nmm * max(d) / s)
+    return worst
+
+
+def upper_ledge_area() -> float:
+    """mm^2: where the upper outer race sits on the housing's flat upper ledge (cad.parts.arm_pan_housing), from the
+    ledge's bore (TT_LEDGE_D) out to the race's OD. R8 puts the weight there: the bracket's flange, the clamp ring, the
+    upper inner race, its balls, its outer race, this ledge. The upward load (the hub's shoulder, the lower race) bears
+    on the lower ledge, a 45 deg cone over the lower race, instead."""
+    return math.pi / 4 * (P.BEARING_6808[1] ** 2 - P.TT_LEDGE_D ** 2)
+
+
+class BracketSection(NamedTuple):
+    """The new bracket's checked section (`bracket_section`), its skin alone (cad.stiffness.section_properties)."""
+    z: float                  # arm z of its level plane
+    ix: float                 # mm^4, its second moment bending about the arm frame's x
+    cx: float                 # mm, its farthest fibre from that axis
+    iy: float                 # the same about y
+    cy: float
+    area: float               # mm^2, its skin's area: the axial load's
+    layer_angle_deg: float    # the plane's normal off the bracket's print z
+    limit_mpa: float          # PETG_STRENGTH_MPA within LAYER_LIMIT_DEG of it, else PETG_YIELD_MPA
+
+
+def _skin_area(solid: Shape, plane: Plane) -> float:
+    """mm^2: the area of the solid's section by the plane that cad.stiffness.section_properties counts, the skin (each
+    section face less its inward offset by the link print class's walls; a face whose offset fails or vanishes counts
+    whole), from that function's own helpers."""
+    import numpy as np
+
+    from cad import stiffness
+    origin = np.array(tuple(plane.origin))
+    a, b, skin = np.array(tuple(plane.x_dir)), np.array(tuple(plane.y_dir)), stiffness._skin()
+    total = 0.0
+    for f in stiffness._section_faces(solid, plane):
+        inner, _ = stiffness._inside_offset(f, skin, origin, a, b)
+        total += stiffness._moments(f, origin, a, b)[0] - (0.0 if inner is None else float(inner[0]))
+    return total
+
+
+@functools.cache
+def bracket_section() -> BracketSection:
+    """The new bracket's (cad.parts.arm_shoulder_bracket) section where its top arm meets the flange (spec 5.6, 5.10):
+    level at arm z TT_BRACKET_CUT_Z + BRACKET_SECTION_ABOVE, the stock part just over the cut, bending about the arm
+    frame's x and y, its skin alone (the infill as void: errs safe), and its limit by the bracket's print pose (its
+    print_location: upright, the flange's underside on the bed). Needs the official STEPs (FileNotFoundError naming
+    them)."""
+    from cad import arm, stiffness
+    from cad.parts import arm_shoulder_bracket
+    arm._need_official_steps()
+    part = arm_shoulder_bracket.build()
+    to_mesh = part.datums["pan_output"]                       # the arm frame in the bracket's own
+    solid = part.solid.moved(to_mesh.inverse())
+    z = P.TT_BRACKET_CUT_Z + BRACKET_SECTION_ABOVE
+    plane = Plane.XY.offset(z)
+    sx = stiffness.section_properties(solid, plane, Vector(1, 0, 0))
+    sy = stiffness.section_properties(solid, plane, Vector(0, 1, 0))
+    to_arm = (part.print_location * to_mesh).inverse()        # the print frame in the arm frame
+    up = ((to_arm * Location((0.0, 0.0, 1.0))).position - to_arm.position).normalized()
+    angle = math.degrees(math.acos(min(1.0, abs(up.dot(plane.z_dir)))))
+    limit = P.PETG_STRENGTH_MPA if angle <= LAYER_LIMIT_DEG else P.PETG_YIELD_MPA
+    return BracketSection(z, sx.i, sx.c, sy.i, sy.c, _skin_area(solid, plane), angle, limit)
+
+
+class Loads(NamedTuple):
+    """The unit's loads at SHOCK_FACTOR times the worst pick (spec 5.10): N, N*m, MPa."""
+    moment_nm: float                  # SHOCK_FACTOR x arm.pan_tipping_moment(): it may point any way as the arm pans
+    axial_n: float                    # SHOCK_FACTOR x arm.turning_weight_n(): down through the bearings
+    radial_n: float                   # on each bearing: the moment over their centres' spacing (7 + TT_BEARING_GAP)
+    seat_mpa: float                   # a seat's bearing stress: radial_n over the race's 52 x 7
+    ledge_mpa: float                  # the upper ledge's: axial_n over upper_ledge_area()
+    hub_bolt_n: float                 # the worst hub bolt's tension (bolt_tension on hub_bolts)
+    flange_bolt_n: float              # the worst flange bolt's (bolt_tension on flange_bolts)
+    bracket_mpa: float | None         # the new bracket's section: the worse bending of its two axes plus the axial load
+                                      # over its skin (bracket_section); None without the official STEPs
+    bracket_limit_mpa: float | None   # its limit by its print pose; None without the official STEPs
+
+
+def loads() -> Loads:
+    """The unit's loads (spec 5.10), the moment M = SHOCK_FACTOR x arm.pan_tipping_moment() and the axial load
+    SHOCK_FACTOR x arm.turning_weight_n(): each bearing's radial load M / (BEARING_6808[2] + TT_BEARING_GAP), its
+    seat's stress that over 52 x 7, the upper ledge's the axial load over its annulus (R8), the hub's and the flange's
+    bolts' worst tension (bolt_tension: the weight presses both joints shut, so it's left out, which errs safe), and
+    the new bracket's section, M c / I about the worse axis plus the axial load over its area (bracket_section; None
+    without the official STEPs)."""
+    from cad import arm
+    m = P.SHOCK_FACTOR * arm.pan_tipping_moment()
+    nmm, axial = m * arm.MM, P.SHOCK_FACTOR * arm.turning_weight_n()
+    _, od, w = P.BEARING_6808
+    radial = nmm / (w + P.TT_BEARING_GAP)
+    bracket = limit = None
+    if not arm.official_steps_missing():
+        s = bracket_section()
+        bracket, limit = max(nmm * s.cx / s.ix, nmm * s.cy / s.iy) + axial / s.area, s.limit_mpa
+    return Loads(m, axial, radial, radial / (od * w), axial / upper_ledge_area(), bolt_tension(hub_bolts(), nmm),
+                 bolt_tension(flange_bolts(), nmm), bracket, limit)
+
+
+# --- the nose (spec 5.3; Review Focus 2; R22): the hanging servo, its plugs and its leads against the body ---
+
+NOSE_TOL = 1e-6           # mm: a nose gap this close under its limit meets it (TT_SERVO_TOP_Z puts the leads' bends
+                          # exactly TT_NOSE_CLEAR over the bottom plate: R22); not a part dimension
+WINDOW_PLATE = "body_top"  # the body solid whose window the servo's housing passes (cad.body.body_parts' label)
+_CUT_PAD = 1.0            # mm: the box that cuts the housing under the plate stands this far past it (not a dimension)
+
+
+class NoseGap(NamedTuple):
+    mm: float          # how near the piece comes to the body solid, mm, up to CLEARANCE_CAP (inf past it)
+    piece: str         # the servo's housing, its part under the plate, a plug or a lead
+    body: str          # the body solid (cad.checks' body items, the keep-outs left out)
+    limit: float       # what it's held to
+    limit_name: str    # its name: "SERVO_CLEAR" or "TT_NOSE_CLEAR"
+
+
+def window_foot_z() -> float:
+    """Torso z of the window walls' foot: the pad's underside round the window (ARM_PAD_T under the top face)."""
+    return P.BODY_TOP_Z - P.ARM_PAD_T
+
+
+@functools.cache
+def _nose_pieces() -> tuple[tuple[str, Shape], ...]:
+    """(name, solid in the torso frame): the servo's housing (its vendor solid at servo_location()); the housing from
+    TT_NOSE_CLEAR under the window walls' foot down (its part under the plate, held to TT_NOSE_CLEAR from the plate
+    too: higher up, beside the window's bottom edge, it is the window's SERVO_CLEAR fit); both plugs
+    (cad.leg._plug_boxes); and both leads, each from its plug's rear face round its bend (BUS_LEAD_BEND_R) and up the
+    carrier's slot (lead_route; both leads ride one ribbon envelope there, BUS_LEAD)."""
+    from cad import arm, leg
+    loc = servo_location()
+    servo = vendor_parts.load("sts3215").solid.moved(loc)
+    bb, foot = servo.bounding_box(), window_foot_z() - P.TT_NOSE_CLEAR
+    cut = Box(bb.size.X + 2 * _CUT_PAD, bb.size.Y + 2 * _CUT_PAD, foot - bb.min.Z + _CUT_PAD,
+              align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(Location((bb.center().X, bb.center().Y, foot)))
+    out = [("the servo's housing", servo), ("the servo's housing under the plate", Part((servo & cut).wrapped))]
+    out += [(f"the servo's plug (port {i})", b) for i, b in enumerate(leg._plug_boxes(loc, P.STS3215_GEOM))]
+    w, t = P.BUS_LEAD
+    for port in arm.LEAD_PORTS:
+        x, y, z_rear, _ = arm._plug_exit(port)
+        rear = (loc * Location((x, y, z_rear))).position
+        out.append((f"the servo's lead (port {port})", leg._ribbon([(rear, (t / 2, w / 2, 0.0))] + lead_route(port))))
+    return tuple(out)
+
+
+@functools.cache
+def _nose_items():
+    from cad import checks
+    return tuple(checks._Item(name, checks._prep(s), Location(), "arm", "base", False) for name, s in _nose_pieces())
+
+
+def nose_gaps() -> list[NoseGap]:
+    """R22: each nose piece (`_nose_pieces`) against each body solid but the keep-outs (cad.checks' body items), with
+    what it's held to:
+    - the servo's housing against body_top (WINDOW_PLATE), SERVO_CLEAR: it passes the window with that all round by
+      design (spec 5.3), its output end 0.8 from the window's front edge; and its part under the plate against body_top,
+      TT_NOSE_CLEAR;
+    - everything else, TT_NOSE_CLEAR (spec 5.3: "below the carrier the servo hangs bare ... clears every body solid by
+      at least 1 mm"): the housing against every other body solid, both plugs and both leads against every body
+      solid."""
+    from cad import checks
+    housing, under, *rest = _nose_items()
+    nose = (P.TT_NOSE_CLEAR, "TT_NOSE_CLEAR")
+    out = []
+    for b in checks._body_items():
+        if b.keep_out:
+            continue
+        held = ([(housing, (P.SERVO_CLEAR, "SERVO_CLEAR")), (under, nose)] if b.name == WINDOW_PLATE else
+                [(housing, nose)])
+        for a, (limit, name) in held + [(a, nose) for a in rest]:
+            out.append(NoseGap(checks._distance(a, b, P.CLEARANCE_CAP), a.name, b.name, limit, name))
+    return out
+
+
+def nose_lowest() -> tuple[float, str]:
+    """The nose pieces' lowest point, torso z, and whose."""
+    return min((s.bounding_box().min.Z, name) for name, s in _nose_pieces())
+
+
+def nose_problems(gaps: Sequence[NoseGap] | None = None) -> list[str]:
+    """Review Focus 2: one line for each nose gap (nose_gaps(), or those given) under its limit (to NOSE_TOL), and for a
+    nose piece below BODY_FLOOR."""
+    gaps = nose_gaps() if gaps is None else gaps
+    out = [f"{g.piece} {g.mm:.3f} mm from {g.body} ({g.limit_name} {g.limit:g})" for g in gaps
+           if g.mm < g.limit - NOSE_TOL]
+    z, what = nose_lowest()
+    if z < P.BODY_FLOOR - NOSE_TOL:
+        out.append(f"{what} reaches z {z:.2f}, under BODY_FLOOR {P.BODY_FLOOR:g}")
+    return out
+
+
+# --- the flange bolts' reach with the arm on (spec 5.3; Review Focus 4) ---
+
+KEY_D = P.M3_HEAD_D + 2.0   # mm: a flange bolt's hex key's way, its head's diameter and 1 a side (the plan's, as
+                            # TT_FLANGE_BOLTS' comment has it; a tool's room, not a part dimension)
+REACH_REST_DEG = (0.0,) * (len(P.ARM_STOW_DEG) - 1)
+                            # R23: the arm's other joints (after the pan, as ARM_STOW_DEG lists them) at zero for
+                            # the reach. Spec 5.3 asks only that each bolt "can be reached from above with the arm
+                            # on, at some pan angle in range"; the stow folds the arm over the pad, so before a swap
+                            # the arm is set to zero, by command or by hand (cad/README.md's swap steps)
+
+
+class BoltReach(NamedTuple):
+    bolt: tuple[float, float]     # the flange bolt, torso xy
+    pan_deg: float | None         # the pan angle nearest straight ahead whose arm leaves its key's way clear, or None
+    blockers: tuple[str, ...]     # the arm's solids in its way at pan 0 (empty: it clears there)
+
+
+def key_way(x: float, y: float, top_z: float | None = None) -> Part:
+    """The hex key's way down to the flange bolt at torso (x, y): a vertical cylinder KEY_D across from its head's top,
+    flush with the housing's flange's top (TT_HOUSING_FLANGE_T over the pad), up to top_z (default ARM_KEEPOUT's
+    top)."""
+    z0 = P.BODY_TOP_Z + P.TT_HOUSING_FLANGE_T
+    z1 = P.BODY_TOP_Z + P.ARM_KEEPOUT[2] if top_z is None else top_z
+    return Part(Cylinder(KEY_D / 2, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(
+        Location((x, y, z0))).wrapped)
+
+
+@functools.cache
+def _key_items(top_z: float | None) -> tuple:
+    from cad import checks
+    return tuple(checks._Item(f"the key's way to ({x:g}, {y:g})", checks._prep(key_way(x, y, top_z)), Location(),
+                              "torso", "torso", False) for x, y in flange_bolts())
+
+
+def bolt_reach(rest_deg: Sequence[float] | None = None, top_z: float | None = None) -> list[BoltReach]:
+    """Review Focus 4: for each flange bolt, the pan angle (every arm.PAN_STEP_DEG over +-ARM_PAN_RANGE_DEG, nearest
+    straight ahead first) at which no solid of the arm (arm.link_solids: every link that turns, the camera's too)
+    touches its key's way (`key_way`, up to top_z), the other joints at rest_deg (default REACH_REST_DEG, zero: R23),
+    and what stands in it at pan 0. Needs the arm's STEPs and the camera's STLs (FileNotFoundError naming them)."""
+    from cad import arm, checks
+    arm._need_steps()
+    rest = list(REACH_REST_DEG if rest_deg is None else rest_deg)
+    degs = sorted(arm._degs(P.ARM_PAN_RANGE_DEG), key=lambda a: (abs(a), a))
+
+    def arm_at(deg: float):
+        return arm._arm_items([math.radians(v) for v in [deg] + rest])
+
+    def touching(key, deg: float) -> list[str]:
+        return [a.name for a in arm_at(deg) if checks._distance(a, key, checks._TOUCH) <= checks._TOUCH]
+
+    out = []
+    for (x, y), key in zip(flange_bolts(), _key_items(top_z)):
+        found = next((d for d in degs if all(checks._distance(a, key, checks._TOUCH) > checks._TOUCH
+                                             for a in arm_at(d))), None)
+        out.append(BoltReach((x, y), found, tuple(touching(key, 0.0))))
+    return out
+
+
+def bolt_reach_problems(reach: Sequence[BoltReach] | None = None) -> list[str]:
+    """Review Focus 4: one line for each flange bolt no pan angle in range reaches (bolt_reach(), or those given)."""
+    reach = bolt_reach() if reach is None else reach
+    return [f"flange bolt ({r.bolt[0]:g}, {r.bolt[1]:g}): no pan angle in +-{P.ARM_PAN_RANGE_DEG:g} clears its "
+            f"key's way (at pan 0: {', '.join(r.blockers)})" for r in reach if r.pan_deg is None]
 
 
 # --- the shoulder link's meshes: the new bracket (cad.parts.arm_shoulder_bracket) and the turning parts ---
