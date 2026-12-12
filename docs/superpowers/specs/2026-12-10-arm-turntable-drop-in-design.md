@@ -227,8 +227,11 @@ It joins the servo's horn to the hub:
   That is about 2 mm at 450 mm reach.
 - **Sideways:** at most 20 N on the servo's output, with 0.3 mm of offset between the output and the bearings'
   axis. One printed housing holds both the servo and the bearings, so the offset is about the print's error.
-- **Axially free:** ±0.5 mm of float, pushing at most 5 N. The bearings locate the hub axially, so the servo carries
-  no axial load. This also lets the servo slide off downward for a swap.
+- **Axially free:** ±0.5 mm of float, pushing at most 10 N. The bearings locate the hub axially, so the servo carries
+  no other axial load. This also lets the servo slide off downward for a swap.
+  - This was 5 N. Planning found that the servo's plugs and lead bends set its top at z 37.8, so the coupling has to
+    nest in the hub's bore, and the only form that fits pushes about 6.6 N. The user approved 10 N on 2026-12-11.
+    Today the servo carries the arm's weight, about 7 N, plus all the tipping.
 - **The checks:** all three come from a calculation the build reports, in the style of `cad/stiffness.py`. Twist
   and sideways rows are hard.
 - **Clocking:** LeRobot's calibration sets the arm's zero, so the coupling's clocking only has to assemble.

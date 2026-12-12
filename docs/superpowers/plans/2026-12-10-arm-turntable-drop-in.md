@@ -31,7 +31,7 @@ still passes at today's stow and pick poses.
 below are the spec's. It builds on the 2026-12-02 draft `docs/superpowers/specs/2026-12-02-arm-turntable-design.md`
 (T1–T10).
 
-**One change to the spec, pending the user's yes.** Writing this plan found that the coupling's room is smaller than the
+**One change to the spec, approved by the user on 2026-12-11 (the spec now says 10 N).** Writing this plan found that the coupling's room is smaller than the
 spec assumed:
 - **Why the servo can't sit lower:** its plugs and lead bends hang under it. With them 1 mm off the floor, its top is
   at z 37.8 and the horn face at 39.5.
@@ -99,7 +99,7 @@ If the user declines, Task 2 stops and the plan is revised.
 | `TT_COUPLING_SIDE_N` | 20.0 |
 | `TT_COUPLING_OFFSET` | 0.3 |
 | `TT_COUPLING_FLOAT` | 0.5 |
-| `TT_COUPLING_FLOAT_N` | 10.0 (the spec's 5.0, raised pending the user's yes) |
+| `TT_COUPLING_FLOAT_N` | 10.0 (was 5.0; the user approved 10 on 2026-12-11) |
 
 The sustained torque is 0.33 × 2.94 = 0.9702 N·m (`hexapod.config.STS3215`).
 
@@ -322,7 +322,7 @@ Constraints.
 ```python
 def test_limits_are_the_specs():
     assert (P.TT_COUPLING_TWIST_DEG, P.TT_COUPLING_SIDE_N, P.TT_COUPLING_OFFSET, P.TT_COUPLING_FLOAT) == (0.25, 20.0, 0.3, 0.5)
-    assert P.TT_COUPLING_FLOAT_N == 10.0          # the spec's 5.0, raised (plan header; the user's yes)
+    assert P.TT_COUPLING_FLOAT_N == 10.0          # was 5.0; the user approved 10 N (2026-12-11)
     assert pan_coupling.sustained_nm() == pytest.approx(0.9702)
 
 def test_discs_model_by_hand():
