@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from typing import NamedTuple
 
-from build123d import Align, Box, Cylinder, Edge, GeomType, Location, Part, Shape, Vector
+from build123d import Align, Box, Cylinder, Edge, Location, Part, Shape, Vector
 
 from cad import params as P
 from cad import vendor_parts
@@ -241,18 +241,21 @@ def _annulus(r0: float, r1: float, z0: float, z1: float) -> Part:
 
 def _swept(solid: Shape) -> list[Part]:
     """`solid` (arm frame) turned a full turn about the pan axis (arm z), held conservatively as rings: between each
-    two heights of its horizontal flat faces, the ring from its least radius in that slab (exact, its distance to the
-    axis) to its most (its tessellation's, to within _SWEEP_TOL; exact on faces round the axis)."""
-    bb = solid.bounding_box()
-    zs = {round(bb.min.Z, 9), round(bb.max.Z, 9)}
+    two heights where one of its faces starts or ends, the ring from its least radius in that slab (exact, its distance
+    to the axis) to its most (its tessellation's, to within _SWEEP_TOL; exact on faces round the axis). A slab across a
+    sloping face (a chamfer, a cone) takes that face's widest radius over its whole height."""
+    zs = set()
     for f in solid.faces():
-        if f.geom_type == GeomType.PLANE and abs(f.normal_at().Z) > 1 - 1e-9:
-            zs.add(round(f.center().Z, 9))
+        fb = f.bounding_box()
+        zs.update((round(fb.min.Z, 6), round(fb.max.Z, 6)))
+    bb = solid.bounding_box()
     zs = sorted(zs)
     axis = Edge.make_line((0.0, 0.0, bb.min.Z - 1.0), (0.0, 0.0, bb.max.Z + 1.0))
     size = 2 * max(abs(bb.min.X), abs(bb.max.X), abs(bb.min.Y), abs(bb.max.Y)) + 2.0
     rings = []
     for z0, z1 in zip(zs, zs[1:]):
+        if z1 - z0 < 1e-5:
+            continue
         slab = Part((solid & Box(size, size, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(
             Location((0.0, 0.0, z0)))).wrapped)
         if not slab.solids() or slab.volume < P.CLEAR_VOL:

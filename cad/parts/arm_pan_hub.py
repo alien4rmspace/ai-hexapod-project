@@ -7,13 +7,14 @@ Heights below are torso z.
   TT_RACE_FACE_D, TT_RUN_CLEAR inside the outer ring. It is the hub's hard stop: the hub goes into the bearings from
   below (R8), so above its shoulder nothing of it is wider than the seat; the outer races' seating error (Task 3's
   carry-forward) becomes the hub's axial play, not preload.
-- Tube (TT_HUB_SEAT_D, FIT_PRESS under the races' 40 mm bore: R6's convention mirrored, the printed side carries the
-  fit) through both inner races, up to the top face (TT_HUB_TOP_Z), where the clamp ring (cad.parts.arm_pan_clamp)
-  slides over it onto the upper inner race. Its top outer edge has a TT_BED_CHAMFER lead-in: the bed edge, and the
-  edge that enters the races.
-- Bore (TT_HUB_BORE_D, MIN_WALL inside the seat): r 16.9, the coupling's room (r 16, cad.turntable.coupling_room)
-  and 0.9 more, not TT_RUN_CLEAR: the coupling turns with the hub, so only its offset and float
-  (TT_COUPLING_OFFSET, TT_COUPLING_FLOAT) move it against the bore.
+- Tube (TT_HUB_SEAT_D, the races' 40 mm bore: R14, a light press, since a printed outside comes out at or a little
+  over nominal; unverified until printed) through both inner races, up to the top face (TT_HUB_TOP_Z), where the clamp
+  ring (cad.parts.arm_pan_clamp) slides over it onto the upper inner race. Between the two seats it is relieved
+  TT_HUB_RELIEF (45 deg ends), so each race presses on its own seat's width only. Its top outer edge has a
+  TT_BED_CHAMFER lead-in: the bed edge, and the edge that enters the races.
+- Bore (TT_HUB_BORE_D, MIN_WALL inside the relief): r 16.9, the coupling's room (r 16, cad.turntable.coupling_room)
+  and 0.9 more, not TT_RUN_CLEAR: the coupling turns with the hub, so only its offset and float (TT_COUPLING_OFFSET,
+  TT_COUPLING_FLOAT) move it against the bore.
 - Web (TT_CLAMP_T, beside the clamp ring) across the bore's top, the new bracket's seat:
   - three M3s up through it into the bracket's flange (cad.turntable.hub_bolts, R10). Their heads sit on its
     underside in the empty bore, a counterbore's clearance (M3_HEAD_D + FIT_SLIP) inside the bore's wall. The hub
@@ -21,10 +22,14 @@ Heights below are torso z.
   - two bosses under it on the coupling's A axes (TT_COUPLING_DEG and +180, on TT_DISCS[0]), down to TT_WEB_BOSS_Z,
     each with a pad TT_DISC_BOSS_D across and TT_DISC_BOSS_H tall under it. The upper disc's top face bears on the
     pads, so its links clear the bosses.
-  - In each boss is a side-loaded NutSlot for the A' nut, walled all round (M3_NUT_WALL) and closed above, so the A'
-    screw's tip stays under the top face. Its channel runs along x toward the axis and on through a groove in the
-    web's underside, a nut's length past the boss. The nut is offered up into the groove beside the boss from below,
-    through the empty bore, then slid in. The A' screws are the coupling's to book (Task 4b); the hub books the nuts.
+  - In each boss is a side-loaded NutSlot for the A' nut, walled all round (M3_NUT_WALL), its top the web's underside,
+    so the A' screw's tip goes up into the web's hole. Its channel runs along x toward the axis, a nut's length past
+    the boss, under the web (R15): the nut is offered up beside the boss through the empty bore and slid in under the
+    web, and nothing is cut in the web's underside, which the hub's bolts' heads bear on. The A' screws are the
+    coupling's to book; the hub books the nuts.
+  - The bolts stay at 90, 180 and 270 deg (R15). A groove in the web's underside for the A' nuts' path would pass 0.38
+    from the 90 and 270 deg holes, and turning them the 36 deg it takes to leave MIN_WALL would put their heads on the
+    coupling's B' heads at 135 and 315; with the slots under the web there is no groove.
 
 Assembly (R8, R10):
 1. Press the hub up through both bearings from below (back the upper inner race from above), its shoulder under the
@@ -39,7 +44,7 @@ the pads face up. The NutSlots' floors are flat bridges a nut's width (M3_NUT_AF
 edges, their channels square to y.
 
 The one exception to the print rules is the shoulder's race face. It faces down in this pose: a flat ring
-(TT_RACE_FACE_D - TT_HUB_SEAT_D) / 2 = 2.1 mm wide (five perimeters) out from the tube, which the slicer prints
+(TT_RACE_FACE_D - TT_HUB_SEAT_D) / 2 = 2.0 mm wide (about five perimeters) out from the tube, which the slicer prints
 unsupported. Upright, the web's 33.8 mm underside would be a far wider bridge, and a 45 deg support under the ring
 would fill the lower inner race's seat. The face is the hard stop under the lower race, so any droop on it shows as
 the hub's axial play.
@@ -49,7 +54,7 @@ from __future__ import annotations
 import functools
 import math
 
-from build123d import Align, Cone, Location, Part
+from build123d import Align, Axis, Cone, Location, Part, Plane, Polygon, revolve
 
 from cad import params as P
 from cad import turntable
@@ -71,9 +76,9 @@ def a_axes() -> list[tuple[float, float]]:
 
 
 def a_slots() -> list[NutSlot]:
-    """The web's A' NutSlots, arm frame: each M3_NUT_WALL under the top face (the face toward the A' screw's free end),
-    +z down toward its head, the channel (+x) along the arm's x toward the axis."""
-    z = P.TT_HUB_TOP_Z - P.M3_NUT_WALL - _pan_z()
+    """The web's A' NutSlots, arm frame: each on the web's underside (its face toward the A' screw's free end), +z down
+    toward its head, the channel (+x) along the arm's x toward the axis."""
+    z = P.TT_HUB_TOP_Z - P.TT_CLAMP_T - _pan_z()
     # 180 about y turns +x to -x and +z down; 180 about x keeps +x and turns +z down
     return [NutSlot(Location((x, y, z), (0.0, 180.0, 0.0) if x > 0 else (180.0, 0.0, 0.0))) for x, y in a_axes()]
 
@@ -82,6 +87,14 @@ def bolt_screw() -> int:
     """The hub's bolts' length (cad.turntable.hub_bolts): head on the web's underside, nut pocketed in the bracket's
     flange top."""
     return screw_length(P.TT_CLAMP_T + P.TT_FLANGE_T - P.M3_NUT_DEPTH)
+
+
+def _relief(r: float, z0: float, z1: float) -> Part:
+    """Cutter for the tube's relief between its seats: TT_HUB_RELIEF inside radius r from z0 to z1, its ends 45 deg (so
+    the step facing the bed in the print pose isn't a flat overhang)."""
+    d = P.TT_HUB_RELIEF
+    pts = [(r, z0), (r - d, z0 + d), (r - d, z1 - d), (r, z1), (r + _OVER, z1), (r + _OVER, z0)]
+    return Part(revolve(Polygon(*pts, align=None).moved(Plane.XZ.location), Axis.Z).wrapped)
 
 
 def _lead_in(r: float, z_top: float) -> Part:
@@ -106,6 +119,7 @@ def build() -> BuiltPart:
 
     solid = _zcyl(P.TT_RACE_FACE_D / 2, z_bot, z_race) + _zcyl(r_seat, z_race, z_top)
     solid -= _zcyl(r_bore, z_bot - _OVER, z_web)
+    solid -= _relief(r_seat, P.TT_BEARING_Z[0] + P.BEARING_6808[2] - pz, P.TT_BEARING_Z[1] - pz)
     solid -= _lead_in(r_seat, z_top)
 
     gx = (P.M3_NUT_AF + 2 * P.M3_NUT_WALL) / math.sqrt(3)  # a NutSlot's walled hex: corners along its x

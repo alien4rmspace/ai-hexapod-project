@@ -1693,29 +1693,39 @@ TT_DISCS = (12.75, 11.0, 0.8, 27.0)   # measured (cad.pan_coupling.discs_search)
 # and holds them by its own shoulder; the clamp ring (cad.parts.arm_pan_clamp) over the upper race, under the bracket's
 # flange; the coupling in the hub's bore. Torso z. The coupling's A axes join the horn adapter to the lower disc and the
 # upper disc to the hub's web, its B axes the discs to the spacer
-TT_HUB_SEAT_D = BEARING_6808[0] - FIT_PRESS   # = 39.8: the hub's tube through both inner races, FIT_PRESS under their
-                           # bore (R6's convention, mirrored: the printed side carries the fit); above its shoulder nothing
-                           # of the hub is wider, so it passes the races from below
-TT_HUB_BORE_D = TT_HUB_SEAT_D - 2 * MIN_WALL   # = 33.8: the hub's bore, r 16.9: the coupling's room (r 16) and 0.9 more
+TT_HUB_SEAT_D = BEARING_6808[0]   # = 40: the hub's seats in both inner races, at their bore: FIT_PRESS is a printed
+                           # hole's allowance, and a printed outside comes out at or a little over nominal, so this is spec
+                           # 5.4's light press (R14; unverified until printed). Above its shoulder nothing of the hub is
+                           # wider, so it passes the races from below
+TT_HUB_RELIEF = FIT_PRESS / 2   # the tube between the two seats stands this far (radial) inside them, so each race
+                           # presses on its own seat's width only, and passes the relief as a slip
+TT_HUB_BORE_D = TT_HUB_SEAT_D - 2 * (MIN_WALL + TT_HUB_RELIEF)   # = 33.8: the hub's bore, MIN_WALL inside the relief:
+                           # r 16.9, the coupling's room (r 16) and 0.9 more
 TT_RACE_FACE_D = BEARING_6808_RING_D - 2 * TT_RUN_CLEAR   # = 44: the shoulder's and the clamp ring's foot's outside,
                            # where they bear on an inner race, TT_RUN_CLEAR inside the outer ring
-TT_CLAMP_BORE_D = TT_HUB_SEAT_D + FIT_SLIP   # = 40.1: the clamp ring slides over the hub's top
-TT_CLAMP_D = TT_CLAMP_BORE_D + 2 * MIN_WALL  # = 46.1: the clamp ring's outside TT_RUN_CLEAR over the outer race's top,
-                           # MIN_WALL round its bore; its foot under that is TT_RACE_FACE_D
-TT_BED_CHAMFER = FEMUR_BED_CHAMFER   # 45 deg lead-in on a fitted part's bed edge (the hub's top, the clamp ring's bore),
-                           # so the first layer's flare stays off the fit
+TT_CLAMP_BORE_D = TT_HUB_SEAT_D + FIT_SLIP   # = 40.3: the clamp ring slides over the hub's top
+TT_CLAMP_D = TT_CLAMP_BORE_D + 2 * MIN_WALL  # = 46.3: the clamp ring's outside over the outer race's top, MIN_WALL round
+                           # its bore; under that it steps in at 45 deg to its foot, TT_RACE_FACE_D
+TT_CLAMP_GAP = CRUSH_RIB_H - FIT_CRUSH   # = 0.5: the clamp ring's top under the hub's top (R13), so the bracket's flange
+                           # stops on the hub and flattens the ring's crush ribs (the repo's CRUSH_RIB_H) by FIT_CRUSH
+TT_CLAMP_RIB_DEG = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)   # arm-frame angles of the clamp ring's radial crush ribs:
+                           # six, evenly round, about 19 N each crushed (cad.parts.arm_pan_clamp.clamp_n): the upper race's
+                           # clamp in the tens of N, not the kN the flat ring would take
+TT_BED_CHAMFER = FEMUR_BED_CHAMFER   # 45 deg lead-in on the hub's top outer edge, its bed edge, so the first layer's
+                           # flare stays off the press; also the edge that enters the races
 TT_BORE_BOLT_R = TT_HUB_BORE_D / 2 - (M3_HEAD_D + FIT_SLIP) / 2   # = 14: the hub bolts' circle, their heads under
                            # the web a counterbore's clearance inside the bore
 TT_HUB_BOLT_DEG = (90.0, 180.0, 270.0)   # arm-frame angles of the hub's bolts up into the bracket (R10): the stock
                            # bracket leaves their nuts room only behind and beside the axis (75-285 deg at r 10-14); 45, 135,
-                           # 225 and 315 are the coupling's
+                           # 225 and 315 are the coupling's, whose B' heads share the bolts' heads' height (R15)
 TT_COUPLING_DEG = 45.0     # arm-frame angle of the coupling's A axes (and +180); its B axes are 90 on, the horn's screws
                            # midway (R10: the horn holes at 0, 90, 180 and 270)
 TT_DISC_BOSS_H = TT_RUN_CLEAR   # a disc's bosses stand this proud of its links on its lower face, and the spacer's and
                            # the web's pads under the faces the bosses don't stand on, so the links clear what they bolt to
-TT_WEB_BOSS_Z = TT_HUB_TOP_Z - 2 * M3_NUT_WALL - M3_NUT_DEPTH   # = 75.55: the underside of the web's bosses on the
-                           # coupling's A axes, a walled NutSlot tall under the hub's top face; their pads stand
-                           # TT_DISC_BOSS_H under it, on the upper disc's top face
+TT_WEB_BOSS_Z = TT_HUB_TOP_Z - TT_CLAMP_T - M3_NUT_DEPTH - M3_NUT_WALL   # = 74.55: the underside of the web's bosses
+                           # on the coupling's A axes, a walled NutSlot under the web's underside (R15: so the nut slides in
+                           # under the web, with no groove past the hub's bolts); their pads stand TT_DISC_BOSS_H under it,
+                           # on the upper disc's top face
 # The unit's fixed parts (spec 5.3): the housing (cad.parts.arm_pan_housing) and the servo's carrier
 # (cad.parts.arm_pan_carrier); the flange's bolts, the window and the lead's route in cad.turntable. "Servo" x, y, z
 # are the pan servo's VENDOR frame (cad.turntable.servo_location: x to the far end, z 0 on the housing top)
