@@ -100,11 +100,12 @@ reported rows read FAIL today and don't stop anything:
 - the body's structure mass against its 15 % cut, which the user traded for twist (see
   [Strength and stiffness](#strength-and-stiffness)).
 
-The arm's pan servo plugs against its shoulder read FAIL until the pan turntable unit (2026-12-12): the stock
-shoulder bracket's U wrapped round the plugs, and the new bracket stands over the pad. The gripper's mass against the
-parts it replaced read FAIL before the claw gripper (2026-12-06) and passes now. The grams the gripper would need to
-lose for the stowed camera's aim read FAIL while the aim was 15°, which no pose reaches; at the user's 30°
-(2026-12-07) it passes, 0 g. The collar's slip, which passed only just, retired with the old base.
+The arm's pan servo plugs against its shoulder read FAIL until the pan turntable unit (2026-12-12): the stock shoulder
+bracket's U wrapped round the plugs. Now the unit's carrier hangs the servo down through the plate, its plugs under
+the plate, where the shoulder touches neither. The gripper's mass against the parts it replaced read FAIL before the
+claw gripper (2026-12-06) and passes now. The grams the gripper would need to lose for the stowed camera's aim read
+FAIL while the aim was 15°, which no pose reaches; at the user's 30° (2026-12-07) it passes, 0 g. The collar's slip,
+which passed only just, retired with the old base.
 
 `python -m cad.build --checks-only` runs the checks and stops: it writes only what the checks write, the URDF and MJCF
 in `cad/urdf/`. `python -m cad.checks` prints the same table on its own (and writes the same). Each module also has
@@ -202,9 +203,9 @@ ignored for the box; the build warns, naming the file.
 - **Supports.** Every part but the gripper's palm and jaws, the camera bracket and the shoulder bracket is posed to
   print without supports. Holes lying along the bed, 6 mm and up, have a teardrop roof. What is left is bridges and
   short overhangs; the longest bridge is the coxa bracket's, about 26 mm across its servo pocket. One flat overhang is
-  left on purpose: the hub's race face, a 1.5 mm ring round its tube that faces down as it prints (R11). Printed
-  upright, the hub would bridge 33.8 mm under its web, and a support under the ring would fill the lower bearing's
-  seat; any droop there shows as the hub's axial play. These five need supports:
+  left on purpose: the hub's race face, a 1.5 mm ring round its tube that faces down as it prints (turntable R11).
+  Printed upright, the hub would bridge 33.8 mm under its web, and a support under the ring would fill the lower
+  bearing's seat; any droop there shows as the hub's axial play. These five need supports:
   - `gripper_palm` prints standing on its cut face and needs supports throughout, as the stock gripper body does,
     under the camera bosses' head too;
   - `gripper_jaw_a`: under its near ear, which spans the claw's slot, under its far ear, 3 mm off the bed, and under
@@ -285,7 +286,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | adapter_frame | 1 | ASA | 4 walls, 20% infill | 54.8 x 34.8 x 14.1 | 3.5 | `adapter_frame_x1.step` |
 | fuse_panel | 1 | ASA | 4 walls, 20% infill | 49.0 x 39.6 x 13.0 | 10.4 | `fuse_panel_x1.step` |
 | wrist_cam_bracket | 1 | ASA | 5 walls, 40% infill | 57.8 x 36.3 x 73.7 | 11.1 | `arm/wrist_cam_bracket_x1.step` |
-| arm_pan_housing | 1 | PETG | 5 walls, 40% infill | 69.1 x 77.8 x 42.2 | 40.8 | `arm/arm_pan_housing_x1.step` |
+| arm_pan_housing | 1 | PETG | 5 walls, 40% infill | 69.1 x 77.8 x 42.2 | 40.7 | `arm/arm_pan_housing_x1.step` |
 | arm_pan_carrier | 1 | PETG | 5 walls, 40% infill | 14.1 x 53.5 x 51.7 | 11.6 | `arm/arm_pan_carrier_x1.step` |
 | arm_pan_hub | 1 | PETG | 5 walls, 40% infill | 43.0 x 43.0 x 30.0 | 18.3 | `arm/arm_pan_hub_x1.step` |
 | arm_pan_clamp | 1 | PETG | 5 walls, 40% infill | 46.0 x 46.0 x 3.2 | 0.8 | `arm/arm_pan_clamp_x1.step` |
@@ -708,16 +709,21 @@ drives `arm_pan_hub` through a coupling of two thin flexure discs (`arm_pan_disc
 bore. Build it on the bench, then drop it into the arm pad (step 2 of [The SO-101](#the-so-101)). The screws and nuts
 by part are in the BOM's "Pan turntable unit" line. Tools: a 2.5 mm hex key, a 5.5 mm spanner and a slim 5.5 mm nut
 driver, 8.3 mm across or less (`TT_NUT_DRIVER_D`). That size clears the hub's bore with no margin, so a thinner one is
-better.
+better. The calls marked "turntable R…" here and below are the turntable's rulings, each listed with its reason in
+[§18 of the SO-101 arm decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md#18-the-pan-turntable-2026-12-12).
 
 Everything inside the hub's bore is reached from below, through the housing, before the carrier and the servo go in.
 
 1. **Bearings into the housing.** Press the lower 6808 up into its seat from below, through the flange, onto its
-   ledge, and the upper one down into its seat from the top, onto its ledge. Press on the outer rings only.
-2. **Hub up through both bearings** (R8). Press `arm_pan_hub` up from below, top first, through the lower bearing's
-   inner race and on into the upper one's, until its shoulder stops under the lower inner race. Back the upper inner
-   race from above while you press: the upper outer race has no ledge over it, so pressing the hub through would push
-   that bearing out of its seat. Until the bracket is on, the hub's press fits are all that hold the pair.
+   ledge, and the upper one down into its seat from the top, onto its ledge. Press on the outer rings only. The lower
+   one starts square in the 1 mm lead-in at the flange's underside (deburr that edge if the first layer flared) and
+   goes 18.2 mm up the Ø52.2 bore to its seat, so push it with something that reaches about 19 mm up the bore and
+   bears on the outer ring alone: a thin-walled tube under 52 mm outside and over 48 mm inside (the ledge's own
+   bore, `TT_LEDGE_D`), for example.
+2. **Hub up through both bearings** (turntable R8). Press `arm_pan_hub` up from below, top first, through the lower
+   bearing's inner race and on into the upper one's, until its shoulder stops under the lower inner race. Back the
+   upper inner race from above while you press: the upper outer race has no ledge over it, so pressing the hub through
+   would push that bearing out of its seat. Until the bracket is on, the hub's press fits are all that hold the pair.
 3. **Clamp ring.** Slide `arm_pan_clamp` over the hub's top, foot down, onto the upper inner race.
 4. **The A' nuts before the bracket.** Put an M3 nut into each of the two slots under the hub's web, through the
    empty bore from below: offer each up beside its boss, to under the web, and slide it along its channel into the
@@ -727,7 +733,7 @@ Everything inside the hub's bore is reached from below, through the housing, bef
    under the bracket's top plate and drops into its pocket in the flange. Hold each nut there with a thin blade until
    its screw bites. Tightening them seats the flange on the hub and flattens the clamp ring's crush ribs, which clamp
    the upper inner race.
-6. **The coupling** (R18's order; `cad/pan_coupling.py` says it in full):
+6. **The coupling** (turntable R18's order; `cad/pan_coupling.py` says it in full):
    1. On the bench: two M3 × 8 (the A' screws) head down into `arm_pan_spacer`'s grooves. The upper `arm_pan_disc`
       goes on top, its raised B' bosses on the spacer and its A' holes over the A' screws. Put the two M3 × 25 (the
       B/B' bolts) down through both and a B' nut on each under the spacer's pads. Tighten them with the key in the
@@ -756,21 +762,33 @@ Everything inside the hub's bore is reached from below, through the housing, bef
 9. **Twist the hub by hand against the held servo** before the arm goes on. It should feel solid, with no play: the
    coupling's twist is calculated, not measured (see [Estimates and open items](#estimates-and-open-items)).
 
-**Swapping the pan servo.** The bearings stay in the housing, and the coupling in the hub's bore, throughout.
+**Swapping the pan servo.** The bearings stay in the housing, and the coupling in the hub's bore, throughout. The
+robot stays switched off until the unit is back in, so the arm never holds itself up: prop it.
 
-0. **Set the arm's other joints to zero first** (R23), by command, or by hand while it's unpowered. Stowed, the arm
-   stands over every flange bolt. At zero, pan 0 clears the four side and rear bolts, at (90, ±33) and (73, ±28.5).
-   For each front bolt, at (107, ±28.5), turn the arm 10° or more away from it: pan + (the arm swings toward −y) for
-   the left one (y +28.5), pan − for the right one (y −28.5).
+0. **Switch the robot off, then set the arm to zero by hand and prop it there** (turntable R23). Shut the Jetson down
+   and switch the robot off at the XT60, as [Battery](#battery) says: unplugging the arm's bus lead with the 12 V bus
+   on would be a hot unplug. Then set the arm's other joints to zero by hand and prop it there, with a block under the
+   forearm or a second pair of hands: unpowered, the SO-101 won't hold a pose. At zero its upper arm stands upright
+   and its forearm and gripper reach straight out ahead, past the front feet; left free, it folds back over the flange
+   bolts or drops onto the deck. Stowed, the arm stands over every flange bolt. At zero, pan 0 clears the four side
+   and rear bolts, at (90, ±33) and (73, ±28.5). For each front bolt, at (107, ±28.5), turn the arm 10° or more away
+   from it: pan + (the arm swings toward −y) for the left one (y +28.5), pan − for the right one (y −28.5).
 1. Unplug the bus lead at the arm's URT-2 and the camera's cable at the Jetson, both on the deck. The pan-to-STS3250
    lead goes up with the unit.
-2. Undo the flange's six bolts and lift the unit out with the arm, straight up. Lay it on the bench with the arm
-   supported.
+2. Undo the flange's six bolts, turning the arm away from each front one as step 0 says, and lift the unit out with
+   the arm, straight up. Keep it upright, the arm still supported: stand it on its flange over two blocks 45 mm tall
+   or more, one under each side of the flange, the servo hanging free between them (it and its leads hang about
+   41 mm below the flange), or hold it. Don't lay it down: the servo hangs below the flange, and the carrier's two
+   nuts sit in pockets open on the flange's top, so once their screws are out (step 3) they drop out of a unit on
+   its side.
 3. Unbolt the carrier's two M3 × 16 from below and slide the carrier and the servo down off the horn's spline. The horn
-   stays on the coupling's adapter, and the keeper, its A nuts and the B nuts aren't touched.
+   stays on the coupling's adapter, and the keeper, its A nuts and the B nuts aren't touched. The carrier's two nuts
+   now lie loose in their pockets.
 4. Unplug the servo and unscrew it from its carrier.
-5. Reverse to refit: centre the new servo before its spline goes into the horn. Steps 1 to 6 of the unit don't come
-   apart for a swap; only a disc or the spacer needs the coupling out, in the reverse of step 6.
+5. Reverse to refit: centre the new servo before its spline goes into the horn, with the bracket pointing straight
+   ahead (step 8 of the unit; the hub turns freely while the servo is out). Keep the arm propped until the unit is
+   bolted down, its leads are plugged in and the robot is back on with the arm's servos holding. Steps 1 to 6 of the
+   unit don't come apart for a swap; only a disc or the spacer needs the coupling out, in the reverse of step 6.
 
 ### Changing the fuse
 
@@ -892,12 +910,14 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     it twists 0.249° at the pan servo's sustained 0.97 N·m (0.25 allowed; hard), pushes the servo 15.85 N sideways
     at 0.3 mm of offset (20; hard) and 11.74 N over its ±0.5 mm of float (12.5, the user's call; reported), and takes
     25.4 MPa at the servo's stall (47; hard), 9.14 MPa of it cyclic (15.67).
-  - **Clearances.** The servo passes the plate's window 0.800 mm off its walls (0.5 wanted, `SERVO_CLEAR`); under the
-    plate it, its plugs and its leads clear everything else by 1.000 mm or more (1 wanted), the leads over the bottom
-    plate the closest. What turns clears what doesn't by 1.000 mm (1 wanted). The shoulder's sweep clears the unit
-    by 3.000 mm over the pan's ±104° (2 wanted, `ARM_SWEEP_CLEAR`; the bracket over the upper bearing at pan +88°),
-    and would clear the official ±110°. With the arm's other joints at zero, each of the flange's six bolts can be
-    reached from above at some pan angle, for a swap.
+  - **Clearances.** The servo sits in its carrier 0.500 mm off it (0.5 wanted, `SERVO_CLEAR`; hard) but at its four
+    crush ribs, which crush it as designed, and its far case screws' pads, which bear on its top. It passes the
+    plate's window 0.800 mm off its walls (0.5 wanted); under the plate it, its plugs and its leads clear everything
+    else by 1.000 mm or more (1 wanted), the leads over the bottom plate the closest. What turns clears what doesn't
+    by 1.000 mm (1 wanted). The shoulder's sweep clears the unit by 3.000 mm over the pan's ±104° (2 wanted,
+    `ARM_SWEEP_CLEAR`; the bracket over the upper bearing at pan +88°), and would clear the official ±110°. With the
+    arm's other joints at zero, each of the flange's six bolts can be reached from above at some pan angle, for a
+    swap.
 - **The gripper.** Our twin-jaw gripper takes the place of the stock gripper body and moving jaw. Its parts are
   `gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b`, PETG, and two TPU claws, `gripper_claw`, drawn from
   `params.py` alone (`cad/claw.py`). The claws replaced the Fin-Ray blades on 2026-12-06 (the
@@ -1015,7 +1035,7 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (17.10, −0.15, 50.25) mm at the walk stance, and the tripod's stability margin
+  - **The robot's CoM** with it is at (17.09, −0.15, 50.25) mm at the walk stance, and the tripod's stability margin
     is 106.9 mm (114.4 without the arm; 108.6 before the pan turntable added 127 g, most of it on the pan axis, 90 mm
     ahead of the centre). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.3 mm and the margin
     111.1 mm. The rail can't centre the CoM now: it would need the battery at x −172.4 mm, past the rail's end.
@@ -1122,8 +1142,8 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
   rows: the build fails if any is softer than its goal. The peak stress is 6.1 MPa (body_top, hip RM walk) against
   `ASA_STRENGTH_MPA` 30. The structure is 371.7 g in ASA against the goal of at most 307.4 g (15 % under the PETG
   baseline of 361.6 g), so the mass row reads FAIL and stays reported: 2.8 % over the baseline, not under it. The pan
-  turntable's window and the pad's new outline (2026-12-12) took 0.8 g off it and stiffened the twist from 36.47 and
-  the pad from 0.16. The
+  turntable's window and the pad's new outline (2026-12-12) took 0.7 g off it (372.4 g before) and stiffened the twist
+  from 36.48 and the pad from 0.16. The
   baselines were measured again at the frame's 4 walls with the slicer skin (R68: was 8.00 N*m/deg and 407.6 g, the
   structure then reading 389.8 g, a 4.4 % cut; the old rule weighed the baseline's big flat plates the heaviest). The
   371.7 g and the 37.02 N*m/deg need the STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads
@@ -1164,7 +1184,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **R20:** about 1.25 mm in the horn cheek between the centre-screw hole and the horn screws' counterbores
   (squeezed under the screw heads).
 - **R24:** the nut slots' faces are 2.1 mm: the brief's 2 mm rule round nuts, not the 3 mm minimum.
-- **Crush ribs (R60, R13 of the turntable):** each is `CRUSH_RIB_W` (1.0 mm) across its root, small on purpose:
+- **Crush ribs (R60, turntable R13):** each is `CRUSH_RIB_W` (1.0 mm) across its root, small on purpose:
   crushed by design (`FIT_CRUSH`). The pan servo's in the turntable's carrier, the six on the clamp ring that clamp
   the upper bearing's inner race, the knee servo's, the STS3250's in the bracket, the coxa servo's in its cradle, and
   the four on the ends of the femur's rebate that hold the belly plate's ear.
@@ -1186,14 +1206,18 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   and the deck magnets' pockets' floors are 2 mm, and so is the deck under each post screw's head. Each deck
   magnet's pocket is 1.26 mm from the recess's corner, and the front two 1.3 mm from the deck's front edge. The
   cover's pockets keep 1.2 mm of wall round them (`CASE_POCKET_WALL`), in a case whose own walls are about 2 mm.
-- **In the pan turntable unit** (the turntable's rulings, named in each part's docstring):
-  - the clamp ring's foot, 1.35 mm wide, between the hub inside it and the bearing's seal outside (R17), and its top
-    face, 2.85 mm round its bore (R19). The ring carries only its ribs' clamp, about 100 N, in compression;
+- **In the pan turntable unit** (the turntable's rulings, named in each part's docstring and listed with their
+  reasons in [§18 of the SO-101 arm decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md#18-the-pan-turntable-2026-12-12)):
+  - the clamp ring's foot, 1.35 mm wide, between the hub inside it and the bearing's seal outside (turntable R17), and
+    its top face, 2.85 mm round its bore (turntable R19). The ring carries only its ribs' clamp, about 100 N, in
+    compression;
   - the hub's race face, the 1.5 mm ring round its tube under the lower inner race, which prints as a flat overhang
-    (R11; see [Printing](#printing));
+    (turntable R11; see [Printing](#printing));
   - the horn adapter's pads, which stop at the coupling's room and leave 1.55 mm outside each A screw's hole;
+  - the spacer's body, 1.55 mm outside its bolt and key holes, for the same reason: the coupling's room is the discs'
+    bosses' reach, so its wall matches a boss's own;
   - the A-nut keeper's pockets, whose two outer flats run from about 1.3 mm of wall to none where the coupling's room
-    cuts them (R18);
+    cuts them (turntable R18);
   - the coupling's discs are 1.0 mm thick by design: their links are the flexures.
 
 ## Assumptions
@@ -1288,11 +1312,11 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   - **The 6808-2RS:** its size, rating and mass come from the AXK listing only: 25 g each is a typical 6808's
     (`BEARING_6808_MASS_G`), and its static rating, 3450 N, is SKF's 61808 standing in (`BEARING_6808_C0_N`).
   - **The inner ring's land:** the hub's shoulder and the clamp ring's foot stop at 43 mm across, the inner ring's
-    abutment (`TT_RACE_FACE_D`, R17), since the 2RS seal lies outside it. Measure the land on the bearings in hand: a
-    face that reaches past it rides the seal.
-  - **The hub's seats:** a light press at the bore's nominal 40.0 mm (`TT_HUB_SEAT_D`, R14), since a printed outside
-    comes out at or a little over its size. It is unverified until printed. Pressing the hub up through both bearings
-    drags the lower inner race over the upper seat on its way.
+    abutment (`TT_RACE_FACE_D`, turntable R17), since the 2RS seal lies outside it. Measure the land on the bearings
+    in hand: a face that reaches past it rides the seal.
+  - **The hub's seats:** a light press at the bore's nominal 40.0 mm (`TT_HUB_SEAT_D`, turntable R14), since a printed
+    outside comes out at or a little over its size. It is unverified until printed. Pressing the hub up through both
+    bearings drags the lower inner race over the upper seat on its way.
   - **The clamp ring's ribs:** about 100 N of clamp at their nominal crush (`clamp_n`), an estimate before creep. Over
     the stack's tolerance the crush runs from 0 to about 0.7 mm, and at 0.5 mm the ribs push about 370 N. Above about
     113 N, plus the seats' press friction, the ribs take a set and play opens.
@@ -1356,7 +1380,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
     copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with those boxes when they
     aren't.
 - **The URDF row** checks that both models have the 25 joints (the legs' 18, the arm's 6 and jaw B's), no actuators
-  and the CAD's mass with the arm (5066.7 g), and that the MJCF has no contact at qpos 0 and the three stances, the
+  and the CAD's mass with the arm (5066.6 g), and that the MJCF has no contact at qpos 0 and the three stances, the
   arm at 0 and stowed.
 
 ## Changing params.py

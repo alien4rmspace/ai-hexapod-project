@@ -72,7 +72,12 @@ The default robot carries the SO-101 arm folded: 24 servos, the legs' 0–17 and
 arm's 18–23 (`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`,
 `wrist_roll`, `gripper`), in the actuator order. `--no-arm` gives the bare robot.
 
-The arm has three parts of our own:
+The arm has these parts of our own:
+- **A pan turntable** in place of the stock base. The arm turns on two 6808 bearings in a
+  unit that drops into the top plate's arm pad, so the bearings carry its weight and
+  tipping. The pan servo hangs under the plate and only turns it, through a coupling of
+  two thin flexure discs. A new shoulder bracket, cut from the stock one, bolts to the
+  unit's hub.
 - **A twin-jaw gripper** in place of the stock one. The gripper servo turns one jaw,
   and a pair of printed gears turns the other jaw the same amount the other way, so
   the two close evenly from both sides. Each jaw holds a soft TPU claw,
@@ -159,14 +164,19 @@ stays within 0.40° of the stow; with the stow limits, within 0.50°. Both worst
 the wrist flex. The wrist flex's mean torque is 0.212 N·m, 87 % of its cap. The elbow
 servo carries about 0.120 N·m (50 % of its cap) while seated, because the sim's contact
 is soft: the forearm sinks about 0.25° into the pad. These runs carry the Jetson's case
-on the deck (R70); its 77.8 g moves none of these figures.
+on the deck (R70); its 77.8 g moves none of these figures. They date from before the pan
+turntable (2026-12-12), which made the arm about 127 g heavier, most of it on the pan
+axis, and weren't run again on it.
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
-fetches them. The gripper's, the camera's and the rest pad's meshes are made on your
-machine from those files and the camera's STEP (the claws are drawn from our own
-parameters): see the Build section of
-[cad/README.md](cad/README.md#build) for the commands. Without the meshes the sim draws
-the arm as its collision boxes and works the same.
+fetches them. The gripper's, the camera's, the rest pad's and the pan turntable's meshes
+are made on your machine from those files and the camera's STEP (the claws are drawn
+from our own parameters): see the Build section of
+[cad/README.md](cad/README.md#build) for the commands. The turntable's meshes (the new
+shoulder bracket and the parts that turn with it) come from `python -m cad.turntable`:
+if you wrote the arm's meshes before the turntable (2026-12-12), run it once. Without
+the meshes the sim draws the arm, or the parts whose meshes are missing, as their
+collision boxes and works the same.
 
 ## Carry a payload
 
@@ -178,8 +188,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (4.94 kg
-from the CAD with the arm, 4.17 kg without, so `--payload 1.0` makes a 5.94 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (5.07 kg
+from the CAD with the arm, 4.17 kg without, so `--payload 1.0` makes a 6.07 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the top of the Jetson's case. It is a notional mass, so the stowed
 arm passes through it without touching it.

@@ -1,6 +1,8 @@
 # Arm pan turntable: a drop-in unit through the arm pad (design)
 
-Status: **draft for the user's approval.** Date: 2026-12-10. Branch `arm-turntable`, from `main` 3f790e1.
+Status: **approved by the user on 2026-12-10** (at `4bd1174`), with its later amendments: the coupling's float
+limit raised to 10 N (`522ebd5`) and then 12.5 N (`987fea6`), both the user's calls, and the execution rulings
+marked in the text (`921c6ef`, `b1a2df1`). Date: 2026-12-10. Branch `arm-turntable`, from `main` 3f790e1.
 
 This doc replaces the parked draft of 2026-12-06, which was never committed. It builds on
 `2026-12-02-arm-turntable-design.md`, which was not pursued; sections reused from that draft say so. Calls marked

@@ -42,7 +42,8 @@ FETCH = "run python -m cad.vendor_fetch so101"     # what writes the official me
 # Mesh name -> its STEP, relative to STEP_DIR. Every mesh of the model except the waveshare mounting plate's (the
 # controller board's plate has no STEP). The two STS3215 meshes use the repo's own cad/vendor/STS3215_03a.step, which
 # is outside STEP_DIR, so their value climbs out of it: STEP_DIR / value resolves to cad/vendor/STS3215_03a.step.
-# The stock base meshes are listed too: the base-motor holder's STEP is the envelope of the hexapod mount's collar.
+# The stock base meshes are listed too (fetched and checked by official_steps_present; cad.arm.stock_base places
+# them), though the pan turntable unit replaces the stock base on the robot.
 # So are the stock jaws' (fetched and checked by official_steps_present, and the twin gripper's parts are cut from
 # them), though links() carries the twin jaws in their place.
 STEP_FOR_MESH: dict[str, str] = {
