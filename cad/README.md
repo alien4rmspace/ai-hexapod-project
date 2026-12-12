@@ -759,8 +759,9 @@ Everything inside the hub's bore is reached from below, through the housing, bef
 **Swapping the pan servo.** The bearings stay in the housing, and the coupling in the hub's bore, throughout.
 
 0. **Set the arm's other joints to zero first** (R23), by command, or by hand while it's unpowered. Stowed, the arm
-   stands over every flange bolt. At zero, pan 0 clears the four rear bolts; turn the pan 10° or more toward a front
-   bolt's side to reach that one.
+   stands over every flange bolt. At zero, pan 0 clears the four side and rear bolts, at (90, ±33) and (73, ±28.5).
+   For each front bolt, at (107, ±28.5), turn the arm 10° or more away from it: pan + (the arm swings toward −y) for
+   the left one (y +28.5), pan − for the right one (y −28.5).
 1. Unplug the bus lead at the arm's URT-2 and the camera's cable at the Jetson, both on the deck. The pan-to-STS3250
    lead goes up with the unit.
 2. Undo the flange's six bolts and lift the unit out with the arm, straight up. Lay it on the bench with the arm
