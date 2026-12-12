@@ -1689,6 +1689,37 @@ TT_COUPLING_FLOAT = 0.5        # the axial float the coupling must allow, mm (th
 TT_COUPLING_FLOAT_N = 10.0     # the most axial force across that float: 10 N, the user's call 2026-12-11 (was 5)
 TT_DISC_BOSS_D = M3_HEAD_D + 1.0   # a disc's boss round each M3 bolt
 TT_DISCS = (12.75, 11.0, 0.8, 27.0)   # measured (cad.pan_coupling.discs_search): bolt circle R, link width b, thickness t, spacer L, mm
+# The unit's fixed parts (spec 5.3): the housing (cad.parts.arm_pan_housing) and the servo's carrier
+# (cad.parts.arm_pan_carrier); the flange's bolts, the window and the lead's route in cad.turntable. "Servo" x, y, z
+# are the pan servo's VENDOR frame (cad.turntable.servo_location: x to the far end, z 0 on the housing top)
+TT_HOUSING_FLANGE_T = M3_HEAD_H + MIN_WALL   # = 6: the housing's flange on the pad, its M3 heads counterbored flush with
+                           # MIN_WALL under them, as ARM_BASE_FLANGE_T
+TT_HOUSING_WALL = MIN_WALL  # the tube round the two outer races' seats: r 29.1 outside the Ø52.2 bore
+TT_LEDGE_D = BEARING_6808_RING_D + 2 * TT_RUN_CLEAR   # = 48: the bore between the seats, so each ledge bears on its
+                           # outer race alone and clears the inner rings, which turn, by TT_RUN_CLEAR
+TT_FLANGE_BOLTS = ((107.0, 28.5), (107.0, -28.5), (90.0, 33.0), (90.0, -33.0), (73.0, 28.5), (73.0, -28.5))
+                           # torso xy of the flange's six M3s down into the pad's nuts: 33 or more off the pan axis, so a
+                           # hex key (Ø M3_HEAD_D + 2) passes the housing's tube (r 29.1); a pad nut's room ahead of the
+                           # front wall (x <= 111.6) and inside W2 (|y| <= 33.1); MIN_WALL + M3_NUT_AF / 2 or more outside
+                           # the window (the nearest, (73, 28.5), 7.1 off its +y lug)
+TT_SERVO_STRIP_HALF_W = 7.0  # measured (STS3215 STEP): the top cover's raised strip (z 0) is |y| <= this, from x 8.9 to
+                           # 34.5; beside it the shoulders lie at the top case holes' mouths (z -1.1), where the carrier's
+                           # screw pads bear
+TT_CARRIER_REAR_X = ARM_BASE_REAR_X + FIT_SLIP   # = 50.3: the carrier's rear face (torso x), flat on the bed in print;
+                           # the window's rear edge, FIT_SLIP behind it, on the keep-out's rear edge
+TT_CARRIER_BOLT = (31.5, 21.5)   # servo (x, +-y) of the carrier's two M3s up into nuts in the flange: their nuts' walls
+                           # (M3_NUT_AF / 2 + M3_NUT_WALL) 0.4 outside the flange's throat round the carrier; back far
+                           # enough that the lugs' window clears the flange's rear bolts, forward enough that the nuts'
+                           # walls stay on the flange (its rear edge on ARM_BASE_REAR_X)
+TT_CARRIER_SCREW = 16      # the carrier's M3s: its lugs' undersides lie this screw's grip below the nuts' faces, so its
+                           # walls reach 10.55 down the servo's sides (under the pad), room for the crush ribs
+TT_CARRIER_RIB_X = (CRADLE_RIB_X, 30.0)   # servo x of each side wall's two crush ribs: at the output end, as the coxa
+                           # cradles' (on the flats past the corner chamfers), and at the far end, 1.2 ahead of the top's
+                           # corner notches (STEP: x 31.2)
+TT_RIB_SKEW = CRUSH_RIB_H * math.tan(math.radians(PRINT_OVERHANG_DEG + TT_SERVO_YAW_DEG)) - CRUSH_RIB_W / 2
+                           # = 0.334: CRUSH_RIB_SKEW for the carrier's ribs, which print lying down on walls the servo's yaw
+                           # tilts TT_SERVO_YAW_DEG off vertical: the down-facing flank at PRINT_OVERHANG_DEG on the wall
+                           # that leans out over the bed
 # Battery rail and latch. Battery frame: the pack's origin (its underside's centre), x forward
 BATT_RAIL_H = 11.0         # the pack's underside above the floor: the latch's pivot nut (a NutSlot, its grown hex
                            # (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 5.66 under the pivot) fits under the pack, and the

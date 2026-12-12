@@ -10,13 +10,16 @@ over the upper bearing, the two bearings TT_BEARING_GAP apart, the clamp ring un
 Under that the coupling (`coupling_room`) joins the hub to the servo's horn (TT_HORN_Z), the servo hanging with its
 housing top at TT_SERVO_TOP_Z, so its plugs clear the floor by TT_NOSE_CLEAR.
 
-This section holds the layout; the housing, hub, clamp ring, coupling and their checks follow in later sections.
+The first section holds the stack's layout; the second the fixed parts' (the carrier in the servo's frame, the
+window through the pad, the flange's outline and bolts, the lead's route). The hub, clamp ring, coupling and their
+checks follow in later sections.
 """
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
-from build123d import Align, Cylinder, Location, Shape
+from build123d import Align, Cylinder, Location, Shape, Vector
 
 from cad import params as P
 from cad import vendor_parts
@@ -72,3 +75,138 @@ def coupling_room() -> Room:
     """The coupling's room: from the horn face to under the hub's lip, inside the bearings' bore less a wall and the
     running clearance."""
     return Room(P.TT_HORN_Z, P.TT_HUB_TOP_Z - P.TT_HUB_LIP_T, P.BEARING_6808[0] / 2 - P.MIN_WALL - P.TT_RUN_CLEAR)
+
+
+# --- The fixed parts' layout (spec 5.3): the carrier in the servo's frame, the window, the flange and the lead ---
+
+_ARC_SEGMENTS = 64   # a circle's sides where the flange's outline goes round it (circumscribed; not a part dimension)
+
+
+def _yaw() -> tuple[float, float]:
+    """(cos, sin) of the servo frame's turn about the pan axis (servo_location's)."""
+    a = math.radians(180.0 - P.TT_SERVO_YAW_DEG)
+    return math.cos(a), math.sin(a)
+
+
+def servo_to_torso(x: float, y: float) -> tuple[float, float]:
+    """A servo-frame (x, y) in torso xy (servo_location's turn, about the pan axis)."""
+    c, s = _yaw()
+    return P.ARM_PAD_X + c * x - s * y, s * x + c * y
+
+
+def _servo_x_at(torso_x: float, y: float) -> float:
+    """The servo x where the servo-frame line at y meets the torso plane x = torso_x."""
+    c, s = _yaw()
+    return (torso_x - P.ARM_PAD_X + s * y) / c
+
+
+class CarrierLayout(NamedTuple):
+    """The carrier's outline in the servo frame (x to the far end, z 0 on the housing's top); its rear face is the
+    torso plane x = TT_CARRIER_REAR_X (`carrier_rear_x`)."""
+    near: float     # x of the side walls' front ends, SERVO_CLEAR ahead of the housing's output end
+    far: float      # x of the rear block's front face, SERVO_CLEAR behind the housing's far end
+    inner: float    # |y| of the side walls' inner faces, SERVO_CLEAR off the housing's flat sides
+    outer: float    # |y| of their outer faces, MIN_WALL out
+    lug_x: float    # x of the lugs' front faces: MIN_WALL ahead of their M3's hole
+    lug_y: float    # |y| of the lugs' outer faces: MIN_WALL past their M3's hole
+    bottom: float   # z of the walls', lugs' and rear block's underside: the M3's grip below its nut's face
+    cut: float      # z of the lugs' tops, on the flange's underside (the pad's top face); the walls stop here ahead
+                    # of the pan axis and inside the coupling's room's reach
+    top: float      # z of the plate's top face: MIN_WALL over its underside, SERVO_CLEAR over the housing's top
+
+
+def carrier_layout() -> CarrierLayout:
+    far_x, half = P.ARM_PAN_HOUSING
+    bx, by = P.TT_CARRIER_BOLT
+    hole = P.M3_CLEAR / 2 + P.MIN_WALL
+    nut_face = P.BODY_TOP_Z + P.TT_HOUSING_FLANGE_T - P.M3_NUT_DEPTH
+    grip = P.TT_CARRIER_SCREW - P.M3_NUT_H - P.M3_PROTRUDE
+    return CarrierLayout(near=-P.STS3215_GEOM.shaft_from_end - P.SERVO_CLEAR, far=far_x + P.SERVO_CLEAR,
+                         inner=half + P.SERVO_CLEAR, outer=half + P.SERVO_CLEAR + P.MIN_WALL,
+                         lug_x=bx - hole, lug_y=by + hole, bottom=nut_face - grip - P.TT_SERVO_TOP_Z,
+                         cut=P.BODY_TOP_Z - P.TT_SERVO_TOP_Z, top=P.SERVO_CLEAR + P.MIN_WALL)
+
+
+def carrier_rear_x(y: float) -> float:
+    """The servo x of the carrier's rear face (the torso plane x = TT_CARRIER_REAR_X) at servo y."""
+    return _servo_x_at(P.TT_CARRIER_REAR_X, y)
+
+
+def window() -> list[tuple[float, float]]:
+    """The window through the pad (torso xy, anticlockwise): the carrier's section through it (its side walls, the lugs
+    beside their rear ends and its rear face; the bare servo between the walls' front ends) grown FIT_SLIP, its rear
+    edge on the torso line x = TT_CARRIER_REAR_X - FIT_SLIP. It holds servo_footprint() grown SERVO_CLEAR."""
+    lay, g = carrier_layout(), P.FIT_SLIP
+    front, side, lug_x, lug_y = lay.near - g, lay.outer + g, lay.lug_x - g, lay.lug_y + g
+    rear = P.TT_CARRIER_REAR_X - g
+    pts = [servo_to_torso(front, -side), servo_to_torso(lug_x, -side), servo_to_torso(lug_x, -lug_y)]
+    pts.append((rear, servo_to_torso(_servo_x_at(rear, -lug_y), -lug_y)[1]))
+    pts.append((rear, servo_to_torso(_servo_x_at(rear, lug_y), lug_y)[1]))
+    pts += [servo_to_torso(lug_x, lug_y), servo_to_torso(lug_x, side), servo_to_torso(front, side)]
+    return pts
+
+
+def flange_bolts() -> list[tuple[float, float]]:
+    """The flange's M3s down into the pad's nuts, torso xy (TT_FLANGE_BOLTS)."""
+    return [tuple(b) for b in P.TT_FLANGE_BOLTS]
+
+
+def carrier_bolts() -> list[tuple[float, float]]:
+    """The carrier's two M3s up into nuts in the flange, torso xy (TT_CARRIER_BOLT, either side of the servo)."""
+    x, y = P.TT_CARRIER_BOLT
+    return [servo_to_torso(x, s * y) for s in (1.0, -1.0)]
+
+
+def _hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The convex hull, anticlockwise (Andrew's monotone chain)."""
+    pts = sorted(set(points))
+
+    def half(seq):
+        out = []
+        for p in seq:
+            while len(out) >= 2 and ((out[-1][0] - out[-2][0]) * (p[1] - out[-2][1])
+                                     - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0])) <= 0:
+                out.pop()
+            out.append(p)
+        return out
+
+    lower, upper = half(pts), half(reversed(pts))
+    return lower[:-1] + upper[:-1]
+
+
+def _circle(cx: float, cy: float, r: float) -> list[tuple[float, float]]:
+    """A polygon round the circle (circumscribed, _ARC_SEGMENTS sides)."""
+    rc = r / math.cos(math.pi / _ARC_SEGMENTS)
+    return [(cx + rc * math.cos(2 * math.pi * k / _ARC_SEGMENTS), cy + rc * math.sin(2 * math.pi * k / _ARC_SEGMENTS))
+            for k in range(_ARC_SEGMENTS)]
+
+
+def flange_outline() -> list[tuple[float, float]]:
+    """The housing flange's plan outline (torso xy, anticlockwise), on the pad's top face: the convex hull of the tube
+    round the seats, each flange bolt's counterbore with MIN_WALL round it, the carrier's nuts' walls (their grown
+    hexes, nut_wall_violations') and the window, which it covers."""
+    tube = (P.BEARING_6808[1] + P.FIT_PRESS) / 2 + P.TT_HOUSING_WALL
+    cbore = (P.M3_HEAD_D + P.FIT_SLIP) / 2 + P.MIN_WALL
+    nut = (P.M3_NUT_AF + 2 * P.M3_NUT_WALL) / math.sqrt(3)
+    pts = _circle(P.ARM_PAD_X, 0.0, tube) + window()
+    for x, y in flange_bolts():
+        pts += _circle(x, y, cbore)
+    for x, y in carrier_bolts():
+        pts += _circle(x, y, nut)
+    return _hull(pts)
+
+
+def lead_route(port: int) -> list[tuple[Vector, tuple[float, float, float]]]:
+    """The pan servo's bus lead from plug `port` (torso frame; (point, half-sizes x, y, z) for cad.leg._ribbon, the
+    lead flat, BUS_LEAD): where its bend off the plug ends (cad.arm._plug_exit's, BUS_LEAD_BEND_R behind the connector
+    at the bend's height, in this servo's frame); under the servo to behind its far end, in the middle of the carrier's
+    slot (between the rear block's front face and the rear face, on the servo's centre plane); straight up the slot
+    and out above the housing's flange, BUS_LEAD_BEND_R over its top face, where it turns off toward the arm."""
+    from cad.arm import _plug_exit                       # here, not at the top: cad.arm comes to import this module
+    w, t = P.BUS_LEAD
+    flat = (t / 2, w / 2, t / 2)
+    x, y, _, z_run = _plug_exit(port)
+    start = (servo_location() * Location((x + P.BUS_LEAD_BEND_R, y, z_run))).position
+    sx, sy = servo_to_torso((carrier_layout().far + carrier_rear_x(0.0)) / 2, 0.0)
+    top = P.BODY_TOP_Z + P.TT_HOUSING_FLANGE_T + P.BUS_LEAD_BEND_R
+    return [(start, flat), (Vector(sx, sy, start.Z), flat), (Vector(sx, sy, top), flat)]
