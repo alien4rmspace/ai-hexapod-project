@@ -10,6 +10,36 @@ This design adds a second folded pose, the carry, beside the stow of `2026-12-04
 nothing in that design: the empty stow, its rules and its 25 % caps stay as they are. It reuses the stow's rules and
 search wherever it can, and says below what differs.
 
+## Amendment 2026-12-12: the raised carry
+
+No seated pose passes. With the camera seeing every look-ahead point, a lying can or bottle sits 14 or 19 mm past the
+front reach or under the top plate, and the closed claws break the reach too (the search's screen kept 0 of 101,270
+poses). Measured before the user's choice, against this design's exact rules (scratch, not the build's code):
+
+| Option | Passes | Ground ahead hidden: box / can / bottle | Most-loaded servo, of its carry cap |
+|---|---|---|---|
+| On the rest, front reach 110 mm (not 80) | (0, −95, 88.28, 2, −87.21) | 46 / 90 / 89 % | wrist flex 92 % |
+| On the rest, out-of-view ground counted as hidden | none | | |
+| **Off the rest, the elbow searched** | (0, −85, −10, 89, −87.21) | 77 / 95.5 / 95.5 % | wrist flex 92 % |
+
+The wrist camera looks between the jaws, so a held item sits in the middle of its view. Inside the box rules the
+lying bottle never hides less than 86.6 %. The user chose the raised carry ("Raised carry", 2026-12-12), and, shown
+that it hides about 95 %, kept it **("i meant raised carry anyway")** over a holder on the deck or a body camera.
+The robot walks to the bin seeing little of the ground ahead with a can or bottle in hand.
+
+What changes below (each **my call** unless marked):
+- **The search:** the elbow is no longer pinned at the seat. It is gridded every `STOW_STEP_DEG` (5°) over its range,
+  like the lift **(the user's: "the arm raised off its rest")**.
+- **Rule 1:** off the seat, the forearm also keeps `ARM_STOW_CLEAR` from its rest pad (`cad.arm_rest._fold_pairs`
+  with the pad). Nothing holds it there, so touching the pad would be a collision.
+- **Rule 4:** holding torque without the rest. `rest_hold` off the seat takes no rest force: every arm servo's
+  gravity torque, with the item at its centre, within its carry cap. The seat push no longer applies. The search
+  ranks by the same load, now with no rest force.
+- **Rule 7, the sim:** no seated share. The only contacts allowed are the item's with the gripper and the jaw links.
+  The 5° (full limits) and 1° (carry caps) bands stay.
+- **In and out:** the stow's order without the rest. Going in, the elbow moves last; coming out, it moves first.
+- **The anti-goal on pushing into the rest** doesn't apply to the carry, since nothing rests.
+
 ## Intent
 
 - **The job.** The robot picks up a piece of trash, walks to a known place by SLAM, and drops the item into a bin. The

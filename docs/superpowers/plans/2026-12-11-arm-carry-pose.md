@@ -4,8 +4,8 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A second folded arm pose, `ARM_CARRY_DEG`, that holds a 150 g item (the pick's box, a lying can, a lying
-bottle) on the forearm's rest with carry torque caps, found by a search that hides the least of the camera's view and
-then loads the servos least, checked by the build and walked in the sim.
+bottle) with the forearm raised off its rest (the spec's 2026-12-12 amendment) and carry torque caps, found by a search
+that hides the least of the camera's view and then loads the servos least, checked by the build and walked in the sim.
 
 **Architecture:** A new module `cad/carry.py` holds the items, their contact angles, the carry's exact rules, its
 screen and its search, reusing `cad.arm`'s stow machinery (sweeps, look-ahead rays, box extents) and
@@ -352,12 +352,13 @@ def test_grip_holds():
   - `carry_rolls_deg() -> tuple[float, ...]`: the level roll (as `stow_rolls_deg` finds it near −90) plus every
     multiple of `ARM_CARRY_ROLL_STEP_DEG` from −90 to +90, rounded to `STOW_ROLL_DIGITS`; 13 rolls.
   - `class CarryPose(NamedTuple)`: `hidden: float` (the worst required item's share), `load: float` (the most-loaded
-    arm servo's holding torque over its carry cap, the worst required item, at the rest's force that leaves the elbow
-    holding nothing), `com_z: float` (mm), `q: tuple[float, ...]` (the gripper at the closed end).
-  - `carry_screen() -> tuple[CarryPose, ...]`: the grid (pan 0, the elbow at `ARM_REST_SEAT_DEG`, `stow_grid`'s lift
-    and wrist flex, `carry_rolls_deg`), kept where the arm's boxes (the jaws at each required item's contact angle)
-    and the item's oriented box keep the box rule and clear `_screen_obstacles()` and each other by `ARM_STOW_CLEAR`,
-    and the camera's axis looks ahead with every ground point in view; then `hidden` and `load` for the kept poses.
+    arm servo's holding torque over its carry cap, the worst required item, from `carry_hold`; off the seat no rest
+    force), `com_z: float` (mm), `q: tuple[float, ...]` (the gripper at the closed end).
+  - `carry_screen() -> tuple[CarryPose, ...]`: the grid (pan 0, the elbow every `STOW_STEP_DEG` over its range (the
+    amendment), `stow_grid`'s lift and wrist flex, `carry_rolls_deg`), kept where the arm's boxes (the jaws at each
+    required item's contact angle) and the item's oriented box keep the box rule and clear `_screen_obstacles()`
+    and each other by `ARM_STOW_CLEAR`, and the camera's axis looks ahead with every ground point in view; then
+    `hidden` and `load` for the kept poses.
   - `carry_search() -> tuple[float, ...]` (six angles, deg): the ranking below; `ValueError` with `_no_carry`'s text
     when nothing passes.
   - params `ARM_CARRY_DEG` (measured, six angles, the gripper at `closed_gripper_deg()`); `hexapod.arm.carry_pose()
@@ -466,10 +467,11 @@ def test_carry_pose_radians():                  # tests/test_arm_kinematics.py
   - `RobotConfig.arm_item_shape: str = "box"`, one of "box", "can", "bottle" (lying); a ValueError for others. The
     can and bottle are MuJoCo cylinders, spawned lying on the ground, their axis along the world's x.
   - `PickScript(sim, xy, carry: float = 0.0)`: with `carry` > 0 s, the phases are "stow", "above", "down", "close",
-    "lift", "carry" (to the unfold pose, the jaws still on it, then the carry pose elbow last; settled, the carry caps
-    and the gripper's target at its closed end), "walk" (`carry` s at the tripod's top forward speed), "unfold" (full
-    limits, elbow first, to the unfold pose), "lower" (the grasp height, `ARM_PICK_TOOL_Z` above the ground, below
-    the pick's "above" point in the torso frame), "release", "stow" (the stow caps once settled). With 0, as today.
+    "lift", "carry" (to the unfold pose, the jaws still on it, then the carry pose elbow last, off the rest;
+    settled, the carry caps and the gripper's target at its closed end), "walk" (`carry` s at the tripod's top
+    forward speed), "unfold" (full limits, elbow first, to the unfold pose), "lower" (the grasp height,
+    `ARM_PICK_TOOL_Z` above the ground, below the pick's "above" point in the torso frame), "release", "stow" (the
+    stow caps once settled). With 0, as today.
   - `hexapod.telemetry.peak_accel_g(acc: np.ndarray, dt: float, window: float = 0.05) -> float`: the largest
     |a − g| over the run, each sample averaged over `window` s, in g (1.0 at rest).
 
@@ -482,16 +484,16 @@ def test_carry_pose_radians():                  # tests/test_arm_kinematics.py
     the item turned so its axis lies along the tool frame's y, the gripper at its contact angle), parametrized over
     forward and sideways at the tripod's top speed, `WALK_TIME` s:
     - `test_walks_tripod_carrying`: on full limits, every arm joint but the gripper within 5° of the carry pose; the
-      forearm seated in `SEATED_SHARE` of the steps after `SEATED_AFTER`; every arm servo's mean |torque| within its
-      carry cap; the only contacts the rest's and the item's with the gripper and jaw links.
-    - `test_walks_tripod_on_the_carry_caps`: on the carry caps, every arm joint but the gripper within 1°; seated as
-      above; the same contacts. Review Focus 4: the gripper within 2° of its contact angle and its actuator force
+      every arm servo's mean |torque| within its carry cap; the only contacts the item's with the gripper and jaw
+      links (no seated share: the amendment).
+    - `test_walks_tripod_on_the_carry_caps`: on the carry caps, every arm joint but the gripper within 1°; the same
+      contacts. Review Focus 4: the gripper within 2° of its contact angle and its actuator force
       never past its carry cap.
   - `test_pick_carries_and_puts_down` (the box, `PICKS[0]`, `carry=WALK_TIME`): the phases in the order above; the
     weld on from "lift" to "lower"; Review Focus 5: the arm's force ranges are the full limits from "stow" to "carry",
     the carry caps through "walk", full from "unfold", the stow caps after the last "stow"; the item ends on the
     ground (within 2 mm of its spawn height) ahead of where it started by more than half the walk's distance; nothing
-    touched but the rest, the ground by the jaws and the item by the jaws.
+    touched but the rest (in the stow phases only), the ground by the jaws and the item by the jaws.
   - The stow tests stay as they are: `Simulation()` still starts on the stow caps.
 - [ ] **Step 2: Run them to see them fail.**
 - [ ] **Step 3: Implement** as the Interfaces say.
@@ -508,7 +510,7 @@ def test_carry_pose_radians():                  # tests/test_arm_kinematics.py
 - Test: the full suite
 
 - [ ] **Step 1: Measure the sim's figures** with a scratch script (not committed): for the bottle at the carry pose,
-  forward and sideways, the arm's worst sag on the carry caps, the seated share, `peak_accel_g` of the tool point's
+  forward and sideways, the arm's worst sag on the carry caps, `peak_accel_g` of the tool point's
   acceleration, and each leg servo's worst 1 s RMS (as % of sustained) and peak (as % of stall) at each gait's top
   speed, as the 2026-12-11 payload run measured them.
 - [ ] **Step 2: Write the docs.** The robot README: the carry's way in and out (the spec's "Getting in and out of the
