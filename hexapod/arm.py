@@ -267,6 +267,16 @@ def carry_torque_fractions() -> np.ndarray:
     return carry_torque_limits() / np.array([s.stall_torque for s in arm_servos()])
 
 
+def carry_move_limits() -> np.ndarray:
+    """N*m per arm joint: the carrying arm's limits from "unfold" to the release (ruling R16): each servo's stall
+    torque (the full limits, the sim's built force ranges) but the gripper's, its carry cap (carry_torque_limits). The
+    gripper's target stays at its closed end until the release, so the jaws squeeze the item at that cap, not at
+    stall."""
+    limits = np.array([s.stall_torque for s in arm_servos()])
+    limits[-1] = carry_torque_limits()[-1]
+    return limits
+
+
 @dataclass(frozen=True, eq=False)
 class RestPoints:
     """The stow's rest contact (P.ARM_REST_CONTACT) as two points that meet at the seat, m."""
@@ -485,11 +495,17 @@ PICK_GRIP_LAG = math.radians(3.0)       # the jaws are on the item once the grip
 PICK_HOLD = 1.0            # s: the item is held up this long (spec D6)
 PICK_UNFOLD_DEG = 30.0     # deg: the unfold waypoint opens the elbow this far off its seat on the rest, the other
                            # joints still at the stow (ruling SR7); cad.arm.unfold_path_clears holds the path through it
-PICK_TIMEOUT = 20.0        # s of sim time: PickScript.run's default, plus the carry's walk
+PICK_TIMEOUT = 20.0        # s of sim time: PickScript.run's default, plus the carry's walk and CARRY_STOP
 PICK_PHASES = ("stow", "above", "down", "close", "lift", "hold", "lower", "release", "stow")
 CARRY_PHASES = ("stow", "above", "down", "close", "lift", "carry", "walk", "unfold", "lower", "release", "stow")
 CARRY_SPEED_ASK = 10.0     # m/s: the carry's "walk" asks this forward of the gait; its stride clamps it to its top
                            # speed (the tripod's 0.16)
+CARRY_STOP = 1.5           # s: the carry's "walk" ends standing this long, the gait commanded to stop, before "unfold"
+                           # (M2 of the final review): the tripod slows from 0.16 m/s at the controller's 0.5 m/s^2
+                           # (0.32 s), then each leg steps back to its neutral spot within a gait cycle (1 s). Its last
+                           # foot comes down 1.02 to 1.06 s after the walk (the gait's commanded lift under 0.5 mm; the
+                           # box, the can and the bottle picked at the zone's centre, measured); the end-to-end test
+                           # holds all six feet on the ground from "unfold" on
 _UP = np.array([0.0, 0.0, 1.0])
 
 
@@ -537,13 +553,15 @@ class PickScript:
     where the weld can take it.
 
     With carry > 0 (s) it carries the item instead of holding it up (CARRY_PHASES; the carry design's "Getting in and
-    out of the carry", its rule 7 end to end): after "lift", "carry" takes it to the unfold pose, the jaws still on
-    it, then to carry_pose(), the elbow last, off the rest, and once settled sets the carry caps and the gripper's
-    target to its closed end, so the gripper squeezes the item at its cap; "walk" walks carry s at the gait's top
-    forward speed; "unfold" sets the full limits, holds the jaws where they are on the item and goes back to the unfold
-    pose, the elbow first; "lower" takes the item over the spot it was picked from, in the torso frame (the "above"
-    point, now wherever the robot has walked to), and down to where it was picked, its centre ARM_PICK_TOOL_Z above
-    the ground; then "release" and "stow" as without the carry."""
+    out of the carry" in its amendment's order, ruling R15, its rule 7 end to end): after "lift", "carry" takes it to
+    the unfold pose, the jaws still on it, then opens the elbow alone to carry_pose()'s, off the rest, then moves the
+    other joints there, and once settled sets the carry caps and the gripper's target to its closed end, so the
+    gripper squeezes the item at its cap; "walk" walks carry s at the gait's top forward speed, then stands CARRY_STOP
+    s while the gait stops; "unfold" sets the full limits on every joint but the gripper, which stays on its carry cap
+    and its closed end (carry_move_limits, ruling R16), and takes every joint but the elbow back to the unfold pose's
+    angles, then the elbow; "lower" takes the item over the spot it was picked from, in the torso frame (the "above"
+    point, now wherever the robot has walked to), and down to where it was picked; "release" opens the jaws on the
+    gripper's carry cap, then gives the gripper its full limit back; then "stow" as without the carry."""
 
     def __init__(self, sim: Simulation, item_xy: tuple[float, float], carry: float = 0.0):
         check_pick_zone(item_xy)
@@ -575,9 +593,11 @@ class PickScript:
         return self.phase == "done"
 
     def run(self, timeout: float | None = None) -> None:
-        """Plays the script to the end; TimeoutError after timeout s of sim time (PICK_TIMEOUT plus the carry's walk by
-        default)."""
-        start, timeout = self.sim.time, PICK_TIMEOUT + self.carry if timeout is None else timeout
+        """Plays the script to the end; TimeoutError after timeout s of sim time (by default PICK_TIMEOUT, plus the
+        carry's walk and CARRY_STOP with a carry)."""
+        start = self.sim.time
+        if timeout is None:
+            timeout = PICK_TIMEOUT + (self.carry + CARRY_STOP if self.carry > 0 else 0.0)
         while not self.step():
             if self.sim.time - start > timeout:
                 raise TimeoutError(f"the pick wasn't done after {timeout:g} s (phase {self.phase})")
@@ -620,6 +640,8 @@ class PickScript:
         self.phase = "release"
         self.sim.set_grasp(False)
         yield from self._move(_gripper_at(self.sim.arm_targets, PICK_OPEN))
+        if self.carry > 0:
+            self.sim.set_arm_torque_limits(None)    # the jaws opened on the gripper's carry cap: its full limit (R16)
         self.phase = "stow"
         yield from self._move_to(aim - lift + PICK_ABOVE * _UP)
         yield from self._move(unfold)        # back the same way (F7): the jaws reopen to the stow's opening here
@@ -632,9 +654,9 @@ class PickScript:
         sim, carry = self.sim, carry_pose()
         grip = sim.arm_targets[_GRIPPER]         # where the jaws stopped on the item at "close"
         self.phase = "carry"
-        yield from self._move(_gripper_at(unfold, grip))                          # the jaws still on the item
-        yield from self._move(_gripper_at(_elbow_at(carry, unfold[_ELBOW]), grip))   # every joint but the elbow,
-        yield from self._move(_gripper_at(carry, grip))                           # then the elbow, off the rest
+        yield from self._move(_gripper_at(unfold, grip))                            # the jaws still on the item
+        yield from self._move(_gripper_at(_elbow_at(unfold, carry[_ELBOW]), grip))   # the elbow first, off the rest
+        yield from self._move(_gripper_at(carry, grip))                             # (R15), then the other joints
         yield from self._wait(PICK_SETTLE)
         sim.set_arm_torque_limits(carry_torque_limits())   # settled: the carry caps (Review Focus 5),
         sim.set_arm_targets(carry)                         # the gripper's target its closed end: it squeezes at its cap
@@ -644,12 +666,11 @@ class PickScript:
             sim.controller.set_command(speed, 0.0, 0.0)
             sim.step()
             yield
+        yield from self._wait(CARRY_STOP)                  # the gait stops: every foot down again before "unfold"
         self.phase = "unfold"
-        sim.set_arm_torque_limits(None)                    # the full limits before leaving the carry
-        held = _gripper_at(sim.arm_targets, sim.data.joint("arm_gripper").qpos[0])   # the jaws stay where they are
-        sim.set_arm_targets(held)
-        yield from self._move(_elbow_at(held, unfold[_ELBOW]))       # the elbow first,
-        yield from self._move(_gripper_at(unfold, held[_GRIPPER]))   # then the rest
+        sim.set_arm_torque_limits(carry_move_limits())     # the full limits but the gripper's: it squeezes on (R16)
+        yield from self._move(_elbow_at(_gripper_at(unfold, carry[_GRIPPER]), carry[_ELBOW]))   # all but the elbow,
+        yield from self._move(_gripper_at(unfold, carry[_GRIPPER]))                            # then the elbow
 
     # --- motions: each yields once per control period ---
     def _step(self) -> None:

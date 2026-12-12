@@ -6,8 +6,8 @@ sets them again (SR6) and leaves and comes back elbow-first (SR7), the stowed ar
 seated on its rest, on the full limits and on its stow caps (rule 6 of the fold design), a seat pressed past the rest
 stays within the elbow's cap, and a pick outside the zone is refused. Carrying (rule 7 of the 2026-12-11 carry design,
 the raised carry of its amendment: the forearm off its rest), the arm holds a lying bottle through a tripod walk at top
-speed forward and sideways, on the full limits and on its carry caps, and the pick carries the box, walks with it and
-puts it down ahead."""
+speed forward and sideways, on the full limits and on its carry caps, its tool point under the grip's 2 g, and the pick
+carries the box, the lying can and the lying bottle, walks with each and puts it down ahead."""
 import math
 
 import mujoco
@@ -17,9 +17,9 @@ import pytest
 from cad import params as P
 from hexapod import arm as harm
 from hexapod.arm import PickScript
-from hexapod.config import RobotConfig, arm_servos
+from hexapod.config import ARM_ITEM_SHAPES, RobotConfig, arm_servos, leg_mounts
 from hexapod.sim import Simulation
-from hexapod.telemetry import servo_torques
+from hexapod.telemetry import peak_accel_g, servo_torques
 from tests.test_arm_model import MIRROR_TOL_MM, jaws_mirror_miss_mm
 
 PICKS = [(300, 0), (340, 60), (260, -60)]      # mm, body frame: the zone's centre and two far corners
@@ -334,8 +334,11 @@ def _walk_carrying(sim, direction):
     """WALK_TIME s of the tripod at the controller's top speed, forward or sideways (rule 7 of the carry design): the
     speed commanded, the distance walked that way, each arm joint's worst deviation (deg) from the carry pose (the
     gripper's from where it settled on the item instead: its angle after the first SEATED_AFTER s, ruling R4), each arm
-    servo's mean |torque| (N m), the gripper actuator's |force| (N m) at each control step and the contacts but the
-    item's with its holders (_unheld_contacts)."""
+    servo's mean |torque| (N m), the gripper actuator's |force| (N m) at each control step, the contacts but the
+    item's with its holders (_unheld_contacts) and (M3 of the final review: rule 5 re-measured whenever the gait
+    changes) the tool point's peak_accel_g: the arm_tool site's acceleration at each control step, in the world frame,
+    mj_objectAcceleration's linear part plus opt.gravity (MuJoCo's carries -g; the IMU's accelerometer has mj_step
+    compute it), over 50 ms windows."""
     axis = DIRECTIONS.index(direction)
     ask = [0.0, 0.0, 0.0]
     ask[axis] = 10.0
@@ -343,11 +346,13 @@ def _walk_carrying(sim, direction):
     sim.controller.set_command(*command)
     start = sim.base_position()[axis]
     carry, grip = harm.carry_pose(), harm.ARM_JOINTS.index("gripper")
-    gripper = sim.model.actuator("arm_gripper").id
+    gripper, tool = sim.model.actuator("arm_gripper").id, sim.model.site("arm_tool").id
     settle = round(SEATED_AFTER / sim.cfg.control_dt)
-    worst, torques, force, touched = np.zeros(len(harm.ARM_JOINTS)), [], [], set()
+    worst, torques, force, touched, acc, res = np.zeros(len(harm.ARM_JOINTS)), [], [], set(), [], np.zeros(6)
     for k in range(1, round(WALK_TIME / sim.cfg.control_dt) + 1):
         sim.step()
+        mujoco.mj_objectAcceleration(sim.model, sim.data, mujoco.mjtObj.mjOBJ_SITE, tool, res, 0)
+        acc.append(res[3:] + sim.model.opt.gravity)
         q = _arm_q(sim)
         worst[:grip] = np.maximum(worst[:grip], np.degrees(np.abs(q - carry))[:grip])
         if k == settle:
@@ -357,7 +362,8 @@ def _walk_carrying(sim, direction):
         torques.append(np.abs(servo_torques(sim.model, sim.data)[sim._arm]))
         force.append(abs(sim.data.actuator_force[gripper]))
         touched.update(_unheld_contacts(sim))
-    return command[axis], sim.base_position()[axis] - start, worst, np.mean(torques, axis=0), np.array(force), touched
+    return (command[axis], sim.base_position()[axis] - start, worst, np.mean(torques, axis=0), np.array(force), touched,
+            peak_accel_g(np.array(acc), sim.cfg.control_dt))
 
 
 @pytest.mark.parametrize("direction", DIRECTIONS)
@@ -366,14 +372,15 @@ def test_walks_tripod_carrying(direction):
     bottle welded in the jaws at the carry pose, on the full limits, WALK_TIME s at the tripod's top speed forward or
     sideways, the gripper held at the item's contact angle (commanded closed on the full limits, it would squeeze at
     stall: the load is the demand here, not the squeeze). Every arm joint but the gripper stays within 5 deg of the
-    carry pose, every arm servo's mean |torque| within its carry cap, and nothing is touched but the item, by the
-    gripper and the jaw links."""
+    carry pose, every arm servo's mean |torque| within its carry cap, nothing is touched but the item, by the
+    gripper and the jaw links, and the tool point's peak_accel_g stays under the grip's P.ARM_CARRY_GRIP_G (rule 5)."""
     sim = _carrying(caps=False)
-    speed, walked, worst, mean, _, touched = _walk_carrying(sim, direction)
+    speed, walked, worst, mean, _, touched, peak = _walk_carrying(sim, direction)
     assert walked > 0.5 * speed * WALK_TIME                  # it walked, at speed
     assert worst[:-1].max() <= 5.0, worst
     assert np.all(mean <= harm.carry_torque_limits()), (mean, harm.carry_torque_limits())
     assert not touched, touched
+    assert peak < P.ARM_CARRY_GRIP_G, peak
 
 
 @pytest.mark.parametrize("direction", DIRECTIONS)
@@ -382,55 +389,78 @@ def test_walks_tripod_on_the_carry_caps(direction):
     "carry" leaves it. A servo that needs more than its cap shows as sag: every arm joint but the gripper stays within
     1 deg of the carry pose, touching nothing but the item as above. Review Focus 4 (ruling R4): the gripper, pushing
     on the item at its cap, stays within GRIP_SETTLED_TOL of where it settled (the sim's jaw boxes stop on the item at
-    their own angle, not the CAD claws'), and its actuator's |force| never passes its carry cap, which it reaches."""
+    their own angle, not the CAD claws'), and its actuator's |force| never passes its carry cap, which it reaches. The
+    tool point's peak_accel_g stays under P.ARM_CARRY_GRIP_G (rule 5)."""
     sim = _carrying(caps=True)
-    speed, walked, worst, _, force, touched = _walk_carrying(sim, direction)
+    speed, walked, worst, _, force, touched, peak = _walk_carrying(sim, direction)
     cap = harm.carry_torque_limits()[-1]
     assert walked > 0.5 * speed * WALK_TIME
     assert worst[:-1].max() <= 1.0, worst
     assert not touched, touched
     assert worst[-1] <= GRIP_SETTLED_TOL, worst[-1]
     assert force.max() <= cap + 1e-9 and force[-1] == pytest.approx(cap), (force.max(), force[-1], cap)
+    assert peak < P.ARM_CARRY_GRIP_G, peak
 
 
-def test_pick_carries_and_puts_down():
-    """Rule 7 end to end, once, with the box at the zone's centre: PickScript with carry=WALK_TIME picks it, takes it to
-    the carry pose, walks WALK_TIME s at the tripod's top forward speed, unfolds, lowers it to where it was picked (in
-    the torso frame), lets go and stows. Its phases come in CARRY_PHASES' order, the weld holds the item from "lift"
-    through "lower", and (Review Focus 5) the arm's force ranges are the full limits (+-stall) from the first "stow"
-    through "carry", the carry caps all through "walk", the full limits again from "unfold", and the stow caps once it
-    is stowed at the end. The item ends on the ground, within 2 mm of its spawn height, ahead of where it started by
-    more than half the walk's distance. Nothing is touched on the way but the rest (in the "stow" phases only), the
-    ground by the jaws and the item by the jaws."""
-    sim = _standing(PICKS[0])
+def _feet_down(sim):
+    """How many of the six feet touch the ground now: each leg's tibia (the body its foot is on) in contact with the
+    world."""
+    return sum((f"{m.name}_tibia", "world") in sim.contacts(f"{m.name}_") for m in leg_mounts(sim.cfg))
+
+
+@pytest.mark.parametrize("shape", ARM_ITEM_SHAPES)
+def test_pick_carries_and_puts_down(shape):
+    """Rule 7 end to end, once per item (RobotConfig.arm_item_shape: the box, the lying can, the lying bottle) at the
+    zone's centre: PickScript with carry=WALK_TIME picks it, takes it to the carry pose, walks WALK_TIME s at the
+    tripod's top forward speed and stops, unfolds, lowers it to where it was picked (in the torso frame), lets go and
+    stows. Its phases come in CARRY_PHASES' order. Nothing is touched on the way but the rest (in the "stow" phases
+    only), the ground by the jaws and the item by the jaws: I1 of the final review, where the elbow going in last and
+    out first drove a lying can or bottle into the arm's shoulder (ruling R15 reverses the order). The weld holds the
+    item from "lift" through "lower". The arm's force ranges (Review Focus 5, ruling R16) are the full limits (+-stall)
+    from the first "stow" through "carry", the carry caps all through "walk", the full limits but the gripper's carry
+    cap through "unfold", "lower" and "release", the full limits through the last "stow", and the stow caps once it is
+    stowed; the gripper's target is its closed end from "walk" through "lower", so it squeezes at its cap, never at
+    stall. All six feet are on the ground at every step but the walk's (M2: the gait stops before "unfold"). The item
+    ends on the ground, within 2 mm of the height it spawned at, ahead of where it started by more than half the
+    walk's distance."""
+    sim = _standing(PICKS[0], shape)
     start = sim.data.body("item").xpos.copy()
     stall, carry = np.array([s.stall_torque for s in arm_servos()]), harm.carry_torque_limits()
+    moving = np.append(stall[:-1], carry[-1])           # the full limits but the gripper's carry cap
+    limits = {"walk": carry, "unfold": moving, "lower": moving, "release": moving}
+    closed = harm.carry_pose()[-1]
     weld = sim.model.equality("grasp").id
     rest = tuple(sorted((f"arm_{harm.REST_FOREARM}", f"arm_{P.ARM_REST_LINK}")))   # the rest pair's two bodies
     script = PickScript(sim, PICKS[0], carry=WALK_TIME)
-    phases, wrong, loose, bad = [script.phase], set(), set(), set()
+    phases, wrong, loose, bad, opened, lifted = [script.phase], set(), set(), set(), set(), set()
     while not script.step():
         phase = script.phase
         if phase != phases[-1]:
             phases.append(phase)
-        limit = carry if phase == "walk" else stall
+        limit = limits.get(phase, stall)
         if not np.allclose(sim.model.actuator_forcerange[sim._arm], np.column_stack([-limit, limit])):
             wrong.add(phase)
+        if phase in ("walk", "unfold", "lower") and abs(sim.arm_targets[-1] - closed) > 1e-9:
+            opened.add(phase)
         if phase in ("lift", "carry", "walk", "unfold", "lower") and not sim.data.eq_active[weld]:
             loose.add(phase)
+        if phase != "walk" and _feet_down(sim) < 6:
+            lifted.add(phase)
         for arm, other in sim.contacts("arm_"):
             if not (arm in JAWS and other in ("item", "world") or (arm, other) == rest and phase == "stow"):
                 bad.add((phase, arm, other))
         bad.update((phase, "item", other) for _, other in sim.contacts("item") if other not in ("world", *JAWS))
     stow = harm.stow_torque_limits()
     assert phases == list(harm.CARRY_PHASES)
+    assert not bad, bad
     assert not wrong, wrong
+    assert not opened, opened
     assert sim.model.actuator_forcerange[sim._arm] == pytest.approx(np.column_stack([-stow, stow]))
     assert not loose, loose
-    assert item_height(sim) == pytest.approx(0.0, abs=0.002)
+    assert not lifted, lifted
+    assert sim.data.body("item").xpos[2] == pytest.approx(start[2], abs=0.002)
     speed = sim.controller.clamp_command(10.0, 0.0, 0.0)[0]
     assert sim.data.body("item").xpos[0] - start[0] > 0.5 * speed * WALK_TIME
-    assert not bad, bad
 
 
 def test_pick_refuses_a_negative_carry():
