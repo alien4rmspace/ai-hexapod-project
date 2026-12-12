@@ -1047,6 +1047,47 @@ def test_arm_rows():
         assert "held item's centre" in rows["heaviest item at the far corners (D6)"].value
 
 
+CARRY_ROWS = [checks.ARM_CARRY_CLEAR_ROW, checks.ARM_CARRY_LOOK_ROW, checks.ARM_CARRY_BOX_ROW,
+              checks.ARM_CARRY_TORQUE_ROW, checks.ARM_CARRY_GRIP_ROW, checks.ARM_CARRY_COM_ROW,
+              checks.ARM_CARRY_VIEW_ROW, checks.ARM_CARRY_STANDING_ROW]
+
+
+def test_carry_row_names():
+    assert CARRY_ROWS == ["arm carry clear (carry rule 1)", "arm carry camera looks ahead (carry rule 2)",
+                          "arm carry inside its box (carry rule 3)", "arm carry holding torque (carry rule 4)",
+                          "arm carry grip (carry rule 5)", "arm carry CoM margin (carry rule 6)",
+                          "arm carry: what each item hides of the camera's view", "arm carry: standing items"]
+    assert checks.arm_carry_checks in checks.CHECKS
+    assert checks.CHECKS.index(checks.arm_carry_checks) == checks.CHECKS.index(checks.arm_stow_checks) + 1
+
+
+@needs_steps
+def test_carry_rows():
+    """The carry's six hard rows pass at ARM_CARRY_DEG, in order; the view and standing rows are reported, the view
+    row's footprints given per item, the standing row's verdicts per rule."""
+    rows = checks.arm_carry_checks()
+    assert [r.name for r in rows] == CARRY_ROWS
+    assert [r.hard for r in rows] == [True] * 6 + [False] * 2
+    assert all(r.ok for r in rows[:7]), [r for r in rows if not r.ok]
+    by = {r.name: r for r in rows}
+    assert "bottle" in by[checks.ARM_CARRY_VIEW_ROW].value and "bottle standing" in by[checks.ARM_CARRY_VIEW_ROW].value
+    assert "box" in by[checks.ARM_CARRY_BOX_ROW].value and "worst" in by[checks.ARM_CARRY_TORQUE_ROW].value
+    assert "can standing" in by[checks.ARM_CARRY_STANDING_ROW].value
+
+
+def test_carry_rows_without_steps(monkeypatch):
+    """Without the STEPs the clear, look, box, view and standing rows fail carrying what is missing; the torque, grip
+    and CoM rows need none."""
+    monkeypatch.setattr(arm, "steps_missing", lambda: "the STEPs aren't here (test)")
+    rows = {r.name: r for r in checks.arm_carry_checks()}
+    assert list(rows) == CARRY_ROWS
+    for n in (checks.ARM_CARRY_CLEAR_ROW, checks.ARM_CARRY_LOOK_ROW, checks.ARM_CARRY_BOX_ROW,
+              checks.ARM_CARRY_VIEW_ROW, checks.ARM_CARRY_STANDING_ROW):
+        assert not rows[n].ok and rows[n].value == "the STEPs aren't here (test)"
+    for n in (checks.ARM_CARRY_TORQUE_ROW, checks.ARM_CARRY_GRIP_ROW, checks.ARM_CARRY_COM_ROW):
+        assert rows[n].ok and rows[n].hard, rows[n]
+
+
 def test_weight_row_raising_keeps_the_other_stow_rows(monkeypatch):
     """Final review I1: the weight row is reported, so stow_weight_gap's ValueError (the screen holds no pose at
     ARM_STOW_DEG's gripper, as when TWIN_GRIPPER_RANGE_DEG is re-measured before ARM_STOW_DEG is re-searched) gives that

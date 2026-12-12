@@ -207,3 +207,12 @@ def test_search_picks_by_the_ranking_or_stops(monkeypatch):
             carry.carry_search()
     finally:
         carry.carry_search.cache_clear()
+
+
+@needs_steps
+def test_carry_footprint_inside_the_rgb_view():
+    """The bottle's and the jaws' corners in the RGB view at ARM_CARRY_DEG lie inside the lens's field of view, as
+    angles from the optical axis (width, then height)."""
+    w0, w1, h0, h1 = carry.carry_footprint(P.ARM_CARRY_DEG, carry.item("bottle"))
+    half_w, half_h = (a / 2 for a in P.CAMERA_RGB_FOV_DEG)
+    assert -half_w <= w0 < w1 <= half_w and -half_h <= h0 < h1 <= half_h

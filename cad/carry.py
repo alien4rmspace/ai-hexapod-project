@@ -375,6 +375,24 @@ def _carry_look(q: tuple[float, ...], it: CarryItem, legs: str) -> CarryLook:
                      worst=arm._most_hidden(allowed + robot, s[either], e[either]) if either.any() else "")
 
 
+def carry_footprint(q_deg: Sequence[float], it: CarryItem) -> tuple[float, float, float, float]:
+    """deg: where the item and the jaws sit in the RGB image at q_deg holding `it`, for the SLAM mask: the corners of
+    the item's triangles (item_tris) and of the jaw links' (_look_split's allowed parts but the item), each as the angle
+    from the optical axis in the camera's frame (cad.arm._look_frame), those inside the RGB view (P.CAMERA_RGB_FOV_DEG;
+    wrist_camera.in_view) only. (least, greatest across the image's width (camera x), then across its height (camera
+    y)); NaN each where no corner is in view. Needs the STEPs (FETCH)."""
+    q = item_q(q_deg, it)
+    lens, axes = arm._look_frame(q)
+    allowed = _look_split(q, it)[0]
+    corners = np.concatenate([t.reshape(-1, 3) for _, t in allowed])
+    d = (corners - lens) @ axes
+    d = d[wrist_camera.in_view(d, P.CAMERA_RGB_FOV_DEG)]
+    if not len(d):
+        return (math.nan,) * 4
+    across, up = np.degrees(np.arctan2(d[:, 0], d[:, 2])), np.degrees(np.arctan2(d[:, 1], d[:, 2]))
+    return float(across.min()), float(across.max()), float(up.min()), float(up.max())
+
+
 def carry_hold(q_deg: Sequence[float], it: CarryItem) -> RestHold:
     """Rule 4 with the arm at q_deg holding `it`: the holding torque (cad.arm_rest.rest_hold) at item_q, the item's mass
     (cad.arm.item_kg: ARM_ITEM_MASS_G) at its centre (item_centre), against the carry caps
