@@ -213,13 +213,20 @@ reaches 35 mm the other way.
 ### 5.4 The hub (the 2026-12-02 draft's T3, adapted)
 
 - **The seats:** a printed tube through both inner races, a seat for each at the 40 mm bore.
-- **The clamp:** both inner races are clamped axially, by a shoulder under the top face and a printed clamp ring at
-  the bottom on M3s into nuts in the hub. The pair holds the hub up and keeps it from tipping, with no load on the
-  servo.
+- **The clamp:** both inner races are clamped axially, by the hub's own shoulder under the lower race and a printed
+  clamp ring over the upper race, which the new bracket's flange squeezes on the hub's bolts. The pair holds the hub
+  up and keeps it from tipping, with no load on the servo.
+  - The hub goes into the bearings from below, so above its shoulder it stays inside the inner races' bore.
+  - The races are clamped only once the bracket is on. Until then the hub's press fits hold the pair.
+  - This said a shoulder under the top face and a clamp ring at the bottom on M3s into nuts in the hub. Building it
+    found that those nuts need bosses inside the hub's bore, and the coupling's upper disc can't pass them on its way
+    up to its seat (execution ruling, 2026-12-11).
 - **The top face:** the new bracket's flange's seat, a flange's thickness below arm z −4 (§5.6).
-  - M3s on a bolt circle as large as the hub allows, nuts in the hub or the bracket.
+  - M3s on a bolt circle as large as the hub allows, nuts in the hub or the bracket. The circle is inside the inner
+    races' bore, on the side where the stock bracket leaves room for the nuts.
   - The joint carries the whole tipping moment, so the horn's 14 mm screw circle won't do.
-- **The bottom:** the coupling's hub-side half.
+- **The coupling's hub-side half:** a web inside the hub's top. The coupling nests in the hub's bore (§5.5) and goes in
+  from below once the bracket is on.
 - **Solid or hollow:** the builder's call. No cable runs through it.
 
 ### 5.5 The coupling (my call on the numbers; its form is the builder's)
@@ -237,6 +244,9 @@ It joins the servo's horn to the hub:
     Today the servo carries the arm's weight, about 7 N, plus all the tipping.
 - **The checks:** all three come from a calculation the build reports, in the style of `cad/stiffness.py`. Twist
   and sideways rows are hard.
+  - The twist counts the spacer's torsion in series with the discs. The bolted joints, the hub's web and the horn
+    adapter are taken as rigid (§7). Building it found that the discs alone come to 0.249° (execution ruling,
+    2026-12-11).
 - **Clocking:** LeRobot's calibration sets the arm's zero, so the coupling's clocking only has to assemble.
 
 Candidate forms, for the builder to size and pick by that calculation:
@@ -375,8 +385,8 @@ today), times `SHOCK_FACTOR` (2).
 - **The 6808-2RS:** its real size, rating and mass come from the AXK listing only. Its mass is about 25 g each, a typical 6808's.
 - **The STS3250's housing, horn and rear shaft:** these are still placeholders equal to the STS3215's. Caliper them
   before printing the new bracket.
-- **The coupling's stiffness:** calculated, not measured. Twist the hub by hand against the held servo before
-  fitting the arm.
+- **The coupling's stiffness:** calculated, not measured, with the bolted joints, the hub's web and the horn adapter
+  taken as rigid. Twist the hub by hand against the held servo before fitting the arm.
 - **The pan servo's plug size:** an estimate (`BUS_PLUG`), already an open real-arm check.
 - **The cable loop over ±104°:** check it by hand with the leads fitted before powering the arm.
 
