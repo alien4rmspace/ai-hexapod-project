@@ -1254,16 +1254,23 @@ def _look_blockers(q_deg: Sequence[float], legs: str = "gait") -> np.ndarray:
     return np.concatenate([t for _, t in parts]) if parts else np.zeros((0, 3, 3))
 
 
-def _hides_most(q_deg: Sequence[float], legs: str, starts: np.ndarray, ends: np.ndarray) -> str:
-    """The name of _look_parts' item (a leg's solid at any of its poses counted as one) that crosses the most of the
-    rays starts -> ends (wrist_camera.segments_hit), the first on a tie; "" where none crosses one."""
+def _most_hidden(parts: Sequence[tuple[str, np.ndarray]], starts: np.ndarray, ends: np.ndarray) -> str:
+    """The name of the part of parts ((name, triangles (n, 3, 3)), _look_parts' form; the parts of one name counted as
+    one) that crosses the most of the rays starts -> ends (wrist_camera.segments_hit), the first on a tie; "" where
+    none crosses one. _hides_most's, and cad.carry.carry_look's with the held item among the parts."""
     from cad import wrist_camera
     hidden: dict[str, np.ndarray] = {}
-    for name, tris in _look_parts(q_deg, legs):
+    for name, tris in parts:
         hit = wrist_camera.segments_hit(starts, ends, tris)
         hidden[name] = hidden[name] | hit if name in hidden else hit
     name, most = max(((n, int(h.sum())) for n, h in hidden.items()), key=lambda c: c[1], default=("", 0))
     return name if most else ""
+
+
+def _hides_most(q_deg: Sequence[float], legs: str, starts: np.ndarray, ends: np.ndarray) -> str:
+    """The name of _look_parts' item (a leg's solid at any of its poses counted as one) that crosses the most of the
+    rays starts -> ends (_most_hidden), the first on a tie; "" where none crosses one."""
+    return _most_hidden(_look_parts(q_deg, legs), starts, ends)
 
 
 def look_ahead(q_deg: Sequence[float], legs: str = "gait") -> LookAhead:

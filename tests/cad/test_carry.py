@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from cad import arm, carry, so101
+from cad import arm, arm_rest, carry, so101
 from cad import params as P
 from hexapod import arm as harm
 
@@ -98,3 +98,45 @@ def test_contact_angles_and_lever_are_measured():
 def test_lever_inside_the_claw():
     for it in carry.required_items():
         assert 40.0 <= carry.grip_lever_mm(it) <= 90.4 + 0.5    # the claw's full reach, cad.claw.lever_mm
+
+
+# --- Task 4: the carry's exact rules ---
+
+@needs_steps
+def test_only_the_jaws_and_the_item_may_hide():
+    """Review Focus 3: the allowed blockers are the item and the jaw links' parts, never the palm or the camera's."""
+    names = carry.allowed_blocker_names(P.ARM_STOW_DEG, carry.item("bottle"))
+    assert names and all(n.startswith("item ") or n.split(" ")[0] in so101.JAW_LINKS for n in names)
+
+
+@needs_steps
+def test_carry_look_at_the_stow():
+    """At the stow (the jaws at the bottle's contact angle), the robot hides nothing and the bottle hides some."""
+    look = carry.carry_look(P.ARM_STOW_DEG, carry.item("bottle"))
+    assert look.robot_blocked == 0 and look.out_of_view == 0 and look.hidden > 0.0 and look.points == 112
+
+
+@needs_steps
+def test_standing_bottle_breaks_the_front_reach_at_the_stow():
+    assert any("item bottle standing" in p and "ARM_STOW_FRONT_REACH" in p
+               for p in carry.carry_box_problems(P.ARM_STOW_DEG, carry.item("bottle standing")))
+
+
+@needs_steps
+def test_item_not_paired_with_what_holds_it():
+    pairs = carry.carry_pairs(P.ARM_STOW_DEG, carry.item("can"))
+    held = [b if a.part == "item" else a for a, b in pairs if "item" in (a.part, b.part)]
+    assert held and not any(o.part in so101.GRIPPER_LINKS for o in held)
+
+
+def test_carry_hold_uses_the_carry_caps_and_the_item_centre():
+    it, q = carry.item("bottle standing"), P.ARM_STOW_DEG
+    h = carry.carry_hold(q, it)
+    want = arm_rest.rest_hold(carry.item_q(q, it), 0.150, caps=harm.carry_torque_limits(),
+                              item_point=carry.item_centre(it, q))
+    assert h.at_seat == pytest.approx(want.at_seat)
+
+
+def test_grip_holds():
+    holds, need, cap = carry.grip_reading()
+    assert holds and need <= cap and need == pytest.approx(harm.grip_need_nm())
