@@ -5,21 +5,23 @@ Frames. The torso frame is the body's (z up, x forward). The arm frame has its o
 official shoulder frame, torso (ARM_PAD_X, 0, BODY_TOP_Z + ARM_BASE_PAN_Z)), x forward at pan 0, y left, z up; parts
 built in it are placed in the torso by `arm.pan_output()`.
 
-The stack, in torso z from the top: the hub's top face (TT_HUB_TOP_Z, a flange under arm z TT_BRACKET_CUT_Z), its lip
-over the upper bearing, the two bearings TT_BEARING_GAP apart, the clamp ring under the lower one (TT_HUB_BOTTOM_Z).
-Under that the coupling (`coupling_room`) joins the hub to the servo's horn (TT_HORN_Z), the servo hanging with its
-housing top at TT_SERVO_TOP_Z, so its plugs clear the floor by TT_NOSE_CLEAR.
+The stack, in torso z from the top: the hub's top face (TT_HUB_TOP_Z, the new bracket's flange on it, under arm z
+TT_BRACKET_CUT_Z), the clamp ring over the upper bearing's inner race (TT_CLAMP_T, beside the hub's web), the two
+bearings TT_BEARING_GAP apart, the hub's own shoulder under the lower one's inner race (TT_HUB_LIP_T, down to
+TT_HUB_BOTTOM_Z): R8, the hub goes into the bearings from below. In the hub's bore the coupling (`coupling_room`) joins
+its web to the servo's horn (TT_HORN_Z), the servo hanging with its housing top at TT_SERVO_TOP_Z, so its plugs clear
+the floor by TT_NOSE_CLEAR.
 
 The first section holds the stack's layout; the second the fixed parts' (the carrier in the servo's frame, the
-window through the pad, the flange's outline and bolts, the lead's route). The hub, clamp ring, coupling and their
-checks follow in later sections.
+window through the pad, the flange's outline and bolts, the lead's route); the third the turning parts' (the hub's
+bolts, and the running clearance of what turns against what doesn't).
 """
 from __future__ import annotations
 
 import math
 from typing import NamedTuple
 
-from build123d import Align, Cylinder, Location, Shape, Vector
+from build123d import Align, Box, Cylinder, Edge, GeomType, Location, Part, Shape, Vector
 
 from cad import params as P
 from cad import vendor_parts
@@ -72,9 +74,9 @@ class Room(NamedTuple):
 
 
 def coupling_room() -> Room:
-    """The coupling's room: from the horn face to under the hub's lip, inside the bearings' bore less a wall and the
-    running clearance."""
-    return Room(P.TT_HORN_Z, P.TT_HUB_TOP_Z - P.TT_HUB_LIP_T, P.BEARING_6808[0] / 2 - P.MIN_WALL - P.TT_RUN_CLEAR)
+    """The coupling's room: from the horn face to under the hub's web (which spans the clamp ring's height, TT_CLAMP_T
+    under the hub's top), inside the bearings' bore less a wall and the running clearance."""
+    return Room(P.TT_HORN_Z, P.TT_HUB_TOP_Z - P.TT_CLAMP_T, P.BEARING_6808[0] / 2 - P.MIN_WALL - P.TT_RUN_CLEAR)
 
 
 # --- The fixed parts' layout (spec 5.3): the carrier in the servo's frame, the window, the flange and the lead ---
@@ -210,3 +212,76 @@ def lead_route(port: int) -> list[tuple[Vector, tuple[float, float, float]]]:
     sx, sy = servo_to_torso((carrier_layout().far + carrier_rear_x(0.0)) / 2, 0.0)
     top = P.BODY_TOP_Z + P.TT_HOUSING_FLANGE_T + P.BUS_LEAD_BEND_R
     return [(start, flat), (Vector(sx, sy, start.Z), flat), (Vector(sx, sy, top), flat)]
+
+
+# --- The turning parts (spec 5.4, 5.5; R8, R10): the hub's bolts and the running clearance ---
+
+_SWEEP_TOL = 0.001   # mm, the tessellation tolerance _swept reads a slab's most radius at (not a part dimension)
+
+
+def hub_bolts() -> list[tuple[float, float]]:
+    """The hub's M3s up through its web into the new bracket's flange, arm-frame xy: on TT_BORE_BOLT_R at
+    TT_HUB_BOLT_DEG (R10), where the stock bracket leaves their nuts room.
+
+    For Task 5: each goes in from below, through the empty bore before the coupling, its head on the web's underside
+    (TT_CLAMP_T under the hub's top); its nut in a pocket M3_NUT_DEPTH deep in the flange's top face, so the grip is
+    TT_CLAMP_T + TT_FLANGE_T - M3_NUT_DEPTH = 5.2 and the screw an M3 x 10 (fasteners.screw_length; booked on the hub,
+    its nut on the bracket). A nut on the flange's top instead would take an M3 x 12."""
+    r = P.TT_BORE_BOLT_R
+    return [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in P.TT_HUB_BOLT_DEG]
+
+
+def _annulus(r0: float, r1: float, z0: float, z1: float) -> Part:
+    """The ring r0..r1 about the arm z axis, z0..z1 (a disc when r0 is 0)."""
+    c = Cylinder(r1, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    if r0 > 0:
+        c -= Cylinder(r0, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return Part(c.moved(Location((0.0, 0.0, z0))).wrapped)
+
+
+def _swept(solid: Shape) -> list[Part]:
+    """`solid` (arm frame) turned a full turn about the pan axis (arm z), held conservatively as rings: between each
+    two heights of its horizontal flat faces, the ring from its least radius in that slab (exact, its distance to the
+    axis) to its most (its tessellation's, to within _SWEEP_TOL; exact on faces round the axis)."""
+    bb = solid.bounding_box()
+    zs = {round(bb.min.Z, 9), round(bb.max.Z, 9)}
+    for f in solid.faces():
+        if f.geom_type == GeomType.PLANE and abs(f.normal_at().Z) > 1 - 1e-9:
+            zs.add(round(f.center().Z, 9))
+    zs = sorted(zs)
+    axis = Edge.make_line((0.0, 0.0, bb.min.Z - 1.0), (0.0, 0.0, bb.max.Z + 1.0))
+    size = 2 * max(abs(bb.min.X), abs(bb.max.X), abs(bb.min.Y), abs(bb.max.Y)) + 2.0
+    rings = []
+    for z0, z1 in zip(zs, zs[1:]):
+        slab = Part((solid & Box(size, size, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(
+            Location((0.0, 0.0, z0)))).wrapped)
+        if not slab.solids() or slab.volume < P.CLEAR_VOL:
+            continue
+        r0 = slab.distance_to(axis)
+        r1 = max(math.hypot(v.X, v.Y) for f in slab.faces() for v in f.tessellate(_SWEEP_TOL, 0.05)[0])
+        rings.append(_annulus(r0, r1, z0, z1))
+    return rings
+
+
+def _running_gaps(turning: dict[str, Shape], fixed: dict[str, Shape],
+                  contacts: frozenset[tuple[str, str]] = frozenset()) -> list[str]:
+    """One line for each turning part (arm frame, swept a full turn: `_swept`) that comes within TT_RUN_CLEAR of a
+    fixed one (arm frame), but at the designed contacts, (turning, fixed) pairs."""
+    out = []
+    for t_name, t_solid in turning.items():
+        rings = _swept(t_solid)
+        for f_name, f_solid in fixed.items():
+            if (t_name, f_name) in contacts:
+                continue
+            fb = f_solid.bounding_box()
+            gap = math.inf
+            for ring in rings:
+                rb = ring.bounding_box()
+                if any(lo > hi + P.TT_RUN_CLEAR for lo, hi in ((rb.min.X, fb.max.X), (fb.min.X, rb.max.X),
+                                                               (rb.min.Y, fb.max.Y), (fb.min.Y, rb.max.Y),
+                                                               (rb.min.Z, fb.max.Z), (fb.min.Z, rb.max.Z))):
+                    continue
+                gap = min(gap, ring.distance_to(f_solid))
+            if gap < P.TT_RUN_CLEAR - 1e-6:
+                out.append(f"{t_name} turning comes {gap:.3f} mm from {f_name} (TT_RUN_CLEAR {P.TT_RUN_CLEAR:g})")
+    return out

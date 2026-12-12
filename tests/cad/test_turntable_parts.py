@@ -1,11 +1,12 @@
 """Task 3 of the arm turntable (spec 5.3): the unit's fixed parts, the housing (arm_pan_housing) and the servo's carrier
-(arm_pan_carrier), and cad.turntable's flange bolts, flange outline, window and lead route. The tests that need the
-STS3215 STEP skip without it; the print checks don't. shapely isn't installed: the plan-view tests use the small
-polygon helpers below."""
+(arm_pan_carrier), and cad.turntable's flange bolts, flange outline, window and lead route. Task 4a (spec 5.4, R8):
+the turning hub (arm_pan_hub) and its clamp ring (arm_pan_clamp), cad.turntable's hub bolts, and the running clearance
+of the two against the fixed parts. The tests that need the STS3215 STEP skip without it; the print checks don't.
+shapely isn't installed: the plan-view tests use the small polygon helpers below."""
 import math
 
 import pytest
-from build123d import Align, Box, Cylinder, GeomType, Location, Vector, Vertex
+from build123d import Align, Box, Cylinder, Edge, GeomType, Location, Vector, Vertex
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
 from cad import arm, turntable, vendor_parts
@@ -20,6 +21,7 @@ needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step
                                       reason="cad/vendor/STS3215_03a.step isn't here")
 
 NAMES = ("arm_pan_housing", "arm_pan_carrier")
+TURNING = ("arm_pan_hub", "arm_pan_clamp")   # Task 4b adds the coupling's parts
 
 
 # --- plan-view helpers (torso xy) ---
@@ -102,7 +104,7 @@ def test_parts_print(name):
 
 
 def test_part_registry():
-    for name in NAMES:
+    for name in NAMES + TURNING:
         assert PART_COUNTS[name] == 1 and build_all()[name].name == name
 
 
@@ -311,3 +313,148 @@ def test_lead_route_climbs_the_channel():
             for sy in (-1, 1):
                 c = (p.X + sx * hx, p.Y + sy * hy)
                 assert _inside(win, c) and _outline_dist(win, c) >= P.TT_NOSE_CLEAR
+
+
+# --- the turning parts (Task 4a: the hub and its clamp ring; R8) ---
+
+def _radial_span(solid, z: float) -> tuple[float, float]:
+    """(least, most) radius from the pan axis of the solid's material at arm z (a thin slice's)."""
+    cut = solid & Box(100, 100, 0.01, align=(Align.CENTER, Align.CENTER, Align.CENTER)).moved(Location((0, 0, z)))
+    bb = cut.bounding_box()
+    return cut.distance_to(Edge.make_line((0, 0, z - 1), (0, 0, z + 1))), max(-bb.min.X, bb.max.X, -bb.min.Y, bb.max.Y)
+
+
+def _arm_z(torso_z: float) -> float:
+    return torso_z - arm.pan_output().position.Z
+
+
+def _seat_spans(solid, r: float) -> list[tuple[float, float]]:
+    """(z0, z1) of each cylindrical face of radius r on the pan axis (torso)."""
+    spans = []
+    for f in solid.faces():
+        if f.geom_type == GeomType.CYLINDER and abs(BRepAdaptor_Surface(f.wrapped).Cylinder().Radius() - r) < 1e-6:
+            c = f.axis_of_rotation.position
+            if abs(c.X - P.ARM_PAD_X) < 1e-6 and abs(c.Y) < 1e-6:
+                bb = f.bounding_box()
+                spans.append((bb.min.Z, bb.max.Z))
+    return spans
+
+
+@pytest.mark.parametrize("name", TURNING)
+def test_turning_parts_print(name):
+    """As test_parts_print, with one named exception each (their docstrings say why): the hub's shoulder's race face,
+    which faces down in its print pose, and the clamp ring's foot, under MIN_WALL wide."""
+    p = build_all()[name]
+    assert fits_bed(p) and nut_wall_violations(p.solid, p.nut_pockets) == []
+    assert first_layer_area(p) >= P.PRINT_FIRST_LAYER_MIN and p.nuts == len(p.nut_pockets)
+    assert p.material == "PETG" and p.print_class == "link"
+    bad = overhangs(p)
+    axis = (p.print_location * Location((0, 0, 0))).position          # the pan axis in the print pose
+    if name == "arm_pan_hub":
+        assert len(bad) == 1, bad                                      # the race face, and nothing else
+        _, (x, y, z) = bad[0]
+        assert z == pytest.approx(P.TT_HUB_TOP_Z - P.TT_BEARING_Z[0], abs=0.1)
+        assert P.TT_HUB_SEAT_D / 2 - 0.1 <= math.hypot(x - axis.X, y - axis.Y) <= P.TT_RACE_FACE_D / 2 + 0.1
+        r0, r1 = _radial_span(p.solid, _arm_z((P.TT_BEARING_Z[0] + P.TT_BEARING_Z[1]) / 2))   # the tube's wall
+        assert r1 - r0 == pytest.approx(P.MIN_WALL, abs=1e-6)
+    else:
+        assert bad == []
+        foot = _radial_span(p.solid, _arm_z(P.TT_BEARING_Z[1] + P.BEARING_6808[2] + P.TT_RUN_CLEAR / 2))
+        wide = _radial_span(p.solid, _arm_z(P.TT_HUB_TOP_Z - P.TT_BED_CHAMFER - 0.5))
+        assert wide[1] - wide[0] >= P.MIN_WALL - 1e-6
+        assert foot[1] - foot[0] == pytest.approx((P.TT_RACE_FACE_D - P.TT_CLAMP_BORE_D) / 2, abs=1e-6)  # the exception
+
+
+def test_hub_seats_and_top():
+    """The hub's seat (TT_HUB_SEAT_D, FIT_PRESS under the races' bore) spans both inner races, the lower one on its
+    shoulder; its top face at TT_HUB_TOP_Z, the shoulder's underside at TT_HUB_BOTTOM_Z; the hub's bolts through the
+    web (R10) with their heads' room under it in the bore; the web's A' NutSlots on the coupling's A axes; the bore
+    leaves the coupling its room under the web's bosses."""
+    hub, built = _torso("arm_pan_hub"), build_all()["arm_pan_hub"]
+    d, _, w = P.BEARING_6808
+    assert P.TT_HUB_SEAT_D == pytest.approx(d - P.FIT_PRESS)
+    spans = _seat_spans(hub, P.TT_HUB_SEAT_D / 2)
+    inner, _ = turntable.bearing_rings()
+    for loc in turntable.bearing_locations():
+        z0 = loc.position.Z
+        assert any(lo <= z0 + 1e-6 and hi >= z0 + w - 1e-6 for lo, hi in spans), spans
+        assert hits(inner.moved(loc), hub) < P.CLEAR_VOL
+    lower = turntable.bearing_locations()[0]
+    assert hits(inner.moved(Location((0, 0, -0.05)) * lower), hub) > P.CLEAR_VOL         # it sits on the shoulder
+    bb = hub.bounding_box()
+    assert (bb.min.Z, bb.max.Z) == pytest.approx((P.TT_HUB_BOTTOM_Z, P.TT_HUB_TOP_Z), abs=1e-6)
+    assert max(-bb.min.X + P.ARM_PAD_X, bb.max.X - P.ARM_PAD_X) == pytest.approx(P.TT_RACE_FACE_D / 2, abs=1e-6)
+
+    bolts = turntable.hub_bolts()
+    assert len(bolts) == len(P.TT_HUB_BOLT_DEG) == 3
+    web = P.TT_HUB_TOP_Z - P.TT_CLAMP_T
+    for (x, y), a in zip(bolts, P.TT_HUB_BOLT_DEG):
+        assert (x, y) == pytest.approx((P.TT_BORE_BOLT_R * math.cos(math.radians(a)),
+                                        P.TT_BORE_BOLT_R * math.sin(math.radians(a))), abs=1e-9)
+        X = P.ARM_PAD_X + x
+        assert not hub.is_inside(Vector(X, y, web + P.TT_CLAMP_T / 2))                       # its hole
+        assert hub.is_inside(Vector(X + P.M3_CLEAR / 2 + 0.3, y, web + P.TT_CLAMP_T / 2))
+        head = Cylinder((P.M3_HEAD_D + P.FIT_SLIP) / 2, P.M3_HEAD_H,
+                        align=(Align.CENTER, Align.CENTER, Align.MAX)).moved(Location((X, y, web)))
+        assert hits(head, hub) < P.CLEAR_VOL                                               # its head's room
+    assert built.screws == [screw_length(P.TT_CLAMP_T + P.TT_FLANGE_T - P.M3_NUT_DEPTH)] * 3 == [10] * 3
+
+    slots = built.nut_pockets
+    assert len(slots) == built.nuts == 2
+    for slot, a in zip(slots, (P.TT_COUPLING_DEG, P.TT_COUPLING_DEG + 180)):
+        R = P.TT_DISCS[0]
+        assert (slot.position.X, slot.position.Y) == pytest.approx(
+            (R * math.cos(math.radians(a)), R * math.sin(math.radians(a))), abs=1e-9)
+        assert slot.position.Z + arm.pan_output().position.Z == pytest.approx(P.TT_HUB_TOP_Z - P.M3_NUT_WALL)
+        x, y = P.ARM_PAD_X + slot.position.X, slot.position.Y
+        pad = P.TT_WEB_BOSS_Z - P.TT_DISC_BOSS_H
+        assert hub.is_inside(Vector(x + P.M3_CLEAR / 2 + 0.3, y, pad + 0.1))              # the pad
+        assert not hub.is_inside(Vector(x + P.TT_DISC_BOSS_D / 2 + 0.1, y, pad + 0.1))
+        assert not hub.is_inside(Vector(x, y, pad + 0.1))                                  # the A' screw's hole
+
+    room = turntable.coupling_room()
+    assert P.TT_HUB_BORE_D / 2 >= room.r
+    bore = Cylinder(P.TT_HUB_BORE_D / 2, P.TT_WEB_BOSS_Z - P.TT_DISC_BOSS_H - room.z0,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((P.ARM_PAD_X, 0, room.z0)))
+    assert hits(bore, hub) < P.CLEAR_VOL                                    # nothing in the bore under the pads
+
+
+def test_hub_goes_in_from_below():
+    """R8: above its shoulder nothing of the hub reaches past the inner races' bore, so it passes up through both
+    bearings; the shoulder does, under the lower race. The clamp ring sits on the upper inner race (and not in it),
+    slides over the hub, and stands FIT_CRUSH proud of the hub's top."""
+    hub, ring = _torso("arm_pan_hub"), _torso("arm_pan_clamp")
+    d, _, w = P.BEARING_6808
+    h = P.TT_HUB_TOP_Z + 1.0 - P.TT_BEARING_Z[0]
+    past = (Cylinder(d, h, align=(Align.CENTER, Align.CENTER, Align.MIN))
+            - Cylinder(d / 2, h, align=(Align.CENTER, Align.CENTER, Align.MIN))).moved(
+        Location((P.ARM_PAD_X, 0, P.TT_BEARING_Z[0])))
+    assert hits(hub, past) < P.CLEAR_VOL
+    r = (d / 2 + P.TT_RACE_FACE_D / 2) / 2
+    assert hub.is_inside(Vector(P.ARM_PAD_X + r, 0, P.TT_BEARING_Z[0] - P.TT_HUB_LIP_T / 2))
+    assert P.TT_HUB_BOTTOM_Z == pytest.approx(P.TT_BEARING_Z[0] - P.TT_HUB_LIP_T)
+    inner, _ = turntable.bearing_rings()
+    upper = turntable.bearing_locations()[1]
+    assert hits(ring, inner.moved(upper)) < P.CLEAR_VOL
+    assert hits(ring, inner.moved(Location((0, 0, 0.05)) * upper)) > P.CLEAR_VOL          # it bears on the race
+    bb = ring.bounding_box()
+    assert bb.min.Z == pytest.approx(upper.position.Z + w, abs=1e-6)
+    assert bb.max.Z == pytest.approx(P.TT_HUB_TOP_Z + P.FIT_CRUSH, abs=1e-6)
+    assert P.TT_HUB_TOP_Z - P.TT_CLAMP_T == pytest.approx(upper.position.Z + w)
+    assert ring.distance_to(hub) == pytest.approx(P.FIT_SLIP / 2, abs=1e-6)               # it slides over the hub
+
+
+def test_hub_and_ring_run_clear():
+    """Review Focus 5, the hub and the clamp ring (Task 4b adds the coupling, the inner rings and the servo): each
+    turned a full turn about the pan axis clears the housing, the carrier and both outer rings by TT_RUN_CLEAR; the
+    check catches the ring let down half that, over the upper outer race."""
+    parts = build_all()
+    _, outer = turntable.bearing_rings()
+    to_arm = Location(tuple(-v for v in arm.pan_output().position))
+    fixed = {n: parts[n].solid for n in NAMES}
+    fixed.update({f"outer ring {k}": outer.moved(to_arm * loc)
+                  for k, loc in zip(("lower", "upper"), turntable.bearing_locations())})
+    assert turntable._running_gaps({n: parts[n].solid for n in TURNING}, fixed) == []
+    low = parts["arm_pan_clamp"].solid.moved(Location((0, 0, -P.TT_RUN_CLEAR / 2)))
+    bad = turntable._running_gaps({"arm_pan_clamp": low}, fixed)
+    assert len(bad) == 1 and "outer ring upper" in bad[0]

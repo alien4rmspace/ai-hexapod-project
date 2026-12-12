@@ -18,7 +18,7 @@ PART_COUNTS: dict[str, int] = {                    # copies printed per robot: o
     "battery_rail": 1, "battery_latch": 1, "battery_cap": 2, "deck": 1, "deck_post": len(P.DECK_POSTS),
     "adapter_frame": 1,
     "arm_base": 1, "arm_base_collar": 1, "fuse_panel": 1, "wrist_cam_bracket": 1,
-    "arm_pan_housing": 1, "arm_pan_carrier": 1}
+    "arm_pan_housing": 1, "arm_pan_carrier": 1, "arm_pan_hub": 1, "arm_pan_clamp": 1}
 
 
 def build_all() -> dict[str, BuiltPart]:

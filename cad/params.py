@@ -1667,17 +1667,17 @@ BODY_FLOOR_TOP_Z = COXA_SERVO_Z - STS3215_GEOM.body[2] - PITCH_BACK_GAP   # = -4
 BODY_TOP_Z = COXA_SERVO_Z + PITCH_PLATE_T                                  # = 37.15: the top plate's top face
 # The pan turntable (spec 5.1): two 6808 bearings in a hub through the arm pad, the pan servo hanging under the plate
 TT_BEARING_GAP = 10.0      # between the two bearings: the user's 10-20, the least, to leave the coupling the most height
-TT_FLANGE_T = 5.0          # the hub's top flange
+TT_FLANGE_T = 5.0          # the new bracket's flange, fused under its cut (Task 5), on the hub's top face
 TT_BRACKET_CUT_Z = -4.0    # the shoulder bracket's cut, in the arm frame
-TT_HUB_LIP_T = MIN_WALL    # the hub's lip over the upper bearing
-TT_CLAMP_T = MIN_WALL      # the clamp ring under the lower bearing
+TT_HUB_LIP_T = MIN_WALL    # the hub's own shoulder under the lower bearing's inner race (R8: the hub goes in from below)
+TT_CLAMP_T = MIN_WALL      # the clamp ring over the upper bearing's inner race, the hub's web beside it (R8)
 TT_SERVO_YAW_DEG = 5.0     # the hanging servo's far end turned toward +y about the pan axis
 TT_NOSE_CLEAR = 1.0        # the servo's plugs and lead bends clear the floor by this
 TT_RUN_CLEAR = 1.0         # the turning parts clear the fixed ones by this
 TT_HUB_TOP_Z = BODY_TOP_Z + ARM_BASE_PAN_Z + TT_BRACKET_CUT_Z - TT_FLANGE_T   # = 82.35: the hub's top face, torso z
-TT_BEARING_Z = (TT_HUB_TOP_Z - TT_HUB_LIP_T - 2 * BEARING_6808[2] - TT_BEARING_GAP,
-                TT_HUB_TOP_Z - TT_HUB_LIP_T - BEARING_6808[2])             # = (55.35, 72.35): lower, upper bottoms
-TT_HUB_BOTTOM_Z = TT_BEARING_Z[0] - TT_CLAMP_T                              # = 52.35
+TT_BEARING_Z = (TT_HUB_TOP_Z - TT_CLAMP_T - 2 * BEARING_6808[2] - TT_BEARING_GAP,
+                TT_HUB_TOP_Z - TT_CLAMP_T - BEARING_6808[2])               # = (55.35, 72.35): lower, upper bottoms
+TT_HUB_BOTTOM_Z = TT_BEARING_Z[0] - TT_HUB_LIP_T                            # = 52.35: the shoulder's underside
 TT_SERVO_TOP_Z = math.ceil((BODY_FLOOR_TOP_Z + TT_NOSE_CLEAR - STS3215_GEOM.cable_exit[2] + BUS_PLUG[2]
                             + BUS_LEAD_BEND_R + BUS_LEAD[1] / 2) * 10) / 10   # = 37.8: the housing top, plugs off the floor
 TT_HORN_Z = TT_SERVO_TOP_Z + STS3215_GEOM.horn_h                            # = 39.5: the horn face
@@ -1689,6 +1689,33 @@ TT_COUPLING_FLOAT = 0.5        # the axial float the coupling must allow, mm (th
 TT_COUPLING_FLOAT_N = 10.0     # the most axial force across that float: 10 N, the user's call 2026-12-11 (was 5)
 TT_DISC_BOSS_D = M3_HEAD_D + 1.0   # a disc's boss round each M3 bolt
 TT_DISCS = (12.75, 11.0, 0.8, 27.0)   # measured (cad.pan_coupling.discs_search): bolt circle R, link width b, thickness t, spacer L, mm
+# The turning parts (spec 5.4, 5.5; R8): the hub (cad.parts.arm_pan_hub) goes up through both inner races from below
+# and holds them by its own shoulder; the clamp ring (cad.parts.arm_pan_clamp) over the upper race, under the bracket's
+# flange; the coupling in the hub's bore. Torso z. The coupling's A axes join the horn adapter to the lower disc and the
+# upper disc to the hub's web, its B axes the discs to the spacer
+TT_HUB_SEAT_D = BEARING_6808[0] - FIT_PRESS   # = 39.8: the hub's tube through both inner races, FIT_PRESS under their
+                           # bore (R6's convention, mirrored: the printed side carries the fit); above its shoulder nothing
+                           # of the hub is wider, so it passes the races from below
+TT_HUB_BORE_D = TT_HUB_SEAT_D - 2 * MIN_WALL   # = 33.8: the hub's bore, r 16.9: the coupling's room (r 16) and 0.9 more
+TT_RACE_FACE_D = BEARING_6808_RING_D - 2 * TT_RUN_CLEAR   # = 44: the shoulder's and the clamp ring's foot's outside,
+                           # where they bear on an inner race, TT_RUN_CLEAR inside the outer ring
+TT_CLAMP_BORE_D = TT_HUB_SEAT_D + FIT_SLIP   # = 40.1: the clamp ring slides over the hub's top
+TT_CLAMP_D = TT_CLAMP_BORE_D + 2 * MIN_WALL  # = 46.1: the clamp ring's outside TT_RUN_CLEAR over the outer race's top,
+                           # MIN_WALL round its bore; its foot under that is TT_RACE_FACE_D
+TT_BED_CHAMFER = FEMUR_BED_CHAMFER   # 45 deg lead-in on a fitted part's bed edge (the hub's top, the clamp ring's bore),
+                           # so the first layer's flare stays off the fit
+TT_BORE_BOLT_R = TT_HUB_BORE_D / 2 - (M3_HEAD_D + FIT_SLIP) / 2   # = 14: the hub bolts' circle, their heads under
+                           # the web a counterbore's clearance inside the bore
+TT_HUB_BOLT_DEG = (90.0, 180.0, 270.0)   # arm-frame angles of the hub's bolts up into the bracket (R10): the stock
+                           # bracket leaves their nuts room only behind and beside the axis (75-285 deg at r 10-14); 45, 135,
+                           # 225 and 315 are the coupling's
+TT_COUPLING_DEG = 45.0     # arm-frame angle of the coupling's A axes (and +180); its B axes are 90 on, the horn's screws
+                           # midway (R10: the horn holes at 0, 90, 180 and 270)
+TT_DISC_BOSS_H = TT_RUN_CLEAR   # a disc's bosses stand this proud of its links on its lower face, and the spacer's and
+                           # the web's pads under the faces the bosses don't stand on, so the links clear what they bolt to
+TT_WEB_BOSS_Z = TT_HUB_TOP_Z - 2 * M3_NUT_WALL - M3_NUT_DEPTH   # = 75.55: the underside of the web's bosses on the
+                           # coupling's A axes, a walled NutSlot tall under the hub's top face; their pads stand
+                           # TT_DISC_BOSS_H under it, on the upper disc's top face
 # The unit's fixed parts (spec 5.3): the housing (cad.parts.arm_pan_housing) and the servo's carrier
 # (cad.parts.arm_pan_carrier); the flange's bolts, the window and the lead's route in cad.turntable. "Servo" x, y, z
 # are the pan servo's VENDOR frame (cad.turntable.servo_location: x to the far end, z 0 on the housing top)
