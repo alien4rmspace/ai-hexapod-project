@@ -485,7 +485,11 @@ PICK_GRIP_LAG = math.radians(3.0)       # the jaws are on the item once the grip
 PICK_HOLD = 1.0            # s: the item is held up this long (spec D6)
 PICK_UNFOLD_DEG = 30.0     # deg: the unfold waypoint opens the elbow this far off its seat on the rest, the other
                            # joints still at the stow (ruling SR7); cad.arm.unfold_path_clears holds the path through it
+PICK_TIMEOUT = 20.0        # s of sim time: PickScript.run's default, plus the carry's walk
 PICK_PHASES = ("stow", "above", "down", "close", "lift", "hold", "lower", "release", "stow")
+CARRY_PHASES = ("stow", "above", "down", "close", "lift", "carry", "walk", "unfold", "lower", "release", "stow")
+CARRY_SPEED_ASK = 10.0     # m/s: the carry's "walk" asks this forward of the gait; its stride clamps it to its top
+                           # speed (the tripod's 0.16)
 _UP = np.array([0.0, 0.0, 1.0])
 
 
@@ -519,8 +523,9 @@ class PickScript:
     SR7), reach above the item, lower the open jaws round it, close them and weld it on (Simulation.set_grasp), lift it
     ARM_LIFT and hold it PICK_HOLD, lower it back, release it and stow again the same way back, through the unfold
     waypoint (`phase`, PICK_PHASES; "done" after). step() plays one control period; the robot stands still all the
-    while (the gait command held at zero: all six feet stay down). The arm's servos run on their full limits from the
-    first step and on their stow caps again once it is stowed and settled (ruling SR6).
+    while (the gait command held at zero: all six feet stay down), but for the carry's "walk" (below). The arm's servos
+    run on their full limits from the first step and on their stow caps again once it is stowed and settled (ruling
+    SR6).
 
     item_xy is the item's centre, mm in the body frame (the world's at spawn); it must be in the pick zone (ARM_PICK_X,
     ARM_PICK_Y) and where the item is. Every pose is a grasp_ik pose, its aim a point in the torso frame, taken from the
@@ -528,15 +533,26 @@ class PickScript:
     close on it from both sides (ruling R12). At "above", "down" and "lift" the measured miss of the grasp point (of
     the item's centre once it's welded on) is fed back into the aim PICK_CORRECTIONS times: the position servos sag
     under load. ValueError when item_xy is out of the zone or not where the item is, or a pose has no IK
-    (the waypoints are checked up front); RuntimeError when the closed jaws don't hold the item where the weld can
-    take it."""
+    (the waypoints are checked up front), or carry is negative; RuntimeError when the closed jaws don't hold the item
+    where the weld can take it.
 
-    def __init__(self, sim: Simulation, item_xy: tuple[float, float]):
+    With carry > 0 (s) it carries the item instead of holding it up (CARRY_PHASES; the carry design's "Getting in and
+    out of the carry", its rule 7 end to end): after "lift", "carry" takes it to the unfold pose, the jaws still on
+    it, then to carry_pose(), the elbow last, off the rest, and once settled sets the carry caps and the gripper's
+    target to its closed end, so the gripper squeezes the item at its cap; "walk" walks carry s at the gait's top
+    forward speed; "unfold" sets the full limits, holds the jaws where they are on the item and goes back to the unfold
+    pose, the elbow first; "lower" takes the item over the spot it was picked from, in the torso frame (the "above"
+    point, now wherever the robot has walked to), and down to where it was picked, its centre ARM_PICK_TOOL_Z above
+    the ground; then "release" and "stow" as without the carry."""
+
+    def __init__(self, sim: Simulation, item_xy: tuple[float, float], carry: float = 0.0):
         check_pick_zone(item_xy)
         x, y = item_xy
         if sim.cfg.arm_item is None:
             raise ValueError("no item to pick (RobotConfig.arm_item is None)")
-        self.sim = sim
+        if not carry >= 0.0:
+            raise ValueError(f"the carry's walk must last 0 s or more (got {carry} s)")
+        self.sim, self.carry = sim, float(carry)
         self._centre = centre = self._item_point()
         if (miss := np.linalg.norm(centre[:2] * _MM - (x, y))) > P.ARM_GRASP_RADIUS:
             raise ValueError(f"the item is {miss:.0f} mm from ({x:g}, {y:g}) mm: at "
@@ -558,9 +574,10 @@ class PickScript:
             self.phase = "done"
         return self.phase == "done"
 
-    def run(self, timeout: float = 20.0) -> None:
-        """Plays the script to the end; TimeoutError after timeout s of sim time."""
-        start = self.sim.time
+    def run(self, timeout: float | None = None) -> None:
+        """Plays the script to the end; TimeoutError after timeout s of sim time (PICK_TIMEOUT plus the carry's walk by
+        default)."""
+        start, timeout = self.sim.time, PICK_TIMEOUT + self.carry if timeout is None else timeout
         while not self.step():
             if self.sim.time - start > timeout:
                 raise TimeoutError(f"the pick wasn't done after {timeout:g} s (phase {self.phase})")
@@ -590,9 +607,14 @@ class PickScript:
         self.phase = "lift"
         yield from self._move_to(aim := self._commanded_grasp() + lift)
         aim = yield from self._correct(aim, lambda: self._torso_point(up), self._item_point)
-        self.phase = "hold"
-        yield from self._wait(PICK_HOLD)
-        self.phase = "lower"
+        if self.carry > 0:
+            yield from self._carry(unfold)
+            self.phase = "lower"
+            yield from self._move_to(aim - lift + PICK_ABOVE * _UP)     # over the spot it was picked from
+        else:
+            self.phase = "hold"
+            yield from self._wait(PICK_HOLD)
+            self.phase = "lower"
         yield from self._move_to(aim - lift)
         yield from self._wait(PICK_SETTLE)
         self.phase = "release"
@@ -604,6 +626,30 @@ class PickScript:
         yield from self._move(stow)          # then the elbow alone, onto the rest
         yield from self._wait(PICK_SETTLE)
         self.sim.set_arm_torque_limits(stow_torque_limits())    # stowed and settled: the stow caps again (SR6)
+
+    def _carry(self, unfold: np.ndarray) -> Iterator[None]:
+        """"carry", "walk" and "unfold" (the class docstring), from the lift, the jaws on the item."""
+        sim, carry = self.sim, carry_pose()
+        grip = sim.arm_targets[_GRIPPER]         # where the jaws stopped on the item at "close"
+        self.phase = "carry"
+        yield from self._move(_gripper_at(unfold, grip))                          # the jaws still on the item
+        yield from self._move(_gripper_at(_elbow_at(carry, unfold[_ELBOW]), grip))   # every joint but the elbow,
+        yield from self._move(_gripper_at(carry, grip))                           # then the elbow, off the rest
+        yield from self._wait(PICK_SETTLE)
+        sim.set_arm_torque_limits(carry_torque_limits())   # settled: the carry caps (Review Focus 5),
+        sim.set_arm_targets(carry)                         # the gripper's target its closed end: it squeezes at its cap
+        self.phase = "walk"
+        speed = sim.controller.clamp_command(CARRY_SPEED_ASK, 0.0, 0.0)[0]
+        for _ in range(round(self.carry / sim.cfg.control_dt)):
+            sim.controller.set_command(speed, 0.0, 0.0)
+            sim.step()
+            yield
+        self.phase = "unfold"
+        sim.set_arm_torque_limits(None)                    # the full limits before leaving the carry
+        held = _gripper_at(sim.arm_targets, sim.data.joint("arm_gripper").qpos[0])   # the jaws stay where they are
+        sim.set_arm_targets(held)
+        yield from self._move(_elbow_at(held, unfold[_ELBOW]))       # the elbow first,
+        yield from self._move(_gripper_at(unfold, held[_GRIPPER]))   # then the rest
 
     # --- motions: each yields once per control period ---
     def _step(self) -> None:
@@ -685,4 +731,10 @@ class PickScript:
 def _gripper_at(q: np.ndarray, gripper: float) -> np.ndarray:
     q = np.array(q, dtype=float)
     q[_GRIPPER] = gripper
+    return q
+
+
+def _elbow_at(q: np.ndarray, elbow: float) -> np.ndarray:
+    q = np.array(q, dtype=float)
+    q[_ELBOW] = elbow
     return q

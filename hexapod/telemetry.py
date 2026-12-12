@@ -1,4 +1,4 @@
-"""Servo torque readout against stall / sustained limits, and CSV run logs."""
+"""Servo torque readout against stall / sustained limits, a point's peak acceleration, and CSV run logs."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Sequence
 import mujoco
 import numpy as np
 
+from .arm import GRAVITY
 from .config import JOINT_NAMES, RobotConfig, ServoSpec, arm_servo
 
 
@@ -31,6 +32,19 @@ def servo_torques(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
     """
     dofs = model.jnt_dofadr[model.actuator_trnid[:, 0]]
     return data.actuator_force + data.qfrc_damper[dofs]
+
+
+def peak_accel_g(acc: np.ndarray, dt: float, window: float = 0.05) -> float:
+    """The largest |a - g| over a run, in g (1.0 at rest): what a point's load feels, gravity included (rule 5 of the
+    carry design: the grip's 2 g). acc is the point's acceleration a, (n, 3) m/s^2 in the world frame, zero at rest
+    (not an accelerometer's reading, which is a - g already), sampled every dt s; g is GRAVITY down -z. Each sample is
+    first averaged over window s (each run of round(window / dt) samples, or all n if fewer), so a foot strike's
+    single-step spike counts for its share of the window only."""
+    acc = np.asarray(acc, dtype=float).reshape(-1, 3)
+    n = max(1, min(len(acc), round(window / dt)))
+    kernel = np.full(n, 1.0 / n)
+    mean = np.column_stack([np.convolve(acc[:, i], kernel, mode="valid") for i in range(3)])
+    return float(np.linalg.norm(mean - (0.0, 0.0, -GRAVITY), axis=1).max() / GRAVITY)
 
 
 class TorqueMonitor:

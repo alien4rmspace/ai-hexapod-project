@@ -13,8 +13,8 @@ on a joint with no servo: a joint equality holds it at its multiplier times the 
 armature is shared by the two (R8). Its collision shapes are the ARM_COLLISION primitives, and its links' meshes
 (so101.links(): the official ones, the twin jaws with their claws, the camera and the rest pad) are its visuals when
 they're present. The stowed forearm's rest is two contact-only geoms and their explicit pair, which meet at the seat
-(ruling SR8; _add_arm_rest). cfg.arm_item adds a free box on the ground and a `grasp` weld, off at the start, that
-Simulation.set_grasp turns on.
+(ruling SR8; _add_arm_rest). cfg.arm_item adds a free item on the ground (cfg.arm_item_shape: the pick's box, or the
+carry's can or bottle lying on its side) and a `grasp` weld, off at the start, that Simulation.set_grasp turns on.
 
 The CAD's parts (cfg.cad_visuals, hexapod.cad_visuals): when they're there and current, the torso, the arm base and each
 leg link draw them (the arm's links above it keep their own meshes), in group 2 without contact or mass, and the
@@ -391,13 +391,27 @@ def _add_arm_contacts(root: ET.Element, cfg: RobotConfig) -> None:
     ET.SubElement(contact, "pair", geom1=REST_FACE, geom2=REST_SEAT)
 
 
+def _item_geom(cfg: RobotConfig) -> tuple[str, np.ndarray, float]:
+    """cfg.arm_item_shape's geom: its MuJoCo type, its size (m: a box's half sizes; a cylinder's radius and half
+    length) and its centre's height resting on the ground (m). The box is ARM_ITEM_SIZE; the can and the bottle
+    (ARM_CARRY_CAN, ARM_CARRY_BOTTLE: diameter, length) lie on their side."""
+    if cfg.arm_item_shape == "box":
+        half = np.divide(P.ARM_ITEM_SIZE, 2 * _MM)
+        return "box", half, float(half[2])
+    diameter, length = {"can": P.ARM_CARRY_CAN, "bottle": P.ARM_CARRY_BOTTLE}[cfg.arm_item_shape]
+    return "cylinder", np.divide([diameter, length], 2 * _MM), diameter / (2 * _MM)
+
+
 def _add_item(world: ET.Element, root: ET.Element, cfg: RobotConfig) -> None:
-    """The item, a free box resting on the ground at cfg.arm_item, and the `grasp` weld from the gripper to it, off."""
-    half = np.divide(P.ARM_ITEM_SIZE, 2 * _MM)
-    item = ET.SubElement(world, "body", name="item", pos=_fmt(*cfg.arm_item, half[2]))
+    """The item (_item_geom), a free body resting on the ground at cfg.arm_item, unturned: a cylinder's geom is turned
+    a quarter turn about y, so its axis (its z) runs along the body's x, the world's at spawn. Then the `grasp` weld
+    from the gripper to it, off."""
+    kind, size, rest_z = _item_geom(cfg)
+    item = ET.SubElement(world, "body", name="item", pos=_fmt(*cfg.arm_item, rest_z))
     ET.SubElement(item, "freejoint", name="item")
-    ET.SubElement(item, "geom", name="item", type="box", size=_fmt(*half), mass=_fmt(cfg.arm_item_mass),
-                  rgba=_ITEM_RGBA, **_ITEM_COLLISION)
+    lying = {} if kind == "box" else {"quat": _fmt(math.cos(math.pi / 4), 0, math.sin(math.pi / 4), 0)}
+    ET.SubElement(item, "geom", name="item", type=kind, size=_fmt(*size), mass=_fmt(cfg.arm_item_mass),
+                  rgba=_ITEM_RGBA, **lying, **_ITEM_COLLISION)
     # No relpose: Simulation.set_grasp writes the item's pose relative to the gripper when it turns the weld on.
     ET.SubElement(_equality(root), "weld", name="grasp", body1=f"arm_{so101.site(harm.TOOL_SITE)[0]}", body2="item",
                   active="false")
@@ -494,7 +508,7 @@ def build_mjcf(cfg: RobotConfig, gait_params: GaitParams, terrain: str = "flat",
     pose = stand_pose(cfg, gait_params)
     stow = [*harm.stow_pose()] if cfg.arm else []
     arm = [*stow, *harm.mimic_angles(stow)] if cfg.arm else []
-    item = [] if cfg.arm_item is None else [*cfg.arm_item, P.ARM_ITEM_SIZE[2] / 2 / _MM, 1, 0, 0, 0]
+    item = [] if cfg.arm_item is None else [*cfg.arm_item, _item_geom(cfg)[2], 1, 0, 0, 0]
     keyframe = ET.SubElement(root, "keyframe")
     ET.SubElement(keyframe, "key", name="stand", qpos=_fmt(0, 0, spawn_z, 1, 0, 0, 0, *pose, *arm, *item),
                   ctrl=_fmt(*pose, *stow))

@@ -19,6 +19,8 @@ from .cad_visuals import CadVisuals, load_visuals
 
 LEG_NAMES = ("LF", "LM", "LR", "RF", "RM", "RR")
 JOINT_NAMES = ("coxa", "femur", "tibia")
+ARM_ITEM_SHAPES = ("box", "can", "bottle")   # RobotConfig.arm_item_shape's: the pick's box, the carry's lying can and
+                                             # bottle (spec 2026-12-11-arm-carry-pose-design.md, "The items")
 
 
 @dataclass(frozen=True)
@@ -100,10 +102,13 @@ class RobotConfig:
     # extra 19.5 g on the shoulder (spec S1), the twin-jaw parts, the camera and its hardware on the gripper link, and
     # the rest pad on the upper arm.
     arm: bool = True
-    # An item for the arm to pick: a free box (ARM_ITEM_SIZE) resting on the ground with its centre at this (x, y) in
-    # metres, world frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
+    # An item for the arm to pick: a free body resting on the ground with its centre at this (x, y) in metres, world
+    # frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
     arm_item: tuple[float, float] | None = None
     arm_item_mass: float = P.ARM_ITEM_MASS_G / 1000  # kg
+    # Its shape, one of ARM_ITEM_SHAPES: "box" the pick's (ARM_ITEM_SIZE); "can" and "bottle" the carry's
+    # (ARM_CARRY_CAN, ARM_CARRY_BOTTLE: diameter, length), cylinders lying on their side, their axis along the world's x
+    arm_item_shape: str = "box"
 
     # Servos
     coxa_servo: ServoSpec = STS3215
@@ -138,6 +143,8 @@ class RobotConfig:
             raise ValueError("an arm_item needs the arm (arm=True)")
         if self.arm_item_mass <= 0:
             raise ValueError(f"the item's mass must be positive (got {self.arm_item_mass} kg)")
+        if self.arm_item_shape not in ARM_ITEM_SHAPES:
+            raise ValueError(f"the item's shape must be one of {ARM_ITEM_SHAPES} (got {self.arm_item_shape!r})")
 
     def mass_with_payload(self) -> float:
         """The robot's mass: the bare robot (the CAD's total_mass, or total_mass in estimate mode), the arm and the
