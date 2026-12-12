@@ -191,7 +191,7 @@ def insert_count(parts: Mapping[str, BuiltPart]) -> int:
 
 def arm_mount_nuts() -> int:
     """The arm mount's nuts: one in a pocket under each of the top plate's arm-pad holes (body_top counts them among
-    its nuts). arm_base's screws go into them."""
+    its nuts). The pan turntable housing's flange screws go into them."""
     return len(body_top.arm_holes()) * PART_COUNTS["body_top"]
 
 
@@ -267,7 +267,8 @@ def _used_in(per_part: Mapping[str, int]) -> str:
 
 def arm_servo_parts() -> Counter[str]:
     """The arm's servos the CAD doesn't place, by VENDOR key: the shoulder lift (P.ARM_LIFT_SERVO) and the elbow, wrist
-    flex, wrist roll and gripper (STS3215). The pan servo is placed, in `arm_base`, and counted with the placed ones."""
+    flex, wrist roll and gripper (STS3215). The pan servo is placed, in the pan turntable unit, and counted with the
+    placed ones."""
     return Counter({P.ARM_LIFT_SERVO: 1}) + Counter({"sts3215": 4})
 
 
@@ -379,9 +380,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "at assembly) |", "",
               f"`{PIN_PART}`'s {pin['washers']} washers are the gripper's pin's, one each side of jaw B's hub.", "",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
-              f"`arm_base`'s {P.ARM_MOUNT_HOLES} screws down through its flange. `arm_base_collar`'s "
-              f"{parts['arm_base'].nuts} through-bolts go down `arm_base`'s side walls into its "
-              f"{parts['arm_base'].nuts} nuts.", "",
+              f"`arm_pan_housing`'s {len(parts['arm_pan_housing'].screws)} flange screws down through its flange "
+              "into them (the pan turntable unit's assembly steps: cad/README.md).", "",
               f"`wrist_cam_bracket`: {len(P.CAMERA_BACK_HOLES)} M3 x {cam} into the camera's back holes, "
               f"{len(P.CAMERA_BOSSES)} M3 x {boss} down into the nuts in `{PIN_PART}`'s bosses ({len(P.CAMERA_BOSSES)} "
               "of the hex nuts).", "",
@@ -401,8 +401,9 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
 
     unplaced = arm_unplaced_parts()
     in_arm = {name: pan[name] + unplaced[name] for name in P.VENDOR}
-    arm_use = {"sts3215": "shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper",
-               P.ARM_LIFT_SERVO: "shoulder_lift", CAMERA: "the wrist camera, on `wrist_cam_bracket`"}
+    arm_use = {"sts3215": "shoulder_pan in the pan turntable unit, elbow_flex, wrist_flex, wrist_roll, gripper",
+               P.ARM_LIFT_SERVO: "shoulder_lift", CAMERA: "the wrist camera, on `wrist_cam_bracket`",
+               "6808": "the pan turntable's two bearings, in `arm_pan_housing`"}
 
     def count(name: str) -> str:
         k = placed[name] + unplaced[name]
@@ -414,8 +415,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     cable = wrist_camera.cable_length_mm()
     lines += ["### Bought parts", "",
               "Counted as the CAD places them, plus the arm's parts that it doesn't place: five servos (all but the "
-              "pan servo in `arm_base`) and the wrist camera. *Model* is what this build used: a vendor STEP, or the "
-              "datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).", "",
+              "pan servo in the pan turntable unit) and the wrist camera. *Model* is what this build used: a vendor "
+              "STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).", "",
               "| Part | Count | Mass each (g) | Model | Numbers from |", "|---|---|---|---|---|"]
     lines += [f"| {name} | {count(name)} | {spec.mass_g:g} | {status[name]} | {spec.source} |"
               for name, spec in P.VENDOR.items()]
@@ -428,8 +429,9 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "enough cable (the adapter adds the cable's straight plug to the head's length) |"]
     printed = ", ".join(f"`{n}`" for n in (*so101.TWIN_MESHES, "wrist_cam_bracket", *so101.REST_MESHES))
     lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
-              f"the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper "
-              f"links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. "
+              f"the SO-101 follower arm's printed links, its stock base unused (the pan turntable unit replaces it), "
+              f"the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its "
+              f"bracket. "
               f"{links_g:.0f} g is the links with their five servos (official inertials, the STS3250 added), the "
               f"gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, "
               f"and the rest pad: the servo rows above count those servos for buying, and the printed rows {printed}, "

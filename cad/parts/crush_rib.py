@@ -1,13 +1,13 @@
 """Crush ribs (G1 of the 2026-12-02 grip and STS3250 design): thin vertical ribs on a servo pocket's walls, standing
-across its SERVO_CLEAR gap and FIT_CRUSH into the housing, that the servo (or a part slid over it) flattens on
-assembly, so it is held with no play. cad.parts.arm_base and arm_base_collar list theirs (ribs(pan_z)) and fuse them
-on. Not a part of its own. A rib is CRUSH_RIB_W across its root: a deliberate MIN_WALL exception (G1), crushed by
-design. A rib that prints lying down (the coxa bracket's, along the STS3250's slide-in) skews its apex CRUSH_RIB_SKEW
-toward print-up (Rib.skew), so its lower flank is within PRINT_OVERHANG_DEG; unskewed is the default. A rib standing
-across another fit's gap than SERVO_CLEAR (the belly plate's ear, FIT_SLIP / 2 off the femur's rebate) says so
-(Rib.gap): it stands that gap and FIT_CRUSH off its wall, or a lighter crush where it says so too (Rib.crush: the ear's,
-BELLY_EAR_CRUSH, on a thin wall). Crushed flat, a rib stands at CRUSH_RIB_FLOW_MPA on its crushed area (`contact`):
-its standing preload (`preload`), an estimate.
+across its SERVO_CLEAR gap and FIT_CRUSH into the housing, that the servo (or a part slid over it) flattens on assembly,
+so it is held with no play. The parts that hold a servo list theirs and fuse them on (the leg parts, the top plate's
+cradles, the pan turntable's carrier). Not a part of its own. A rib is CRUSH_RIB_W across its root: a deliberate
+MIN_WALL exception (G1), crushed by design. A rib that prints lying down (the coxa bracket's, along the STS3250's
+slide-in) skews its apex CRUSH_RIB_SKEW toward print-up (Rib.skew), so its lower flank is within PRINT_OVERHANG_DEG;
+unskewed is the default. A rib standing across another fit's gap than SERVO_CLEAR (the belly plate's ear, FIT_SLIP / 2
+off the femur's rebate) says so (Rib.gap): it stands that gap and FIT_CRUSH off its wall, or a lighter crush where it
+says so too (Rib.crush: the ear's, BELLY_EAR_CRUSH, on a thin wall). Crushed flat, a rib stands at CRUSH_RIB_FLOW_MPA on
+its crushed area (`contact`): its standing preload (`preload`), an estimate.
 """
 from __future__ import annotations
 
@@ -84,8 +84,8 @@ def preload(r: Rib) -> float:
     return contact(r)[0] * P.CRUSH_RIB_FLOW_MPA
 
 
-CRUSH_TOL = 0.1    # crush_problems: each rib's overlap with its servo within this fraction of its designed crush (G1's
-                   # RIB_CRUSH_TOL): a rib on a round or a chamfer of the housing, off its end, or nearer or farther
+CRUSH_TOL = 0.1    # crush_problems: each rib's overlap with its servo within this fraction of its designed crush
+                   # (G1): a rib on a round or a chamfer of the housing, off its end, or nearer or farther
                    # than its gap from its face, crushes more or less
 
 

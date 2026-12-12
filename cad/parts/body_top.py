@@ -8,10 +8,12 @@ coxa housings' tops; its top face stays flat (the brackets' horn arms sweep 1 mm
 - The coxa servo's top case screws (the far-end pair, supplied) pass it, counterbored flush with
   SERVO_SCREW_GRIP of plate under their heads; small pads under it fill the housing's recess round
   their mouths, trimmed to the servo.
-- Arm pad (brief section 6) at the front centre: ARM_MOUNT_HOLES x M3_CLEAR on the ARM_MOUNT_PITCH square
-  round (ARM_PAD_X, 0), the plate thickened to ARM_PAD_T under it, an M3 nut pocket from the underside
-  under each hole (the arm's screws come with the arm), ARM_PASS_D cable pass-through at its centre
-  into the body. Its ribs are W2's nose sides either side (ARM_PAD_RIB_Y).
+- Arm pad (the 2026-12-10 arm turntable spec 5.8) at the front centre, round (ARM_PAD_X, 0): the pan turntable
+  unit's window (cad.turntable.window) through it, where its carrier and the pan servo hang into the body; the plate
+  thickened to ARM_PAD_T under the housing's flange (cad.turntable.flange_outline) less the window, clipped at the
+  body's front face (the flange may overhang it, the plate doesn't); an M3_CLEAR hole under each flange bolt
+  (`arm_holes`, cad.turntable.flange_bolts) with an M3 nut pocket from the underside, the housing's M3s down into
+  them. Its ribs are W2's nose sides either side (ARM_PAD_RIB_Y).
 - Cut away over the battery bay (BATT_W + 2 BATT_CLEAR wide, from BATT_BAY_FRONT_X back): the 56 mm
   pack stands taller than the 38 mm between the plates.
 - The walls (cad.body_walls, spec 2026-12-02 §2) hang from it to the bottom plate's top face, printed with
@@ -51,7 +53,7 @@ import functools
 
 from build123d import Face, Kind, Location, Part, Plane, offset
 
-from cad import body, body_walls
+from cad import body, body_walls, turntable
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, clearance_hole, nut_pocket, nut_slot
@@ -68,11 +70,16 @@ def _top_holes() -> list[tuple[float, float, float]]:
 
 
 def arm_holes() -> list[tuple[float, float]]:
-    """The arm pad's bolt holes (x, y), body frame."""
-    h = P.ARM_MOUNT_PITCH / 2
-    if P.ARM_MOUNT_HOLES != 4:
-        raise ValueError("the arm pad is laid out for four bolts on a square")
-    return [(P.ARM_PAD_X + sx * h, sy * h) for sx in (-1, 1) for sy in (-1, 1)]
+    """The arm pad's bolt holes (x, y), body frame: the pan turntable housing's flange bolts
+    (cad.turntable.flange_bolts)."""
+    return turntable.flange_bolts()
+
+
+def _arm_pad() -> Face:
+    """The pad's thickened plan (body frame): the housing flange's outline (cad.turntable.flange_outline) on the sheet,
+    so clipped at the body's front face where the flange overhangs it. The window is cut through it after the walls
+    (`_bare`)."""
+    return body._one(body._polygon(turntable.flange_outline()).intersect(_sheet()))
 
 
 @functools.cache
@@ -159,19 +166,20 @@ def lead_openings() -> list[Face]:
 def _windows() -> list[Face]:
     """Isogrid lightening windows (plan, cad.body.isogrid_windows) in the zones BODY_TOP_WINDOW_ZONES names
     (cad.body.window_zones; BR37): BODY_TOP_WEB in from the sheet's edges (the bay's cut included), BODY_TOP_WEB
-    ribs between them, MIN_WALL off the walls' footprints, every bolt point's boss, the arm pad and the openings,
-    BODY_TOP_WEB off W4 (spec section 2: the plate stays whole over the bay walls), and off each hip's keep zone, which
-    carries its own MIN_WALL."""
+    ribs between them, MIN_WALL off the walls' footprints, every bolt point's boss, the arm pad (the turntable
+    housing's flange outline) and the openings, BODY_TOP_WEB off W4 (spec section 2: the plate stays whole over the bay
+    walls) and off the turntable's window (the 2026-12-10 arm turntable spec 5.8: the plate stays whole round it, as
+    round a window of its own), and off each hip's keep zone, which carries its own MIN_WALL."""
     if not P.BODY_TOP_WINDOW_ZONES:
         return []
     zones = body.window_zones("body_top")
-    a = P.ARM_PAD_HALF
     keep = [body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls() if w.name != "W4"]
     keep += [body._rect(b.x0, b.x1, b.y0, b.y1) for b in body_walls.bosses()]
-    keep += [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)] + lead_openings()
+    keep += [body._polygon(turntable.flange_outline())] + lead_openings()
     clear = [body.hip_keep(P.BODY_HIP_MARGIN, leads=False).moved(body.hip_location(n)) for n in body.LEG_NAMES]
     clear += [body._one(offset(body._rect(w.x0, w.x1, w.y0, w.y1), amount=P.BODY_TOP_WEB, kind=Kind.ARC))
               for w in body_walls.walls() if w.name == "W4"]
+    clear.append(body._one(offset(body._polygon(turntable.window()), amount=P.BODY_TOP_WEB, kind=Kind.ARC)))
     region = body.window_region([f for name in P.BODY_TOP_WINDOW_ZONES for f in zones[name]], _sheet(), P.BODY_TOP_WEB,
                                 keep, clear)
     return [w for r in region
@@ -247,25 +255,24 @@ def _bare() -> BuiltPart:
     caches both)."""
     zi, zo = body.top_z()
     solid = body.prism(_sheet(), zi, zo)
-    a = P.ARM_PAD_HALF
-    solid += _box(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a, zo - P.ARM_PAD_T, zi + _EPS)
+    z_pad = zo - P.ARM_PAD_T
+    solid += body.prism(_arm_pad(), z_pad, zi + _EPS)
     solid -= body.prism(_windows() + lead_openings(), zi - _OVER, zo + _OVER)
     solid += body_walls.solid()                               # the walls hang from the sheet
+    solid -= body.prism(body._polygon(turntable.window()), z_pad - _OVER, zo + _OVER)    # the turntable's window
     pads, cuts = _hip_pads(), _hip_cuts()
     for n in body.LEG_NAMES:
         solid += pads.moved(body.hip_location(n))
     for n in body.LEG_NAMES:
         solid -= cuts.moved(body.hip_location(n))
 
-    # arm pad: bolt holes, a nut pocket from the underside under each, the cable pass-through
-    z_pad = zo - P.ARM_PAD_T
+    # arm pad: the flange's bolt holes, a nut pocket from the underside under each
     pockets = []
     for x, y in arm_holes():
         solid -= clearance_hole(P.ARM_PAD_T + 2 * _OVER).moved(Location((x, y, z_pad - _OVER)))
         loc = Location((x, y, z_pad))                       # pocket opening on the underside, +z into it
         solid -= nut_pocket().moved(Location((x, y, z_pad - _EPS)))
         pockets.append(loc)
-    solid -= _zcyl(P.ARM_PASS_D / 2, z_pad - _OVER, zo + _OVER, P.ARM_PAD_X, 0.0)
 
     # the walls' bolts: a hole up each foot boss past its screw's end, or down through the plate and the boss under it
     # (a deck post's past its screw's end), and the nut's slot out of the boss

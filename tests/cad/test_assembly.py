@@ -68,8 +68,8 @@ def test_robot_parts_and_labels():
     assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", label) for label in labels)
     torso = [p for p in parts if p.link == "torso"]
     assert [(p.label, p.kind) for p in torso] == [(label, kind) for label, _, kind in body.body_solids()] + [
-        ("arm_base", "printed:arm_base"), ("arm_base_collar", "printed:arm_base_collar"),
-        ("arm_pan_servo", "vendor:sts3215")]
+        (p.label, p.kind) for p in assembly.arm_base_parts()]
+    assert [p.label for p in assembly.arm_base_parts()] == list(arm.BASE_LABELS)
     for n in LEG_NAMES:
         for link, items in leg.link_solids().items():
             got = [p for p in parts if p.link == f"{n}_{link}"]
@@ -298,12 +298,12 @@ def test_body_obstacles_hold_the_whole_body():
 
 
 def test_legs_are_checked_against_the_arm_base():
-    """The legs-vs-body pairs include the arm's base on the pad (arm_base, its collar, the pan servo), each against
-    the front legs; the arm's own body items (cad.arm's stow and pick checks) don't, as the shoulder sits on the pan
-    servo."""
+    """The legs-vs-body pairs include the arm's base on the pad (the turntable unit's fixed parts, arm.BASE_LABELS),
+    each against the front legs; the arm's own body items (cad.arm's stow and pick checks) don't, as the shoulder
+    turns on the unit."""
     pairs = checks._leg_body_pairs("LF", assembly.leg_angles("walk"))
-    assert {"arm_base", "arm_base_collar", "arm_pan_servo"} <= {b.name for _, b in pairs}
-    assert not {"arm_base", "arm_base_collar", "arm_pan_servo"} & {i.name for i in checks._body_items()}
+    assert set(arm.BASE_LABELS) <= {b.name for _, b in pairs}
+    assert not set(arm.BASE_LABELS) & {i.name for i in checks._body_items()}
 
 
 def test_r27_boundary_against_the_body():

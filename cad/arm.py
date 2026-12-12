@@ -14,31 +14,28 @@ solids built by cad.parts from the official STEPs and its claws (the 2026-12-06 
 it, in the stock bracket's place, and the parts that turn inside the unit (cad.turntable.TURNING_PARTS) at the arm
 frame (so101.turntable_meshes).
 
-The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the hexapod's own: `arm_base` on the pad and
-`arm_base_collar` round the pan servo's output end (cad.parts), with the pan STS3215 where the official model puts it
-on the base body (`pan_servo_location`). cad.assembly.torso() carries the three. `link_solids` gives the links that
-turn (shoulder to jaw B); `stock_base` places the stock base's parts for the checks that measure against them.
-The base parts' crush ribs hold the pan servo (G1 of the 2026-12-02 grip and STS3250 design): `servo_fit_overlaps`
-and `rib_crush_problems` measure their fit on its STEP, `grip_stresses` and `collar_slip` their load at the worst
-pick's tipping (`pan_tipping_moments`), and `twist_stresses` at the pan servo's own stall twist (`pan_twist_couple`).
+The stock base (Base_SO101, Base_motor_holder_SO101) is replaced by the pan turntable unit (the 2026-12-10 arm
+turntable design, cad.turntable): its fixed parts on the pad (the housing, the servo's carrier, both bearings' outer
+rings and the coupling's servo half) and the pan STS3215, hung under the pad output up on the pan axis
+(`pan_servo_location`: cad.turntable.servo_location). cad.assembly.arm_base_parts places them (BASE_LABELS) and
+cad.assembly.torso() carries them; the turntable's own rows hold the unit's fits, running clearances and loads.
+`link_solids` gives the links that turn (shoulder to jaw B); `stock_base` places the stock base's parts for the checks
+that measure against them.
 
 The shoulder sweep (D2, hard: the row "arm shoulder sweep clears (D2)", `shoulder_sweep_report`): the shoulder link's
-solids (the STEPs of the bracket, the shoulder-lift STS3215 and its holder), turned about the pan axis every
-PAN_STEP_DEG over +-ARM_PAN_RANGE_DEG, against both base parts, the pan servo's bus lead on its route into arm_base
-(`pan_lead`, from either plug), every solid of the body (body_top, the deck, the Jetson ...: cad.checks' body
-obstacles less their keep-outs) and every coxa link (its bracket and STS3250) of the six legs at each angle of the
-coxa sweep (they only yaw: any stance, the walk's), by ARM_SWEEP_CLEAR or more (to MM_TOL, the STEPs' float noise).
-And against the pan servo's housing (its STEP less the horns that turn with the shoulder, ARM_PAN_TURN_R round the
-axis above ARM_PAN_HORN_UNDER and below ARM_PAN_IDLER_TOP): no contact. The stock bracket rides 0.3 to 1.2 mm off that
-housing by its own design, which this build doesn't change, so that pair can't be held to ARM_SWEEP_CLEAR; the
-servo's connector pins under it are what stop the bracket's lower arm past the pan range (`pan_range_that_clears`).
-`lowest_pan_z` measures ARM_BASE_PAN_Z the same way. It uses cad.checks' sweep kernel (imported where used:
-cad.checks imports cad.assembly, which imports this module).
+solids (the new bracket, the shoulder-lift STS3250 and its holder; not the parts that turn inside the unit,
+cad.turntable.TURNING_PARTS, whose running clearance cad.turntable.running_gap_problems holds), turned about the pan
+axis every PAN_STEP_DEG over +-ARM_PAN_RANGE_DEG, against the unit's fixed parts, the pan servo's bus lead up the
+unit's channel (`pan_lead`, from either plug: cad.turntable.lead_route), every solid of the body (body_top, the deck,
+the Jetson ...: cad.checks' body obstacles less their keep-outs) and every coxa link (its bracket and STS3250) of the
+six legs at each angle of the coxa sweep (they only yaw: any stance, the walk's), by ARM_SWEEP_CLEAR or more (to
+MM_TOL, the STEPs' float noise). ARM_BASE_PAN_Z and ARM_PAN_RANGE_DEG are design values kept from the stock base, so
+the arm's poses hold; `pan_range_that_clears` measures how far the sweep would clear, up to the official range. It
+uses cad.checks' sweep kernel (imported where used: cad.checks imports cad.assembly, which imports this module).
 
-The pan servo's two plugs (BUS_PLUG, an unmeasured estimate) sit where the stock arm puts them, on the connector
-under the servo, and the lead's bend off its plug (BUS_LEAD_BEND_R) hangs on the plug: neither is the base's to move,
-so `plug_sweep` reports them (the row "arm pan servo plugs vs shoulder (BUS_PLUG estimate)", not hard). With the
-plugs fitted over the pins, ARM_PAN_RANGE_DEG (the pins' contact) is an upper bound.
+The pan servo's two plugs (BUS_PLUG, an unmeasured estimate) sit on the connector under the servo, where the unit
+hangs it, and the lead's bend off its plug (BUS_LEAD_BEND_R) hangs on the plug: `plug_sweep` reports them against
+the shoulder (the row "arm pan servo plugs vs shoulder (BUS_PLUG estimate)", not hard).
 
 The whole arm (cad.checks' arm_stow_checks and arm_pick_checks). Its links' solids (`link_solids`) are sweep items
 named "<link> <label>"; the arm's own pairs are the links that don't share a joint, as in the sim, and the shoulder
@@ -81,7 +78,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, NamedTuple, Sequence
 
 import numpy as np
-from build123d import Align, Box, Compound, Cylinder, GeomType, Location, Part, Plane, Shape, Solid, Vector
+from build123d import Align, Box, Compound, Location, Part, Plane, Shape, Solid, Vector
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeSolid,
                                 BRepBuilderAPI_Sewing)
 from OCP.gp import gp_Pnt
@@ -96,17 +93,17 @@ from hexapod import arm as shared
 
 if TYPE_CHECKING:
     from cad.checks import Collision, Gap, SweepReport
-    from cad.parts.crush_rib import Rib
 
 MM = 1000.0                  # mm per metre: the official model is in metres (not a part dimension)
 PAN_STEP_DEG = 1.0           # the shoulder sweep's step over the pan range (spec D2)
 PAN_SERVO = "sts3215_03a_v1"  # the pan STS3215's mesh on the official base body
 SHOULDER = "shoulder"        # the link that turns on the pan joint
-BASE_LABELS = ("arm_base", "arm_base_collar", "arm_pan_servo")   # the arm base's solids in cad.assembly.torso()
+BASE_LABELS = ("arm_pan_housing", "arm_pan_carrier", "arm_pan_servo", "arm_pan_bearing_lower_outer",
+               "arm_pan_bearing_upper_outer", "arm_pan_horn_adapter", "arm_pan_disc_lower", "arm_pan_nut_keeper")
+                             # the arm base's solids in cad.assembly.torso(): the pan turntable unit's fixed side
 FETCH = so101.FETCH          # what writes the official meshes and STEPs
 MM_TOL = 1e-6                # mm: a clearance this close under ARM_SWEEP_CLEAR meets it (the STEPs' float noise)
 LEAD_PORTS = (0, 1)          # the pan servo's connector ports (cad.leg._plug_boxes' order): the base's lead uses either
-RIB_CRUSH_TOL = 0.1          # G1: each crush rib's overlap with the pan servo within this fraction of its design
 SLIVER_AREA = 1e-9           # mm^2: a mesh triangle under this (a zero-area sliver: the Fixed Jaw has one) makes no
                              # face
 SEW_TOL = 1e-4               # mm: mesh_solid's sewing tolerance (the STLs' shared corners coincide; not a part
@@ -164,10 +161,10 @@ def link_locations(q_rad: Sequence[float], pan_z: float | None = None) -> dict[s
 
 def pan_servo_location(pan_z: float | None = None) -> Location:
     """The pan STS3215's part frame (the VENDOR "sts3215" servo frame: origin on the output axis at the housing top,
-    +z out of the shaft, +x to the far end) in the torso frame: the official model's sts3215_03a_v1 geom on the base
-    body, less the STEP's own alignment into that frame (VENDOR align). Its horn face meets the shoulder frame."""
-    mesh = next(m for m in _links()["base"].meshes if m.name == PAN_SERVO)
-    return mount_location(pan_z) * frame(mesh.pos, mesh.quat) * Location(*P.VENDOR["sts3215"].align).inverse()
+    +z out of the shaft, +x to the far end) in the torso frame: where the pan turntable unit hangs it, output up on the
+    pan axis under the pad (cad.turntable.servo_location). pan_z is ignored: the unit doesn't move with the pan
+    output's height."""
+    return turntable.servo_location()
 
 
 # --- the pan servo's bus lead ---
@@ -187,21 +184,17 @@ def _plug_exit(port: int) -> tuple[float, float, float, float]:
 
 def pan_lead_route(port: int, pan_z: float | None = None,
                    from_corner: bool = False) -> list[tuple[Vector, tuple[float, float, float]]]:
-    """The pan servo's bus lead from plug `port` into arm_base (torso frame; (point, half-sizes x, y, z) for
-    cad.leg._ribbon, the lead flat, BUS_LEAD): where its bend off the plug ends, BUS_LEAD_BEND_R behind the connector
-    at the bend's height and turned toward the tower; to the bus slot's mouth at the tower's front face (servo x
-    ARM_TOWER_FRONT), laid on the slot's floor (the flange's top face) on its middle; along the floor out of the base's
-    rear face. The run between can sag anywhere from the bend's height to the flange: the ribbon's box takes it all in.
-    from_corner starts the run at the bend's corner (cad.leg._port_run's, BUS_LEAD_BEND_R nearer the connector)
-    instead: inside the lead's own bend, the sweep's tests show it would fail there."""
-    pan_z = _pan_z(pan_z)
-    w, t = P.BUS_LEAD
+    """The pan servo's bus lead from plug `port` up the unit's channel (torso frame; (point, half-sizes x, y, z) for
+    cad.leg._ribbon, the lead flat, BUS_LEAD): cad.turntable.lead_route, from where its bend off the plug ends
+    (BUS_LEAD_BEND_R behind the connector at the bend's height), under the servo to behind its far end, up the
+    carrier's slot and out above the housing's flange. pan_z is ignored: the unit doesn't move with it. from_corner
+    starts the run at the bend's corner (cad.leg._port_run's, BUS_LEAD_BEND_R nearer the connector, at the bend's
+    height) instead, inside the lead's own bend; the rest of the route is the same."""
+    route = turntable.lead_route(port)
+    if not from_corner:
+        return route
     x, y, _, z_run = _plug_exit(port)
-    flat = (t / 2, w / 2, t / 2)
-    start = _servo_pt(pan_z, x + (0.0 if from_corner else P.BUS_LEAD_BEND_R), y, z_run)
-    mouth = _servo_pt(pan_z, P.ARM_TOWER_FRONT - t / 2, 0.0, 0.0)
-    floor = P.BODY_TOP_Z + P.ARM_BASE_FLANGE_T + t / 2
-    return [(start, flat), (Vector(mouth.X, mouth.Y, floor), flat), (Vector(P.ARM_BASE_REAR_X, 0.0, floor), flat)]
+    return [(_servo_pt(_pan_z(pan_z), x, y, z_run), route[0][1])] + route[1:]
 
 
 @functools.lru_cache(maxsize=16)
@@ -345,8 +338,8 @@ def link_solids() -> dict[str, list[tuple[str, Shape]]] | None:
     """Per SO-101 link that turns (so101.links()' names, shoulder to jaw B): its solids in the link's frame (mm), each
     labelled by its mesh's name, a repeated mesh's later placements "<mesh>_2" ... (`label_mesh` gives the mesh back):
     the STEPs and the twin gripper's parts, its claws among them (mesh_solid). None when the STEPs aren't in cad/vendor
-    (FETCH) or the camera's STLs aren't in its assets (so101.steps_present asks for both). The base link's stock parts are left out: the
-    hexapod's arm base replaces them (`stock_base` places them)."""
+    (FETCH) or the camera's STLs aren't in its assets (so101.steps_present asks for both). The base link's stock parts
+    are left out: the pan turntable unit replaces them (`stock_base` places them)."""
     solids = _link_solids()
     return None if solids is None else {name: list(items) for name, items in solids}
 
@@ -363,151 +356,19 @@ def stock_base(pan_z: float | None = None) -> dict[str, Shape] | None:
 
 # --- the pan STS3215 (its STEP: cad/vendor/STS3215_03a.step) ---
 
-def _flat_faces(solid: Shape, normal_z: float) -> list[tuple[float, float, float, float, float]]:
-    """The solid's planar faces facing straight along normal_z (+1 up, -1 down), as (z, area, x0, x1, r): x0..x1
-    their x span and r their farthest from the z axis (sampled along their edges)."""
-    out = []
-    for f in solid.faces():
-        if f.geom_type != GeomType.PLANE or abs(f.normal_at().Z - normal_z) > 1e-9:
-            continue
-        pts = [e.position_at(t / 16) for e in f.edges() for t in range(17)]
-        out.append((pts[0].Z, f.area, min(p.X for p in pts), max(p.X for p in pts),
-                    max(math.hypot(p.X, p.Y) for p in pts)))
-    return out
-
-
-def pan_horn_faces() -> tuple[float, float, float]:
-    """Measured from the STS3215 STEP (servo frame): how far below the housing top the output horn's underside is
-    and the rear idler horn's top (each the largest flat face that way round within ARM_PAN_TURN_R of the axis, above
-    and below the housing's mid-height), and the larger of the two faces' radii (ARM_PAN_HORN_UNDER,
-    ARM_PAN_IDLER_TOP, <= ARM_PAN_TURN_R)."""
-    solid, mid = vendor_parts.load("sts3215").solid, -P.STS3215_GEOM.body[2] / 2
-    turn = P.ARM_PAN_TURN_R
-    under = max((f for f in _flat_faces(solid, -1.0) if f[0] > mid and f[4] <= turn), key=lambda f: f[1])
-    idler = max((f for f in _flat_faces(solid, 1.0) if f[0] < mid and f[4] <= turn), key=lambda f: f[1])
-    return -under[0], -idler[0], max(under[4], idler[4])
-
-
-def pan_cover() -> tuple[float, float]:
-    """Measured from the STS3215 STEP (servo frame): the bottom cover (the largest flat underside below the far end's
-    case-hole mouths, wholly past ARM_PAN_TURN_R from the axis) as its far edge's servo x and its depth under the
-    housing top (ARM_PAN_SEAT_X, ARM_PAN_COVER_DEPTH)."""
-    mouth = min(h[2] for h in P.STS3215_GEOM.case_holes)
-    cover = max((f for f in _flat_faces(vendor_parts.load("sts3215").solid, -1.0)
-                 if f[0] < mouth - 1e-6 and f[2] > P.ARM_PAN_TURN_R), key=lambda f: f[1])
-    return cover[3], -cover[0]
-
-
 def pan_housing_extent() -> tuple[float, float]:
     """Measured from the STS3215 STEP (servo frame): its far end's servo x and its half-width (ARM_PAN_HOUSING)."""
     bb = vendor_parts.load("sts3215").solid.bounding_box()
     return bb.max.X, max(-bb.min.Y, bb.max.Y)
 
 
-def pan_bottom_chamfer() -> float:
-    """Measured from the STS3215 STEP (servo frame): how far above the seat (the far end's underside, at the bottom
-    case holes' mouths) the housing's flat sides and far end start, so where it is full width (ARM_PAN_BOTTOM_CHAMFER:
-    below it the bottom edge is chamfered, and the tower's crush ribs stop there, G1)."""
-    far, half = pan_housing_extent()
-    seat = min(h[2] for h in P.STS3215_GEOM.case_holes)
-    starts = []
-    for f in vendor_parts.load("sts3215").solid.faces():
-        if f.geom_type != GeomType.PLANE:
-            continue
-        n, vs = f.normal_at(), f.vertices()
-        side = abs(abs(n.Y) - 1) < 1e-9 and all(abs(abs(v.Y) - half) < 1e-3 for v in vs)
-        end = abs(n.X - 1) < 1e-9 and all(abs(v.X - far) < 1e-3 for v in vs)
-        if side or end:
-            starts.append(min(v.Z for v in vs))
-    return max(starts) - seat
-
-
-def _pan_servo_solid(pan_z: float | None) -> Shape:
-    """The pan STS3215 (its STEP) at pan_servo_location(pan_z)."""
-    return vendor_parts.load("sts3215").solid.moved(pan_servo_location(pan_z))
-
-
-def servo_fit_overlaps(pan_z: float | None = None) -> list[tuple[str, float]]:
-    """(part, mm^3) for each base part overlapping the pan STS3215 (its STEP, at pan_servo_location) by CLEAR_VOL or
-    more, less its crush ribs' overlap (G1: rib_crush_problems holds each of those to its design): the servo seats on
-    the tower and clears the collar and the tower's walls by SERVO_CLEAR but for the ribs."""
-    from cad.parts import arm_base, arm_base_collar, crush_rib
-    from cad.paths import hits
-    servo = _pan_servo_solid(pan_z)
-    out = []
-    for mod in (arm_base, arm_base_collar):
-        part = mod.make(_pan_z(pan_z))
-        v = hits(part.solid, servo) - sum(hits(crush_rib.solid(r), servo) for r in mod.ribs(_pan_z(pan_z)))
-        if v >= P.CLEAR_VOL:
-            out.append((part.name, round(v, 3)))
-    return out
-
-
-def rib_crush_problems(pan_z: float | None = None) -> list[tuple[str, float, float]]:
-    """(rib, measured mm^3, designed mm^3) for each crush rib of the base and the collar (G1) whose overlap with the
-    pan STS3215 (its STEP, at pan_servo_location) is off its designed crush (cad.parts.crush_rib.designed_crush: what
-    stands past the housing's nominal face) by more than RIB_CRUSH_TOL of it: a rib on a round or a chamfer of the
-    housing, or off its end, crushes less."""
-    from cad.parts import arm_base, arm_base_collar, crush_rib
-    from cad.paths import hits
-    servo, out = _pan_servo_solid(pan_z), []
-    for r in arm_base.ribs(_pan_z(pan_z)) + arm_base_collar.ribs(_pan_z(pan_z)):
-        v, want = hits(crush_rib.solid(r), servo), crush_rib.designed_crush(r)
-        if abs(v - want) > RIB_CRUSH_TOL * want:
-            out.append((r.label, round(v, 3), round(want, 3)))
-    return out
-
-
-def base_fit_problems(pan_z: float | None = None) -> list[str]:
-    """The base on the pad, the collar on the base (spec D2), what fails if anything: the flange's holes on the pad's
-    (body_top.arm_holes, 1e-6 mm), its underside on the pad's top face, no overlap (CLEAR_VOL) with body_top or
-    between the parts, the pan lead (pan_lead, either port) clear of the base on its route into the slot, both parts
-    inside ARM_KEEPOUT and the collar inside the stock holder's envelope (ARM_COLLAR_ENVELOPE). Needs no STEP."""
-    from cad.parts import arm_base, arm_base_collar, body_top
-    from cad.paths import hits
-    pan_z = _pan_z(pan_z)
-    base, collar = arm_base.make(pan_z), arm_base_collar.make(pan_z)
-    out = []
-    if sorted(arm_base.pad_holes()) != sorted(body_top.arm_holes()):
-        out.append(f"the flange's holes {arm_base.pad_holes()} aren't the pad's {body_top.arm_holes()}")
-    if abs(base.solid.bounding_box().min.Z - P.BODY_TOP_Z) > 1e-6:
-        out.append(f"the flange's underside at z {base.solid.bounding_box().min.Z:.3f}, not on the pad")
-    for a, b, name in ((base, body_top.build(), "body_top"), (collar, base, "arm_base")):
-        if (v := hits(a.solid, b.solid)) >= P.CLEAR_VOL:
-            out.append(f"{a.name} into {name}: {v:.3f} mm^3")
-    for port in LEAD_PORTS:
-        if (v := hits(pan_lead(port, pan_z), base.solid)) >= P.CLEAR_VOL:
-            out.append(f"the pan lead (port {port}) into arm_base: {v:.3f} mm^3")
-    kx, ky, kz = P.ARM_KEEPOUT
-    keep = ((P.ARM_PAD_X - kx / 2, P.ARM_PAD_X + kx / 2), (-ky / 2, ky / 2), (P.BODY_TOP_Z, P.BODY_TOP_Z + kz))
-    o = pan_output(pan_z).position
-    env = tuple((a + c, b + c) for (a, b), c in zip(P.ARM_COLLAR_ENVELOPE, (o.X, o.Y, o.Z)))
-    for part, box, what in ((base, keep, "ARM_KEEPOUT"), (collar, keep, "ARM_KEEPOUT"),
-                            (collar, env, "the stock holder's envelope")):
-        bb = part.solid.bounding_box()
-        lo, hi = (bb.min.X, bb.min.Y, bb.min.Z), (bb.max.X, bb.max.Y, bb.max.Z)
-        if any(lo[k] < box[k][0] - 1e-6 or hi[k] > box[k][1] + 1e-6 for k in range(3)):
-            out.append(f"{part.name} outside {what}")
-    return out
-
-
-@functools.cache
-def _pan_housing() -> Shape:
-    """The pan STS3215's STEP less the horns that turn with the shoulder, in the servo frame."""
-    solid, h, turn = vendor_parts.load("sts3215").solid, P.STS3215_GEOM.body[2], P.ARM_PAN_TURN_R
-    top = Cylinder(turn, h, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    low = Cylinder(turn, h, align=(Align.CENTER, Align.CENTER, Align.MAX))
-    return (solid - top.moved(Location((0, 0, -P.ARM_PAN_HORN_UNDER)))
-            - low.moved(Location((0, 0, -P.ARM_PAN_IDLER_TOP))))
-
-
-# --- the pan servo's grip (G1 of the 2026-12-02 grip and STS3250 design) ---
+# --- the pan's tipping (the turntable's loads take it) ---
 
 def pan_tipping_moments() -> tuple[float, float]:
     """N*m: the largest |moment| over the pick poses (pick_poses) about the torso's x axis (roll) and about its y axis
     (pitch), through the pan output, of the weight on the pan servo's output: the links it turns (so101.links(), the
     shoulder lift's STS3250 included, posed by hexapod.arm.link_transforms) and ARM_ITEM_MASS_G at the held item's
-    centre (held_item_point). The base link stands on the tower with the servo, so it isn't in it."""
+    centre (held_item_point). The base link is the unit's, fixed on the pad, so it isn't in it."""
     mx = my = 0.0
     for _, r in pick_poses():
         frames = shared.link_transforms(r.q)
@@ -520,88 +381,10 @@ def pan_tipping_moments() -> tuple[float, float]:
     return mx, my
 
 
-def _rib_groups() -> dict[str, list[Rib]]:
-    """The crush ribs by the housing face they bear on, from their labels: "collar near end", "collar +y" and
-    "collar -y" round the servo's output end, "tower rear", "tower +y" and "tower -y" round its far end."""
-    from cad.parts import arm_base, arm_base_collar
-    out: dict[str, list[Rib]] = {}
-    for part, mod in (("collar", arm_base_collar), ("tower", arm_base)):
-        for r in mod.ribs(P.ARM_BASE_PAN_Z):
-            face = r.label.split()[1]                   # its wall: +y, -y, near (the collar's) or rear (the tower's)
-            out.setdefault(f"{part} {'near end' if face == 'near' else face}", []).append(r)
-    return out
-
-
-def _mid_z(ribs: Sequence[Rib]) -> float:
-    """The ribs' mean mid-height (torso z, mm)."""
-    return sum(r.plane.origin.Z + r.plane.x_dir.Z * r.length / 2 for r in ribs) / len(ribs)
-
-
-def _bearing_area(r: Rib) -> float:
-    """mm^2: a crush rib's face on the housing once crushed, its section on the housing's nominal face (SERVO_CLEAR off
-    its wall). Past the lead-in that section is CRUSH_RIB_W * FIT_CRUSH / CRUSH_RIB_H wide (the triangle FIT_CRUSH
-    under its apex). Over the lead-in the apex rises linearly off the wall, so it passes the face x0 = CRUSH_RIB_LEAD *
-    SERVO_CLEAR / CRUSH_RIB_H in, and at x the section is CRUSH_RIB_W * (1 - x0 / x) wide: that stretch adds its
-    integral, CRUSH_RIB_W * (lead - x0 - x0 ln(lead / x0)), not the full width."""
-    w, h, lead = P.CRUSH_RIB_W, P.CRUSH_RIB_H, P.CRUSH_RIB_LEAD
-    x0 = lead * P.SERVO_CLEAR / h                       # where the lead-in's apex passes the housing's face
-    return w * P.FIT_CRUSH / h * (r.length - lead) + w * (lead - x0 - x0 * math.log(lead / x0))
-
-
-def _grip_forces() -> tuple[float, float]:
-    """N: the side load on each end's crush ribs at SHOCK_FACTOR times the worst pick's pitch and roll
-    (pan_tipping_moments): each moment is a couple between the collar's ribs and the tower's, their mid-heights
-    apart."""
-    from cad.parts import arm_base, arm_base_collar
-    mx, my = pan_tipping_moments()
-    dz = _mid_z(arm_base_collar.ribs(P.ARM_BASE_PAN_Z)) - _mid_z(arm_base.ribs(P.ARM_BASE_PAN_Z))
-    return P.SHOCK_FACTOR * my * MM / dz, P.SHOCK_FACTOR * mx * MM / dz
-
-
-def grip_stresses() -> dict[str, float]:
-    """MPa per group of crush ribs (_rib_groups): the bearing stress on their crushed faces (_bearing_area) at
-    SHOCK_FACTOR times the worst pick's tipping. The end faces (the collar's near end, the tower's rear) take the
-    pitch's couple, each side the roll's (_grip_forces)."""
-    pitch, roll = _grip_forces()
-    return {g: (roll if g.split()[1] in ("+y", "-y") else pitch) / sum(map(_bearing_area, ribs))
-            for g, ribs in _rib_groups().items()}
-
-
-def pan_twist_couple() -> tuple[float, float, float]:
-    """The pan servo's own twist about the pan axis on its crush ribs (G1: they hold it from twisting), as (N*m, mm,
-    N): the pan STS3215's stall torque (hexapod.config.arm_servo), whose reaction its case pushes into the housing;
-    the lever of the couple the side ribs hold it with, from the collar's side ribs' mean x to the tower's
-    (_rib_groups); and the side load on each side group, torque over that lever. Stall is the servo's ceiling, so no
-    SHOCK_FACTOR."""
-    from hexapod.config import arm_servo
-    groups = _rib_groups()
-    x = {part: float(np.mean([r.plane.origin.X for s in ("+y", "-y") for r in groups[f"{part} {s}"]]))
-         for part in ("collar", "tower")}
-    torque, lever = arm_servo("shoulder_pan").stall_torque, x["collar"] - x["tower"]
-    return torque, lever, torque * MM / lever
-
-
-def twist_stresses() -> dict[str, float]:
-    """MPa per side group of crush ribs (_rib_groups' +y and -y, the collar's and the tower's): the bearing stress on
-    their crushed faces (_bearing_area) with each taking the whole side load of the pan's stall twist
-    (pan_twist_couple). An upper bound: the end ribs and the case screws share that twist."""
-    force = pan_twist_couple()[2]
-    return {g: force / sum(map(_bearing_area, ribs)) for g, ribs in _rib_groups().items()
-            if g.split()[1] in ("+y", "-y")}
-
-
-def collar_slip() -> tuple[float, float]:
-    """N: the larger side load on the collar's ribs (_grip_forces), which its bolts' clamp must hold by friction on
-    the tower, and that friction: M3_CLAMP_N per bolt (cad.parts.arm_base.collar_bolts) times PETG_FRICTION."""
-    from cad.parts import arm_base
-    return max(_grip_forces()), len(arm_base.collar_bolts()) * P.M3_CLAMP_N * P.PETG_FRICTION
-
-
 # --- the shoulder sweep ---
 
 class ShoulderSweep(NamedTuple):
-    report: SweepReport       # closest: to everything but the pan servo; collisions: with anything (the pan servo's
-    pan_servo: Gap            # housing by contact). pan_servo: the closest to that housing (up to ARM_SWEEP_CLEAR)
+    report: SweepReport       # closest: to anything (up to its cap); collisions: with anything
     degs: tuple[float, ...]   # the pan angles swept
 
 
@@ -617,15 +400,12 @@ def _pose(deg: float) -> str:
 
 @functools.lru_cache(maxsize=8)
 def _obstacles(pan_z: float):
-    """(clearance items, the pan servo's housing item) in the torso frame: both base parts at pan_z, the pan lead
-    from either port, the body's solids, every coxa link of the six legs at each coxa sweep angle; the housing at
-    pan_servo_location(pan_z)."""
+    """The shoulder sweep's clearance items in the torso frame: the unit's fixed parts and the pan lead up its channel
+    from either port (`_base_items`: the unit doesn't move with pan_z), the body's solids, every coxa link of the six
+    legs at each coxa sweep angle."""
     from cad import body, checks, leg
-    from cad.parts import arm_base, arm_base_collar
     from hexapod.config import LEG_NAMES
-    items = [checks._Item(p.name, checks._prep(p.solid), Location(), "arm", "base", False)
-             for p in (arm_base.make(pan_z), arm_base_collar.make(pan_z))]
-    items += _lead_items(pan_z, False)
+    items = list(_base_items())
     items += [it for it in checks._body_items() if not it.keep_out]
     coxa = [(label, checks._prep(s)) for label, s in leg.link_solids()["coxa"]]
     for n in LEG_NAMES:
@@ -633,14 +413,16 @@ def _obstacles(pan_z: float):
         for c in leg.coxa_sweep():
             loc = hip * leg.link_locations((c, 0.0, 0.0))["coxa"]       # a coxa link only yaws
             items += [checks._Item(f"{n}_{label} (coxa {c:+g})", prep, loc, n, "coxa", False) for label, prep in coxa]
-    housing = checks._Item("arm_pan_servo housing", checks._prep(_pan_housing()), pan_servo_location(pan_z), "arm",
-                           "base", False)
-    return tuple(items), housing
+    return tuple(items)
 
 
 def _shoulder_solids() -> list[tuple[str, Shape]]:
-    """The shoulder link's solids (link_solids' labels), from its STEPs alone: the shoulder's checks need no other."""
-    return _placed(_links()[SHOULDER])
+    """The shoulder link's solids (link_solids' labels) but the parts that turn inside the unit
+    (cad.turntable.TURNING_PARTS: cad.turntable.running_gap_problems holds them off its fixed parts), from the official
+    STEPs and the turntable's parts alone: the shoulder's checks need no other."""
+    link = _links()[SHOULDER]
+    return [(label, mesh_solid(m.name).moved(frame(m.pos, m.quat))) for label, m in _placements(link)
+            if m.name not in turntable.TURNING_PARTS]
 
 
 @functools.cache
@@ -699,21 +481,10 @@ def _need_official_steps() -> None:
 def _sweep(pan_z: float, degs: tuple[float, ...], cap: float) -> ShoulderSweep:
     from cad import checks
     _need_official_steps()
-    items, housing = _obstacles(pan_z)
-    clear, servo_pairs = checks._Sweep(cap), []
+    items, clear = _obstacles(pan_z), checks._Sweep(cap)
     for deg in degs:
-        moving = _shoulder_items(deg, pan_z)
-        clear.add(_pose(deg), [(a, b) for a in moving for b in items])
-        servo_pairs += [(_pose(deg), a) for a in moving]
-    report = clear.run()
-    best, collisions = checks.Gap(P.ARM_SWEEP_CLEAR, "", "", ""), list(report.collisions)
-    for pose, a in servo_pairs:                    # contact only: a running minimum, every pair measured down to it
-        d = checks._distance(a, housing, best.mm)
-        if d < best.mm:
-            best = checks.Gap(d, a.name, housing.name, pose)
-        if d <= checks._TOUCH:
-            collisions.append(checks.Collision(a.name, housing.name, round(checks._volume(a, housing), 3), pose))
-    return ShoulderSweep(checks.SweepReport(report.closest, collisions), best, degs)
+        clear.add(_pose(deg), [(a, b) for a in _shoulder_items(deg, pan_z) for b in items])
+    return ShoulderSweep(clear.run(), degs)
 
 
 def shoulder_sweep(pan_z: float | None = None, range_deg: float | None = None) -> ShoulderSweep:
@@ -724,8 +495,8 @@ def shoulder_sweep(pan_z: float | None = None, range_deg: float | None = None) -
 
 
 def shoulder_sweep_report(pan_z: float | None = None, range_deg: float | None = None) -> SweepReport:
-    """shoulder_sweep's report: the closest the shoulder link comes to anything but the pan servo (it clears at
-    ARM_SWEEP_CLEAR or more, to MM_TOL), and every collision, contact with the pan servo's housing among them."""
+    """shoulder_sweep's report: the closest the shoulder link comes to anything (it clears at ARM_SWEEP_CLEAR or more,
+    to MM_TOL), and every collision."""
     return shoulder_sweep(pan_z, range_deg).report
 
 
@@ -746,31 +517,13 @@ def official_pan_range_deg() -> float:
 
 
 def pan_range_that_clears(pan_z: float | None = None) -> int:
-    """Measures ARM_PAN_RANGE_DEG: the largest whole-degree range +-r, at most the official one, whose every degree
-    clears (-1 when the arm's straight-ahead pose doesn't)."""
+    """The largest whole-degree range +-r, at most the official one, whose every degree clears (-1 when the arm's
+    straight-ahead pose doesn't): reported against ARM_PAN_RANGE_DEG, a design value kept from the stock base."""
     official = official_pan_range_deg()
     r = -1
     while r + 1 <= official + 1e-9 and all(pan_angle_clears(s * (r + 1), pan_z) for s in (1, -1)):
         r += 1
     return r
-
-
-def lowest_pan_z(lo: float = 50.0, hi: float = 60.0, step: float = 0.1) -> float:
-    """Measures ARM_BASE_PAN_Z: the lowest pan height on the step grid at which the full sweep over
-    ARM_PAN_RANGE_DEG clears, by bisection between lo (failing) and hi (clearing); a height the base can't be built at
-    (cad.parts.arm_base raises) fails."""
-    def clears(k: int) -> bool:
-        try:
-            return sweep_clears(shoulder_sweep(round(k * step, 6)).report)
-        except ValueError:
-            return False
-    a, b = round(lo / step), round(hi / step)
-    if clears(a) or not clears(b):
-        raise ValueError(f"the sweep must fail at pan z {lo:g} and clear at {hi:g}")
-    while b - a > 1:
-        m = (a + b) // 2
-        a, b = (a, m) if clears(m) else (m, b)
-    return round(b * step, 6)
 
 
 # --- the pan lead's clearance on its own, and the plugs (reported) ---
@@ -843,9 +596,9 @@ def _plug_sweep(pan_z: float, degs: tuple[float, ...]) -> PlugSweep:
 
 def plug_sweep(pan_z: float | None = None, range_deg: float | None = None) -> PlugSweep:
     """The shoulder link against the pan servo's plugs (cad.leg._plug_boxes at pan_servo_location: BUS_PLUG, an
-    unmeasured estimate, where the stock arm puts them) and the lead's bend off them (pan_lead_bend), over
-    +-range_deg (default ARM_PAN_RANGE_DEG) every PAN_STEP_DEG: reported, not held (the base can't move them). Needs
-    the official STEPs (FETCH)."""
+    unmeasured estimate, on the connector under the servo where the unit hangs it) and the lead's bend off them
+    (pan_lead_bend), over +-range_deg (default ARM_PAN_RANGE_DEG) every PAN_STEP_DEG: reported, not held (BUS_PLUG is
+    an estimate). Needs the official STEPs (FETCH)."""
     r = P.ARM_PAN_RANGE_DEG if range_deg is None else float(range_deg)
     return _plug_sweep(_pan_z(pan_z), _degs(r))
 
@@ -906,8 +659,8 @@ def _self_pairs(items) -> list:
 
 @functools.cache
 def _base_items():
-    """The arm base's solids (cad.assembly.arm_base_parts: arm_base, arm_base_collar, the pan STS3215) and the pan
-    servo's lead from either port, torso frame."""
+    """The arm base's solids (cad.assembly.arm_base_parts: the pan turntable unit's fixed parts and the pan STS3215,
+    BASE_LABELS) and the pan servo's lead up the unit's channel from either port, torso frame."""
     from cad import assembly, checks
     items = [checks._Item(p.label, checks._prep(p.solid), Location(), "arm", "base", False)
              for p in assembly.arm_base_parts()]

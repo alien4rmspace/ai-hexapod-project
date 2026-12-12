@@ -45,11 +45,11 @@ all six legs and stances (the body's repeated parts share one solid, cad.body.bo
 
 What run_all gathers (CHECKS, in order): part_checks (bed, nut walls, wall probes, support-free; the twin-jaw
 gripper's parts' bed and nut walls), fit_checks (the leg parts' fits, and each rider against its holder over its
-joint's range; the arm base's), leg_checks (FK, self-collision, range of motion, the bus keep-outs over the joint
-ranges, ties), body_checks (BODY_FLOOR and Task 11's and Task 12's checks), assembly_checks (every assembly path:
-servos, plugs, lay-ins, riders, insertions), robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's
-shoulder sweep over its pan range on the arm base, the pan servo's lead among its obstacles, and its plugs reported,
-spec D2; it uses this kernel), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4),
+joint's range), leg_checks (FK, self-collision, range of motion, the bus keep-outs over the joint ranges, ties),
+body_checks (BODY_FLOOR and Task 11's and Task 12's checks), assembly_checks (every assembly path: servos, plugs,
+lay-ins, riders, insertions), robot_checks (the sweeps above), arm_checks (cad.arm: the SO-101's shoulder sweep over its
+pan range on the pan turntable unit, the pan servo's lead among its obstacles, and its plugs reported, spec D2; it uses
+this kernel), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4),
 arm_pick_checks (the pick zone, spec D6: reach, clearance, the item's torque, the CoM and the heaviest item),
 gripper_checks (the twin-jaw gripper, spec G6, G7, G10, K6: the hold's friction margin and the teeth's stress, and
 its mass under the Fin-Ray gripper's on the slicer rule, hard; its range and its mass against the Fin-Ray parts it
@@ -689,9 +689,9 @@ def adjacent_contact_coxa(stance: str) -> float | None:
 
 @functools.cache
 def _arm_base_items() -> tuple[_Item, ...]:
-    """The arm's base on the pad (arm_base, arm_base_collar, the pan servo; assembly.arm_base_parts), which the legs
-    must clear too. Not part of _body_items: the arm's own checks (cad.arm) clear the turning links of the base
-    separately, and the shoulder is mounted on the pan servo."""
+    """The arm's base on the pad (the pan turntable unit's fixed parts and the pan servo; assembly.arm_base_parts),
+    which the legs must clear too. Not part of _body_items: the arm's own checks (cad.arm) clear the turning links of
+    the base separately, and the shoulder turns on the unit."""
     return tuple(_Item(p.label, _prep(p.solid), Location(), "torso", "torso", False) for p in assembly.arm_base_parts())
 
 
@@ -841,11 +841,6 @@ def _each(found: dict, text: Callable[[Sequence], str] = _listed) -> tuple[bool,
 
 _SHIFTS = (-P.PITCH_ASSY_CLEAR / 2, P.PITCH_ASSY_CLEAR / 2)    # a rider anywhere in its axial play (R22)
 BATT_PAST_LEGS_ROW = "battery slides out past the rear legs"
-ARM_FIT_ROW = "servo fits: arm_base"
-ARM_RIB_ROW = "pan servo crush ribs (G1)"
-ARM_GRIP_ROW = "pan servo grip: rib stress at 2x the worst pick (G1)"
-ARM_SLIP_ROW = "pan servo grip: collar slip (G1)"
-ARM_TWIST_ROW = "pan servo grip: rib stress at the pan's stall twist (G1)"
 ARM_SWEEP_ROW = "arm shoulder sweep clears (D2)"
 ARM_RANGE_ROW = "arm pan range (D2)"
 ARM_PLUG_ROW = "arm pan servo plugs vs shoulder (BUS_PLUG estimate)"
@@ -869,12 +864,12 @@ GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed 
 """The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11). The palm and the
 two jaws are cut from the official STEPs; the claw is drawn from params, but its rows are read with theirs, so all of
 them fail without the STEPs."""
-ARM_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW,
-                 PICK_CLEAR_ROW, PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS)
+ARM_STEP_ROWS = (ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW, PICK_CLEAR_ROW,
+                 PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
 without the STEPs or the camera's STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
-ARM_OFFICIAL_STEP_ROWS = (ARM_FIT_ROW, ARM_RIB_ROW, ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
-"""Of ARM_STEP_ROWS, those on the stock parts alone (the pan servo, the shoulder) and the gripper's parts (the palm and
+ARM_OFFICIAL_STEP_ROWS = (ARM_SWEEP_ROW, *GRIPPER_PART_ROWS)
+"""Of ARM_STEP_ROWS, those on the stock parts alone (the shoulder) and the gripper's parts (the palm and
 jaws cut from them, the claw read with them): they need the official STEPs (arm.official_steps_missing), not the
 camera's STLs."""
 STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
@@ -883,25 +878,23 @@ STEP_SHAPED_ROW = "print STEPs trimmed to the vendor STEPs (R47)"
 def part_checks() -> list[CheckResult]:
     """Every printed part: in its print pose inside the bed and standing on a flat face (cad.part), its nut pockets
     walled (cad.fasteners); the leg parts' wall probes (MIN_WALL round the case-screw counterbores and in the idler
-    cheeks' lips, round the belly plate's heat-set insert in the femur, FOOT_CAP_WALL_MIN round the foot cap; the arm
-    base's round its screws, bolts and the servo pocket; the wrist camera bracket's round its four holes) and the
-    bottom plate's tie slots and both plates' small through-cuts MIN_WALL off the edge, its coxa plug windows
-    BODY_PLUG_WINDOW_WALL off it; the support-free scan for the parts printed without supports or long bridges (the
-    tibia's yoke and its cap, the arm base and its collar, the belly plate; the tibia's shank, its idler face's bridges
-    up to PRINT_BRIDGE_MAX; the other parts carry short bridges the part tests accept); reported (R47), whether the
-    parts trimmed to a vendor STEP's solid (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its datasheet box because
-    the STEP isn't in cad/vendor/; and the twin-jaw gripper's parts' bed-fit and nut-wall rows (gripper_part_rows)."""
+    cheeks' lips, round the belly plate's heat-set insert in the femur, FOOT_CAP_WALL_MIN round the foot cap; the
+    wrist camera bracket's round its four holes) and the bottom plate's tie slots and both plates' small through-cuts
+    MIN_WALL off the edge, its coxa plug windows BODY_PLUG_WINDOW_WALL off it; the support-free scan for the parts
+    printed without supports or long bridges (the tibia's yoke and its cap, the belly plate; the tibia's shank, its
+    idler face's bridges up to PRINT_BRIDGE_MAX; the other parts carry short bridges the part tests accept); reported
+    (R47), whether the parts trimmed to a vendor STEP's solid (cad.vendor_parts.STEP_SHAPED_PRINTS) were, or to its
+    datasheet box because the STEP isn't in cad/vendor/; and the twin-jaw gripper's parts' bed-fit and nut-wall rows
+    (gripper_part_rows)."""
     from cad.part import overhangs, probe_misses
-    from cad.parts import (arm_base, arm_base_collar, body_bottom, body_top, build_all, coxa_bracket, foot_cap,
-                           wrist_cam_bracket)
+    from cad.parts import body_bottom, body_top, build_all, coxa_bracket, foot_cap, wrist_cam_bracket
     from cad.parts import femur as femur_mod
     from cad.parts import tibia as tibia_mod
     out = []
     parts = build_all()
     for name, part in parts.items():
         out += _print_rows(name, part)
-    for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap, arm_base, arm_base_collar,
-                wrist_cam_bracket):                                                  # walls round holes, lips
+    for mod in (femur_mod, coxa_bracket, tibia_mod, foot_cap, wrist_cam_bracket):    # walls round holes, lips
         probes, part = mod.wall_probes(), mod.build()
         miss = probe_misses(part, probes)
         out.append(CheckResult(f"walls: {part.name}", not miss, f"{len(probes)} wall probes, " + _listed(miss), True))
@@ -918,8 +911,7 @@ def part_checks() -> list[CheckResult]:
     out.append(CheckResult("walls: plate holes to the edge", not near,
                            "none" if not near else "; ".join(near) + f" (MIN_WALL {P.MIN_WALL:g})", True))
     for name, bridge in (("tibia", P.PRINT_TEARDROP_MIN_D), ("tibia_shank", P.PRINT_BRIDGE_MAX),
-                         ("foot_cap", P.PRINT_TEARDROP_MIN_D), ("arm_base", P.PRINT_TEARDROP_MIN_D),
-                         ("arm_base_collar", P.PRINT_TEARDROP_MIN_D), ("belly_plate", P.PRINT_TEARDROP_MIN_D)):
+                         ("foot_cap", P.PRINT_TEARDROP_MIN_D), ("belly_plate", P.PRINT_TEARDROP_MIN_D)):
         bad = overhangs(parts[name], bridge=bridge)
         out.append(CheckResult(f"support-free: {name}", not bad, f"{len(bad)} faces overhang", False))
     out.append(CheckResult(STEP_SHAPED_ROW, not vendor_parts.step_shaped_prints_missing(),
@@ -966,48 +958,6 @@ def rear_boss_row() -> CheckResult:
                            "check its idler_boss_h reaches"), True)
 
 
-def arm_fit_rows() -> list[CheckResult]:
-    """Spec D2, hard: the pan STS3215 in the arm base (cad.arm.servo_fit_overlaps: seated on the tower, SERVO_CLEAR
-    inside the walls and the collar but for the crush ribs), every crush rib crushing it as designed (G1,
-    cad.arm.rib_crush_problems), and the base on the pad, the collar on the base (cad.arm.base_fit_problems). The first
-    two need the STS3215 STEP, so without the official STEPs (arm.official_steps_missing) they fail naming them. The
-    pan servo's grip (G1): hard, the ribs' bearing stress at SHOCK_FACTOR times the worst pick's tipping within
-    PETG_YIELD_MPA (cad.arm.grip_stresses: the ribs stand upright and are pushed along their layers; a printed part that
-    could fail, so hard); reported, the side ribs' bearing stress at the pan servo's own stall twist
-    (cad.arm.twist_stresses, an upper bound) and the collar's side load against its bolts' clamp friction
-    (cad.arm.collar_slip, estimates)."""
-    missing = arm.official_steps_missing()
-    fit = (False, missing) if missing else (not (h := arm.servo_fit_overlaps()), _listed(h))
-    if missing:
-        ribs = (False, missing)
-    elif bad := arm.rib_crush_problems():
-        ribs = (False, f"{len(bad)} off their designed crush by more than {arm.RIB_CRUSH_TOL:.0%}: " + ", ".join(
-            f"{label} {v:.3f} mm^3 (designed {want:.3f})" for label, v, want in bad[:4]))
-    else:
-        ribs = (True, f"each within {arm.RIB_CRUSH_TOL:.0%} of its designed crush (FIT_CRUSH {P.FIT_CRUSH:g} into the "
-                      "housing's flat faces)")
-    s, (mx, my) = arm.grip_stresses(), arm.pan_tipping_moments()
-    worst = max(s, key=s.get)
-    t, (torque, lever, side) = arm.twist_stresses(), arm.pan_twist_couple()
-    twist = max(t, key=t.get)
-    f, cap = arm.collar_slip()
-    return [CheckResult(ARM_FIT_ROW, *fit, True), CheckResult(ARM_RIB_ROW, *ribs, True),
-            CheckResult("arm base on the pad", not (h := arm.base_fit_problems()), _listed(h), True),
-            CheckResult(ARM_GRIP_ROW, s[worst] <= P.PETG_YIELD_MPA,
-                        f"worst {s[worst]:.1f} MPa on the {worst} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at "
-                        f"{P.SHOCK_FACTOR:g}x the worst pick's tipping ({my:.2f} N*m pitch, {mx:.2f} roll): "
-                        + ", ".join(f"{g} {v:.1f}" for g, v in s.items()) + " MPa", True),
-            CheckResult(ARM_TWIST_ROW, t[twist] <= P.PETG_YIELD_MPA,
-                        f"worst {t[twist]:.1f} MPa on the {twist} ribs (PETG_YIELD_MPA {P.PETG_YIELD_MPA:g}) at the "
-                        f"pan servo's stall, {torque:g} N*m: {side:.0f} N a side over the {lever:g} mm between the "
-                        "collar's side ribs and the tower's; an upper bound, as the end ribs and the case screws share "
-                        "it", False),
-            CheckResult(ARM_SLIP_ROW, f <= cap,
-                        f"{f:.0f} N on the collar at worst against its bolts' clamp friction {cap:.0f} N (M3_CLAMP_N "
-                        f"{P.M3_CLAMP_N:g} a bolt, PETG_FRICTION {P.PETG_FRICTION:g}: estimates); if it slips, a "
-                        "locating step between the collar and the tower is the fix", False)]
-
-
 KNEE_RIB_ROW = "crush ribs: knee STS3215 (R48)"
 
 
@@ -1015,7 +965,7 @@ def knee_rib_row() -> CheckResult:
     """R48, hard (the leg redesign's Task 7): the knee STS3215's crush ribs in the femur (femur.rib_problems): each
     crushes as designed against the servo's STEP, and the femur less its ribs clears the servo. The ribs are set
     against the STEP's measured housing (femur.knee_ribs), so without it (the datasheet box stands in) the row fails
-    naming the file, as arm_fit_rows does."""
+    naming the file."""
     from cad.parts import crush_rib
     from cad.parts import femur as femur_mod
     if not vendor_parts.load("sts3215").from_step:
@@ -1092,7 +1042,7 @@ def fit_checks() -> list[CheckResult]:
     cap on the tibia; each rider against its holder over its joint's range (the femur in the bracket, every
     JOINT_SWEEP_STEP_DEG[0]; the tibia and cap at the femur's end, every JOINT_SWEEP_STEP_DEG[1]), the clevis room and
     the tibia off the femur's flank; the room behind the STS3250 for its rear boss (coxa_bracket.rear_boss_room:
-    idler_boss_h reaches no geometry while the servo is a placeholder box); the arm base's (arm_fit_rows)."""
+    idler_boss_h reaches no geometry while the servo is a placeholder box)."""
     from cad.part import probe_misses
     from cad.parts import coxa_bracket, foot_cap
     from cad.parts import femur as femur_mod
@@ -1130,7 +1080,6 @@ def fit_checks() -> list[CheckResult]:
     knee_degs = leg._even(*P.KNEE_RANGE_DEG, P.JOINT_SWEEP_STEP_DEG[1])
     ok, text = _each({f"{round(d, 1):g}": tibia_mod.femur_end_overlaps(d) for d in knee_degs})
     out.append(CheckResult("knee range: tibia and cap vs femur end and STS3215 (R26)", ok, f"knee deg {text}", True))
-    out += arm_fit_rows()
     for name, part, probes in (("bracket inside the femur's clevis", bracket, coxa_bracket.clevis_probes()),
                                ("tibia off the femur's flank", tibia, tibia_mod.flank_probes()),
                                ("knee cavity open below", femur, femur_mod.knee_cavity_probes())):
@@ -1416,63 +1365,52 @@ def robot_checks() -> list[CheckResult]:
 
 
 def arm_checks() -> list[CheckResult]:
-    """Spec D2. Hard: the shoulder sweep (cad.arm.shoulder_sweep: the shoulder link over +-ARM_PAN_RANGE_DEG every
-    degree, ARM_SWEEP_CLEAR from both base parts, the pan servo's bus lead on its route into arm_base, the body's
-    solids and every coxa link, no contact with the pan servo's housing), its closest pair and pose, and the lead's
-    closest. Reported: the pan range, measured (ARM_PAN_RANGE_DEG: the largest whole-degree range that clears, at most
-    the official one; what one degree more meets), an upper bound while the plugs aren't measured; and the pan servo's
-    plugs (BUS_PLUG, an unmeasured estimate, where the stock arm puts them) with the lead's bend off them against the
-    shoulder (cad.arm.plug_sweep). All need the official STEPs, not the camera's STLs: without them the sweep row
-    fails, naming them (arm.official_steps_missing)."""
+    """Spec D2 and the 2026-12-10 arm turntable spec 5.9. Hard: the shoulder sweep (cad.arm.shoulder_sweep: the
+    shoulder link over +-ARM_PAN_RANGE_DEG every degree, ARM_SWEEP_CLEAR from the pan turntable unit's fixed parts, the
+    pan servo's bus lead up the unit's channel, the body's solids and every coxa link), its closest pair and pose, and
+    the lead's closest. Reported: the pan range, ARM_PAN_RANGE_DEG, a design value kept from the stock base, passing
+    when the sweep clears at it, with how far the sweep would clear (cad.arm.pan_range_that_clears, at most the
+    official range); and the pan servo's plugs (BUS_PLUG, an unmeasured estimate, under the servo where the unit hangs
+    it) with the lead's bend off them against the shoulder (cad.arm.plug_sweep). All need the official STEPs, not the
+    camera's STLs: without them the sweep row fails, naming them (arm.official_steps_missing)."""
     missing = arm.official_steps_missing()
     if missing:
         return [CheckResult(ARM_SWEEP_ROW, False, missing, True), CheckResult(ARM_RANGE_ROW, False, missing, False),
                 CheckResult(ARM_PLUG_ROW, False, missing, False)]
     sw, lead = arm.shoulder_sweep(), arm.lead_gap()
-    r, c, s = sw.report, sw.report.closest, sw.pan_servo
+    r, c = sw.report, sw.report.closest
     text = (f"{c.mm:.3f} mm ({c.a} to {c.b} at {c.pose}; ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}) over "
             f"+-{P.ARM_PAN_RANGE_DEG:g} deg every {arm.PAN_STEP_DEG:g}, the pan output {P.ARM_BASE_PAN_Z:g} over the "
-            f"pad; the pan lead into arm_base: {lead.mm:.3f} mm ({lead.b} at {lead.pose}); " +
-            (f"pan servo housing: no contact, closest {s.mm:.3f} mm at {s.pose}" if not r.collisions else
-             f"{len(r.collisions)} collisions: " + ", ".join(f"{k.a} into {k.b} {k.volume:g} mm^3 at {k.pose}"
-                                                            for k in r.collisions[:4])))
-    out = [CheckResult(ARM_SWEEP_ROW, arm.sweep_clears(r), text, True)]
-    official, nxt = arm.official_pan_range_deg(), P.ARM_PAN_RANGE_DEG + 1
-    bound = "; an upper bound: the plugs fitted over the pins aren't measured (the plug row)"
-    if nxt > official + 1e-9:
-        out.append(CheckResult(ARM_RANGE_ROW, True, f"the official +-{official:.0f} deg: the sweep clears all of it"
-                               + bound, False))
-    else:
-        meets = []
-        for deg in (nxt, -nxt):
-            p = arm.pan_angle_report(deg)
-            if p.collisions:
-                meets.append(f"{p.collisions[0].a} touches {p.collisions[0].b} at {p.collisions[0].pose}")
-            elif p.closest.mm < P.ARM_SWEEP_CLEAR - arm.MM_TOL:
-                meets.append(f"{p.closest.a} {p.closest.mm:.2f} mm from {p.closest.b} at {p.closest.pose}")
-        out.append(CheckResult(ARM_RANGE_ROW, bool(meets),
-                               f"+-{P.ARM_PAN_RANGE_DEG:g} deg of the official +-{official:.0f} (ARM_PAN_RANGE_DEG, "
-                               "measured); one degree more: " +
-                               ("; ".join(meets) or "clears too, so it isn't the largest") + bound, False))
+            "pad; the pan lead up the unit's channel: " +
+            (f"{lead.mm:.3f} mm ({lead.b} at {lead.pose})" if lead.a else f"over CLEARANCE_CAP {P.CLEARANCE_CAP:g} mm") +
+            ("" if not r.collisions else f"; {len(r.collisions)} collisions: " + ", ".join(
+                f"{k.a} into {k.b} {k.volume:g} mm^3 at {k.pose}" for k in r.collisions[:4])))
+    clears = arm.sweep_clears(r)
+    out = [CheckResult(ARM_SWEEP_ROW, clears, text, True)]
+    official = arm.official_pan_range_deg()
+    out.append(CheckResult(ARM_RANGE_ROW, clears,
+                           f"+-{P.ARM_PAN_RANGE_DEG:g} deg, a design value kept from the stock base; the sweep would "
+                           f"clear +-{arm.pan_range_that_clears()} of the official +-{official:.0f} "
+                           "(cad.arm.pan_range_that_clears)", False))
     out.append(arm_plug_row())
     return out
 
 
 def arm_plug_row() -> CheckResult:
-    """Reported (the base can't move them): the shoulder against the pan servo's plugs and the lead's bend off them,
-    cad.arm.plug_sweep. The STEPs must be there."""
+    """Reported (BUS_PLUG is an estimate): the shoulder against the pan servo's plugs, under the servo where the unit
+    hangs it, and the lead's bend off them, cad.arm.plug_sweep. The STEPs must be there."""
     ps = arm.plug_sweep()
     n = len(ps.degs)
     est = "BUS_PLUG ({:g} x {:g} x {:g} mm) is an unmeasured estimate (a Feetech lead to measure)".format(*P.BUS_PLUG)
     if ps.worst is None:
-        text = f"{est}; where the stock arm puts the plugs the shoulder touches neither"
+        text = f"{est}; on the pan servo where the unit hangs it the shoulder touches neither plug"
     else:
         touch = ", ".join(f"plug {i} at {k} of {n} pan angles" for i, k in enumerate(ps.touching))
-        text = (f"{est}; where the stock arm puts the plugs the shoulder touches {touch}: worst {ps.worst.volume:g} "
-                f"mm^3, {ps.depth:.2f} mm deep (the overlap's thinnest side), {ps.worst.a} into {ps.worst.b} at "
-                f"{ps.worst.pose}")
+        text = (f"{est}; on the pan servo where the unit hangs it the shoulder touches {touch}: worst "
+                f"{ps.worst.volume:g} mm^3, {ps.depth:.2f} mm deep (the overlap's thinnest side), {ps.worst.a} into "
+                f"{ps.worst.b} at {ps.worst.pose}")
     b = ps.bend
-    text += ("; the lead's bend off its plug (BUS_LEAD_BEND_R, before arm_base's route): " +
+    text += ("; the lead's bend off its plug (BUS_LEAD_BEND_R, before its route up the unit's channel): " +
              (f"{b.mm:.3f} mm ({b.a} to {b.b} at {b.pose}; ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g})" if b.a else
               f"clears ARM_SWEEP_CLEAR {P.ARM_SWEEP_CLEAR:g}"))
     return CheckResult(ARM_PLUG_ROW, ps.worst is None and b.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, text, False)

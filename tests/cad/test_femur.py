@@ -427,7 +427,7 @@ def test_knee_rib_row(monkeypatch):
 
 def test_knee_rib_row_names_a_missing_step(monkeypatch):
     """The ribs are set against the STS3215 STEP's measured housing (femur.knee_ribs): without it, the datasheet box
-    standing in, the row fails naming the file (as arm_fit_rows does), not the ribs."""
+    standing in, the row fails naming the file, not the ribs."""
     load = vendor_parts.load
     monkeypatch.setattr(vendor_parts, "load", lambda name: dataclasses.replace(load(name), from_step=False))
     row = checks.knee_rib_row()

@@ -1,21 +1,31 @@
 """Task 4 (spec D5, D6, D8; D4, the lidar's shadow, is retired): the real SO-101 in the CAD: the stowed pose and its
-search, the pick poses against the robot and the arm's mass. The tests that need the SO-101 STEPs skip without them;
-the statics, the reach, the CoM margins and the mass numbers don't need them."""
+search, the pick poses against the robot and the arm's mass. The arm on the pan turntable unit (the 2026-12-10
+turntable spec 5.7, 5.9, 5.11; Task 6 moved these from tests/cad/test_arm_base.py with the stock base's retirement):
+the unit as the arm's base, the shoulder sweep against it, the pan lead up its channel and the plugs. The tests that
+need the SO-101 STEPs skip without them; the statics, the reach, the CoM margins and the mass numbers don't need
+them."""
 import math
+import struct
+import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import numpy as np
 import pytest
+from build123d import Location
 
 from types import SimpleNamespace
 
-from cad import arm, arm_screen, assembly, checks, mass_report, so101, wrist_camera
+from cad import arm, arm_screen, assembly, checks, mass_report, so101, turntable, vendor_parts, wrist_camera
 from cad import params as P
-from cad.parts import crush_rib
 from hexapod import arm as harm
 from hexapod.cad_props import load_mass_properties
-from hexapod.config import arm_servo, arm_servos
+from hexapod.config import arm_servos
 
 needs_steps = pytest.mark.skipif(not so101.steps_present(), reason=arm.steps_missing())
+needs_official_steps = pytest.mark.skipif(not so101.official_steps_present(), reason=arm.official_steps_missing())
+needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
+needs_servo_step = pytest.mark.skipif(not vendor_parts.load("sts3215").from_step,
+                                      reason="cad/vendor/STS3215_03a.step isn't here")
 
 SUSTAINED = np.array([s.sustained_fraction * s.stall_torque for s in arm_servos()])
 FOLDED = (0.0, -60.0, 90.0, 90.0, 0.0, P.TWIN_GRIPPER_RANGE_DEG[0])   # the forearm folded back over the upper arm,
@@ -916,56 +926,200 @@ def test_item_torques_add_up():
         assert (np.abs(tau) <= SUSTAINED * (1 + 1e-9)).all()
 
 
-# --- the pan servo's grip (G1) ---
+# --- the pan's tipping (the turntable's loads, Task 7, take it from here) ---
 
 def test_pan_tipping_moments():
     mx, my = arm.pan_tipping_moments()
-    # A plausibility range on an intermediate, not a limit (the limits are the grip rows: the yield check and
-    # collar_slip's cap). Re-centred on the measured 1.63 N m with the wrist camera's mass (1.32 before); 1.57 N m
-    # with the claw gripper.
+    # A plausibility range on an intermediate, not a limit (the limits are the turntable's load rows). Re-centred on
+    # the measured 1.63 N m with the wrist camera's mass (1.32 before); 1.57 N m with the claw gripper.
     assert 1.1 < math.hypot(mx, my) < 1.75 and my > mx > 0     # the pick zone is ahead: mostly pitch
 
 
-def test_bearing_area_is_the_crushed_face():
-    """A rib's bearing area is its section on the housing's nominal face (SERVO_CLEAR off its wall), lead-in and all:
-    over the lead-in that section narrows to nothing where the apex sinks under the face."""
-    for r in (arm._rib_groups()["tower rear"][0], arm._rib_groups()["collar +y"][0]):     # 7.1 and 18 mm long
-        face = crush_rib.solid(r) & r.plane.offset(P.SERVO_CLEAR)
-        assert arm._bearing_area(r) == pytest.approx(face.area, rel=1e-6), r.label
+# --- the arm on the pan turntable unit (the 2026-12-10 turntable spec 5.7, 5.9, 5.11) ---
+
+def test_arm_base_is_the_unit():
+    """cad.assembly.arm_base_parts is the unit's fixed side, in BASE_LABELS' order: the housing and the carrier, the
+    pan STS3215, both bearings' outer rings and the coupling's servo half (the horn adapter, the lower disc and the
+    A-nut keeper, turntable.FIXED_COUPLING), each where the unit puts it: a printed part built in the arm frame at
+    arm.pan_output(), the servo at turntable.servo_location() (arm.pan_servo_location, whatever pan_z), each outer
+    ring at its bearing_locations() (no COMPONENT_POS: the unit places them)."""
+    assert [p.label for p in assembly.arm_base_parts()] == list(arm.BASE_LABELS)
+    assert {p.kind for p in assembly.arm_base_parts()} >= {"vendor:6808", "vendor:sts3215", "printed:arm_pan_housing"}
+    from cad.parts import build_all
+    built, out = build_all(), arm.pan_output()
+    by = {p.label: p for p in assembly.arm_base_parts()}
+    assert all(p.link == "torso" for p in by.values())
+    for label in ("arm_pan_housing", "arm_pan_carrier", "arm_pan_horn_adapter", "arm_pan_nut_keeper"):
+        assert by[label].kind == f"printed:{label}"
+        got, want = by[label].solid.bounding_box(), built[label].solid.moved(out).bounding_box()
+        assert tuple(got.min) == pytest.approx(tuple(want.min), abs=1e-9), label
+        assert tuple(got.max) == pytest.approx(tuple(want.max), abs=1e-9), label
+    assert by["arm_pan_disc_lower"].kind == "printed:arm_pan_disc"
+    want = turntable.part_solid("arm_pan_disc_lower").moved(out).bounding_box()
+    assert tuple(by["arm_pan_disc_lower"].solid.bounding_box().min) == pytest.approx(tuple(want.min), abs=1e-6)
+    servo = vendor_parts.load("sts3215").solid.moved(turntable.servo_location()).bounding_box()
+    assert by["arm_pan_servo"].kind == "vendor:sts3215"
+    assert tuple(by["arm_pan_servo"].solid.bounding_box().min) == pytest.approx(tuple(servo.min), abs=1e-9)
+    want_loc = turntable.servo_location()
+    for pan_z in (None, P.ARM_BASE_PAN_Z + 3.0):
+        loc = arm.pan_servo_location(pan_z)
+        assert tuple(loc.position) == tuple(want_loc.position)
+        assert tuple(loc.orientation) == tuple(want_loc.orientation)
+    _, outer = turntable.bearing_rings()
+    for k, loc in zip(("lower", "upper"), turntable.bearing_locations()):
+        p = by[f"arm_pan_bearing_{k}_outer"]
+        assert p.kind == "vendor:6808"
+        assert tuple(p.solid.bounding_box().min) == pytest.approx(tuple(outer.moved(loc).bounding_box().min), abs=1e-9)
 
 
-def test_grip_stresses_within_the_in_layer_yield():
-    """Pinned, so an underestimate (a lost unit, a wrong lever, an area too large) shows. With the claw gripper and the
-    wrist camera the tower's rear ribs are the worst at 39.3 MPa (40.8 with the blades), and the collar takes 243.3 N
-    sideways (the worst pick's pitch, 1.53 N*m, at 2x over the ribs' 12.55 mm): about 3 % under its bolts' 250 N
-    friction estimate (252.4 N with the blades, 1 % over), a reported row, not a hard one."""
-    s = arm.grip_stresses()
-    assert set(s) == {"collar near end", "collar +y", "collar -y", "tower rear", "tower +y", "tower -y"}
-    assert max(s, key=s.get) == "tower rear" and s["tower rear"] == pytest.approx(39.29, rel=0.02)
-    assert max(s.values()) <= P.PETG_YIELD_MPA
-    f, cap = arm.collar_slip()
-    assert f == pytest.approx(243.3, rel=0.02)
-    assert cap == pytest.approx(2 * P.M3_CLAMP_N * P.PETG_FRICTION)
+@needs_servo_step
+def test_pan_servo_housing_is_measured():
+    """ARM_PAN_HOUSING (the carrier's walls, the turntable's layout) is the STS3215 STEP's far end and half-width."""
+    assert arm.pan_housing_extent() == pytest.approx(P.ARM_PAN_HOUSING, abs=1e-3)
 
 
-def test_twist_stresses_at_the_pans_stall():
-    """The pan servo's own reaction at its stall, a couple between the collar's side ribs (mean servo x 7.5) and the
-    tower's (31), 23.5 mm apart: 125 N on each side group, worst on the tower's smaller ribs."""
-    torque, lever, force = arm.pan_twist_couple()
-    assert torque == pytest.approx(arm_servo("shoulder_pan").stall_torque)
-    assert lever == pytest.approx(sum(P.ARM_TOWER_RIB_X) / 2 - sum(P.ARM_COLLAR_RIB_X) / 2)
-    assert force == pytest.approx(torque * arm.MM / lever)
-    s = arm.twist_stresses()
-    assert set(s) == {"collar +y", "collar -y", "tower +y", "tower -y"}
-    assert s["tower +y"] == pytest.approx(s["tower -y"]) and s["tower +y"] > s["collar +y"]
-    assert s["tower +y"] == pytest.approx(40.4, rel=0.02)
-    assert max(s.values()) <= P.PETG_YIELD_MPA
+@needs_official_steps
+def test_stock_parts_need_only_the_official_steps(tmp_path, monkeypatch):
+    """A clone without the arm's STLs (the camera's here) still checks the stock parts, which need only the official
+    STEPs: the stock base and the shoulder (the new bracket cut from the stock one, the stock holder and the
+    STS3250) at a pan angle against the unit and the body. The whole arm's solids name the missing STLs."""
+    monkeypatch.setattr(so101, "ASSETS_DIR", tmp_path)
+    assert arm.official_steps_missing() == "" and so101.CAMERA_FETCH in arm.steps_missing()
+    assert set(arm.stock_base()) == {"base_so101_v2", "base_motor_holder_so101_v1", arm.PAN_SERVO}
+    assert arm.pan_angle_clears(0.5)
+
+
+@needs_official_steps
+def test_shoulder_sweep_clears():
+    """Every 1 deg over ARM_PAN_RANGE_DEG the shoulder link's solids (the new bracket, the stock holder and the
+    STS3250; the parts that turn inside the unit, turntable.TURNING_PARTS, are running_gap_problems') clear the unit's
+    fixed parts (arm_base_parts), the pan lead up its channel, the body's solids (body_top, the deck, the Jetson ...)
+    and every coxa link at all coxa angles (walk) by ARM_SWEEP_CLEAR. No pan-servo housing pair: the stock bracket no
+    longer wraps the servo."""
+    names = {name for name, _ in arm._shoulder_solids()}
+    assert names and not names & set(turntable.TURNING_PARTS) and so101.SHOULDER_BRACKET in names
+    items = arm._obstacles(P.ARM_BASE_PAN_Z)
+    assert set(arm.BASE_LABELS) <= {it.name for it in items}
+    assert not any("housing" in it.name for it in items if it.name.startswith("arm_pan_servo"))
+    r = arm.shoulder_sweep_report()
+    assert not r.collisions, r.collisions
+    assert r.closest.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, r.closest
+
+
+@needs_official_steps
+def test_pan_range_is_a_design_value():
+    """ARM_PAN_RANGE_DEG is a design value kept from the stock base (spec 5.9): the sweep clears at it, and the
+    measured range (pan_range_that_clears, reported) is at least it."""
+    assert arm.sweep_clears(arm.shoulder_sweep().report)
+    assert arm.pan_range_that_clears() >= P.ARM_PAN_RANGE_DEG
+
+
+def test_pan_lead_route():
+    """The lead from either plug runs the unit's route (turntable.lead_route: from where its bend off the plug ends,
+    under the servo to behind its far end, up the carrier's slot and out above the flange), whatever pan_z (the unit
+    doesn't move with it). from_corner starts the run at the bend's corner instead (cad.leg's station, BUS_LEAD_BEND_R
+    nearer the connector, at the bend's height); the rest of the route is the same."""
+    def pts(route):
+        return [(tuple(p), h) for p, h in route]
+    for port in arm.LEAD_PORTS:
+        route = turntable.lead_route(port)
+        assert pts(arm.pan_lead_route(port)) == pts(route) == pts(arm.pan_lead_route(port, P.ARM_BASE_PAN_Z + 3.0))
+        corner = arm.pan_lead_route(port, from_corner=True)
+        x, y, _, z_run = arm._plug_exit(port)
+        start = (turntable.servo_location() * Location((x, y, z_run))).position
+        assert tuple(corner[0][0]) == pytest.approx(tuple(start), abs=1e-9) and corner[0][1] == route[0][1]
+        assert pts(corner[1:]) == pts(route[1:])
+
+
+@needs_official_steps
+def test_pan_lead_clears():
+    """The lead on that route is one of the shoulder sweep's obstacles (the hard row) and clears the shoulder link by
+    ARM_SWEEP_CLEAR over the pan range, from either plug."""
+    items = arm._obstacles(P.ARM_BASE_PAN_Z)
+    assert {f"arm_pan_servo lead (port {p})" for p in arm.LEAD_PORTS} <= {it.name for it in items}
+    g = arm.lead_gap()
+    assert g.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL, g
+
+
+@needs_official_steps
+def test_plug_row_is_reported():
+    """The pan servo's plugs (BUS_PLUG, unmeasured) where they now are, under the servo hanging in the body's nose, and
+    the lead's bend off them: a reported row naming the estimate, failing while the shoulder touches a plug or comes
+    within ARM_SWEEP_CLEAR of the bend; the U that hit them is gone, so it passes."""
+    r, s = checks.arm_plug_row(), arm.plug_sweep()
+    assert r.name == checks.ARM_PLUG_ROW and not r.hard
+    assert "BUS_PLUG" in r.value and "unmeasured" in r.value
+    assert r.ok == (s.worst is None and s.bend.mm >= P.ARM_SWEEP_CLEAR - arm.MM_TOL)
+    assert len(s.touching) == len(arm.LEAD_PORTS) and all(0 <= k <= len(s.degs) for k in s.touching)
+    assert (s.worst is None) == (s.depth == 0.0 and not any(s.touching))
+    assert r.ok
+
+
+def _stl_vertices(path: Path) -> np.ndarray:
+    """A binary STL's vertices, (n, 3), in its own units."""
+    data = path.read_bytes()
+    n = struct.unpack_from("<I", data, 80)[0]
+    rec = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+    return np.frombuffer(data, dtype=rec, count=n, offset=84)["v"].reshape(-1, 3).astype(float)
+
+
+def _mesh_files() -> dict[str, tuple[Path, np.ndarray]]:
+    """The XML's meshes: name (MuJoCo's default, the file's stem) -> (file, scale)."""
+    out = {}
+    for m in ET.parse(so101.XML_PATH).getroot().iter("mesh"):
+        if m.get("file") is None:
+            continue
+        scale = np.array([float(v) for v in m.get("scale", "1 1 1").split()])
+        out[m.get("name") or Path(m.get("file")).stem] = (so101.ASSETS_DIR / m.get("file"), scale)
+    return out
+
+
+def _posed(vertices_m: np.ndarray, loc: Location) -> np.ndarray:
+    t = loc.wrapped.Transformation()
+    r = np.array([[t.Value(i, j) for j in (1, 2, 3)] for i in (1, 2, 3)])
+    p = np.array([t.Value(i, 4) for i in (1, 2, 3)])
+    return (vertices_m * arm.MM) @ r.T + p
+
+
+@needs_steps
+@needs_meshes
+def test_step_alignment_matches_meshes():
+    """Each STEP_FOR_MESH solid where cad.arm places it (a turning link's in its link frame, the stock base's in the
+    torso frame) has its official mesh's bounding box there, within 0.2 mm; and our STS3215 (its VENDOR STEP and
+    align) at the official base's pan servo pose. The stock shoulder bracket, which no link carries now (the
+    turntable's bracket is cut from it in its mesh frame), at its official pose on the shoulder."""
+    files = _mesh_files()
+    placed: list[tuple[str, object, Location]] = []
+    for link, items in arm.link_solids().items():
+        meshes = {m.name: m for m in next(l for l in so101.links() if l.name == link).meshes}
+        # only the STEPs are placed against their meshes here: the rest are built in their frames
+        placed += [(name, s, arm.frame(meshes[name].pos, meshes[name].quat)) for name, s in items
+                   if name in so101.STEP_FOR_MESH]
+    stock = "rotation_pitch_so101_v1"
+    bracket = next(m for l in so101.official_links() if l.name == arm.SHOULDER for m in l.meshes if m.name == stock)
+    pose = arm.frame(bracket.pos, bracket.quat)
+    placed.append((stock, arm.step_solid(stock).moved(pose), pose))
+    base = {m.name: m for m in so101.links()[0].meshes}
+    mount = arm.mount_location()
+    placed += [(name, s, mount * arm.frame(base[name].pos, base[name].quat)) for name, s in arm.stock_base().items()]
+    official = mount * arm.frame(base[arm.PAN_SERVO].pos, base[arm.PAN_SERVO].quat)
+    servo = vendor_parts.load("sts3215").solid.moved(official * Location(*P.VENDOR["sts3215"].align).inverse())
+    placed.append((arm.PAN_SERVO, servo, official))
+    assert {name for name, _, _ in placed} == set(so101.STEP_FOR_MESH) - {"wrist_roll_follower_so101_v1",
+                                                                          "moving_jaw_so101_v1"}
+    for name, solid, loc in placed:
+        path, scale = files[name]
+        v = _posed(_stl_vertices(path) * scale, loc)
+        bb = solid.bounding_box()
+        got = np.array([bb.min.X, bb.min.Y, bb.min.Z, bb.max.X, bb.max.Y, bb.max.Z])
+        want = np.concatenate([v.min(axis=0), v.max(axis=0)])
+        assert np.abs(got - want).max() <= 0.2, (name, got.round(2), want.round(2))
 
 
 # --- the mass (D8) ---
 
 def test_arm_inertial_is_the_base_and_the_links():
-    """The base parts from their geometry (cad.assembly's arm_base_parts, at their densities) and the official link
+    """The base (the unit's fixed parts, cad.assembly's arm_base_parts, at their densities) and the official link
     inertials posed by the shared FK, in the torso frame."""
     q = np.radians(P.ARM_STOW_DEG)
     frames = harm.link_transforms(q)
@@ -985,8 +1139,9 @@ def test_arm_inertial_is_the_base_and_the_links():
 
 
 def test_arm_base_from_its_parts():
-    """The arm base's inertial and collision box: arm_base, arm_base_collar and the pan STS3215 where cad.assembly
-    places them, measured part by part (the torso's inertial leaves them out)."""
+    """The arm base's inertial and collision box: the unit's fixed parts (BASE_LABELS) where cad.assembly places them,
+    measured part by part (the torso's inertial leaves them out). The box reaches down to the pan servo, which hangs
+    under the pad in the body's nose, above BODY_FLOOR."""
     parts = [p for p in assembly.torso() if p.label in arm.BASE_LABELS]
     assert sorted(p.label for p in parts) == sorted(arm.BASE_LABELS)
     want = mass_report.combine([mass_report.solid_inertial(p.solid, mass_report._density(p.kind.split(":", 1)[1]))
@@ -998,7 +1153,8 @@ def test_arm_base_from_its_parts():
         bb = p.solid.bounding_box()
         assert all(lo[k] <= v + 1e-9 for k, v in enumerate((bb.min.X, bb.min.Y, bb.min.Z)))
         assert all(hi[k] >= v - 1e-9 for k, v in enumerate((bb.max.X, bb.max.Y, bb.max.Z)))
-    assert lo[2] == pytest.approx(P.BODY_TOP_Z)
+    servo = next(p for p in parts if p.label == "arm_pan_servo").solid.bounding_box()
+    assert lo[2] == pytest.approx(servo.min.Z) and P.BODY_FLOOR < lo[2] < P.BODY_TOP_Z
 
 
 def test_mass_report_uses_the_real_arm():
@@ -1078,13 +1234,29 @@ def test_forward_row_names_the_opening(monkeypatch):
         assert row.ok == arm.forward_ok(arm.approach_axis(P.ARM_STOW_DEG))
 
 
-def test_grip_rows():
-    rows = {r.name: r for r in checks.arm_fit_rows()}
-    assert rows[checks.ARM_GRIP_ROW].hard and rows[checks.ARM_GRIP_ROW].ok
-    assert not rows[checks.ARM_SLIP_ROW].hard
-    twist = rows[checks.ARM_TWIST_ROW]
-    assert not twist.hard and twist.ok
-    assert f"{max(arm.twist_stresses().values()):.1f} MPa" in twist.value and "upper bound" in twist.value
+def test_the_stock_bases_rows_retire():
+    """The turntable spec 5.10: the stock base's fit, crush-rib, pad, grip, slip and twist rows are gone with it, and
+    the shoulder sweep keeps no pan-servo housing pair."""
+    for gone in ("arm_fit_rows", "ARM_FIT_ROW", "ARM_RIB_ROW", "ARM_GRIP_ROW", "ARM_SLIP_ROW", "ARM_TWIST_ROW"):
+        assert not hasattr(checks, gone), gone
+    assert arm.ShoulderSweep._fields == ("report", "degs")
+
+
+@needs_official_steps
+def test_d2_rows():
+    """The sweep row (hard) names the lead up the unit's channel and no pan servo housing; the range row is reported
+    and passes when the sweep clears at +-ARM_PAN_RANGE_DEG, a design value, saying how far it would clear
+    (pan_range_that_clears) of the official range; the plug row is reported."""
+    rows = {r.name: r for r in checks.arm_checks()}
+    assert list(rows) == [checks.ARM_SWEEP_ROW, checks.ARM_RANGE_ROW, checks.ARM_PLUG_ROW]
+    sweep, rng = rows[checks.ARM_SWEEP_ROW], rows[checks.ARM_RANGE_ROW]
+    assert sweep.hard and sweep.ok and "up the unit's channel" in sweep.value
+    assert "pan servo housing" not in sweep.value and "arm_base" not in sweep.value
+    assert not rng.hard and rng.ok == arm.sweep_clears(arm.shoulder_sweep().report) and rng.ok
+    assert rng.value.startswith(f"+-{P.ARM_PAN_RANGE_DEG:g} deg, a design value kept from the stock base; the sweep "
+                                f"would clear +-{arm.pan_range_that_clears()} of the official "
+                                f"+-{arm.official_pan_range_deg():.0f}"), rng.value
+    assert not rows[checks.ARM_PLUG_ROW].hard
 
 
 def _cube(x0: float) -> np.ndarray:

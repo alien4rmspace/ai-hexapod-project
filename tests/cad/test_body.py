@@ -4,7 +4,7 @@ import math
 import pytest
 from build123d import Align, Box, Cylinder, GeomType, Kind, Location, Plane, Vector, offset
 
-from cad import body, body_walls, checks, leg
+from cad import body, body_walls, checks, leg, turntable
 from cad import params as P
 from cad import vendor_parts
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
@@ -88,23 +88,74 @@ def test_coxa_bracket_clears_body(coxa, solids):
                 assert hits(moved, s) < 1.0, (leg_name, label)
 
 
+def _in_poly(poly, pt) -> bool:
+    """Even-odd ray cast (shapely isn't installed): pt strictly inside the polygon (on its outline, either way)."""
+    x, y = pt
+    inside = False
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            inside = not inside
+    return inside
+
+
+def _poly_dist(poly, pt) -> float:
+    """The point's distance to the polygon's outline."""
+    px, py = pt
+    out = math.inf
+    for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+        out = min(out, math.hypot(px - ax - t * dx, py - ay - t * dy))
+    return out
+
+
 def test_arm_pad_hole_pattern():
-    """ARM_MOUNT_HOLES (four) M3_CLEAR holes on the ARM_MOUNT_PITCH square centred on y = 0 at the front of the top
-    plate (the pattern comes from params, so a new arm's pitch carries through)."""
+    """The pad's M3_CLEAR holes are the turntable unit's flange bolts (turntable.flange_bolts, from TT_FLANGE_BOLTS:
+    the unit's layout carries through), through the pad round the window, at the front of the top plate."""
     top = body_top.build().solid
-    h, z = P.ARM_MOUNT_PITCH / 2, Z_TOP_OUT - 1.0
-    assert P.ARM_MOUNT_HOLES == 4 and len(body_top.arm_holes()) == P.ARM_MOUNT_HOLES
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            c = Vector(P.ARM_PAD_X + sx * h, sy * h, z)
-            for k in range(8):
-                a = math.radians(45 * k)
-                d = Vector(math.cos(a), math.sin(a), 0)
-                assert not top.is_inside(c + d * (P.M3_CLEAR / 2 - 0.1))
-                assert top.is_inside(c + d * (P.M3_CLEAR / 2 + 0.3))
+    z = Z_TOP_OUT - 1.0
+    assert body_top.arm_holes() == turntable.flange_bolts() and len(body_top.arm_holes()) >= 4
+    for x, y in body_top.arm_holes():
+        c = Vector(x, y, z)
+        for k in range(8):
+            a = math.radians(45 * k)
+            d = Vector(math.cos(a), math.sin(a), 0)
+            assert not top.is_inside(c + d * (P.M3_CLEAR / 2 - 0.1)), (x, y)
+            assert top.is_inside(c + d * (P.M3_CLEAR / 2 + 0.3)), (x, y)
     bb = top.bounding_box()
-    assert P.ARM_PAD_X - h > max(body.hip_location(n).position.X for n in LEG_NAMES) - 30.0   # at the front
-    assert P.ARM_PAD_X + h + P.M3_CLEAR / 2 + P.MIN_WALL <= bb.max.X + 1e-6
+    xs = [x for x, _ in body_top.arm_holes()]
+    assert min(xs) > max(body.hip_location(n).position.X for n in LEG_NAMES) - 30.0   # at the front
+    assert max(xs) + P.M3_CLEAR / 2 + P.MIN_WALL <= bb.max.X + 1e-6
+
+
+def test_pad_holds_the_unit():
+    """The turntable spec 5.8: the window (turntable.window) through the pad where the carrier sits, no cable hole
+    (ARM_PASS_D is gone); ARM_PAD_T's thickening under the flange's outline (turntable.flange_outline) less the window,
+    clipped at the body's front face (the flange overhangs it, the plate doesn't), with a nut pocket from the
+    underside under each flange bolt; the unit's fixed parts (assembly.arm_base_parts) meet the plate only where the
+    flange sits on the pad's top face."""
+    from cad import assembly
+    top = body_top.build()
+    feet = [b for b in body_walls.bolt_points() if b.kind == "foot"]
+    assert not hasattr(P, "ARM_PASS_D")
+    assert top.nuts == len(top.nut_pockets) == len(turntable.flange_bolts()) + len(P.DECK_POSTS) + len(feet)
+    z_pad = Z_TOP_OUT - P.ARM_PAD_T
+    pads = [loc.position for loc in top.nut_pockets if abs(loc.position.Z - z_pad) < 1e-6]
+    assert sorted((round(p.X, 6), round(p.Y, 6)) for p in pads) == sorted(turntable.flange_bolts())
+    s = top.solid
+    assert not s.is_inside(Vector(P.ARM_PAD_X, 0.0, Z_TOP_OUT - 1.0))                  # the window
+    win = turntable.window()
+    grid = [(x, y) for x in range(50, 104, 6) for y in range(-24, 31, 6)
+            if _in_poly(win, (x, y)) and _poly_dist(win, (x, y)) >= 0.5]
+    assert len(grid) > 20
+    for x, y in grid:                                                                 # through the pad and the plate
+        assert not s.is_inside(Vector(x, y, z_pad + 0.5)) and not s.is_inside(Vector(x, y, Z_TOP_OUT - 0.5)), (x, y)
+    for x, y in turntable.flange_bolts():                                             # the thickening round each bolt
+        assert s.is_inside(Vector(x + (P.M3_NUT_AF / 2 + 1.0), y, z_pad + 0.5)), (x, y)
+    assert s.bounding_box().max.X <= P.BODY_FRONT_X + 1e-6
+    assert max(x for x, _ in turntable.flange_outline()) > P.BODY_FRONT_X               # the flange overhangs the front
+    for p in assembly.arm_base_parts():
+        assert hits(p.solid, s) < 1e-3, p.label
 
 
 def test_nothing_above_the_arm_pad(solids):
@@ -165,7 +216,8 @@ def test_part_registry():
 
 
 def test_the_torso_prints_in_the_body_material_and_the_rest_keeps_its_own():
-    """Every printed part of the torso takes BODY_MATERIAL (ASA); the legs, the arm's base and the TPU feet keep theirs.
+    """Every printed part of the torso takes BODY_MATERIAL (ASA); the legs, the arm's base (the turntable unit's
+    printed parts) and the TPU feet keep theirs.
     Outside the torso, only the wrist camera's bracket is ASA too (the user's print, 2026-12-07)."""
     from cad import parts
     assert P.BODY_MATERIAL == "ASA"
@@ -175,7 +227,7 @@ def test_the_torso_prints_in_the_body_material_and_the_rest_keeps_its_own():
     for name, part in built.items():
         if name != "wrist_cam_bracket":
             assert (part.material == P.BODY_MATERIAL) == (name in P.BODY_PART_NAMES), name
-    for name in ("coxa_bracket", "femur", "tibia", "arm_base", "arm_base_collar"):
+    for name in ("coxa_bracket", "femur", "tibia", "arm_pan_housing", "arm_pan_carrier"):
         assert built[name].material == "PETG"
     assert built["foot_cap"].material == "TPU"
 
@@ -892,19 +944,18 @@ def test_opening_keeps_both_sides_of_a_neck():
 
 def test_windows_keep_off_walls_fixings_and_w4(monkeypatch):
     """BR37: every zone windowed, no window within MIN_WALL of a wall's footprint, a bolt point's boss, the arm pad
-    or a lead opening (top), the floor's full-thickness zones, the rail's bolt lines or its two openings (bottom), or a
-    hip's keep features (hip_keep, ungrown: BODY_HIP_MARGIN is that MIN_WALL); none within its plate's rim of the
-    plate's edges (BODY_TOP_WEB, the bay's cut included, and BODY_BOTTOM_RIM); on the top plate none within
-    BODY_TOP_WEB of W4."""
+    (the turntable unit's flange outline) or a lead opening (top), the floor's full-thickness zones, the rail's bolt
+    lines or its two openings (bottom), or a hip's keep features (hip_keep, ungrown: BODY_HIP_MARGIN is that MIN_WALL);
+    none within its plate's rim of the plate's edges (BODY_TOP_WEB, the bay's cut included, and BODY_BOTTOM_RIM); on
+    the top plate none within BODY_TOP_WEB of W4 or of the turntable's window."""
     _all_zones(monkeypatch)
     walls = {w: body._rect(w.x0, w.x1, w.y0, w.y1) for w in body_walls.walls()}
     bosses = [body._rect(b.x0, b.x1, b.y0, b.y1) for b in body_walls.bosses()]
-    a = P.ARM_PAD_HALF
     top_keep = ([f for w, f in walls.items() if w.name != "W4"] + bosses
-                + [body._rect(P.ARM_PAD_X - a, P.ARM_PAD_X + a, -a, a)] + body_top.lead_openings())
+                + [body._polygon(turntable.flange_outline())] + body_top.lead_openings())
     bottom_keep = (list(walls.values()) + body_bottom._solid_zones() + body_bottom._rail_webs()
                    + [body_bottom.xt60_opening(), body_bottom.fuse_opening()])
-    w4 = [f for w, f in walls.items() if w.name == "W4"]
+    w4 = [f for w, f in walls.items() if w.name == "W4"] + [body._polygon(turntable.window())]
     for windows, keep, far, sheet, rim, leads in (
             (body_top._windows(), top_keep, w4, body_top._sheet(), P.BODY_TOP_WEB, False),
             (body_bottom._windows(), bottom_keep, [], body.plate_outline(), P.BODY_BOTTOM_RIM, True)):

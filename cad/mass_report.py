@@ -6,10 +6,10 @@ flat faces in its print pose, infill inside), a bought part
 at its VENDOR mass spread evenly through its STEP solid or datasheet box. The links are the sim's: "torso" in the body
 frame (cad.body.body_solids, the battery at battery_x, plus MASS_WIRING_ALLOWANCE_G spread evenly over the body's
 bounding box with the battery at BATT_X: the wiring stays put when the pack moves), "coxa", "femur" and "tibia" in
-their link frames (cad.leg.link_solids; all six legs share them). The SO-101's base on the arm pad (arm_base,
-arm_base_collar, the pan STS3215: `arm_base_inertial`, its own entry in the JSON with its collision box) is left out of
-the torso: it is the arm's (spec D8). The CoM report stands the robot at the walk stance, every coxa at 0; with the arm
-it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from
+their link frames (cad.leg.link_solids; all six legs share them). The SO-101's base on the arm pad (the pan turntable
+unit's fixed parts and the pan STS3215: `arm_base_inertial`, its own entry in the JSON with its collision box) is left
+out of the torso: it is the arm's (spec D8). The CoM report stands the robot at the walk stance, every coxa at 0; with
+the arm it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from
 cad.so101.links' inertials (the official model's, with the STS3250's extra 19.5 g on the shoulder, the twin-jaw parts,
 the camera and its hardware on the gripper link, and the rest pad on the upper arm). A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of
 the triangle its three feet's contact points make, negative outside; the support margin is the same to the six feet's
@@ -158,8 +158,9 @@ def link_inertials(battery_x: float | None = None) -> dict[str, Inertial]:
 
 @functools.cache
 def arm_base_inertial() -> Inertial:
-    """The SO-101's base on the arm pad as one body in the body frame: arm_base, arm_base_collar and the pan STS3215
-    where cad.assembly.arm_base_parts places them, each at its density (spec D8). The torso's inertial leaves it out."""
+    """The SO-101's base on the arm pad as one body in the body frame: the pan turntable unit's fixed parts and the pan
+    STS3215 (cad.arm.BASE_LABELS) where cad.assembly.arm_base_parts places them, each at its density (spec D8). The
+    torso's inertial leaves it out."""
     return combine([solid_inertial(p.solid, _density(p.kind.split(":", 1)[1])) for p in assembly.arm_base_parts()])
 
 
@@ -416,7 +417,7 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         _row("coxa (each leg)", props.coxa, "coxa link"),
         _row("femur (each leg)", props.femur, "femur link"),
         _row("tibia (each leg)", props.tibia, "tibia link"),
-        _row("arm base (arm_base, collar, pan STS3215)", props.arm_base, "body"), "",
+        _row("arm base (the pan turntable unit's fixed parts, pan STS3215)", props.arm_base, "body"), "",
         f"Each leg {leg_g:.1f} g, six legs {6 * leg_g:.1f} g, torso {props.torso.mass / KG_PER_G:.1f} g. "
         f"**Total {props.total_mass / KG_PER_G:.0f} g** without the arm. The arm adds {arm_g:.0f} g: its base "
         f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials, with "

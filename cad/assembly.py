@@ -22,6 +22,7 @@ they are left out (`arm_note` says so) and the rest is built as before.
 from __future__ import annotations
 
 import argparse
+import copy
 import functools
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,14 +79,32 @@ def leg_parts(leg_name: str, angles: Sequence[float]) -> list[Placed]:
 
 
 def arm_base_parts() -> list[Placed]:
-    """The SO-101's base on the arm pad (spec D2, link "torso"): arm_base, arm_base_collar and the pan STS3215
-    ("arm_pan_servo") where cad.arm puts it. The arm's turning links aren't placed (cad.arm.link_solids)."""
-    from cad.parts import arm_base, arm_base_collar
-    base = arm_base.build()
-    servo = vendor_parts.load("sts3215").solid.moved(base.datums["pan_servo"])
-    return [Placed("arm_base", base.solid, "torso", "printed:arm_base"),
-            Placed("arm_base_collar", arm_base_collar.build().solid, "torso", "printed:arm_base_collar"),
-            Placed("arm_pan_servo", servo, "torso", "vendor:sts3215")]
+    """The SO-101's base on the arm pad (spec D2, link "torso"): the pan turntable unit's fixed side (the 2026-12-10
+    arm turntable spec 5.11), in cad.arm.BASE_LABELS' order. The housing and the servo's carrier, the horn adapter, the
+    lower disc and the A-nut keeper (cad.turntable.FIXED_COUPLING) are built in the arm frame and placed by
+    cad.arm.pan_output(); the pan STS3215 ("arm_pan_servo") at cad.turntable.servo_location(); both bearings' outer
+    rings ("vendor:6808") at cad.turntable.bearing_locations(). The parts that turn inside the unit
+    (cad.turntable.TURNING_PARTS) are the shoulder link's, as the arm's turning links aren't placed here
+    (cad.arm.link_solids)."""
+    from cad import turntable
+    from cad.parts import arm_pan_carrier, arm_pan_housing
+    out = arm.pan_output()
+    _, outer = turntable.bearing_rings()
+    lower, upper = turntable.bearing_locations()
+    servo = vendor_parts.load("sts3215").solid.moved(turntable.servo_location())
+    return [Placed("arm_pan_housing", arm_pan_housing.build().solid.moved(out), "torso", "printed:arm_pan_housing"),
+            Placed("arm_pan_carrier", arm_pan_carrier.build().solid.moved(out), "torso", "printed:arm_pan_carrier"),
+            Placed("arm_pan_servo", servo, "torso", "vendor:sts3215"),
+            Placed("arm_pan_bearing_lower_outer", outer.moved(lower), "torso", "vendor:6808"),
+            Placed("arm_pan_bearing_upper_outer", outer.moved(upper), "torso", "vendor:6808"),
+            Placed("arm_pan_horn_adapter", turntable.part_solid("arm_pan_horn_adapter").moved(out), "torso",
+                   "printed:arm_pan_horn_adapter"),
+            # a copy of its own: the upper disc on the shoulder is the same solid, and the assembly STEP gives one
+            # solid one product, so it would take one of their two names
+            Placed("arm_pan_disc_lower", copy.deepcopy(turntable.part_solid("arm_pan_disc_lower")).moved(out),
+                   "torso", "printed:arm_pan_disc"),
+            Placed("arm_pan_nut_keeper", turntable.part_solid("arm_pan_nut_keeper").moved(out), "torso",
+                   "printed:arm_pan_nut_keeper")]
 
 
 @functools.cache

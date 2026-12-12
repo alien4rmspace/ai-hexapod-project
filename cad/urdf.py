@@ -275,7 +275,7 @@ def base_collision_pieces() -> dict[str, list[Shape]]:
     of the plates themselves would fill those cut-outs. The other body solids go with where they stand: "hip_{LEG}"
     each hip's coxa STS3215 and pad, "deck" everything on or over the top plate (the deck and its
     components), "core" the rest (the battery on its rail and the parts on the bottom plate) and
-    "arm_base" the arm base (arm_base, its collar and the pan STS3215)."""
+    "arm_base" the arm base (the pan turntable unit's fixed parts and the pan STS3215)."""
     return {name: list(v) for name, v in _base_pieces()}
 
 

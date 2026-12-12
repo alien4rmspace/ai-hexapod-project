@@ -79,11 +79,10 @@ PETG_STRENGTH_MPA = 14.0   # printed PETG's layer-to-layer strength, MPa, conser
                            # R42: the stiffness check reports the links' bending stress against it; the femur and
                            # tibia print with their bending stress along the layers, so this errs on the safe side
 PETG_YIELD_MPA = 47.0      # printed PETG's in-layer yield, MPa: the same datasheet's printed tensile yield, 47 +- 2
-                           # horizontal. The pan servo's crush ribs stand upright and are pushed sideways, along their
-                           # layers, so their bearing stress is held to this, not to PETG_STRENGTH_MPA (G1 of the
-                           # 2026-12-02 grip and STS3250 design)
-PETG_FRICTION = 0.25       # estimate: the friction coefficient of printed PETG on PETG (the arm base collar on its
-                           # tower, G1's slip report)
+                           # horizontal. A part loaded along its layers is held to this, not to PETG_STRENGTH_MPA (the
+                           # gripper's teeth, the pan coupling's discs)
+PETG_FRICTION = 0.25       # estimate: the friction coefficient of printed PETG on PETG (the pan coupling's discs on
+                           # their bosses, cad.pan_coupling)
 
 ASA_E = 1965.0             # Polymaker ASA's Young's modulus, MPa: its technical data sheet (wiki.polymaker.com,
                            # technical data sheets, ABS/ASA, Polymaker ASA; read 2026-12-04), ISO 527, Z 1965 +- 136
@@ -113,8 +112,8 @@ M3_NYLOC_H = 4.0           # M3 nyloc (nylon-insert lock) nut height, ISO 10511:
 M3_WASHER_OD, M3_WASHER_T = 7.0, 0.5  # ISO 7089 M3 washer: under each tibia joint bolt's head (the leg redesign),
                                       # and the two on jaw B's pin (twin-jaw design R9)
 M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
-M3_CLAMP_N = 500.0         # estimate: an M3's clamp force, N, snugged into a captured nut in PETG (the arm base
-                           # collar's two bolts, G1's slip report)
+M3_CLAMP_N = 500.0         # estimate: an M3's clamp force, N, snugged into a captured nut in PETG (the pan
+                           # turntable's bolts)
 FIT_PRESS = 0.2            # press-fit diametral allowance
 FIT_SLIP = 0.3             # slip-fit diametral allowance
 FIT_CRUSH = 0.2            # crush ribs' interference, per side: each rib stands this far into the housing it holds and
@@ -130,7 +129,8 @@ TPU_DENSITY = 1.21            # g/cm^3
 ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (Polymaker ASA row; read 2026-12-04),
                               # https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
 # The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04), and so does the wrist
-# camera's bracket (the user's print, 2026-12-07). The legs, the arm's other printed parts and arm_base stay PETG, the
+# camera's bracket (the user's print, 2026-12-07). The legs, the arm's other printed parts and the pan turntable stay
+# PETG, the
 # feet TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the body material's figures; the legs' beam
 # check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
@@ -168,10 +168,6 @@ M3_NYLOC_MASS_G = 0.5      # estimate: an M3 steel nyloc nut (ISO 10511)
 M3_NUT_MASS_G = 0.3        # estimate: an M3 plain steel hex nut (DIN 934): the wrist camera bracket's two boss nuts
 M3_WASHER_MASS_G = 0.12    # estimate: an M3 steel flat washer (ISO 7089)
 M3_SCREW_G_PER_MM = M3X20_MASS_G / 20  # estimate: g per mm of an M3 screw's length, from the M3x20's
-
-# --- Arm mount (brief section 6) ---
-ARM_MOUNT_PITCH = 40.0     # square bolt pattern side
-ARM_MOUNT_HOLES = 4        # bolt count
 
 # --- Battery (brief section 6) ---
 BATT_W, BATT_L, BATT_H = 110.0, 70.0, 56.0   # battery pack envelope
@@ -669,7 +665,7 @@ COXA_HORN_FILLET_R = 10.0  # a concave fillet under the horn arm where it meets 
 COXA_HORN_FILLET_DROP = 6.0  # the fillet's depth below the arm's underside (z 38.15 to 32.15): the coxa lead runs up
                              # the spine's inner face to z 30.75 at y -12 (COXA_TIE_Y), 1.4 below it
 COXA_CASE_SCREW_GRIP = 4.0   # printed material under the STS3250's case-screw heads in the bracket, from the housing's
-                             # face (was the shared SERVO_SCREW_GRIP 3.0, which arm_base, body_top, body_servo_pad and
+                             # face (was the shared SERVO_SCREW_GRIP 3.0, which body_top, body_servo_pad and
                              # the femur keep): the head's bearing x1.01 -> x1.35 (the study). On the plate it is the
                              # plate's whole thickness, so those two heads sit on its outer face, not counterbored. It
                              # takes 1 mm of the screw's engagement in the servo case, and the supplied screws' length
@@ -816,15 +812,15 @@ BODY_WINDOW_FILLET_R = 3.0  # every window's corners rounded to at least this, a
 # window today; the others are on but cut nothing
 BODY_TOP_WINDOW_ZONES = ("noses", "tab", "side boxes", "main box")
 BODY_BOTTOM_WINDOW_ZONES = ("bay floor", "noses", "tab", "side boxes")
-# Arm pad (brief section 6): ARM_MOUNT_HOLES x M3_CLEAR on the ARM_MOUNT_PITCH square, on the top plate
-ARM_PAD_X = 90.0           # pad centre x (y = 0), level with the front hips
-ARM_PAD_T = 8.0            # top plate thickness under the pad: an M3 nut pocket from its underside under each hole
-                           # keeps M3_NUT_WALL above it (arm_base's M3 screws are in the BOM; the kit's own screws aren't)
-ARM_PAD_HALF = float(math.ceil(ARM_MOUNT_PITCH / 2 + (M3_NUT_AF + 2 * M3_NUT_WALL) / math.sqrt(3)))
-                           # = 26: half-size of that thickened square: ARM_MOUNT_PITCH / 2 + the walled nut hex's
-                           # corner, (M3_NUT_AF + 2 M3_NUT_WALL) / sqrt(3) = 25.66, rounded up; its ribs are W2's
-                           # nose sides either side (ARM_PAD_RIB_Y)
-ARM_PASS_D = 20.0          # cable pass-through for the arm, through the pad's centre into the body
+# Arm pad (the 2026-12-10 arm turntable spec 5.8): the pan turntable unit's flange on the top plate, its window through
+# the pad (cad.turntable.window) and the flange's bolts (cad.turntable.flange_bolts) round it
+ARM_PAD_X = 90.0           # pad centre x (y = 0), level with the front hips: the pan axis
+ARM_PAD_T = 8.0            # top plate thickness under the flange (cad.turntable.flange_outline, less the window): an M3
+                           # nut pocket from its underside under each flange bolt keeps M3_NUT_WALL above it
+ARM_PAD_HALF = 26.0        # the stock base's thickened square's half-size round (ARM_PAD_X, 0), kept as a number for
+                           # the layout it set: the plates' cross web, the bottom plate kept whole under it, the foot
+                           # bolts kept under it, the fuse panel's front edge and the sim's estimated arm base box; its
+                           # ribs are W2's nose sides either side (ARM_PAD_RIB_Y)
 ARM_KEEPOUT = (80.0, 80.0, 150.0)  # box kept free above the arm pad (x, y, z), centred on the pad, standing on its top
                                    # face (brief: keep the area free of other components)
 # SO-101 arm checks and pick task (docs/superpowers/specs/2026-12-02-so101-arm-design.md)
@@ -992,62 +988,32 @@ CAMERA_LOOK_X = (500.0, 2000.0)  # mm: the ground it must see runs from this far
 CAMERA_LOOK_HALF_Y = 300.0  # mm: ... within this of the centre line (spec C4)
 CAMERA_LOOK_GRID = 100.0   # mm: that ground's points (cad.arm.look_ground_points) every this along x and y, ends
                            # included: 16 x 7 = 112 (the plan's call)
-# SO-101 arm base (spec D2; cad.arm places the arm, cad.parts.arm_base and arm_base_collar hold its pan STS3215). The
-# arm frame of these comments: origin on the pan output (the official shoulder frame, on the pan servo's horn face),
-# x forward (the arm's direction at pan 0), y left, z up. The pan servo stands output up, its far end toward -x, so
-# its servo x is the arm's -x
+# SO-101 arm base (spec D2; cad.arm places the arm on the pan turntable unit, cad.turntable, which holds its pan
+# STS3215). The arm frame of these comments: origin on the pan output (the official shoulder frame), x forward (the
+# arm's direction at pan 0), y left, z up
 ARM_BASE_PAN_Z = 54.2      # a design value: kept from the stock base's measurement so the arm's poses hold (turntable
                            # spec 5.9): the pan output above BODY_TOP_Z; the stock base's lowest (to 0.1 mm) at
                            # which the shoulder sweep clears: the bracket's lower arm reaches 46.2 below the output,
                            # ARM_SWEEP_CLEAR over the flange. The row "arm shoulder sweep clears (D2)" fails when it
                            # no longer clears
 ARM_PAN_RANGE_DEG = 104.0  # a design value: kept from the stock base's measurement so the arm's poses hold (turntable
-                           # spec 5.9): the shoulder pan's range is +- this, the largest
-                           # (whole deg, at most the official 110) the sweep clears: one degree past it the bracket's
-                           # lower arm touches the pan servo's own connector pins (STS3215 STEP; the stock arm's fit).
-                           # An upper bound: the plugs fitted over those pins (BUS_PLUG, unmeasured) aren't in the
-                           # sweep; the row "arm pan servo plugs vs shoulder (BUS_PLUG estimate)" reports them
-ARM_BASE_REAR_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2   # = 50: the base's rear face (body x), the arm keep-out's rear edge,
-                           # 1 mm ahead of the deck (DECK_FRONT_X)
-ARM_BASE_FLANGE_T = M3_HEAD_H + MIN_WALL   # = 6: the flange on the pad; its four M3 heads counterbored flush, MIN_WALL
-                           # of flange under them
-ARM_PAN_HOUSING = (35.2, 12.4)   # measured (STS3215 STEP): the housing's far end (servo x) and half-width; the
-                           # datasheet's body gives 35.0 and 12.35. Its near end is shaft_from_end
-ARM_PAN_SEAT_X = 29.9      # measured (STS3215 STEP): the servo x where the bottom cover's raised middle ends; from
-                           # there to the far end the underside is flat at the bottom case holes' mouths, where the
-                           # tower seats it
-ARM_PAN_COVER_DEPTH = 34.7  # measured (STS3215 STEP): the bottom cover's underside below the housing top; the tower
-                           # steps down under it, SERVO_CLEAR clear, ahead of ARM_PAN_SEAT_X + SERVO_CLEAR
-ARM_PAN_BOTTOM_CHAMFER = 1.5  # measured (STS3215 STEP), mm: the housing's bottom-edge chamfer, on its sides and far end;
-                              # it is full width only from 1.49 above its underside (the seat), so the tower's crush
-                              # ribs end this far above the seat (G1)
-ARM_TOWER_FRONT = STS3215_GEOM.case_holes[6][0] - SERVO_SCREW_CBORE_D / 2 - MIN_WALL
-                           # = 27.55: the tower behind the pan servo rises from the flange this far behind the pan axis
-                           # (servo x) and back: MIN_WALL ahead of the far-end case screws' counterbores (their heads
-                           # under the tower, driven from below before the base goes on the pad)
-ARM_COLLAR_Z = (-26.0, -8.0)  # the collar's underside and top (arm z), the tower's top under it: inside the stock
-                              # holder's envelope and ARM_SWEEP_CLEAR or more inside the bracket's arms (its lower arm's
-                              # top 35, its upper arm's lip 3 below the pan output)
-ARM_COLLAR_R = 20.5        # the collar's outline round the pan axis ahead of it (the output end): the bracket's side
-                           # wall sweeps 22.8 from the axis (STEP) there, less ARM_SWEEP_CLEAR, rounded down
-ARM_COLLAR_BOLT_Y = ARM_PAN_HOUSING[1] + SERVO_CLEAR + M3_CLEAR / 2 + MIN_WALL
-                           # = 17.6: the collar's two through-bolts beside the servo (y +-), MIN_WALL off its pocket;
-                           # the collar keeps MIN_WALL round them (22.3, inside the stock holder's -22.45)
-ARM_COLLAR_ENVELOPE = ((-66.0, 14.2), (-22.45, 25.2), (-26.7, 4.7))
-                           # measured (test_collar_envelope_is_the_stock_holders): the stock Base_motor_holder_SO101's
-                           # bounding box in the arm frame, (x0, x1), (y0, y1), (z0, z1), rounded outward to 0.01; the
-                           # collar stays inside it (spec D2)
-# The pan servo's crush ribs (G1 of the 2026-12-02 grip and STS3250 design; cad.parts.crush_rib): thin vertical ribs on
-# the tower's and the collar's pocket walls, across the SERVO_CLEAR gap and FIT_CRUSH into the housing, so the servo is
-# held with no play. They run along the insertion direction, so they print upright (the tower's end short of its seat in
-# CRUSH_RIB_H ledges, short bridges); each lies on a flat face of the housing (STS3215 STEP), the far end held by the
-# tower's, the output end by the collar's
+                           # spec 5.9): the shoulder pan's range is +- this, the stock base's largest (whole deg, at
+                           # most the official 110) its sweep cleared. The row "arm pan range (D2)" reports how far the
+                           # unit's sweep would clear (cad.arm.pan_range_that_clears)
+ARM_BASE_REAR_X = ARM_PAD_X - ARM_KEEPOUT[0] / 2   # = 50: the arm keep-out's rear edge (body x), where the stock
+                           # base's rear face stood, 1 mm ahead of the deck (DECK_FRONT_X)
+ARM_PAN_HOUSING = (35.2, 12.4)   # measured (STS3215 STEP; cad.arm.pan_housing_extent): the housing's far end (servo x)
+                           # and half-width; the datasheet's body gives 35.0 and 12.35. Its near end is shaft_from_end
+# Crush ribs (G1 of the 2026-12-02 grip and STS3250 design; cad.parts.crush_rib): thin ribs on a servo pocket's walls
+# (the leg servos' holders, the top plate's cradles, the pan servo's carrier), across the SERVO_CLEAR gap and FIT_CRUSH
+# into the housing, so the servo is held with no play. They run along the insertion direction where they can, so they
+# print upright; each lies on a flat face of the housing (STS3215 STEP)
 CRUSH_RIB_W = 1.0          # a rib's root width on its wall (G1): 2 PRINT_LINE_W (0.84), rounded up. Deliberate MIN_WALL
                            # exception (G1): the ribs are crushed by design
 CRUSH_RIB_H = SERVO_CLEAR + FIT_CRUSH   # = 0.7: a rib's apex off its wall (G1), its section a triangle
 CRUSH_RIB_LEAD = 2.0       # a rib's lead-in at the end the mating part enters (G1): its apex rises from the wall to
-                           # CRUSH_RIB_H over this length, so the servo (or the collar over it) starts square. The
-                           # collar prints with its lead-ins on the bed: atan(0.7 / 2) = 19 deg off vertical, inside
+                           # CRUSH_RIB_H over this length, so the servo (or the part slid over it) starts square. A
+                           # part printed with its lead-ins on the bed: atan(0.7 / 2) = 19 deg off vertical, inside
                            # PRINT_OVERHANG_DEG
 CRUSH_RIB_SKEW = CRUSH_RIB_H * math.tan(math.radians(PRINT_OVERHANG_DEG)) - CRUSH_RIB_W / 2
                            # = 0.2: how far a rib that prints lying down (running across print-up on a standing wall:
@@ -1060,21 +1026,9 @@ CRUSH_RIB_FLOW_MPA = 50.0  # MPa: the pressure a crushed PETG rib stands at on t
                            # estimate, the final review's figure: about printed PETG's tensile yield (the Prusament
                            # datasheet v1.1: 47 +- 2 MPa horizontal, 50 +- 1 vertical). A wedge flattened under
                            # constraint can stand somewhat higher; creep relaxes it over time. PLATE_ROW counts it
-ARM_COLLAR_RIB_X = (0.0, 15.0)   # measured (STS3215 STEP; G1's crush check): the collar's side ribs, servo x, on each
-                                 # side's flat housing face
-ARM_COLLAR_RIB_Y = (-6.0, 6.0)   # measured (STS3215 STEP; G1's crush check): the collar's near-end ribs, arm y, on the
-                                 # housing's near (output) end face, shaft_from_end ahead of the axis
-ARM_TOWER_RIB_X = (29.5, 32.5)   # measured (STS3215 STEP; G1's crush check): the tower's side-wall ribs, servo x, on each
-                                 # side's flat housing face. Not 33.5: that rib's root (33.0 to 34.0) straddled the far
-                                 # end's corner round, which starts at about 33.2
-ARM_TOWER_RIB_Y = (-9.0, -5.0, 5.0, 9.0)  # measured (STS3215 STEP; G1's crush check): the tower's rear-wall ribs, arm
-                                          # y, on the housing's far end face, two either side of the bus lead's slot
-                                          # (BUS_CABLE_W)
-ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan servo's horns turn with the shoulder:
-                           # the sweep leaves its STEP out within this of the axis above ARM_PAN_HORN_UNDER and below
-                           # ARM_PAN_IDLER_TOP, and checks the rest, its housing, for contact
-ARM_PAN_HORN_UNDER = 0.8   # measured (STS3215 STEP): the horn disc's underside below the housing top
-ARM_PAN_IDLER_TOP = 32.6   # measured (STS3215 STEP): the rear idler horn's top face below the housing top
+ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan servo's horn turns with the
+                           # shoulder: the turntable's running check leaves its STEP out within this of the axis from
+                           # its housing top up through the coupling's room (cad.turntable._servo_without_horn)
 FINRAY_PART_MASSES_G = {   # a recorded figure (measured from the Fin-Ray gripper's 3MF; spec F5 of the 2026-12-02
                            # Fin-Ray design, then at 6 walls and 25 % infill): g, to 0.1, each printed part, the jaws PETG
                            # and the blade TPU. Kept for TWIN_MASS_TARGET_G's 114.6 g row; the 3MF is no longer read, so
@@ -1750,7 +1704,7 @@ TT_NUT_DRIVER_D = TT_HUB_BORE_D - 2 * TT_DISCS[0]   # = 8.3: the most a 5.5 mm n
 # (cad.parts.arm_pan_carrier); the flange's bolts, the window and the lead's route in cad.turntable. "Servo" x, y, z
 # are the pan servo's VENDOR frame (cad.turntable.servo_location: x to the far end, z 0 on the housing top)
 TT_HOUSING_FLANGE_T = M3_HEAD_H + MIN_WALL   # = 6: the housing's flange on the pad, its M3 heads counterbored flush with
-                           # MIN_WALL under them, as ARM_BASE_FLANGE_T
+                           # MIN_WALL under them, as the stock base's flange had
 TT_HOUSING_WALL = MIN_WALL  # the tube round the two outer races' seats: r 29.1 outside the Ø52.2 bore
 TT_LEDGE_D = BEARING_6808_RING_D + 2 * TT_RUN_CLEAR   # = 48: the bore between the seats, so each ledge bears on its
                            # outer race alone and clears the inner rings, which turn, by TT_RUN_CLEAR

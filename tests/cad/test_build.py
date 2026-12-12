@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 from build123d import Align, Box, Location, import_step
 
-from cad import (arm, assembly, build, checks, mass_report, sim_visuals, so101, twin_jaw, vendor_parts,
+from cad import (arm, assembly, build, checks, mass_report, sim_visuals, so101, turntable, twin_jaw, vendor_parts,
                  wrist_camera)
 from cad import params as P
 from cad.build import fastener_bom
@@ -174,13 +174,14 @@ def test_arm_print_steps_in_their_own_folder(tmp_path):
     part = fake_part(solid=Box(10, 20, 30), print_location=Location((0, 0, 0)))
     (tmp_path / "arm").mkdir()
     (tmp_path / "arm" / "arm_old_x1.step").write_text("old")
-    with patch.dict(PART_COUNTS, {"femur": 6, "arm_base": 1}, clear=True):
-        paths = build.write_part_steps({"femur": part, "arm_base": part, "gripper_palm": part}, tmp_path)
+    with patch.dict(PART_COUNTS, {"femur": 6, "arm_pan_housing": 1}, clear=True):
+        paths = build.write_part_steps({"femur": part, "arm_pan_housing": part, "gripper_palm": part}, tmp_path)
     assert sorted(p.relative_to(tmp_path).as_posix() for p in paths) == [
-        "arm/arm_base_x1.step", "arm/gripper_palm_x1.step", "femur_x6.step"]
-    assert sorted(p.name for p in (tmp_path / "arm").iterdir()) == ["arm_base_x1.step", "gripper_palm_x1.step"]
+        "arm/arm_pan_housing_x1.step", "arm/gripper_palm_x1.step", "femur_x6.step"]
+    assert sorted(p.name for p in (tmp_path / "arm").iterdir()) == ["arm_pan_housing_x1.step",
+                                                                    "gripper_palm_x1.step"]
     assert build.is_arm_part("gripper_palm") and build.is_arm_part("wrist_cam_bracket")
-    assert build.is_arm_part("arm_rest_pad") and build.is_arm_part("arm_base")
+    assert build.is_arm_part("arm_rest_pad") and build.is_arm_part("arm_pan_housing")
     assert not build.is_arm_part("femur") and not build.is_arm_part("body_top")
 
 
@@ -210,32 +211,35 @@ def test_bearing_seats_counted_from_the_solid():
 
 @needs_steps
 def test_bom_from_the_cad(all_parts, bom):
-    """The BOM: screws by length and the nuts (the arm base's among them; the arm mount's named on a line of their
-    own, with the collar's through-bolts), one 623 per joint, the bought parts as the robot places them (the arm's pan
-    STS3215 among them, and the arm's other five servos, bought as 12 V parts) and the SO-101 arm's links, and every printed part
-    with its count, material, print settings and STEP (the arm's in ARM_STEP_DIR)."""
+    """The BOM: screws by length and the nuts (the turntable housing's among them; the arm mount's named on a line of
+    their own: the pad's nuts under the housing's flange screws), one 623 per joint, the bought parts as the robot
+    places them (the arm's pan STS3215 and the turntable's two 6808s among them, and the arm's other five servos, bought
+    as 12 V parts) and the SO-101 arm's links, and every printed part with its count, material, print settings and STEP
+    (the arm's in ARM_STEP_DIR)."""
     parts, text = all_parts, bom
     screws, nuts = fastener_bom(parts)
     for n, k in screws.items():
         assert f"| M3 x {n} | {k} |" in text
-    base = parts["arm_base"]
-    for n in set(base.screws):                                       # the flange's 4 and the collar's 2 through-bolts
-        assert _goes_in(_row(text, f"| M3 x {n} |"))["arm_base"] == base.screws.count(n)
-    assert _goes_in(_row(text, "| M3 hex nut |"))["arm_base"] == base.nuts
+    housing = parts["arm_pan_housing"]
+    for n in set(housing.screws):                                    # the flange's screws down into the pad's nuts
+        assert _goes_in(_row(text, f"| M3 x {n} |"))["arm_pan_housing"] == housing.screws.count(n)
+    assert _goes_in(_row(text, "| M3 hex nut |"))["arm_pan_housing"] == housing.nuts
     arm_nuts = build.arm_mount_nuts()
-    assert arm_nuts == P.ARM_MOUNT_HOLES
+    assert arm_nuts == len(turntable.flange_bolts()) == len(housing.screws)
     assert f"| M3 hex nut | {nuts} |" in text
-    assert f"Arm mount: {arm_nuts} of those nuts" in text and "`arm_base`'s 4 screws" in text
-    assert f"`arm_base_collar`'s {base.nuts} through-bolts" in text
+    assert f"Arm mount: {arm_nuts} of those nuts" in text and f"`arm_pan_housing`'s {arm_nuts} flange screws" in text
+    assert "arm_base" not in text
     assert f"| 623 ball bearing (3 x 10 x 4) | {len(LEG_NAMES) * len(JOINT_NAMES)} |" in text
     placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
     assert placed["sts3215"] == 13 and placed["sts3250"] == 6                # 12 in the legs, the arm's pan servo
+    assert placed["6808"] == 2                                              # the turntable's two bearings
     for name, k in placed.items():
-        if name not in ("sts3215", "sts3250"):
+        if name not in ("sts3215", "sts3250", "6808"):
             assert f"| {name} | {k} |" in text
+    assert "| 6808 | 2 (the arm's: the pan turntable's two bearings, in `arm_pan_housing`) |" in text
     assert build.arm_servo_parts() == Counter({"sts3215": 4, "sts3250": 1})
-    assert ("| sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, "
-            "wrist_roll, gripper) |") in text
+    assert ("| sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in the pan turntable unit, elbow_flex, "
+            "wrist_flex, wrist_roll, gripper) |") in text
     assert "| sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) |" in text
     assert "kit supplies" not in text
     links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) * 1000
@@ -275,7 +279,7 @@ def test_one_washer_row(all_parts):
 def test_bom_claw_screws_row(all_parts, bom):
     """The claws' screws' row, its count P.CLAW_SCREWS: the screws the jaws list (BuiltPart.screws, the claw's stack:
     twin_jaw.claw_screw_length), on a row of their own, naming the claws, and not among the screws by length (the
-    general M3 x 35 row is arm_base's alone)."""
+    other parts' M3 x 35s, if any, have the general row)."""
     n = twin_jaw.claw_screw_length()
     row = (f"| M3 x {n} | {P.CLAW_SCREWS} | twin gripper: its claws, through the jaws' near ears into the far ears' "
            "tapped bores (no nuts) |")

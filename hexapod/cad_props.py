@@ -33,7 +33,7 @@ class CadMassProperties:
     torso_box_half: tuple[float, float, float]
     total_mass: float  # kg: the torso and six legs; the arm and its base are left out of the torso inertial
     params_sha256: str
-    # The SO-101's base on the arm pad (arm_base, arm_base_collar, the pan STS3215) in the torso frame, and its
+    # The SO-101's base on the arm pad (the turntable's fixed parts, the pan STS3215) in the torso frame, and its
     # collision box; the torso's inertial leaves it out. None in a JSON written before the arm (spec D8).
     arm_base: Inertial | None = None
     arm_base_box_center: tuple[float, float, float] | None = None

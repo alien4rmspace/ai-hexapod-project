@@ -56,11 +56,10 @@ def _params_with(**inputs):
 
 def test_derived_values_follow_their_inputs():
     same = _params_with()
-    for name in ("PITCH_HUB_D", "PITCH_ARM_T", "ARM_PAD_HALF", "ARM_PAD_RIB_Y", "BODY_FRONT_TAB_Y",
+    for name in ("PITCH_HUB_D", "PITCH_ARM_T", "ARM_PAD_RIB_Y", "BODY_FRONT_TAB_Y",
                  "BODY_WALL_BOSS_H", "DECK_NUT_BOSS_T", "BATT_RAIL_TRAVEL", "BUS_CABLE_W"):
         assert same[name] == getattr(P, name), name
-    v = _params_with(ARM_MOUNT_PITCH=50.0, M3_CLEAR=3.6, M3_NUT_DEPTH=3.2, BATT_REAR_LIMIT_X=-126.0, MIN_WALL=3.5)
-    assert v["ARM_PAD_HALF"] == math.ceil(25 + (5.8 + 4.0) / math.sqrt(3)) == 31.0
+    v = _params_with(M3_CLEAR=3.6, M3_NUT_DEPTH=3.2, BATT_REAR_LIMIT_X=-126.0, MIN_WALL=3.5)
     nose = next(w for w in v["BODY_WALLS"] if w[0] == "W2" and w[2] - w[1] > w[4] - w[3])     # W2's nose side
     assert v["ARM_PAD_RIB_Y"] == (nose[3] + nose[4]) / 2 == 38.0      # the pad's ribs are W2's nose sides
     assert v["BODY_FRONT_TAB_Y"] == nose[4] == 39.5                   # the tab's edge, flush with their outer faces

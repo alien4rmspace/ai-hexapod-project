@@ -5,7 +5,7 @@ import math
 import pytest
 from build123d import Location, Vector
 
-from cad import body, body_walls, checks, jetson_case, parts
+from cad import body, body_walls, checks, jetson_case, parts, turntable
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
 from cad.part import first_layer_area, fits_bed, overhangs, print_bbox
@@ -104,8 +104,10 @@ def test_still_nothing_below_body_floor(battery_x):
 
 def test_component_positions(solids):
     """COMPONENT_POS covers every bought part but the servos (the two URT-2s as their VENDOR part, body.component_part),
-    and body_solids puts each VENDOR part there."""
-    assert {body.component_part(n) for n in P.COMPONENT_POS} == set(P.VENDOR) - set(SERVOS) - {"gemini_336"}
+    the arm's wrist camera and the pan turntable's 6808s, which the unit places (turntable.bearing_locations, in
+    cad.assembly.arm_base_parts: tests/cad/test_arm.py's test_arm_base_is_the_unit), and body_solids puts each VENDOR
+    part there."""
+    assert {body.component_part(n) for n in P.COMPONENT_POS} == set(P.VENDOR) - set(SERVOS) - {"gemini_336", "6808"}
     s = _by_label(solids)
     from cad import vendor_parts
     for name, (x, y, z, yaw) in P.COMPONENT_POS.items():
@@ -466,7 +468,7 @@ def test_part_registry():
 def test_top_plate_nuts_counted():
     top = body_top.build()
     feet = [b for b in body_walls.bolt_points() if b.kind == "foot"]
-    assert top.nuts == len(top.nut_pockets) == P.ARM_MOUNT_HOLES + len(P.DECK_POSTS) + len(feet)
+    assert top.nuts == len(top.nut_pockets) == len(turntable.flange_bolts()) + len(P.DECK_POSTS) + len(feet)
 
 
 # --- the battery past the rear legs (Important 6) ---
