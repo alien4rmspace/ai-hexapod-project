@@ -191,21 +191,9 @@ def grip_lever_mm(it: CarryItem) -> float:
 
 
 def _point_mesh_distance(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
-    """Each point's distance to the nearest triangle (closest point on the triangle), mm."""
-    out = np.full(len(points), np.inf)
-    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
-    ab, ac = b - a, c - a
+    """Each point's distance to the nearest triangle, mm: the exact closest point on each (cad.mesh_geom._point_tri)."""
+    from cad.mesh_geom import _point_tri
+    out = np.empty(len(points))
     for i, p in enumerate(points):
-        ap = p - a
-        d1, d2 = (ab * ap).sum(1), (ac * ap).sum(1)
-        d00, d01, d11 = (ab * ab).sum(1), (ab * ac).sum(1), (ac * ac).sum(1)
-        den = d00 * d11 - d01 ** 2
-        den = np.where(np.abs(den) < 1e-12, 1e-12, den)
-        v = np.clip((d11 * d1 - d01 * d2) / den, 0, 1)
-        w = np.clip((d00 * d2 - d01 * d1) / den, 0, 1)
-        over = v + w > 1
-        s = np.where(over, v + w, 1.0)
-        v, w = np.where(over, v / s, v), np.where(over, w / s, w)
-        q = a + v[:, None] * ab + w[:, None] * ac
-        out[i] = np.linalg.norm(q - p, axis=1).min()
+        out[i] = np.linalg.norm(_point_tri(np.broadcast_to(p, (len(tris), 3)), tris) - p, axis=1).min()
     return out
