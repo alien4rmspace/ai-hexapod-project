@@ -219,10 +219,11 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.17 kg without the arm). The arm adds 774 g: its base with the pan
-servo (92 g), from the same file, and 682 g on the pan. That is the SO-101's links from
-its official model, with the STS3250's extra 19.5 g on the shoulder, plus the gripper,
-the camera on its bracket and the rest pad, from their measured masses in
+and bought parts (4.17 kg without the arm). The arm adds 901 g: the pan turntable
+unit's fixed half with the pan servo (142 g), from the same file, and 759 g on the pan.
+That is the SO-101's links from its official model, but the shoulder's, which is built
+from its parts (the new bracket, the STS3250 and the turntable's turning half), plus the
+gripper, the camera on its bracket and the rest pad, from their measured masses in
 `cad/params.py`. After changing `cad/params.py`, rebuild it with
 `python -m cad.build` and commit the file; until then the sim warns that it is out of
 date. The CAD, its build and its checks are described in [cad/README.md](cad/README.md).

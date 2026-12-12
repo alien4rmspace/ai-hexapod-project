@@ -1,12 +1,13 @@
 # Hexapod CAD
 
 A build123d model of the hexapod's printed parts: six legs (coxa bracket, femur and its belly plate, a two-piece
-tibia, TPU foot cap), a body of two ASA plates with a battery rail and an electronics deck, and a two-part base (`arm_base` and `arm_base_collar`) that holds a LeRobot SO-101 arm on the top plate's arm pad. The Jetson rides on
-the deck in its printed case, the case's cover held down by eight magnets instead of screws. The arm
-carries our own twin-jaw gripper, a wrist camera on a printed bracket, and a rest pad it folds onto while the robot
-walks. Every number lives in [`params.py`](params.py), which the MuJoCo sim in [`hexapod/`](../hexapod) imports too,
-so the CAD and the sim share one geometry. The build checks the design, writes a STEP file per part to print, and
-writes the masses the sim walks on.
+tibia, TPU foot cap), a body of two ASA plates with a battery rail and an electronics deck, and a pan turntable unit
+that drops into the top plate's arm pad and carries a LeRobot SO-101 arm on two 6808 bearings, its pan servo hanging
+under the plate. The Jetson rides on the deck in its printed case, the case's cover held down by eight magnets instead
+of screws. The arm carries our own twin-jaw gripper, a wrist camera on a printed bracket, and a rest pad it folds onto
+while the robot walks. Every number lives in [`params.py`](params.py), which the MuJoCo sim in
+[`hexapod/`](../hexapod) imports too, so the CAD and the sim share one geometry. The build checks the design, writes
+a STEP file per part to print, and writes the masses the sim walks on.
 
 Every design decision and its trade-off is listed in
 [the decisions summary](../docs/superpowers/specs/2026-11-26-hexapod-cad-decisions.md). The design itself is in
@@ -15,10 +16,12 @@ Every design decision and its trade-off is listed in
 their own: [the twin-jaw gripper](../docs/superpowers/specs/2026-12-03-arm-twin-jaw-gripper-design.md) (with its
 [TPU claws](../docs/superpowers/specs/2026-12-06-arm-claw-gripper-design.md), which replaced the
 [Fin-Ray blades](../docs/superpowers/specs/2026-12-02-arm-finray-gripper-design.md)),
-[the wrist camera](../docs/superpowers/specs/2026-12-03-arm-wrist-camera-design.md) and
-[the folded stow](../docs/superpowers/specs/2026-12-04-arm-stow-fold-design.md). The calls made on the arm, and what
-else was possible, are in [the arm's decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md). The
-deck's have specs too: [its electronics](../docs/superpowers/specs/2026-12-06-deck-electronics-design.md) and
+[the wrist camera](../docs/superpowers/specs/2026-12-03-arm-wrist-camera-design.md),
+[the folded stow](../docs/superpowers/specs/2026-12-04-arm-stow-fold-design.md) and
+[the pan turntable](../docs/superpowers/specs/2026-12-10-arm-turntable-drop-in-design.md). The calls made on the
+arm, and what else was possible, are in
+[the arm's decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md). The deck's have specs too:
+[its electronics](../docs/superpowers/specs/2026-12-06-deck-electronics-design.md) and
 [the Jetson's case on it](../docs/superpowers/specs/2026-12-06-jetson-case-magnet-mount-design.md).
 
 ## Build
@@ -41,15 +44,18 @@ fetches nothing that is already there. Git carries only the arm's official MuJoC
 rows that need them fail, each saying what is missing and the command, so the build stops after the checks. Without
 the meshes, the URDF draws the arm as its collision boxes. The build's first lines say which it found (`so101:`).
 
-**Then write the gripper's, the camera's and the rest pad's meshes.** Each command below writes STL files into
-`cad/vendor/so101/assets/`, which git ignores. Run them after the fetch above: the gripper's palm and jaws and the pad
-are built from the SO-101's STEPs (the claw is drawn from `params.py` alone).
+**Then write the gripper's, the camera's, the rest pad's and the pan turntable's meshes.** Each command below writes
+STL files into `cad/vendor/so101/assets/`, which git ignores. Run them after the fetch above: the gripper's palm and
+jaws, the pad and the new shoulder bracket are built from the SO-101's STEPs (the claw is drawn from `params.py`
+alone).
 
 1. **The gripper's palm, jaws and claw:** `python -m cad.twin_jaw`. Run it again whenever a gripper part changes, or
    the sim shows the old shapes.
 2. **The wrist camera and its bracket.** Save Orbbec's STEP as `cad/vendor/gemini_336.step` (see
    [Vendor files](#vendor-files)), then run `python -m cad.wrist_camera`.
 3. **The rest pad:** `python -m cad.arm_rest`. It also prints the rest's measurements.
+4. **The pan turntable's shoulder bracket and turning parts** (the hub, the clamp ring, the spacer and the upper
+   disc, which the shoulder link carries): `python -m cad.turntable`.
 
 Without the camera's STLs, the arm's hard rows that need them fail and name the command. Without the
 others, only the URDF and the sim are affected: they draw that part as its collision boxes.
@@ -87,17 +93,18 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 18 minutes, most
 It ends with a PASS/FAIL table. **Hard** rows must pass; the others report a number. If a hard check fails, the
 build names it (the row names the part), stops after the checks and exits with 1, writing nothing but the URDF and
 MJCF the URDF row wrote into `cad/urdf/`. A part that can't be built, or a check that raises, is a failing hard row
-too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Four
-reported rows read FAIL today and don't stop anything (see [The arm](#the-arm) for the arm's one):
+too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Three
+reported rows read FAIL today and don't stop anything:
 - the battery's travel against the first 60 mm target;
 - the ground clearance in the low stance;
-- the arm's pan servo plugs against its shoulder, which rest on an unmeasured plug size;
 - the body's structure mass against its 15 % cut, which the user traded for twist (see
   [Strength and stiffness](#strength-and-stiffness)).
 
-The collar's slip and the gripper's mass against the parts it replaced read FAIL before the claw gripper
-(2026-12-06). Both pass now, the slip only just (see [The arm](#the-arm)). The grams the gripper would need to lose for the stowed
-camera's aim read FAIL while the aim was 15°, which no pose reaches; at the user's 30° (2026-12-07) it passes, 0 g.
+The arm's pan servo plugs against its shoulder read FAIL until the pan turntable unit (2026-12-12): the stock
+shoulder bracket's U wrapped round the plugs, and the new bracket stands over the pad. The gripper's mass against the
+parts it replaced read FAIL before the claw gripper (2026-12-06) and passes now. The grams the gripper would need to
+lose for the stowed camera's aim read FAIL while the aim was 15°, which no pose reaches; at the user's 30°
+(2026-12-07) it passes, 0 g. The collar's slip, which passed only just, retired with the old base.
 
 `python -m cad.build --checks-only` runs the checks and stops: it writes only what the checks write, the URDF and MJCF
 in `cad/urdf/`. `python -m cad.checks` prints the same table on its own (and writes the same). Each module also has
@@ -117,8 +124,10 @@ datasheet box of the same size and mass and says so: in its first lines, in the 
 below, and in the mass report. After adding a STEP, set its alignment in `VENDOR` (`params.py`) as the manifest
 says, run the build, and commit the mass file it rewrites. The SO-101's files are fetched by a command instead,
 `python -m cad.vendor_fetch so101` (see [Build](#build)). They don't change the mass file. The arm's link masses come
-from its official model, with the STS3250's extra 19.5 g on the shoulder, and from the measured constants for the
-gripper, the camera and the rest pad in `params.py` (`TWIN_INERTIALS`, `CAMERA_INERTIAL`, `ARM_REST_INERTIAL`).
+from its official model, and from the measured constants for the shoulder, the gripper, the camera and the rest pad
+in `params.py` (`SHOULDER_INERTIAL`, `TWIN_INERTIALS`, `CAMERA_INERTIAL`, `ARM_REST_INERTIAL`). The shoulder's is
+built from its parts: the new bracket, the stock motor holder, the STS3250 and the pan turntable's turning half
+(`python -m cad.turntable --inertial` measures it).
 
 One of the arm's files comes from elsewhere, and git doesn't carry it (see [Build](#build) for the command that reads
 it):
@@ -146,8 +155,8 @@ ignored for the box; the build warns, naming the file.
 - **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
   the battery rail, latch and caps, the deck, its four post tubes and the adapter frame (`BODY_MATERIAL`,
   `BODY_PART_NAMES`). So do the Jetson case's cover and the camera bracket (`wrist_cam_bracket`, as you printed it,
-  2026-12-07). The legs (coxa bracket, femur, tibia), the arm base with its collar and the gripper's palm and jaws
-  stay PETG.
+  2026-12-07). The legs (coxa bracket, femur, tibia), the pan turntable unit with the new shoulder bracket, and the
+  gripper's palm and jaws stay PETG.
   The six foot caps, the arm's rest pad and the gripper's two claws are TPU. ASA's figures (`params.py`, from
   Polymaker's technical data sheet and its "Technical Data at a Glance" page, read 2026-12-04): density 1.13 g/cm³
   (`ASA_DENSITY`), Young's modulus 1965 MPa (`ASA_E`, the Z direction's: the walls print upright, and the shell model
@@ -155,22 +164,31 @@ ignored for the box; the build warns, naming the file.
   end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none).
 - **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
   below: the legs 5 walls and 40 % infill, the frame parts 4 walls and 20 % (3 until 2026-12-05), the feet 3 walls and
-  15 %, each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`, `PRINT_BOTTOM_LAYERS`). The gripper's palm
-  and jaws and the camera bracket print at the legs' class, the rest pad at the feet's, and the gripper's claws at
-  their own, 4 walls and 25 % (`PRINT_SETTINGS["claw"]`). The mass model assumes
-  0.42 mm lines. These settings set the masses the sim uses, so print with them.
+  15 %, each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`, `PRINT_BOTTOM_LAYERS`). The pan turntable
+  unit's parts, the shoulder bracket, the gripper's palm and jaws and the camera bracket print at the legs' class, the
+  rest pad at the feet's, and the gripper's claws at their own, 4 walls and 25 % (`PRINT_SETTINGS["claw"]`). The mass
+  model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
 - **Print the legs with their 5 walls.** The strength checks count only the walls' skin (5 × 0.42 mm), and every
   figure here, the masses included, is for 5 walls. With bar A (R64) the strength rows also pass at 4 walls, with
   less margin (the femur's LC2 peak 11.5 MPa of 15.7, the tibia's LC3 5.1 of 9.3; at 3 walls 12.2 and 6.2), but the
   stiffness and the sim's masses would change. Before the bar, at 4 walls the femur's neck read 32.6 MPa at LC3,
   over the 31.3 allowed (measured at ff186a8).
-- **The arm base:** `arm_base` × 1 and `arm_base_collar` × 1, PETG (not ASA) at the frame settings. The base prints on
-  its flange, the collar on its underside. The rest of the SO-101 is printed and bought as its own guide says (the
-  arm's servos are bought as 12 V parts: 5 × STS3215-C018 and 1 × STS3250 on the shoulder lift), but not its stock
-  base, and not its gripper body or moving jaw (`Wrist_Roll_Follower_SO101`, `Moving_Jaw_SO101`): our gripper
-  replaces them. The pan servo is held by crush ribs: small ribs in the tower and collar stand `FIT_CRUSH` (0.2 mm a
-  side) proud of the servo's outline, and the servo crushes them as it goes in. Print the collar first and try it on
-  the servo: the right crush depends on your printer.
+- **The pan turntable unit:** `arm_pan_housing`, `arm_pan_carrier`, `arm_pan_hub`, `arm_pan_clamp` and the
+  coupling's `arm_pan_horn_adapter`, `arm_pan_disc` (× 2: one part for both discs), `arm_pan_spacer` and
+  `arm_pan_nut_keeper`, with the new shoulder bracket, `arm_shoulder_bracket`: PETG (not ASA) at the legs' class.
+  Each STEP lies in its print pose: the housing on its flange, the carrier on its rear face, the hub upside down on its
+  top face, the clamp ring on its foot, the discs flat face down, the spacer and the keeper on their top faces, the
+  horn adapter on its plate, and the bracket upright on its flange. The rest of the SO-101 is printed and bought as
+  its own guide says (the arm's servos are bought as 12 V parts: 5 × STS3215-C018 and 1 × STS3250 on the shoulder
+  lift), but not its stock base (`Base_SO101`, `Base_motor_holder_SO101`), not its shoulder bracket
+  (`Rotation_Pitch_SO101`: `arm_shoulder_bracket` is cut from it), and not its gripper body or moving jaw
+  (`Wrist_Roll_Follower_SO101`, `Moving_Jaw_SO101`): our gripper replaces them. The shoulder's stock motor holder
+  (`Motor_holder_SO101_Base`) is printed as the guide says.
+  - **The fits to try first.** The hub's two seats are a light press in the bearings' 40 mm bore, printed at that
+    size (`TT_HUB_SEAT_D`: a printed outside comes out at or a little over nominal); the housing's are the bearing
+    seats' `FIT_PRESS`. The carrier holds the servo by crush ribs (`FIT_CRUSH`, 0.2 mm a side) and the clamp ring
+    squeezes the upper race through crush ribs too. Print the hub and the carrier first and try them on a 6808 and on
+    the servo: the right fit depends on your printer.
 - **The gripper:** `gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b`, one each, PETG at 5 walls and 40 %.
   - **The claws,** `gripper_claw`: one part, printed twice (one per jaw), in 95A TPU at 4 walls and 25 % infill. Each
     lies on its side as its STEP has it, its outline flat on the bed, so its walls and ribs print as perimeters, with
@@ -181,15 +199,20 @@ ignored for the box; the build warns, naming the file.
   plate's top face, so the plate's two screw holes stand upright and print round. Their head recesses open on the
   bed: each recess's floor is a short bridge 2 mm up.
 - **The rest pad,** `arm_rest_pad`, TPU at the feet's class. One print holds both of its pads.
-- **Supports.** Every part but the gripper's palm and jaws and the camera bracket is posed to print without
-  supports. Holes lying along the bed, 6 mm and up, have a teardrop roof. What is left is bridges and short
-  overhangs; the longest bridge is the coxa bracket's, about 26 mm across its servo pocket. These four need supports:
+- **Supports.** Every part but the gripper's palm and jaws, the camera bracket and the shoulder bracket is posed to
+  print without supports. Holes lying along the bed, 6 mm and up, have a teardrop roof. What is left is bridges and
+  short overhangs; the longest bridge is the coxa bracket's, about 26 mm across its servo pocket. One flat overhang is
+  left on purpose: the hub's race face, a 1.5 mm ring round its tube that faces down as it prints (R11). Printed
+  upright, the hub would bridge 33.8 mm under its web, and a support under the ring would fill the lower bearing's
+  seat; any droop there shows as the hub's axial play. These five need supports:
   - `gripper_palm` prints standing on its cut face and needs supports throughout, as the stock gripper body does,
     under the camera bosses' head too;
   - `gripper_jaw_a`: under its near ear, which spans the claw's slot, under its far ear, 3 mm off the bed, and under
     its horn hub;
   - `gripper_jaw_b`: under its near ear, which spans the claw's slot, and under its far ear, 3 mm off the bed;
-  - `wrist_cam_bracket`: under the foot's wings on either side of the web.
+  - `wrist_cam_bracket`: under the foot's wings on either side of the web;
+  - `arm_shoulder_bracket`: where the stock part needs them, under its top plate over the nuts' slot and under the
+    STS3250's cradle. Its flange, on the bed, needs none.
 - **Print one tibia shank first.** Its lattice's diagonals on the idler face (up in the print) are flat bridges of
   up to 16.9 mm, at the 17 mm the new parts allow (`PRINT_BRIDGE_MAX`). Check that they print clean before you
   print the other five.
@@ -203,9 +226,11 @@ ignored for the box; the build warns, naming the file.
 - **The top plate carries the body's walls** and prints on its top face, walls up, no supports: about 237.6 × 246.5 ×
   42 mm. The walls stiffen its sheet against curl, but the enclosed printer matters most here: ASA warps
   more than PETG, and this plate stands about 42 mm tall, walls up. The brim advice still applies. It takes about
-  191 g of ASA (the BOM's body_top row, 3 g of it the coxa servos' cradles) against the old flat top plate's 129.7 g
+  195 g of ASA (the BOM's body_top row, 3 g of it the coxa servos' cradles) against the old flat top plate's 129.7 g
   of PETG, and 42 mm of layers instead of 8: expect roughly twice that plate's print time, or more (your slicer gives
   the real figure). The bottom plate prints on its top face, as before.
+  - **Print it again for the pan turntable** (2026-12-12): its arm pad now has the unit's window, six nut pockets
+    under the unit's flange bolts, and no 20 mm cable hole. A top plate printed before then doesn't take the unit.
 - **The fuse panel** (`fuse_panel`) prints on its underside, plug up. Its counterbores' steps and the strap's channel
   are short bridges.
 - **The deck** (`deck`) prints right side up, on its flat underside: the Jetson's 1 mm recess, the four magnet
@@ -224,8 +249,9 @@ ignored for the box; the build warns, naming the file.
   `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf` (see [Build](#build)), in ASA at the frame's settings. Its
   own overhangs are as the case's designer drew them; the magnet ears add none (a 45° cone over each). The case's
   base isn't printed: the deck takes its place.
-- **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. If your
-  printer runs tight or loose, print one tibia first and try a 623 in its seat.
+- **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. The
+  turntable hub's seats, an outside fit, are the 6808s' bore, 40 mm, as drawn. If your printer runs tight or loose,
+  print one tibia first and try a 623 in its seat, and the hub on a 6808 before the rest of the turntable unit.
 - **Measure before printing:** a Feetech bus plug and lead (their sizes are estimates; the cable slots allow
   0.35 mm), and your STS3250 if you have its drawing (it is a placeholder, see [Estimates](#estimates-and-open-items)).
   Measure its rear boss as how far it stands proud of the housing's back face (`idler_boss_h`): the "STS3250 rear
@@ -249,7 +275,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.1 | `foot_cap_x6.step` |
 | belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 3.9 | `belly_plate_x6.step` |
 | body_bottom | 1 | ASA | 4 walls, 20% infill | 249.0 x 246.5 x 8.0 | 156.9 | `body_bottom_x1.step` |
-| body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 195.4 | `body_top_x1.step` |
+| body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 194.7 | `body_top_x1.step` |
 | body_servo_pad | 6 | ASA | 4 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.6 | `body_servo_pad_x6.step` |
 | battery_rail | 1 | ASA | 4 walls, 20% infill | 75.0 x 100.0 x 19.0 | 20.2 | `battery_rail_x1.step` |
 | battery_latch | 1 | ASA | 4 walls, 20% infill | 24.9 x 9.4 x 6.0 | 1.3 | `battery_latch_x1.step` |
@@ -257,19 +283,28 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | deck | 1 | ASA | 4 walls, 20% infill | 122.3 x 180.0 x 3.0 | 33.9 | `deck_x1.step` |
 | deck_post | 4 | ASA | 4 walls, 20% infill | 12.0 x 12.0 x 29.0 | 3.0 | `deck_post_x4.step` |
 | adapter_frame | 1 | ASA | 4 walls, 20% infill | 54.8 x 34.8 x 14.1 | 3.5 | `adapter_frame_x1.step` |
-| arm_base | 1 | PETG | 4 walls, 20% infill | 66.0 x 52.0 x 28.2 | 22.3 | `arm/arm_base_x1.step` |
-| arm_base_collar | 1 | PETG | 4 walls, 20% infill | 53.7 x 44.6 x 18.0 | 14.5 | `arm/arm_base_collar_x1.step` |
 | fuse_panel | 1 | ASA | 4 walls, 20% infill | 49.0 x 39.6 x 13.0 | 10.4 | `fuse_panel_x1.step` |
 | wrist_cam_bracket | 1 | ASA | 5 walls, 40% infill | 57.8 x 36.3 x 73.7 | 11.1 | `arm/wrist_cam_bracket_x1.step` |
+| arm_pan_housing | 1 | PETG | 5 walls, 40% infill | 69.1 x 77.8 x 42.2 | 40.8 | `arm/arm_pan_housing_x1.step` |
+| arm_pan_carrier | 1 | PETG | 5 walls, 40% infill | 14.1 x 53.5 x 51.7 | 11.6 | `arm/arm_pan_carrier_x1.step` |
+| arm_pan_hub | 1 | PETG | 5 walls, 40% infill | 43.0 x 43.0 x 30.0 | 18.3 | `arm/arm_pan_hub_x1.step` |
+| arm_pan_clamp | 1 | PETG | 5 walls, 40% infill | 46.0 x 46.0 x 3.2 | 0.8 | `arm/arm_pan_clamp_x1.step` |
+| arm_pan_disc | 2 | PETG | 5 walls, 40% infill | 32.0 x 32.0 x 2.0 | 0.8 | `arm/arm_pan_disc_x2.step` |
+| arm_pan_spacer | 1 | PETG | 5 walls, 40% infill | 32.0 x 32.0 x 12.6 | 8.1 | `arm/arm_pan_spacer_x1.step` |
+| arm_pan_horn_adapter | 1 | PETG | 5 walls, 40% infill | 35.8 x 32.0 x 15.1 | 6.5 | `arm/arm_pan_horn_adapter_x1.step` |
+| arm_pan_nut_keeper | 1 | PETG | 5 walls, 40% infill | 32.0 x 10.9 x 3.4 | 0.8 | `arm/arm_pan_nut_keeper_x1.step` |
 | gripper_palm | 1 | PETG | 5 walls, 40% infill | 65.2 x 64.0 x 38.5 | 38.3 | `arm/gripper_palm_x1.step` |
 | gripper_jaw_a | 1 | PETG | 5 walls, 40% infill | 35.4 x 52.9 x 48.0 | 17.8 | `arm/gripper_jaw_a_x1.step` |
 | gripper_jaw_b | 1 | PETG | 5 walls, 40% infill | 37.2 x 52.9 x 39.5 | 14.9 | `arm/gripper_jaw_b_x1.step` |
 | gripper_claw | 2 | TPU | 4 walls, 25% infill | 24.4 x 67.4 x 20.0 | 11.2 | `arm/gripper_claw_x2.step` |
 | arm_rest_pad | 1 | TPU | 3 walls, 15% infill | 20.5 x 61.1 x 5.0 | 1.7 | `arm/arm_rest_pad_x1.step` |
+| arm_shoulder_bracket | 1 | PETG | 5 walls, 40% infill | 70.7 x 46.3 x 47.0 | 43.5 | `arm/arm_shoulder_bracket_x1.step` |
 
-`gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b` and `arm_rest_pad` are cut from the SO-101's official STEPs (run python -m cad.vendor_fetch so101): the build makes them, and this BOM, only with those. `gripper_claw` is drawn from params (`cad.claw`), so it needs none. The gripper's masses are `TWIN_PART_MASSES_G`.
+`gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `arm_rest_pad` and `arm_shoulder_bracket` are cut from the SO-101's official STEPs (run python -m cad.vendor_fetch so101): the build makes them, and this BOM, only with those. `gripper_claw` is drawn from params (`cad.claw`), so it needs none. The gripper's masses are `TWIN_PART_MASSES_G`.
 
 `arm_rest_pad` is one print of its 2 pads, one per cheek of `upper_arm` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, flexible polyurethane adhesive (shoe-repair type).
+
+`arm_pan_disc` x 2: one part for both of the pan coupling's flexure discs, the lower and the upper.
 
 Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf`, made by `python -m cad.jetson_case` from the case download, in ASA, 67.6 g without its magnets. The case's base isn't printed.
 
@@ -279,7 +314,7 @@ Jetson case cover (not a part of the table: its mesh is the case download's, nev
 
 The twin-jaw gripper comes to 106.9 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1542 g of PETG, 55 g of TPU, 485 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1637 g of PETG, 55 g of TPU, 485 g of ASA; add some for brims and purging.
 
 ### Fasteners
 
@@ -288,17 +323,16 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 | Item | Count | Goes in |
 |---|---|---|
 | M3 x 6 | 8 | belly_plate 6, wrist_cam_bracket 2 |
-| M3 x 8 | 4 | deck 2, wrist_cam_bracket 2 |
-| M3 x 10 | 56 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 34, battery_rail 4 |
+| M3 x 8 | 8 | deck 2, wrist_cam_bracket 2, arm_pan_spacer 2, arm_pan_horn_adapter 2 |
+| M3 x 10 | 59 | femur 6, coxa_bracket 6, tibia_shank 6, body_bottom 34, battery_rail 4, arm_pan_hub 3 |
 | M3 x 10 countersunk (ISO 10642) | 4 | deck 4 |
-| M3 x 12 | 9 | battery_latch 1, arm_base 4, fuse_panel 4 |
-| M3 x 16 | 12 | tibia 12 |
+| M3 x 12 | 11 | battery_latch 1, fuse_panel 4, arm_pan_housing 6 |
+| M3 x 16 | 14 | tibia 12, arm_pan_carrier 2 |
 | M3 x 20 (jaw B's pin) | 1 | gripper_palm: the gripper's pin, through its two bosses and jaw B's hub into the nyloc |
-| M3 x 25 | 4 | adapter_frame 4 |
-| M3 x 35 | 2 | arm_base 2 |
+| M3 x 25 | 6 | adapter_frame 4, arm_pan_spacer 2 |
 | M3 x 35 | 4 | twin gripper: its claws, through the jaws' near ears into the far ears' tapped bores (no nuts) |
 | M3 x 40 | 4 | deck 4 |
-| M3 hex nut | 103 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 34, battery_rail 5, deck 10, adapter_frame 8, arm_base 2, gripper_palm 2 |
+| M3 hex nut | 116 | femur 6, coxa_bracket 6, tibia_shank 18, body_bottom 12, body_top 36, battery_rail 5, deck 10, adapter_frame 8, arm_pan_housing 2, arm_pan_hub 2, arm_pan_spacer 4, arm_pan_nut_keeper 2, gripper_palm 2, arm_shoulder_bracket 3 |
 | M3 washer (ISO 7089) | 14 | tibia 12, gripper_palm 2 |
 | M3 heat-set insert, OD 5 x 4 mm | 6 | femur 6 |
 | M3 nyloc nut (ISO 10511) | 1 | gripper_palm: the gripper's pin |
@@ -306,7 +340,9 @@ M3 only: socket head cap screws (ISO 4762, 5.5 mm head) and hex nuts (ISO 4032, 
 
 `gripper_palm`'s 2 washers are the gripper's pin's, one each side of jaw B's hub.
 
-Arm mount: 4 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_base`'s 4 screws down through its flange. `arm_base_collar`'s 2 through-bolts go down `arm_base`'s side walls into its 2 nuts.
+Arm mount: 6 of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for `arm_pan_housing`'s 6 flange screws down through its flange into them.
+
+Pan turntable unit (its steps: [The pan turntable unit](#the-pan-turntable-unit)): `arm_pan_carrier`'s 2 M3 x 16 up through its lugs into `arm_pan_housing`'s 2 nuts; `arm_pan_hub`'s 3 M3 x 10 up through its web into `arm_shoulder_bracket`'s 3 nuts. The coupling's: `arm_pan_spacer`'s 2 M3 x 8 (the A' screws) up into `arm_pan_hub`'s 2 A' nuts, and its 2 M3 x 25 (the B/B' bolts) down through the upper `arm_pan_disc`, the spacer and the lower disc, a B' nut and a B nut on each (4 of the hex nuts); `arm_pan_horn_adapter`'s 2 M3 x 8 (the A screws) up into the 2 A nuts held in `arm_pan_nut_keeper`. The pan servo's horn goes on `arm_pan_horn_adapter` with its own screws, its centre screw left out, and the servo hangs in `arm_pan_carrier` by its far pair of top case screws.
 
 `wrist_cam_bracket`: 2 M3 x 6 into the camera's back holes, 2 M3 x 8 down into the nuts in `gripper_palm`'s bosses (2 of the hex nuts).
 
@@ -318,13 +354,16 @@ Not listed: the servos' own horn and case screws (they come with the servos), th
 |---|---|---|
 | 623 ball bearing (3 x 10 x 4) | 18 | femur 6, coxa_bracket 6, tibia 6 |
 
+The pan turntable's 2 6808-2RS bearings (40 x 52 x 7 mm) are in the bought parts below (`6808`): pressed into `arm_pan_housing`, `arm_pan_hub` pressed up through them.
+
 ### Bought parts
 
-Counted as the CAD places them, plus the arm's parts that it doesn't place: five servos (all but the pan servo in `arm_base`) and the wrist camera. *Model* is what this build used: a vendor STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).
+Counted as the CAD places them, plus the arm's parts that it doesn't place: five servos (all but the pan servo in the pan turntable unit) and the wrist camera. *Model* is what this build used: a vendor STEP, or the datasheet box that stands in until it arrives (`cad/vendor/MANIFEST.md`).
 
 | Part | Count | Mass each (g) | Model | Numbers from |
 |---|---|---|---|---|
-| sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in `arm_base`, elbow_flex, wrist_flex, wrist_roll, gripper) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
+| sts3215 | 17 (12 in the legs; 5 in the arm: shoulder_pan in the pan turntable unit, elbow_flex, wrist_flex, wrist_roll, gripper) | 55 | STEP STS3215_03a.step | datasheet 45.2 x 24.7 x 35, 55 g; geometry from the SO-ARM100 STEP |
+| 6808 | 2 (the arm's: the pan turntable's two bearings, in `arm_pan_housing`) | 25 | datasheet box: no STEP | AXK 6808-2RS listing 40 x 52 x 7; mass a typical 6808's; unverified |
 | sts3250 | 7 (6 in the legs; 1 in the arm: shoulder_lift) | 74.5 | datasheet box: no STEP | placeholder from STS3215, unverified; retailer 45.22 x 24.72 x 35, 74.5 g |
 | battery | 1 | 690 | datasheet box: no STEP | brief |
 | jetson | 1 | 175 | datasheet box: no STEP | estimate: the case's inside at the rim, an envelope wanted as is (no STEP of the kit); the height to its ceiling, unmeasured |
@@ -336,23 +375,27 @@ Counted as the CAD places them, plus the arm's parts that it doesn't place: five
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
 | gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | 99 | Orbbec STEP (`cad.wrist_camera`) | Orbbec's store and Seeed's wiki: 90 x 25 x 30.7 mm, 99 g; geometry from Orbbec's STEP, read by cad.wrist_camera |
 | USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a Jetson USB-A port: at least 1.6 m (its route along the arm with a slack loop at each joint, `wrist_camera.cable_length_mm`, is 1558 mm), its C end a right-angle plug (ruling P14) whose head is at most 5 mm thick, to fit the camera's +x notch (C1), its cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long enough cable (the adapter adds the cable's straight plug to the head's length) |
-| so101 | 1 | 682 | official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base unused (`arm_base` replaces it), the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. 682 g is the links with their five servos (official inertials, the STS3250 added), the gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `gripper_claw`, `wrist_cam_bracket`, `arm_rest_pad`, the claws and the `gemini_336` row are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
+| so101 | 1 | 759 | official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base and shoulder bracket (`Rotation_Pitch_SO101`) unused (the pan turntable unit and `arm_shoulder_bracket` replace them), the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. 759 g is the links with their five servos (the official inertials but the shoulder's, `SHOULDER_INERTIAL`, built from its parts: `arm_shoulder_bracket`, the stock motor holder, the STS3250 and the turntable's turning half, with the 6808s' inner rings and its screws and nuts), the gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `gripper_claw`, `wrist_cam_bracket`, `arm_rest_pad`, `arm_shoulder_bracket`, `arm_pan_hub`, `arm_pan_clamp`, `arm_pan_spacer` and the upper `arm_pan_disc`, the claws, the `gemini_336` row and 23.4 g of the `6808` row (the inner rings) are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
 <!-- BOM:END -->
 
 The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links,
-built as its own guide says, less its stock base (`arm_base` and `arm_base_collar` replace it) and less its gripper
-body and moving jaw (our gripper replaces them). Its servos are counted in the rows above, bought as 12 V parts: the
-STS3215 count has the 12 in the legs and 5 in the arm (the pan servo in `arm_base`, then the elbow, wrist flex, wrist
-roll and gripper), and the STS3250 count has the 6 in the legs and the arm's shoulder lift. The row's 682 g is
-everything that turns on the pan:
-- the links with five of those servos, all but the pan servo (the official model's inertials, with the STS3250's
-  extra 19.5 g on the shoulder; the official model puts the pan servo in its stock base);
+built as its own guide says, less its stock base and shoulder bracket (the pan turntable unit and
+`arm_shoulder_bracket` replace them) and less its gripper body and moving jaw (our gripper replaces them). Its servos
+are counted in the rows above, bought as 12 V parts: the STS3215 count has the 12 in the legs and 5 in the arm (the
+pan servo in the pan turntable unit, then the elbow, wrist flex, wrist roll and gripper), and the STS3250 count has
+the 6 in the legs and the arm's shoulder lift. The row's 759 g is everything that turns on the pan:
+- the links with five of those servos, all but the pan servo (the official model's inertials, but the shoulder's,
+  `SHOULDER_INERTIAL`, which is built from its parts: the new bracket, the stock motor holder, the STS3250, and the
+  turntable's turning half, which is the hub, the clamp ring, the spacer, the upper disc, the two bearings' inner
+  rings and their screws and nuts);
 - our gripper: its three printed parts, its two claws, their four M3 × 35 and jaw B's pin with its nut and washers;
 - the camera on its bracket, with their four screws and the two boss nuts;
 - the rest pad.
 
-So when you add up the weights, don't add those five servos again, nor the rows for the gripper's parts, the
-bracket, the pad, the claws and the camera; but do count the pan servo's 55 g. The arm's own screws and leads come
+So when you add up the weights, don't add those five servos again, nor the rows for the gripper's parts, the camera
+bracket, the pad, the claws, the camera, the shoulder bracket, the hub, the clamp ring, the spacer and one of the two
+discs, nor the inner rings' 23.4 g of the two 6808s' 50 g; but do count the pan servo's 55 g and the unit's fixed
+parts (the housing, the carrier, the horn adapter, the lower disc and the keeper). The arm's own screws and leads come
 with its servos. The arm's URT-2, on the adapter frame over the legs' board, is in the *urt2* row with the legs' (see
 [Electronics](#electronics)).
 
@@ -366,7 +409,8 @@ them is listed under it.
 
 You need a 2.5 mm hex key for the M3 socket head screws (a short L key for the tibia's joint bolts), a 2 mm hex key
 for the PDB's countersunk screws, zip ties, tape, double-sided foam tape, two-part epoxy, medium (blue) threadlocker,
-and a soldering iron with an M3 insert tip for the femurs' heat-set inserts.
+and a soldering iron with an M3 insert tip for the femurs' heat-set inserts. The arm's pan coupling also needs a
+5.5 mm spanner and a slim 5.5 mm nut driver (see [The pan turntable unit](#the-pan-turntable-unit)).
 
 A **strap** or **tie** below is a zip tie up to 4 mm wide. The slots it passes are 4 × 2 mm (`FEMUR_TIE_SLOT`), and
 the channels for it under the plates are 1.5 mm deep (`TIE_STRAP_RECESS`), sized for a tie about 1.1 mm thick. The
@@ -490,8 +534,9 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 4. **Body bus leads.** Plug each from below through the window (the leg's +y plug) and lay it inward in its groove
    under the servo.
 5. **Under the top plate.** Set it upside down on the bench, on its top face, walls up (as it printed).
-   - The arm pad's four nuts into the pockets under the pad, taped in: they hold the arm base (see
-     [The SO-101](#the-so-101)) and are hard to reach once the plate is on.
+   - The arm pad's six nuts into the pockets under the pad, round its window, taped in: they hold the pan turntable
+     unit's flange (see [The pan turntable unit](#the-pan-turntable-unit)) and are hard to reach once the plate is
+     on. Keep the tape off the window.
    - The four deck-post nuts into the side slots of the bosses under the plate, at the posts' holes.
    - A nut into each of the walls' 26 foot bosses, slid into its slot from the boss's open side, and taped over:
      the plate goes on walls down.
@@ -571,9 +616,13 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
 ### The SO-101
 
 Build the arm as TheRobotStudio's guide says, with the servos bought as 12 V parts (5 × STS3215-C018 and 1 ×
-STS3250 on the shoulder lift), all but two pieces:
-- its stock base (`Base_SO101` and `Base_motor_holder_SO101`): `arm_base` and `arm_base_collar` take their place and
-  hold its pan servo, the arm's `shoulder_pan` STS3215;
+STS3250 on the shoulder lift), all but three pieces:
+- its stock base (`Base_SO101` and `Base_motor_holder_SO101`): the pan turntable unit takes its place and hangs its
+  pan servo, the arm's `shoulder_pan` STS3215, under the arm pad (see
+  [The pan turntable unit](#the-pan-turntable-unit));
+- its shoulder bracket (`Rotation_Pitch_SO101`): `arm_shoulder_bracket` takes its place, on the unit's hub. It is the
+  stock bracket cut below its top plate with a flange under it, so the stock motor holder and the shoulder-lift
+  STS3250 go on it with their own screws, as the guide says;
 - its gripper body and moving jaw: our palm and two jaws take their place (steps 6 to 11 below), on the stock
   gripper servo.
 
@@ -581,35 +630,22 @@ STS3250 on the shoulder lift), all but two pieces:
 `elbow_flex` 3, `wrist_flex` 4, `wrist_roll` 5, `gripper` 6, the order of the sim's arm actuators (18–23). They are on
 a bus of their own (see [Electronics](#electronics)), so their IDs 1–6 don't clash with the legs' 1–18 (which also start at 1).
 
-1. **Pan servo into the base.** Plug the arm's bus lead (from the arm's URT-2) into either of the pan
-   servo's connectors, on its underside, and lay the lead into the slot along the middle of `arm_base`'s tower, out
-   of its rear face. Press the servo into the tower by hand, output shaft up and its far end to the rear, keeping it
-   square: the tower's ribs drag on its housing, and it closes the slot's top. Fit its two far-end bottom case screws
-   (supplied) up through the flange's underside into its case: their heads sit in counterbores under the seat. The
-   ribs and these screws hold the servo; the collar's ribs keep its output end from rocking. The other connector takes the stock arm's lead up to `shoulder_lift`.
-2. **Collar.** Slide `arm_base`'s two nuts into the slots in its side walls from the channels in its rear face.
-   Press `arm_base_collar` down over the servo's output end (its ribs drag too) and fit its two M3 × 35
-   through-bolts down the side walls into the nuts. Then rock the pan servo in the base and collar by hand: it
-   should not move. Without the ribs the collar's pocket would leave 0.5 mm a side of play (`SERVO_CLEAR`), about
-   5 mm at the gripper (spec D2). If a rib is too tight to press in, scrape it with a blade. If something still
-   moves, see what:
-   - **the servo rocks inside the collar or the tower:** its ribs are too loose. Reprint that part with
-     `FIT_CRUSH` + 0.1 mm;
-   - **the collar shifts on the tower:** its bolts' clamp isn't holding it, and more crush won't help. The fix is a
-     locating step between the collar and the tower (see [The arm](#the-arm)).
-3. **Base onto the pad.** Set the base on the arm pad and fit four M3 × 12 down through the flange's counterbores
-   into the pad's nuts under the top plate. Run the lead from the base's rear face back to the arm's URT-2 on the
-   deck. Keep it rearward, in the slot: the shoulder's sweep was checked against the lead on that route
-   (2.4 mm clear at worst).
-4. **Shoulder onto the pan horn.** Centre the pan servo, then fit the stock arm's shoulder (`Rotation_Pitch_SO101`,
-   with the rest of the arm on it) onto the pan horn as the stock arm's guide says, pointing straight forward: pan 0
-   faces forward (+x).
+1. **The pan turntable unit,** built and checked on the bench as [The pan turntable unit](#the-pan-turntable-unit)
+   says: the bearings and the hub in the housing, the new shoulder bracket on the hub, the coupling, and the pan servo
+   in its carrier with both its leads plugged in.
+2. **Unit into the pad.** Lower the unit through the arm pad's window, servo first and straight down, its leads up
+   the carrier's slot, and set its flange on the pad. Fit six M3 × 12 down through the flange's counterbores into the
+   pad's nuts under the top plate. Run the bus lead from the flange's rear edge back to the arm's URT-2 on the deck.
+3. **The shoulder.** Fit the stock motor holder (`Motor_holder_SO101_Base`) and the shoulder-lift STS3250 on
+   `arm_shoulder_bracket` with their own screws, then the rest of the arm, as the stock guide says. Take the pan
+   servo's second lead, the one out of the carrier's slot above the flange, up to `shoulder_lift`, with a slack loop
+   for the pan's ±104°, as the stock arm runs its pan-to-shoulder lead.
+4. **Pan zero** faces forward (+x). The bracket went on pointing straight forward with the pan servo centred (the
+   unit's step 8); LeRobot's calibration sets the exact zero, so the spline's nearest tooth will do.
 5. **Before powering, turn the pan by hand** through its whole range, ±104° (`ARM_PAN_RANGE_DEG`), with the leads
-   plugged in. At ±105° the shoulder's bracket touches the pan servo's connector pins, so set ±104° as the servo's
-   limit too. The plugs on those pins aren't measured. With the estimated plug size (`BUS_PLUG`), placed where
-   the stock arm puts its plugs, the shoulder overlaps them at every pan angle, by up to 1.7 mm, so the build's "arm
-   pan servo plugs vs shoulder" row reads FAIL. Either the estimate is too large or the plugs rub; check by hand,
-   and measure a plug if they do.
+   plugged in, and set ±104° as the servo's limit too. The shoulder now clears the unit, its plugs and its leads over
+   the official ±110°, but the lead's slack loop is sized for ±104° and isn't modelled: watch that it neither pulls
+   nor catches.
 
 **The gripper.** It sits where the stock gripper body and moving jaw go, on the same wrist-roll horn and the same
 gripper servo. See [The arm](#the-arm) for how it works.
@@ -652,9 +688,9 @@ gripper servo. See [The arm](#the-arm) for how it works.
     plug sticks out too far: stowed, the camera would reach past the 60 mm either side of the robot's centre line
     that the folded arm keeps to. Run the cable up the arm, tied along each link with zip ties through existing holes or
     small printed clips. Leave a slack loop of about 30 mm radius at each joint: the wrist roll, the wrist flex,
-    the elbow, the shoulder lift and the pan. Then take it out of the base's rear face, over the deck, to one of the
-    Jetson's USB-A ports, the way the pan servo's lead runs. That route measures 1558 mm, so the cable must be at least
-    1.6 m long.
+    the elbow, the shoulder lift and the pan (the pan's loop outside the turntable's housing). Then take it down to
+    the plate at the unit's rear edge and over the deck to one of the Jetson's USB-A ports, the way the pan servo's
+    lead runs. That route measures 1558 mm, so the cable must be at least 1.6 m long.
 
 **The rest pad.**
 
@@ -663,6 +699,77 @@ gripper servo. See [The arm](#the-arm) for how it works.
     wrist-servo holder lands as the elbow folds. No official part is cut or drilled. Let the bond cure before the
     arm folds onto it.
 17. **Before the robot walks,** set the stowed arm's torque limits as [The arm](#the-arm) says, under "On the robot".
+
+### The pan turntable unit
+
+The unit holds the arm on two 6808-2RS bearings in `arm_pan_housing`, and the pan servo only turns it: the bearings
+take the arm's weight and its tipping. The pan servo hangs in `arm_pan_carrier` under the housing, and its horn
+drives `arm_pan_hub` through a coupling of two thin flexure discs (`arm_pan_disc`) and a spacer, nested in the hub's
+bore. Build it on the bench, then drop it into the arm pad (step 2 of [The SO-101](#the-so-101)). The screws and nuts
+by part are in the BOM's "Pan turntable unit" line. Tools: a 2.5 mm hex key, a 5.5 mm spanner and a slim 5.5 mm nut
+driver, 8.3 mm across or less (`TT_NUT_DRIVER_D`). That size clears the hub's bore with no margin, so a thinner one is
+better.
+
+Everything inside the hub's bore is reached from below, through the housing, before the carrier and the servo go in.
+
+1. **Bearings into the housing.** Press the lower 6808 up into its seat from below, through the flange, onto its
+   ledge, and the upper one down into its seat from the top, onto its ledge. Press on the outer rings only.
+2. **Hub up through both bearings** (R8). Press `arm_pan_hub` up from below, top first, through the lower bearing's
+   inner race and on into the upper one's, until its shoulder stops under the lower inner race. Back the upper inner
+   race from above while you press: the upper outer race has no ledge over it, so pressing the hub through would push
+   that bearing out of its seat. Until the bracket is on, the hub's press fits are all that hold the pair.
+3. **Clamp ring.** Slide `arm_pan_clamp` over the hub's top, foot down, onto the upper inner race.
+4. **The A' nuts before the bracket.** Put an M3 nut into each of the two slots under the hub's web, through the
+   empty bore from below: offer each up beside its boss, to under the web, and slide it along its channel into the
+   slot, where it rests on the slot's floor. Do it now: once the hub's bolts are in, their heads stand in the way.
+5. **The shoulder bracket.** Set `arm_shoulder_bracket`'s flange on the hub's top, its holes over the hub's. Fit
+   three M3 × 10 up through the hub's web from below into its three nuts: each nut goes in sideways along the slot
+   under the bracket's top plate and drops into its pocket in the flange. Hold each nut there with a thin blade until
+   its screw bites. Tightening them seats the flange on the hub and flattens the clamp ring's crush ribs, which clamp
+   the upper inner race.
+6. **The coupling** (R18's order; `cad/pan_coupling.py` says it in full):
+   1. On the bench: two M3 × 8 (the A' screws) head down into `arm_pan_spacer`'s grooves. The upper `arm_pan_disc`
+      goes on top, its raised B' bosses on the spacer and its A' holes over the A' screws. Put the two M3 × 25 (the
+      B/B' bolts) down through both and a B' nut on each under the spacer's pads. Tighten them with the key in the
+      bolt and the spanner on the nut.
+   2. Offer it up into the hub's bore, the A' screws under the web pads' holes. Put the key up each key hole, push the
+      A' screw into its nut, and tighten it.
+   3. Set `arm_pan_nut_keeper` on the lower disc's flat top, its peg in the disc's open centre, and drop the two A
+      nuts into its pockets. Offer the lower disc up, raised A bosses down, its B holes over the bolts' ends and its B
+      bosses against the B' nuts. Put the B nuts on from below with the slim nut driver and snug them, no tighter
+      than the B' nuts, which hold the bolts from turning.
+   4. On the bench: the servo's horn onto `arm_pan_horn_adapter`, its own screws down from the top (the disc's links
+      cover them once it's in). Offer the adapter up under the lower disc, its pads on the raised A bosses. Push the
+      two M3 × 8 (the A screws) up the notches with the key into the keeper's nuts and tighten them. The screws' heads
+      pass the horn's rim with nothing to spare; an A screw can also slide in sideways, between the horn's face and
+      its seat.
+7. **Servo into the carrier.** Plug both of the pan servo's bus leads into its two connectors, under it. Press the
+   servo up into `arm_pan_carrier` from below, output up, its far end to the rear block, the leads running back under
+   it and up the rear block's slot: the walls' crush ribs drag on its case. Fit its far pair of top case screws (the
+   supplied self-tappers) down through the carrier's top into the case. The near pair stays out: their heads would sit
+   in the coupling's room.
+8. **Carrier and servo up into the housing.** Centre the pan servo (it sets the pan's zero; LeRobot's calibration
+   sets the exact one), with the bracket pointing straight ahead. Drop the carrier's two nuts into the pockets on the
+   flange's top. Bring the carrier and servo up into the housing from below, the spline into the horn, and fit two
+   M3 × 16 up through its lugs into the nuts. The horn's centre screw is left out, so the servo can slide off its
+   spline for a swap. The bus leads leave the slot above the flange, at its rear edge.
+9. **Twist the hub by hand against the held servo** before the arm goes on. It should feel solid, with no play: the
+   coupling's twist is calculated, not measured (see [Estimates and open items](#estimates-and-open-items)).
+
+**Swapping the pan servo.** The bearings stay in the housing, and the coupling in the hub's bore, throughout.
+
+0. **Set the arm's other joints to zero first** (R23), by command, or by hand while it's unpowered. Stowed, the arm
+   stands over every flange bolt. At zero, pan 0 clears the four rear bolts; turn the pan 10° or more toward a front
+   bolt's side to reach that one.
+1. Unplug the bus lead at the arm's URT-2 and the camera's cable at the Jetson, both on the deck. The pan-to-STS3250
+   lead goes up with the unit.
+2. Undo the flange's six bolts and lift the unit out with the arm, straight up. Lay it on the bench with the arm
+   supported.
+3. Unbolt the carrier's two M3 × 16 from below and slide the carrier and the servo down off the horn's spline. The horn
+   stays on the coupling's adapter, and the keeper, its A nuts and the B nuts aren't touched.
+4. Unplug the servo and unscrew it from its carrier.
+5. Reverse to refit: centre the new servo before its spline goes into the horn. Steps 1 to 6 of the unit don't come
+   apart for a swap; only a disc or the spacer needs the coupling out, in the reverse of step 6.
 
 ### Changing the fuse
 
@@ -687,8 +794,8 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
   the 60 mm first asked for. With the arm folded, the rail cannot centre the CoM: it
-  would need the battery at x −156.0 mm, past the rail's −86 to −52. At −86 the CoM is at x 10.2 mm (the "CoM:
-  arm_battery_rearmost" row), and the tripod's margin is 113.0 mm.
+  would need the battery at x −172.4 mm, past the rail's −86 to −52. At −86 the CoM is at x 12.3 mm (the "CoM:
+  arm_battery_rearmost" row), and the tripod's margin is 111.1 mm.
 
 ## Joint ranges
 
@@ -707,9 +814,10 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
   gone from about −40°. The sim's per-joint limits and the URDF can't express it; the gait keeps the femur above
   +37°.
 - Angles: the knee here is the included angle, 90° plus the sim's tibia angle.
-- **Arm pan ±104°** (`ARM_PAN_RANGE_DEG`, measured; the official ±110° narrowed): one degree more and the shoulder's
-  bracket touches the pan servo's connector pins. Set it in the servo too, and see
-  [The SO-101](#the-so-101) for the plugs.
+- **Arm pan ±104°** (`ARM_PAN_RANGE_DEG`; the official ±110° narrowed): kept from the old arm base, where one degree
+  more put the stock shoulder bracket on the pan servo's connector pins, so the arm's poses hold. On the pan
+  turntable the shoulder clears over the whole ±110° (the "arm pan range (D2)" row); the pan-to-shoulder lead's
+  slack loop is sized for ±104°. Set it in the servo too.
 - **Arm wrist roll −92° to 97°** (`TWIN_WRIST_ROLL_DEG`, measured; the official −157° to 163° narrowed): a degree
   further either way, a closed jaw comes within 1 mm of the wrist's bracket. Set it in the servo too.
 - **Arm gripper −4.5° (closed) to 96° (fully open)** (`TWIN_GRIPPER_RANGE_DEG`, measured): our gripper's own range
@@ -727,8 +835,9 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
   back, and the two share two bolts. Where the ports are on the board is an estimate (`ADAPTER_PORTS`): check yours.
 - **The legs' bus** has six chains for the board's ports (two in the CAD, an estimate), so you'll need a bus hub or
   spliced leads, which also bring the PDB's servo power into each chain. Neither is placed in the CAD.
-- **The arm's bus** drives the arm's six servos, IDs 1–6. Its lead runs from the arm's URT-2 to the base's rear face
-  and the pan servo, and the stock arm's leads chain the rest.
+- **The arm's bus** drives the arm's six servos, IDs 1–6. Its lead runs from the arm's URT-2 to the pan turntable
+  unit's rear edge and down its carrier's slot to the pan servo; the pan servo's second lead comes back up the slot
+  to the shoulder-lift STS3250, and the stock arm's leads chain the rest.
 - **Power:** the pack feeds a Matek PDB-XPW hung under the deck (no buck converters). Its outputs feed the left legs,
   the right legs, the arm and the Jetson at the pack's 12.0 to 13.8 V (the Jetson's barrel jack takes 9 to 20 V), and
   its 5 V BEC the sensors. The Jetson's feed runs through an XL0401 ideal diode and a 1000 µF capacitor, in a box
@@ -754,31 +863,40 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 
 ## The arm
 
-The SO-101's links, joints and masses are its official MuJoCo model's, with the STS3250's extra 19.5 g on the
-shoulder (`cad/so101.py` reads `cad/vendor/so101/so101_new_calib.xml`); the checks use its official STEPs for its
-shape. Its stock base is replaced by `arm_base` and `arm_base_collar`, and its stock gripper body and moving jaw by our
-twin-jaw gripper. It also carries a wrist camera and a rest pad. The gripper's, the camera's and the pad's masses are
-measured from their parts (`TWIN_INERTIALS`, `CAMERA_INERTIAL`, `ARM_REST_INERTIAL`). The numbers below are the
-build's: hard rows must hold, the others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the
-[root README](../README.md#the-arm)), measured with the Jetson's case (R70) on the deck.
+The SO-101's links, joints and masses are its official MuJoCo model's (`cad/so101.py` reads
+`cad/vendor/so101/so101_new_calib.xml`), but the shoulder's mass; the checks use its official STEPs for its shape.
+Its stock base is replaced by the pan turntable unit, its stock shoulder bracket by `arm_shoulder_bracket`, and its
+stock gripper body and moving jaw by our twin-jaw gripper. It also carries a wrist camera and a rest pad. The
+shoulder's, the gripper's, the camera's and the pad's masses are measured from their parts (`SHOULDER_INERTIAL`,
+`TWIN_INERTIALS`, `CAMERA_INERTIAL`, `ARM_REST_INERTIAL`). The numbers below are the build's: hard rows must hold, the
+others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see the
+[root README](../README.md#the-arm)), measured with the Jetson's case (R70) on the deck, before the turntable.
 
-- **Base (D2).** The pan output is 54.2 mm over the pad (`ARM_BASE_PAN_Z`; the stock base's is 64.8), the lowest at
-  which the shoulder's sweep clears the base's flange by 2 mm (`ARM_SWEEP_CLEAR`) over the pan's ±104°. The pan
-  lead's route into the base clears the sweep by 2.4 mm. The arm and its base weigh 774 g. Of that, 682 g turns on
-  the pan: the SO-101's links with their five servos (the shoulder lift's STS3250 included), our gripper with its
-  claws, the camera on its bracket, and the rest pad. The other 92 g is the base with its pan servo.
-- **The pan servo's grip (G1).** Crush ribs in the tower and the collar hold the pan servo with no play, so the
-  arm's tipping goes into the printed walls, not into its two far-end screws.
-  - At 2× the worst pick's tipping (1.53 N·m pitch, 0.38 roll), the ribs' bearing stress is at most 39.4 MPa, on
-    the tower's rear ribs, within PETG's in-layer yield of 47 (`PETG_YIELD_MPA`; hard). The collar's near end takes
-    26.1 MPa, the tower's sides 19.6 and the collar's sides 6.5.
-  - The pan servo's own twist at its stall (2.94 N·m) puts at most 40.4 MPa on the tower's side ribs, 125 N a side
-    over the 23.5 mm between the collar's side ribs and the tower's. Reported: it is an upper bound, since the end
-    ribs and the servo's case screws share that twist.
-  - The collar takes 244 N sideways at worst (253 N with the Fin-Ray blades). Its two bolts' clamp must hold that by
-    friction, about 250 N from two estimates (`M3_CLAMP_N`, `PETG_FRICTION`). That is just under, so the row passes;
-    it is reported, not hard, because both figures are estimates. If the collar shifts on the tower, the fix is a
-    locating step between them, not more crush.
+- **The pan turntable unit** (2026-12-12, the
+  [turntable spec](../docs/superpowers/specs/2026-12-10-arm-turntable-drop-in-design.md); its steps:
+  [The pan turntable unit](#the-pan-turntable-unit)). Two 6808-2RS in `arm_pan_housing` carry
+  the arm's weight and its tipping, and the pan servo, hanging in `arm_pan_carrier` under the plate, only turns it,
+  through a coupling of two flexure discs and a spacer. The pan output stays 54.2 mm over the pad
+  (`ARM_BASE_PAN_Z`), so the arm's poses hold.
+  - **Mass.** The arm and the unit weigh 901 g. Of that, 759 g turns on the pan: the SO-101's links with their five
+    servos (the shoulder lift's STS3250 included), the new shoulder bracket and the unit's turning half (the hub, the
+    clamp ring, the spacer, the upper disc and the bearings' inner rings, 62 g with their screws and nuts), our
+    gripper with its claws, the camera on its bracket, and the rest pad. The other 142 g is the unit's fixed half
+    with the pan servo and the bearings' outer rings. The old base and its servo weighed 92 g, and the shoulder 120 g
+    against 197 g now.
+  - **The loads,** at twice the worst pick's tipping (3.15 N·m): 185 N radial on each bearing (its static rating,
+    3450 N, unverified; reported); the seats 0.51 MPa and the upper ledge 0.057 (14 allowed); the hub's bolts 225 N
+    at worst and the flange's 53 N (500 allowed, `M3_CLAMP_N`); the new bracket's section at its cut 2.64 MPa (14).
+  - **The coupling** (`cad/pan_coupling.py`, `TT_DISCS`: bolt circle 12.75 mm, links 10.0 × 1.0 mm, spacer 17 mm):
+    it twists 0.249° at the pan servo's sustained 0.97 N·m (0.25 allowed; hard), pushes the servo 15.85 N sideways
+    at 0.3 mm of offset (20; hard) and 11.74 N over its ±0.5 mm of float (12.5, the user's call; reported), and takes
+    25.4 MPa at the servo's stall (47; hard), 9.14 MPa of it cyclic (15.67).
+  - **Clearances.** The servo passes the plate's window 0.800 mm off its walls (0.5 wanted, `SERVO_CLEAR`); under the
+    plate it, its plugs and its leads clear everything else by 1.000 mm or more (1 wanted), the leads over the bottom
+    plate the closest. What turns clears what doesn't by 1.000 mm (1 wanted). The shoulder's sweep clears the unit
+    by 3.000 mm over the pan's ±104° (2 wanted, `ARM_SWEEP_CLEAR`; the bracket over the upper bearing at pan +88°),
+    and would clear the official ±110°. With the arm's other joints at zero, each of the flange's six bolts can be
+    reached from above at some pan angle, for a swap.
 - **The gripper.** Our twin-jaw gripper takes the place of the stock gripper body and moving jaw. Its parts are
   `gripper_palm`, `gripper_jaw_a` and `gripper_jaw_b`, PETG, and two TPU claws, `gripper_claw`, drawn from
   `params.py` alone (`cad/claw.py`). The claws replaced the Fin-Ray blades on 2026-12-06 (the
@@ -896,9 +1014,10 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
     (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (15.15, −0.17, 50.34) mm at the walk stance, and the tripod's stability margin is
-    108.6 mm (114.4 without the arm). With the battery rearmost on its rail (x −86 mm), the CoM is at x 10.2 mm and the
-    margin 113.0 mm. The rail can't centre the CoM now: it would need the battery at x −156.0 mm, past the rail's end.
+  - **The robot's CoM** with it is at (17.10, −0.15, 50.25) mm at the walk stance, and the tripod's stability margin
+    is 106.9 mm (114.4 without the arm; 108.6 before the pan turntable added 127 g, most of it on the pan axis, 90 mm
+    ahead of the centre). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.3 mm and the margin
+    111.1 mm. The rail can't centre the CoM now: it would need the battery at x −172.4 mm, past the rail's end.
   - In the sim at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.40° of the stow with full limits, and 0.50° with the
     stow caps, both the wrist flex. The wrist flex's mean torque is 0.212 N·m (87 % of its cap). The elbow servo
@@ -916,7 +1035,7 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   - A 150 g item needs 1.323 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 1.96, and 0.569 N·m at
     `elbow_flex`, of its STS3215's sustained 0.970. The heaviest item it can hold at the zone's far corners is 437 g,
     limited by `shoulder_lift`.
-  - The CoM stays 193.0 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
+  - The CoM stays 191.8 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
     and of itself (2 required; only the jaws may touch the ground). The closest pair is the wrist and jaw B.
   - In the sim, the scripted pick at the zone's centre and two opposite corners lifts the item 79.8 to 79.9 mm. The
     body drifts 0.73 mm at most and tilts less than 0.1° (5 mm and 2° allowed), with the Jetson's case as without it. The sim's fingers are rigid boxes over the claws, and they pinch the item's top edges (spec F8);
@@ -996,17 +1115,20 @@ build's: hard rows must hold, the others report. The sim's are from `hexapod/` (
   mass against `BODY_STRUCTURE_BASELINE_G`.
 - **Which material each check uses:** the body's shell model, ASA (`ASA_E` 1965 MPa, the Z direction's);
   the baselines, today's PETG body; the legs' beam check (R42), PETG.
-- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 36.47 N*m/deg,
-  3.61 x the baseline 10.10 (goal 3 x); the worst hip 0.42 of its baseline (RM walk), the arm pad 0.16 (pick) and the
-  battery floor 0.53 (worst tripod LF LR RM), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
+- **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 37.02 N*m/deg,
+  3.67 x the baseline 10.10 (goal 3 x); the worst hip 0.42 of its baseline (RM walk), the arm pad 0.12 (pick) and the
+  battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
   rows: the build fails if any is softer than its goal. The peak stress is 6.1 MPa (body_top, hip RM walk) against
-  `ASA_STRENGTH_MPA` 30. The structure is 372.5 g in ASA against the goal of at most 307.4 g (15 % under the PETG
-  baseline of 361.6 g), so the mass row reads FAIL and stays reported: 3.0 % over the baseline, not under it. The
+  `ASA_STRENGTH_MPA` 30. The structure is 371.7 g in ASA against the goal of at most 307.4 g (15 % under the PETG
+  baseline of 361.6 g), so the mass row reads FAIL and stays reported: 2.8 % over the baseline, not under it. The pan
+  turntable's window and the pad's new outline (2026-12-12) took 0.8 g off it and stiffened the twist from 36.47 and
+  the pad from 0.16. The
   baselines were measured again at the frame's 4 walls with the slicer skin (R68: was 8.00 N*m/deg and 407.6 g, the
   structure then reading 389.8 g, a 4.4 % cut; the old rule weighed the baseline's big flat plates the heaviest). The
-  372.5 g and the 36.47 N*m/deg need the STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads
-  are trimmed to it (`STEP_SHAPED_PRINTS`), and a fresh clone without it reads 370.4 g and 36.43. Without the arm's STEPs the arm pad
-  isn't measured, and its row reads "skipped" and is reported. Twist and mass could not both be met, and the user
+  371.7 g and the 37.02 N*m/deg need the STS3215's vendor STEP (`STS3215_03a.step`): the top plate and the servo pads
+  are trimmed to it (`STEP_SHAPED_PRINTS`); before the turntable, a fresh clone without it read 370.4 g and 36.43
+  against 372.5 and 36.47 (not measured since). Without the arm's STEPs the arm pad isn't measured, and its row reads
+  "skipped" and is reported. Twist and mass could not both be met, and the user
   chose twist over mass on 2026-12-04: keep twist at 3 x or more, trim walls for weight, and print the body in
   Polymaker ASA.
 - **The body model leaves out:** the deck, the battery and the rail as structure, the fasteners' slip and the servo
@@ -1041,9 +1163,10 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - **R20:** about 1.25 mm in the horn cheek between the centre-screw hole and the horn screws' counterbores
   (squeezed under the screw heads).
 - **R24:** the nut slots' faces are 2.1 mm: the brief's 2 mm rule round nuts, not the 3 mm minimum.
-- **Crush ribs (G1, R60):** each is `CRUSH_RIB_W` (1.0 mm) across its root, small on purpose: crushed by design
-  (`FIT_CRUSH`). The arm's pan servo's, the knee servo's, the STS3250's in the bracket, the coxa servo's in its
-  cradle, and the four on the ends of the femur's rebate that hold the belly plate's ear.
+- **Crush ribs (R60, R13 of the turntable):** each is `CRUSH_RIB_W` (1.0 mm) across its root, small on purpose:
+  crushed by design (`FIT_CRUSH`). The pan servo's in the turntable's carrier, the six on the clamp ring that clamp
+  the upper bearing's inner race, the knee servo's, the STS3250's in the bracket, the coxa servo's in its cradle, and
+  the four on the ends of the femur's rebate that hold the belly plate's ear.
 - **The heat-set insert's skin:** 2.1 mm of femur either side of the insert's 5 mm outside (a boss on the arm's
   servo-side face gives the inner one), under the 3 mm minimum. It is the links' 5-wall skin.
 - **Round the belly plate's seat** (R58), named in the femur's and the plate's docstrings:
@@ -1062,6 +1185,15 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   and the deck magnets' pockets' floors are 2 mm, and so is the deck under each post screw's head. Each deck
   magnet's pocket is 1.26 mm from the recess's corner, and the front two 1.3 mm from the deck's front edge. The
   cover's pockets keep 1.2 mm of wall round them (`CASE_POCKET_WALL`), in a case whose own walls are about 2 mm.
+- **In the pan turntable unit** (the turntable's rulings, named in each part's docstring):
+  - the clamp ring's foot, 1.35 mm wide, between the hub inside it and the bearing's seal outside (R17), and its top
+    face, 2.85 mm round its bore (R19). The ring carries only its ribs' clamp, about 100 N, in compression;
+  - the hub's race face, the 1.5 mm ring round its tube under the lower inner race, which prints as a flat overhang
+    (R11; see [Printing](#printing));
+  - the horn adapter's pads, which stop at the coupling's room and leave 1.55 mm outside each A screw's hole;
+  - the A-nut keeper's pockets, whose two outer flats run from about 1.3 mm of wall to none where the coupling's room
+    cuts them (R18);
+  - the coupling's discs are 1.0 mm thick by design: their links are the flexures.
 
 ## Assumptions
 
@@ -1072,9 +1204,11 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   (`SLICED_BODY_BOTTOM_G`), the top plate 195.5 g against its 178.0 (`SLICED_BODY_TOP_G`: its thin hanging walls read
   heavy), the pair 3.6 % heavy. Densities: PETG 1.27, ASA 1.13 and TPU 1.21 g/cm³ (the body ASA, the legs and the arm's
   printed parts PETG, the feet, the rest pad and the gripper's claws TPU). Bought parts weigh their `VENDOR` mass,
-  spread through their STEP or box. The SO-101's links weigh what its official model says (their inertials, servos
-  included), with the STS3250's extra 19.5 g on the shoulder; its base is ours, and so are its gripper, camera bracket
-  and rest pad, measured from their parts.
+  spread through their STEP or box; a 6808's 25 g is split between its inner and outer rings by volume, the inner
+  turning with the shoulder. The SO-101's links weigh what its official model says (their inertials, servos
+  included), but the shoulder, which is built from its parts: the new bracket, the stock motor holder, the STS3250
+  and the turntable's turning half. Its base is our turntable unit, and its gripper, camera bracket and rest pad are
+  ours too, measured from their parts.
 - **The gripper's parts** (the palm, the jaws and the claws) are on the slicer rule like the rest
   (`TWIN_PART_MASSES_G`). The hard row compares the gripper with the Fin-Ray gripper's figure on the same rule,
   120.9 g (`TWIN_FINRAY_SLICER_G`).
@@ -1139,13 +1273,41 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   magnetometer today.
 - **The battery leads' pass** through the top plate (`BATT_LEAD_PASS`, 20 × 10 mm, beside the fuse): sized for the
   fuse's lead up to the PDB with its XT60 plug. Check your plug passes before printing the top plate.
-- **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): they decide whether the
-  pan's ±104° holds with its leads plugged in. Check by hand before powering ([The SO-101](#the-so-101)).
+- **The arm's pan servo plugs** (`BUS_PLUG`, the same unmeasured estimate as the legs'): with the stock shoulder
+  bracket gone they clear the shoulder, but they and their leads set how low the servo's nose hangs under the plate
+  (1.000 mm off the bottom plate at the closest, the leads). Measure a plug before printing the turntable unit.
 - **The arm's servos:** modelled as 12 V parts, 5 × STS3215-C018 and 1 × STS3250 on the shoulder lift (spec D3);
   see [Electronics](#electronics) for the 7.4 V servos.
 - **The STS3250's housing, horn and rear shaft** are taken equal to the STS3215's. Caliper them before printing the
-  motor holder and the upper arm.
-- **`FIT_CRUSH`** depends on the printer. Print the collar first and try it on the servo.
+  new shoulder bracket (`arm_shoulder_bracket`), the motor holder and the upper arm.
+- **`FIT_CRUSH`** depends on the printer. Print the turntable's carrier first and try it on the servo.
+- **The pan turntable unit** (section 7 of the
+  [turntable spec](../docs/superpowers/specs/2026-12-10-arm-turntable-drop-in-design.md), and the calls made building
+  it):
+  - **The 6808-2RS:** its size, rating and mass come from the AXK listing only: 25 g each is a typical 6808's
+    (`BEARING_6808_MASS_G`), and its static rating, 3450 N, is SKF's 61808 standing in (`BEARING_6808_C0_N`).
+  - **The inner ring's land:** the hub's shoulder and the clamp ring's foot stop at 43 mm across, the inner ring's
+    abutment (`TT_RACE_FACE_D`, R17), since the 2RS seal lies outside it. Measure the land on the bearings in hand: a
+    face that reaches past it rides the seal.
+  - **The hub's seats:** a light press at the bore's nominal 40.0 mm (`TT_HUB_SEAT_D`, R14), since a printed outside
+    comes out at or a little over its size. It is unverified until printed. Pressing the hub up through both bearings
+    drags the lower inner race over the upper seat on its way.
+  - **The clamp ring's ribs:** about 100 N of clamp at their nominal crush (`clamp_n`), an estimate before creep. Over
+    the stack's tolerance the crush runs from 0 to about 0.7 mm, and at 0.5 mm the ribs push about 370 N. Above about
+    113 N, plus the seats' press friction, the ribs take a set and play opens.
+  - **The coupling's twist** is calculated, not measured: 0.249° at the pan servo's sustained torque against the
+    0.25° allowed, with the bolted joints, the hub's web and the horn adapter taken as rigid. Its links are nearly as
+    wide as they are long, so the beam formulas are rough. Twist the hub by hand against the held servo before the
+    arm goes on (step 9 of [The pan turntable unit](#the-pan-turntable-unit)).
+  - **The A-nut keeper:** the A screws' tightening torque goes through its pockets and peg onto the lower disc's
+    1.0 mm link edges (about 35 N on a peg corner), and it can lift 1.0 mm off the disc, so it may rattle. Neither is
+    analysed.
+  - **The horn's spline:** the servo has to slide off it for a swap, with the centre screw left out. The force that
+    takes isn't known.
+  - **The leads:** up the carrier's slot the checks model the pan servo's two bus leads as one ribbon, one lead's
+    size (`BUS_LEAD`). Two stack 3.0 mm deep in the 4.15 mm slot.
+  - **The cable loop over ±104°:** the pan-to-STS3250 lead's slack loop isn't modelled. Check it by hand, with the
+    leads fitted, before powering the arm.
 - **Estimated masses** in `VENDOR`: the Jetson, the diode box, BNO085, fuse and XT60. So is a magnet's 0.42 g
   (`MAGNET_MASS_G`, from NdFeB's density). The URT-2's ports, the IMU's holes and the bus plug and lead sizes are
   estimates too.
@@ -1158,21 +1320,16 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   2026-12-04): whether one can drop into a bracket's arm as the leg swings (their room is only kept free); and the
   strength of the body's cradle cheeks.
   The coxa bracket's is a one-off study's (R65), not a build check.
-- **The arm's collar slip:** the collar takes 244 N sideways at worst, against its two bolts' friction, about 250 N
-  from two estimates: just under, on a reported row (it was 253 N, about 1 % over, with the Fin-Ray blades). If it
-  slips on the real arm, the fix is a locating step between the collar and the tower. Whether to add it now is your
-  call.
-- **The pan servo's tower ribs** take 39.4 MPa at twice the worst pick's tipping, of PETG's 47: the grip's thinnest
-  margin.
 - **The stowed wrist flex** holds 0.211 N·m in the CAD's statics, 87 % of its stow cap of 0.243 N·m (0.212 N·m, 87 %,
   while the robot walks in the sim; 82 % with the camera at 20°: the 30° look costs it).
 - **The stowed elbow in the sim** carries about 0.120 N·m, 50 % of its stow cap, where the CAD's statics give 0. The
   sim's contact is soft, so the forearm sinks about 0.25° into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.4°. A software limit on the lift is your call.
-- **The robot's CoM** with the arm stowed is at x +15.2 mm, and the tripod's stability margin is 108.6 mm (108.2 mm
-  before the Jetson's case, 107.7 mm at the −70° stow, 120 mm with the arm's earlier stow and gripper). The battery
-  rail can't bring the CoM back to the centre: that would need the battery at x −156.0 mm, past the rail's end.
+- **The robot's CoM** with the arm stowed is at x +17.1 mm, and the tripod's stability margin is 106.9 mm (108.6 mm
+  before the pan turntable, 108.2 mm before the Jetson's case, 107.7 mm at the −70° stow, 120 mm with the arm's
+  earlier stow and gripper). The battery rail can't bring the CoM back to the centre: that would need the battery at
+  x −172.4 mm, past the rail's end.
 - **The camera's plug and cable** aren't in its mass, and the right-angle plug's size (`CAMERA_PLUG_RA`) is an
   estimate: measure the one you buy.
 
@@ -1181,9 +1338,11 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
 - The sim builds its own model and takes its masses from `cad/out/mass_properties.json`.
 - For the CAD itself in MuJoCo, load **`cad/urdf/hexapod_cad.xml`**, not the URDF beside it: the base and coxa
   contacts, and the base and arm shoulder's, are excluded only in the MJCF (R44). The build writes both.
-- **The arm in them** (spec D9), named as the sim names it: `base_link` carries the arm base (its two parts and the
-  pan servo); then the SO-101's links `arm_<link>` on their joints `arm_<joint>`, in the official frames, with the
-  official model's inertials (with the STS3250's extra 19.5 g on the shoulder) and the pan's ±104°. Our gripper's
+- **The arm in them** (spec D9), named as the sim names it: `base_link` carries the pan turntable unit's fixed half
+  (the housing, the carrier, the horn adapter, the lower disc, the keeper, the bearings' outer rings and the pan
+  servo); then the SO-101's links `arm_<link>` on their joints `arm_<joint>`, in the official frames, with the
+  official model's inertials and the pan's ±104°. The shoulder's link carries the new bracket and the unit's turning
+  half, its inertial built from its parts (`SHOULDER_INERTIAL`). Our gripper's
   three links (the palm's, jaw A's and jaw B's) carry inertials measured from its parts. The camera's is added to
   the palm's link, and the rest pad's to the upper arm's.
   - `arm_jaw_b`, jaw B's link, turns on a joint of its own that mimics the gripper's at −1 (in the MJCF, a joint
@@ -1196,7 +1355,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
     copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with those boxes when they
     aren't.
 - **The URDF row** checks that both models have the 25 joints (the legs' 18, the arm's 6 and jaw B's), no actuators
-  and the CAD's mass with the arm (4939.9 g), and that the MJCF has no contact at qpos 0 and the three stances, the
+  and the CAD's mass with the arm (5066.7 g), and that the MJCF has no contact at qpos 0 and the three stances, the
   arm at 0 and stowed.
 
 ## Changing params.py

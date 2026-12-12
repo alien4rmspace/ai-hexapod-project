@@ -65,7 +65,7 @@ isn't held to the base (the shoulder sweep is). Joint angles are in degrees but 
   the tool point or the held item's centre, `held_item_point`, which is the tool point: the twin jaws close on it) and
   the CoM's margin in the six feet's polygon (`pick_com_margin`).
 - The mass (D8): `arm_inertial`, the base from its geometry (cad.mass_report) and the links from so101.links: the
-  official model's, with the STS3250's extra 19.5 g on the shoulder (spec S1), the twin-jaw parts, the wrist camera
+  official model's, the shoulder's built from its parts (P.SHOULDER_INERTIAL), the twin-jaw parts, the wrist camera
   and its hardware on the gripper link, and the rest pad on the upper arm.
 """
 from __future__ import annotations
@@ -1665,8 +1665,9 @@ def pick_com_margin() -> tuple[float, np.ndarray]:
 
 def arm_inertial(q_deg: Sequence[float]):
     """The arm as one body at q_deg (torso frame, SI): its base from the geometry (cad.mass_report.arm_base_inertial)
-    and the SO-101's turning links (so101.links: the official model's, with the STS3250's extra 19.5 g on the
-    shoulder, the twin-jaw parts, the camera and its hardware on the gripper link, the rest pad on the upper arm), posed by hexapod.arm.link_transforms."""
+    and the SO-101's turning links (so101.links: the official model's, the shoulder's built from its parts,
+    P.SHOULDER_INERTIAL, the twin-jaw parts, the camera and its hardware on the gripper link, the rest pad on the
+    upper arm), posed by hexapod.arm.link_transforms."""
     from cad import mass_report
     from hexapod.cad_props import Inertial
     frames = shared.link_transforms(np.radians(np.asarray(q_deg, dtype=float)))

@@ -339,7 +339,9 @@ its findings. Now the build passes **112 of 112** must-pass checks; the full sui
 R36–R50 were made while you were away. Section 1 and section 2 above give each one's cost and how to
 undo it. R1–R35 came earlier, and their main ones were shown at checkpoints 1 and 2. R51–R66 are the leg
 redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66). R67 is the 210 mm tibia, in
-[section 8](#8-the-210-mm-tibia-r67).
+[section 8](#8-the-210-mm-tibia-r67). The last row is the top plate's part of the arm's pan turntable (2026-12-12),
+whose own calls are in
+[the arm's decisions, section 18](2026-12-02-so101-arm-decisions.md#18-the-pan-turntable-2026-12-12).
 
 | # | Decision |
 |---|---|
@@ -399,6 +401,7 @@ redesign's (2026-12-04 and 05), in [section 7](#7-the-leg-redesign-r51r66). R67 
 | R65 | Your call: the coxa bracket's corner filleted under the horn arm (option A) and its case screws made the stiff path; its weakest spot ×0.46 / ×0.63 → ×0.57 / ×0.79 for 0.7 g ([7.15](#715-your-call-the-coxa-brackets-corner-and-its-case-screws-r65)). |
 | R66 | Main merged in (your call); the coxa servo's cradle ported unchanged onto the closed-box top plate, its cheeks hanging free (no wall within 24.2 mm of a hip axis), 3.0 g of ASA; this branch's crush-rib module builds main's arm ribs identically ([7.16](#716-main-merged-in-the-coxa-servos-cradle-on-the-closed-box-body-r66)). |
 | R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit, 87.8 with the knee free past its 26° stop, which it meets mid-swing; the stop kept, your call ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
+| Arm pad (pan turntable) | The arm pad takes the pan turntable unit: a window through it (x 50.0 to 102.4, y −23.1 to 30.1) that the bare pan servo passes straight down through, `SERVO_CLEAR` all round; six nut pockets under it, one under each of the unit's M3 × 12 flange bolts at (107, ±28.5), (90, ±33) and (73, ±28.5), in place of the arm base's four; and no 20 mm cable hole (`ARM_PASS_D` removed): the pan servo's leads come up the unit's carrier instead. The pad's thickening now follows the unit's flange outline, clipped at the body's front face (x 118). The top plate is 0.7 g lighter (`body_top` 194.7 g in the BOM, the torso 1923.3 g) and must be reprinted. At the pick the pad twists 0.0362 deg/(N·m), stiffer than the 0.0475 before (its baseline, the goal's, is 0.3034), and the body's twist is 37.02 N·m/deg (36.48 before); the structure 371.7 g (372.4). |
 
 ---
 

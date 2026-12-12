@@ -17,7 +17,17 @@ their own design, plan and build log, and use those logs' labels. Section 11, ad
 the same, and §12 records its merge with `main`. Sections 13 and 14, added on `stow-lift-83` on 2026-12-07, record
 your −83° lift and 30° camera with the Fin-Ray gripper's figures, and §15 their merge with `main` and the stow's
 figures on the claws. §16 records that stow's merge with the Jetson's case on the deck (R70, branch `jetson-case`),
-and §17 the sim's stow and pick figures re-run with the case.
+and §17 the sim's stow and pick figures re-run with the case. §18, added on `arm-turntable` on 2026-12-12, records the
+pan turntable that replaced the arm's base and its shoulder bracket.
+
+**Status on `arm-turntable` (2026-12-12: the pan turntable, §18; not merged):**
+- The arm stands on a drop-in turntable unit: two 6808 bearings carry it and the pan servo only turns it, through a
+  two-disc coupling. `arm_base`, `arm_base_collar` and the stock shoulder bracket are gone; `arm_shoulder_bracket` is
+  cut from the stock one. The top plate needs a reprint for the unit's window.
+- `python -m cad.build`: all 187 hard checks pass, and 39 of 42 reported rows. The pan plug row passes now; the three
+  FAILs are the battery's travel, ground clearance at the low stance and the body's structure mass.
+- `python -m pytest`: 1555 passed, 1 skipped (the STS3250's missing STEP, as on `main`). Nothing is pushed or
+  merged.
 
 **Status today (`main`, 2026-12-10: the stow of §15 merged with the Jetson's case, §16, and the sim re-run with the
 case, §17):**
@@ -1226,3 +1236,109 @@ the case) give back §15's figures, so the method is theirs.
   `cad.jetson_case`: 171 of 171 hard checks, 40 of 44 reported rows, with §15's four FAILs; 1039 s. It leaves the
   mass file as it was.
 - `python -m pytest tests -m "not slow"`: 1484 passed, 1 skipped (the slow four deselected), as on the merge; 2496 s.
+
+## 18. The pan turntable (2026-12-12)
+
+Design: `2026-12-10-arm-turntable-drop-in-design.md` (approved at `4bd1174`); plan:
+`../plans/2026-12-10-arm-turntable-drop-in.md` (`ca6bb84`); build log and rulings R1–R24:
+`.superpowers/sdd/2026-12-10-arm-turntable-drop-in/progress.md`. Built on branch `arm-turntable`, not merged.
+
+**What replaced what.** §5's two-part base is gone. It held the pan servo in crush ribs, and the servo carried the
+arm's weight and all its tipping. Now a drop-in unit carries the arm on two 6808-2RS bearings, and the pan servo
+only turns it:
+- `arm_base` and `arm_base_collar` → `arm_pan_housing` (both bearings' outer races; its flange on the pad, six
+  M3 × 12 into nuts under it) and `arm_pan_carrier` (the pan servo hanging under the plate, two M3 × 16 up into the
+  housing);
+- the stock pan horn joint → `arm_pan_hub`, pressed up through both inner races, with `arm_pan_clamp` over the upper
+  one, and a coupling from the servo's horn to the hub: `arm_pan_horn_adapter`, two `arm_pan_disc`, `arm_pan_spacer`
+  and `arm_pan_nut_keeper`;
+- the stock shoulder bracket (`Rotation_Pitch_SO101`) → `arm_shoulder_bracket`: the stock part cut at arm z −4, its
+  U's web and lower arm gone, with a flange under the cut that bolts to the hub on three M3 × 10. It is generated
+  from the official STEP, as the twin jaws are, so its STL is never committed. Every face the stock motor holder and
+  the STS3250 use is untouched;
+- the top plate's arm pad: a window for the unit, six nut pockets for its flange, and no cable hole (the hexapod CAD
+  decisions, §6's last row).
+
+**The coupling: two thin discs and a floating spacer**, nested in the hub's bore. `TT_DISCS` = (12.75, 10.0, 1.0,
+17.0): bolt circle 12.75 mm, links 10.0 mm wide and 1.0 mm thick, spacer 17 mm.
+
+| | The coupling | Limit |
+|---|---|---|
+| Twist at the pan servo's sustained 0.97 N·m | 0.249° (discs 0.219, spacer 0.030) | 0.25° (hard) |
+| Side load at 0.3 mm of offset | 15.85 N | 20 N (hard) |
+| Float force over ±0.5 mm | 11.74 N | 12.5 N (reported) |
+| Stress at the servo's 2.94 N·m stall | 25.4 MPa | PETG's yield, 47 (hard) |
+| Its cyclic part | 9.14 MPa | 47 / 3 = 15.67 |
+
+- **The search** (`pan_coupling.discs_search`) ranks least float force first, so it chose b 10.0 at L 17, 0.0009°
+  under the twist limit. The sizes shown to you when you chose 12.5 N were (12.75, 10.5, 1.0, 18): 0.2413° and
+  12.33 N. Both pass; the search's pick pushes the servo less.
+- **The other two forms lost on the numbers.** An Oldham coupling would need its tongues' contacts at 24.3 mm radius
+  or more to hold the twist by friction within the 20 N side limit (`oldham_min_contact_r`), past the 16 mm the
+  hub's bore leaves. A jaw coupling with a TPU spider stiff enough in twist pushes 86.9 N sideways at 0.3 mm
+  (`jaw_side_n`), over the 20 N.
+- **The float limit, its history:** 5 N in the spec; 10 N, your call on 2026-12-11, when the servo's plugs and lead
+  bends set its top at z 37.8 and the coupling had to nest in the hub's bore (the only form that fits pushed about
+  6.6 N); then 12.5 N, your call on 2026-12-11, over keeping 0.8 mm discs at 0.27° of twist, once the twist counted
+  the spacer (R9) and the discs had to go to 1.0 mm.
+
+**The loads** (the worst pick, its tipping doubled: 3.15 N·m):
+
+| Row | Number | Limit |
+|---|---|---|
+| Each bearing, radial | 185.1 N | C0 3450 N, unverified (reported) |
+| The bearings' seats; the upper ledge | 0.509 MPa; 0.057 MPa | 14 MPa |
+| The hub's bolts, worst of three | 224.8 N | `M3_CLAMP_N` 500 |
+| The flange's bolts, worst of six | 53.1 N | 500 |
+| The new bracket's section at the cut | 2.64 MPa | 14 MPa |
+
+**Masses.** The shoulder is built from its parts now (`SHOULDER_INERTIAL`): the new bracket 43.5 g, the stock holder
+16.9, the STS3250 74.5, the hub 18.3, the clamp ring 0.8, the spacer 8.1, the upper disc 0.9, the inner rings 23.4
+and their screws and nuts 10.4: 196.6 g, against the official 100.0 g plus the STS3250's 19.5. So the arm on the pan
+weighs 759.3 g (682.2 before), and the unit's fixed half, with the pan servo and the bearings' outer rings, 142.2 g
+(the old base and its servo 91.8 g). The robot with the arm is 5066.7 g (4939.9 before).
+- The CoM at the walk stance moves to (17.10, −0.15, 50.25) mm from (15.15, −0.17, 50.34). The tripod's margin is
+  106.9 mm (108.6), and 111.1 mm with the battery rearmost (113.0). The battery would need x −172.4 mm to centre
+  the CoM (−156.0), still past the rail's end.
+- The pick's CoM margin is 191.8 mm (193.0; 50 required).
+- The stow's and the picks' servo torques don't change: the shoulder is the lift joint's parent, and the pan axis
+  is vertical.
+- The sim's stowed-walk and pick figures (§17) weren't re-run on the heavier base; the suite's sim tests ran on it.
+
+**Rows.** Retired with the old base: `arm_base`'s and `arm_base_collar`'s part rows (bed fit, nut walls and wall
+probes, hard; support-free, reported), "servo fits: arm_base", "pan servo crush ribs (G1)", "arm base on the pad" and
+"pan servo grip: rib stress at 2x the worst pick (G1)" (hard), and "pan servo grip: rib stress at the pan's stall
+twist (G1)" and "pan servo grip: collar slip (G1)" (reported): 10 hard and 4 reported rows. The unit's eight printed
+parts add a bed-fit and a nut-walls row each (16 hard), and the unit adds the twelve `TT_*` rows (`cad/checks.py`):
+the bearings (reported), the seats, the hub's bolts, the flange's bolts, the bracket, the twist, the side load, the
+float (reported), the stall, the nose, the running gap and the bolts' reach. The pan plug row, one of the reported
+FAILs since the arm was built, now passes: the U that hit the plugs is gone.
+
+**Calls made while building** (one line each; the build log has the rest):
+- **R5:** the carrier holds the pan servo by its far pair of top case screws only, as the coxa servos hang; the near
+  pair's heads would sit 0.9 mm from the turning horn.
+- **R8:** the hub goes into the bearings from below, its own shoulder under the lower inner race, and a clamp ring
+  over the upper one, squeezed by the bracket's flange; the spec's bottom clamp would need nut bosses in the bore,
+  where the coupling nests.
+- **R9:** the hard twist row counts the spacer's torsion in series with the discs; the discs alone were 0.2489°.
+- **R13:** the clamp ring holds the upper race through crush ribs (about 100 N), with the hub's top as the hard stop.
+- **R14:** the hub's seats are the races' nominal 40.0 mm: a printed outside comes out at or over size, a light press.
+- **R17:** the hub's shoulder and the ring's foot stop at 43 mm across, the inner ring's abutment, clear of the 2RS
+  seals; unverified until a bearing is measured.
+- **R18:** a printed keeper holds the two A nuts on the lower disc, and the coupling goes in a fixed order, its B nuts
+  from below with a slim 5.5 mm nut driver (8.3 mm across or less).
+- **R22:** the nose row holds the servo to `SERVO_CLEAR` (0.5 mm) against the window's walls, its designed fit, and
+  to 1 mm against everything else.
+- **R23:** the bolts' reach is checked with the arm's other joints at zero: stowed, the arm stands over every bolt, so
+  a swap starts by setting them to zero.
+
+**Not verified** (listed in `cad/README.md`, "Estimates and open items"): the 6808's size, rating and mass; the inner
+ring's land; the hub's light press; the clamp ring's rib force over the stack's tolerance; the coupling's twist,
+calculated with its joints rigid; the keeper's torque path and lift; the horn spline's slide force; the leads as one
+envelope; the STS3250's shape; the pan plug's size; the lead's slack loop over ±104°.
+
+**Build and suite:** `python -m cad.build` (1318 s): 187 of 187 hard checks pass (171 before: 10 retired, 26 added),
+and 39 of 42 reported rows (40 of 44). The three FAILs are the known ones: the battery's travel, ground clearance at
+the low stance, and the body's structure mass (371.7 g, your call of 2026-12-04). The mass file
+(`cad/out/mass_properties.json`) is unchanged by it. `python -m pytest -q -p no:cacheprovider`: 1555 passed, 1 skipped
+(the STS3250: no STEP yet), 59 min.

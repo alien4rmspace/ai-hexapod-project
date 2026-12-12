@@ -51,8 +51,8 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import (arm, assembly, checks, magnet_coupon, mass_report, sim_visuals, so101, stiffness, twin_jaw, urdf,
-                 vendor_parts, wrist_camera)
+from cad import (arm, assembly, checks, magnet_coupon, mass_report, sim_visuals, so101, stiffness, turntable, twin_jaw,
+                 urdf, vendor_parts, wrist_camera)
 from cad import params as P
 from cad.checks import CheckResult
 from cad.part import BuiltPart, effective_density, print_bbox
@@ -195,6 +195,36 @@ def arm_mount_nuts() -> int:
     return len(body_top.arm_holes()) * PART_COUNTS["body_top"]
 
 
+def _screws_text(lengths: Sequence[int]) -> str:
+    """Socket screws by length, "2 M3 x 16" (and "and" between lengths)."""
+    by_len = sorted(Counter(lengths).items())
+    return " and ".join(f"{k} M3 x {n}" for n, k in by_len)
+
+
+def turntable_fastener_text(parts: Mapping[str, BuiltPart]) -> str:
+    """The pan turntable unit's screws and nuts, where each goes (cad.pan_coupling's assembly order; cad/README.md's
+    steps), from the parts' own lists (BuiltPart.screws, .nuts, .loose_nuts): the carrier's screws up into the
+    housing's nuts; the hub's bolts up into the new shoulder bracket's nuts; and the coupling's, the spacer's A' screws
+    into the hub's A' nuts, its B/B' bolts with a B' and a B nut each (its loose nuts), and the horn adapter's A screws
+    into the A nuts in the nut keeper. The pan servo's own horn and case screws are named, not counted."""
+    from cad.parts import arm_pan_spacer
+    carrier, housing = parts["arm_pan_carrier"], parts["arm_pan_housing"]
+    hub, bracket = parts["arm_pan_hub"], parts[so101.SHOULDER_BRACKET]
+    spacer, adapter, keeper = parts["arm_pan_spacer"], parts["arm_pan_horn_adapter"], parts["arm_pan_nut_keeper"]
+    a_prime, bolt = arm_pan_spacer.a_screw(), arm_pan_spacer.bolt_screw()
+    n_a, n_b = len(arm_pan_spacer.a_axes()), len(arm_pan_spacer.b_axes())
+    return (f"Pan turntable unit (its steps: [The pan turntable unit](#the-pan-turntable-unit)): `arm_pan_carrier`'s "
+            f"{_screws_text(carrier.screws)} up through its lugs into `arm_pan_housing`'s {housing.nuts} nuts; "
+            f"`arm_pan_hub`'s {_screws_text(hub.screws)} up through its web into `{so101.SHOULDER_BRACKET}`'s "
+            f"{bracket.nuts} nuts. The coupling's: `arm_pan_spacer`'s {n_a} M3 x {a_prime} (the A' screws) up into "
+            f"`arm_pan_hub`'s {hub.nuts} A' nuts, and its {n_b} M3 x {bolt} (the B/B' bolts) down through the upper "
+            f"`arm_pan_disc`, the spacer and the lower disc, a B' nut and a B nut on each ({spacer.loose_nuts} of the "
+            f"hex nuts); `arm_pan_horn_adapter`'s {_screws_text(adapter.screws)} (the A screws) up into the "
+            f"{keeper.loose_nuts} A nuts held in `arm_pan_nut_keeper`. The pan servo's horn goes on "
+            "`arm_pan_horn_adapter` with its own screws, its centre screw left out, and the servo hangs in "
+            "`arm_pan_carrier` by its far pair of top case screws.")
+
+
 def bearing_seats(part: BuiltPart) -> int:
     """How many 623 seats the part's solid has: its cylindrical faces of the seat's bore ((BRG_OD + FIT_PRESS) / 2),
     one seat per axis line and axial span, however OCCT splits a seat's face (its seam, a teardrop roof)."""
@@ -282,21 +312,24 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
     """The README's BOM block, from parts (build_all's and arm_step_parts': without the arm's STEP-built parts it
     raises FileNotFoundError naming them and the fetch, so the README never depends on a fresh clone's files):
     - the printed parts (count, material, print settings, print-pose size, mass each, STEP; the twin gripper's masses
-      P.TWIN_PART_MASSES_G; the claw's count is its two prints), the rest pad's two pads and bond on a line under
-      them, then the claw gripper's print note (no table of its own: its row is the printed parts'), the gripper's
-      total against P.TWIN_FINRAY_SLICER_G and P.TWIN_MASS_TARGET_G, and the filament;
+      P.TWIN_PART_MASSES_G; the claw's count is its two prints), the rest pad's two pads and bond and the coupling's
+      one disc part printed twice on lines under them, then the claw gripper's print note (no table of its own: its
+      row is the printed parts'), the gripper's total against P.TWIN_FINRAY_SLICER_G and P.TWIN_MASS_TARGET_G, and the
+      filament;
     - the M3 screws by length and the hex nuts with the parts they go in (fastener_bom), and the washers (washer_count
       and jaw B's pin's two, one row) and heat-set inserts when a part has any (insert_count); the claws' screws
-      (P.CLAW_SCREWS) and jaw B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the arm base's collar bolts and the camera
-      bracket's screws on lines of their own;
-    - the 623 bearings (bearing_seats);
-    - the bought parts as the robot places them (cad.assembly.robot) plus the arm's parts it doesn't place
-      (arm_unplaced_parts: five servos, bought as 12 V parts, and the wrist camera), the camera's USB cable (an
-      estimate: the route's length, wrist_camera.cable_length_mm, the right-angle plug of ruling P14), and the SO-101
-      arm (so101_status), whose mass is the links with their five servos (the official inertials, the shoulder lift's
-      STS3250 added; the official model puts the pan servo in its base, which isn't counted), the twin gripper, the
-      camera on its bracket and the rest pad, so a reader adding up the BOM is told not to count those twice, and that
-      the pan servo's mass still counts."""
+      (P.CLAW_SCREWS) and jaw B's pin (pin_hardware) on rows of their own; the arm mount's nuts, the pan turntable
+      unit's screws and nuts (turntable_fastener_text) and the camera bracket's screws on lines of their own;
+    - the 623 bearings (bearing_seats), and a line pointing to the turntable's 6808s among the bought parts;
+    - the bought parts as the robot places them (cad.assembly.robot: the pan servo and the 6808s, one per bearing by
+      its outer ring, in the turntable unit) plus the arm's parts it doesn't place (arm_unplaced_parts: five servos,
+      bought as 12 V parts, and the wrist camera), the camera's USB cable (an estimate: the route's length,
+      wrist_camera.cable_length_mm, the right-angle plug of ruling P14), and the SO-101 arm (so101_status), its stock
+      base and shoulder bracket unused, whose mass is the links with their five servos (the official inertials but
+      the shoulder's, P.SHOULDER_INERTIAL, built from its parts: the new bracket, the stock holder, the STS3250 and the
+      turntable's turning half with the 6808s' inner rings), the twin gripper, the camera on its bracket and the rest
+      pad, so a reader adding up the BOM is told not to count those twice (the printed rows, the camera's and the
+      inner rings' share of the 6808 row), and that the pan servo's mass still counts."""
     absent = [name for name in ARM_STEP_PARTS if name not in parts]
     if absent:
         raise FileNotFoundError(f"the BOM needs the arm's parts cut from the official STEPs ({', '.join(absent)}): "
@@ -324,6 +357,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"`{rest}` is one print of its {len(parts[rest].solid.solids())} pads, one per cheek of "
               f"`{P.ARM_REST_LINK}` (its mass is the pair's): bond them to the cheeks with `ARM_REST_PAD_BOND`, "
               f"{P.ARM_REST_PAD_BOND}.", "",
+              f"`arm_pan_disc` x {part_count('arm_pan_disc')}: one part for both of the pan coupling's flexure discs, "
+              "the lower and the upper.", "",
               "Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print "
               "`cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf`, made by `python -m cad.jetson_case` from the "
               f"case download, in ASA, {P.CASE_COVER_MASS_G:g} g without its magnets. The case's base isn't printed."]
@@ -381,7 +416,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"`{PIN_PART}`'s {pin['washers']} washers are the gripper's pin's, one each side of jaw B's hub.", "",
               f"Arm mount: {pad_nuts} of those nuts sit in the pockets under the top plate's arm pad (`body_top`), for "
               f"`arm_pan_housing`'s {len(parts['arm_pan_housing'].screws)} flange screws down through its flange "
-              "into them (the pan turntable unit's assembly steps: cad/README.md).", "",
+              "into them.", "",
+              turntable_fastener_text(parts), "",
               f"`wrist_cam_bracket`: {len(P.CAMERA_BACK_HOLES)} M3 x {cam} into the camera's back holes, "
               f"{len(P.CAMERA_BOSSES)} M3 x {boss} down into the nuts in `{PIN_PART}`'s bosses ({len(P.CAMERA_BOSSES)} "
               "of the hex nuts).", "",
@@ -389,13 +425,16 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "wiring, medium threadlocker, two-part epoxy for the magnets, double-sided foam tape for the diode box, "
               "the kit's optional 1 mm foam pad.", ""]
 
+    placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
+    pan = Counter(p.kind.split(":", 1)[1] for p in assembly.arm_base_parts() if p.kind.startswith("vendor:"))
     seats = {name: bearing_seats(part) * part_count(name) for name, part in parts.items()}
     lines += ["### Bearings", "", "| Item | Count | Goes in |", "|---|---|---|",
               f"| 623 ball bearing ({P.BRG_ID:g} x {P.BRG_OD:g} x {P.BRG_W:g}) | {sum(seats.values())} | "
-              f"{_used_in(seats)} |", ""]
-
-    placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
-    pan = Counter(p.kind.split(":", 1)[1] for p in assembly.arm_base_parts() if p.kind.startswith("vendor:"))
+              f"{_used_in(seats)} |", "",
+              f"The pan turntable's {pan['6808']} 6808-2RS bearings ({' x '.join(f'{v:g}' for v in P.BEARING_6808)} "
+              "mm) are in the bought parts below (`6808`): pressed into `arm_pan_housing`, `arm_pan_hub` pressed up "
+              "through them.",
+              ""]
     status = vendor_status()
     links_g = sum(link.inertial.mass for link in so101.links() if link.parent is not None) / mass_report.KG_PER_G
 
@@ -427,16 +466,24 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "(C1), its "
               "cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long "
               "enough cable (the adapter adds the cable's straight plug to the head's length) |"]
-    printed = ", ".join(f"`{n}`" for n in (*so101.TWIN_MESHES, "wrist_cam_bracket", *so101.REST_MESHES))
+    shoulder = [n for n in turntable.TURNING_PARTS if n in parts]        # the hub, the clamp ring, the spacer
+    printed = ", ".join(f"`{n}`" for n in (*so101.TWIN_MESHES, "wrist_cam_bracket", *so101.REST_MESHES,
+                                           so101.SHOULDER_BRACKET, *shoulder))
+    inner, outer = turntable.bearing_rings()
+    inner_g = pan["6808"] * P.VENDOR["6808"].mass_g * inner.volume / (inner.volume + outer.volume)
     lines += [f"| so101 | 1 | {links_g:.0f} | {so101_status()} | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: "
-              f"the SO-101 follower arm's printed links, its stock base unused (the pan turntable unit replaces it), "
+              f"the SO-101 follower arm's printed links, its stock base and shoulder bracket "
+              f"(`Rotation_Pitch_SO101`) unused (the pan turntable unit and `{so101.SHOULDER_BRACKET}` replace them), "
               f"the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its "
               f"bracket. "
-              f"{links_g:.0f} g is the links with their five servos (official inertials, the STS3250 added), the "
+              f"{links_g:.0f} g is the links with their five servos (the official inertials but the shoulder's, "
+              f"`SHOULDER_INERTIAL`, built from its parts: `{so101.SHOULDER_BRACKET}`, the stock motor holder, the "
+              f"STS3250 and the turntable's turning half, with the 6808s' inner rings and its screws and nuts), the "
               f"gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, "
-              f"and the rest pad: the servo rows above count those servos for buying, and the printed rows {printed}, "
-              f"the claws and the `{CAMERA}` row are inside this mass too; don't add their mass again. The pan "
-              f"servo isn't in it: its mass counts in the STS3215 row |"]
+              f"and the rest pad: the servo rows above count those servos for buying, and the printed rows {printed} "
+              f"and the upper `arm_pan_disc`, the claws, the `{CAMERA}` row and {inner_g:.1f} g of the `6808` row "
+              f"(the inner rings) are inside this mass too; don't add their mass again. The pan servo isn't in it: "
+              f"its mass counts in the STS3215 row |"]
     return "\n".join(lines) + "\n"
 
 

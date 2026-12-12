@@ -24,13 +24,14 @@ limit (with the femur at its floor the knee folds only to KNEE_MIN_AT_FEMUR_MIN)
 
 The arm (spec D9), named as the sim names it (hexapod.model_builder): the official SO-101 links but the stock base
 (cad.so101), `arm_<link>`, each on its joint `arm_<joint>` in the official frames, the shoulder's on base_link at the
-mount (hexapod.arm.mount_transform), with so101.links' inertials: the official model's plus the STS3250's extra
-19.5 g on the shoulder (spec S1), the twin-jaw parts, the wrist camera and its hardware on the gripper link, and the
-rest pad on the upper arm. Limits are hexapod.arm.joint_limits() (the pan narrowed to ARM_PAN_RANGE_DEG, spec
-D2), effort and velocity each joint's own servo's (hexapod.config.arm_servo: the STS3250 on the shoulder lift, the
-legs' STS3215 model on the rest). A mimic link (jaw B of the twin-jaw gripper, ruling R6) turns on a joint of its own
-that `<mimic>`s the joint it follows (its multiplier, offset 0; MuJoCo compiles it as a joint equality), limited to
-its own range, with the followed servo's effort and velocity.
+mount (hexapod.arm.mount_transform), with so101.links' inertials: the official model's, the shoulder's built from its
+parts (P.SHOULDER_INERTIAL: the new bracket, the stock holder, the STS3250 and the turntable's turning half), the
+twin-jaw parts, the wrist camera and its hardware on the gripper link, and the rest pad on the upper arm. Limits are
+hexapod.arm.joint_limits() (the pan narrowed to ARM_PAN_RANGE_DEG, spec D2), effort and velocity each joint's own
+servo's (hexapod.config.arm_servo: the STS3250 on the shoulder lift, the legs' STS3215 model on the rest). A mimic
+link (jaw B of the twin-jaw gripper, ruling R6) turns on a joint of its own that `<mimic>`s the joint it follows (its
+multiplier, offset 0; MuJoCo compiles it as a joint equality), limited to its own range, with the followed servo's
+effort and velocity.
 `arm_tool`, a frame without mass fixed to the gripper at the tool point (so101.site's `gripperframe`: on the twin
 jaws' mirror plane, midway across their claws, CLAW_GRIP_DEPTH back from the fingertips), is the sim's arm_tool site
 (and its arm_grasp, the held item's centre: the jaws close on it from both sides). Each link collides as its
@@ -118,8 +119,8 @@ def link_solids() -> dict[str, list[tuple[str, Shape]]]:
     """(label, solid) per URDF link type in its frame, mm: "base_link" the body's and the arm base's
     (cad.assembly.arm_base_parts), "coxa", "femur" and "tibia" cad.leg's (the tibia's without its foot cap), "foot" the
     foot cap in the foot frame (origin at the foot centre). The SO-101's links are so101.links': the
-    official model's, with the STS3250's extra 19.5 g on the shoulder, the twin-jaw parts, the camera and its hardware
-    on the gripper link and the rest pad on the upper arm."""
+    official model's, the shoulder's built from its parts (P.SHOULDER_INERTIAL), the twin-jaw parts, the camera and its
+    hardware on the gripper link and the rest pad on the upper arm."""
     ls = leg.link_solids()
     to_foot = Location((0.0, 0.0, P.TIBIA_LEN - P.FOOT_R))
     return {"base_link": [(label, s) for label, s, _ in body.body_solids()]
