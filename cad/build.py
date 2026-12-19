@@ -20,7 +20,9 @@ In order:
    is the committed mass file's freshness (R5), which step 6 refreshes.
 4. A STEP per printed part in its print pose (flat face on the bed), cad/out/step/<part>_x<count>.step with its
    count from PART_COUNTS (ARM_STEP_PARTS for the arm's STEP-built parts), the arm's parts in cad/out/step/arm
-   (ARM_STEP_DIR, `is_arm_part`): the files to slice. A print STEP left from an older build is removed.
+   (ARM_STEP_DIR, `is_arm_part`): the files to slice. A print STEP left from an older build is removed. Beside
+   them, the magnet coupons in cad/out/step/test and, with the user's case download (`jetson_case.verified`), the
+   Jetson case's magnet cover, cad/out/step/jetson_case_cover_x1.3mf (`write_case_cover`; a 3MF: the case is a mesh).
 5. The robot at the walk stance, cad/out/step/hexapod_walk.step: each placed solid an instance named by its label
    (LF_femur, coxa_servo_LF) holding its part (cad.assembly.assembly_compound), the SO-101 stowed (left out, with a
    line saying so, without its STEPs).
@@ -51,8 +53,8 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import (arm, assembly, checks, magnet_coupon, mass_report, sim_visuals, so101, stiffness, turntable, twin_jaw,
-                 urdf, vendor_parts, wrist_camera)
+from cad import (arm, assembly, checks, jetson_case, magnet_coupon, mass_report, sim_visuals, so101, stiffness,
+                 turntable, twin_jaw, urdf, vendor_parts, wrist_camera)
 from cad import params as P
 from cad.checks import CheckResult
 from cad.part import BuiltPart, effective_density, print_bbox
@@ -360,8 +362,9 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"`arm_pan_disc` x {part_count('arm_pan_disc')}: one part for both of the pan coupling's flexure discs, "
               "the lower and the upper.", "",
               "Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print "
-              "`cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf`, made by `python -m cad.jetson_case` from the "
-              f"case download, in ASA, {P.CASE_COVER_MASS_G:g} g without its magnets. The case's base isn't printed."]
+              f"`cad/out/step/{jetson_case.OUT_NAME}`, which the build writes beside the STEPs from the case download "
+              f"in `cad/vendor/orin_case/`, in ASA, {P.CASE_COVER_MASS_G:g} g without its magnets. The case's base "
+              "isn't printed."]
 
     ours = [n for n in so101.TWIN_MESHES if n != claw]          # the palm and the two jaws
     mine = ", ".join(f"`{n}`" for n in ours[:-1]) + f" and `{ours[-1]}`"
@@ -524,6 +527,14 @@ def write_part_steps(parts: Mapping[str, BuiltPart], step_dir: Path) -> list[Pat
     return paths
 
 
+def write_case_cover(step_dir: Path) -> Path | None:
+    """The Jetson case's magnet cover, step_dir/jetson_case.OUT_NAME, beside the print STEPs (a 3MF: the user's case is
+    a mesh), when the user's case download is here and verified; None, writing nothing, without it."""
+    if not jetson_case.verified():
+        return None
+    return jetson_case.write_3mf(Path(step_dir) / jetson_case.OUT_NAME)
+
+
 def write_assembly_step(path: Path, stance: str = ASSEMBLY_STANCE) -> Path:
     """The robot at the stance as one STEP (cad.assembly.assembly_compound)."""
     path = Path(path)
@@ -625,6 +636,9 @@ def _write_all(parts: Mapping[str, BuiltPart], results: list[CheckResult], clock
     clock.log(f"print STEPs in {step_dir}: " + ", ".join(_size(p) for p in steps))
     coupons = magnet_coupon.write_steps(step_dir / "test")
     clock.log("magnet coupons (print to test the magnet fit): " + ", ".join(_size(p) for p in coupons))
+    cover = write_case_cover(step_dir)
+    clock.log(f"Jetson case cover (print it with the STEPs): {_size(cover)}" if cover
+              else f"Jetson case cover: not written: {jetson_case.FETCH}")
     clock.log("assembly STEP: " + _size(write_assembly_step(step_dir / f"hexapod_{ASSEMBLY_STANCE}.step")))
     if assembly.arm_note():
         clock.log(assembly.arm_note() + ": the assembly STEP and the renders go without them")

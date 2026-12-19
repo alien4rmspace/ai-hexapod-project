@@ -60,11 +60,11 @@ alone).
 Without the camera's STLs, the arm's hard rows that need them fail and name the command. Without the
 others, only the URDF and the sim are affected: they draw that part as its collision boxes.
 
-**For the Jetson's case, copy your case download in and write its magnet cover.** Copy the case's cover,
-`Orin_nano_case_main (1).3MF`, to `cad/vendor/orin_case/Orin_nano_case_main.3MF`, then run
-`python -m cad.jetson_case`. It checks the file's size and sha256 (the manifest gives both) and writes the cover with
-its magnet pockets beside it, `Orin_nano_case_main_magnets.3mf`: that is the file you print (see
-[Printing](#printing)). Git carries neither, since the case names no licence. Without the file, the build puts a
+**For the Jetson's case, copy your case download in.** Copy the case's cover, `Orin_nano_case_main (1).3MF`, to
+`cad/vendor/orin_case/Orin_nano_case_main.3MF`. The build checks the file's size and sha256 (the manifest gives both)
+and writes the cover with its magnet pockets beside the print STEPs, `cad/out/step/jetson_case_cover_x1.3mf`: that is
+the file you print (see [Printing](#printing)). `python -m cad.jetson_case` writes it alone, without the rest of the
+build. Git carries neither, since the case names no licence. Without the file, the build puts a
 stand-in on the deck, the cover's 114 × 103 mm box with a post at each ear (its "Jetson case cover" row says which it
 used). The cover still weighs its measured `CASE_COVER_MASS_G`, and the build doesn't rewrite the committed mass file
 from the stand-in (see [The mass file](#the-mass-file)).
@@ -80,7 +80,8 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 18 minutes, most
    it has of the SO-101's files;
 2. runs every check (`cad/checks.py`);
 3. writes one STEP per printed part in its print pose, `cad/out/step/<part>_x<count>.step` (the arm's printed parts
-   in `cad/out/step/arm/`), the two magnet coupons that test the Jetson case's magnet fit (`cad/out/step/test/`), and
+   in `cad/out/step/arm/`), the two magnet coupons that test the Jetson case's magnet fit (`cad/out/step/test/`), the
+   Jetson case's magnet cover as a 3MF, `cad/out/step/jetson_case_cover_x1.3mf` (only with your case download), and
    the whole robot at the walking stance with the arm stowed, `cad/out/step/hexapod_walk.step`;
 4. writes the mass report, `cad/out/mass_report.md`, and refreshes `cad/out/mass_properties.json` if the CAD changed
    (see [The mass file](#the-mass-file));
@@ -140,9 +141,9 @@ The manifest lists it, with its size and sha256.
 
 It also lists the Jetson case's cover, `cad/vendor/orin_case/Orin_nano_case_main.3MF`: your own download of the
 "Orin_nano_case" design (see [Build](#build)). It names no designer or licence, so neither it nor the magnet cover
-made from it is shared (`.gitignore`: `cad/vendor/orin_case/`). `cad.jetson_case` reads it, not the `VENDOR`
-mechanism, and checks its size and sha256. The numbers measured from it are `params.py`'s `CASE_*`, so a clone
-without it still builds.
+made from it is shared (`.gitignore`: `cad/vendor/orin_case/`, and `cad/out/`, which holds the cover).
+`cad.jetson_case` reads it, not the `VENDOR` mechanism, and checks its size and sha256. The numbers measured from it
+are `params.py`'s `CASE_*`, so a clone without it still builds.
 
 A missing STEP changes more than the masses and the model when printed parts are trimmed to it
 (`STEP_SHAPED_PRINTS` in `cad/vendor_parts.py`). Today that is the STS3215's: see [Build](#build). A STEP that
@@ -152,7 +153,8 @@ ignored for the box; the build warns, naming the file.
 ## Printing
 
 - **Files.** Slice the STEP files in `cad/out/step/` as they lie, and the arm's in `cad/out/step/arm/`: each part is
-  already in its print pose, its flat face on the bed. There are no STL files to print from.
+  already in its print pose, its flat face on the bed. There are no STL files to print from. The one 3MF there,
+  `jetson_case_cover_x1.3mf`, is the Jetson case's cover, in its print pose too.
 - **Materials.** The body prints in **Polymaker ASA**: the two plates and their walls, the fuse panel, the servo pads,
   the battery rail, latch and caps, the deck, its four post tubes and the adapter frame (`BODY_MATERIAL`,
   `BODY_PART_NAMES`). So do the Jetson case's cover and the camera bracket (`wrist_cam_bracket`, as you printed it,
@@ -244,10 +246,11 @@ ignored for the box; the build warns, naming the file.
   the cover coupon as step 9.3 of [Body](#body) does the cover's: stand it on the deck coupon's proud magnet first, so
   it flips to attract, and glue it that way up, a piece of thin film between them. With it in, the coupon should
   still sit flat. If either fit is wrong, change the pocket (`CASE_DECK_POCKET`, `CASE_COVER_POCKET`) before you print
-  the deck or the cover, then re-run `python -m cad.jetson_case` and its tests (see
+  the deck or the cover, then re-run the build and the case's tests (see
   [Changing params.py](#changing-paramspy)).
-- **The Jetson case's cover** prints rim up, as it lies in the 3MF that `python -m cad.jetson_case` writes,
-  `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf` (see [Build](#build)), in ASA at the frame's settings. Its
+- **The Jetson case's cover** prints rim up, as it lies in the 3MF the build writes beside the STEPs,
+  `cad/out/step/jetson_case_cover_x1.3mf` (see [Build](#build)), in ASA at the frame's settings. It is a 3MF, not a
+  STEP, because the case is a mesh; your slicer opens both. Its
   own overhangs are as the case's designer drew them; the magnet ears add none (a 45° cone over each). The case's
   base isn't printed: the deck takes its place.
 - **Fits.** Bearing seats and the foot cap are a 0.2 mm press fit; sliding fits 0.3 mm; M3 holes 3.4 mm. The
@@ -307,7 +310,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 `arm_pan_disc` x 2: one part for both of the pan coupling's flexure discs, the lower and the upper.
 
-Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print `cad/vendor/orin_case/Orin_nano_case_main_magnets.3mf`, made by `python -m cad.jetson_case` from the case download, in ASA, 67.6 g without its magnets. The case's base isn't printed.
+Jetson case cover (not a part of the table: its mesh is the case download's, never committed): print `cad/out/step/jetson_case_cover_x1.3mf`, which the build writes beside the STEPs from the case download in `cad/vendor/orin_case/`, in ASA, 67.6 g without its magnets. The case's base isn't printed.
 
 ### Claw gripper (our own TPU claws)
 
@@ -710,7 +713,7 @@ bore. Build it on the bench, then drop it into the arm pad (step 2 of [The SO-10
 by part are in the BOM's "Pan turntable unit" line. Tools: a 2.5 mm hex key, a 5.5 mm spanner and a slim 5.5 mm nut
 driver, 8.3 mm across or less (`TT_NUT_DRIVER_D`). That size clears the hub's bore with no margin, so a thinner one is
 better. The calls marked "turntable R…" here and below are the turntable's rulings, each listed with its reason in
-[§18 of the SO-101 arm decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md#18-the-pan-turntable-2026-12-12).
+[§20 of the SO-101 arm decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md#20-the-pan-turntable-2026-12-12).
 
 Everything inside the hub's bore is reached from below, through the housing, before the carrier and the servo go in.
 
@@ -1027,12 +1030,13 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
       shoulder's lift-servo holder from 91°. No pick goes above 61.4°. A software lift limit is the user's call.
   - **The torque with the rest:** the elbow's gravity torque is 0.779 N·m, and the pad pushes back with 8.5 N (5.8 to
     11.1 N would keep every servo inside its cap). So the elbow holds nothing at the seat. The other servos hold
-    `shoulder_lift` 0.203 N·m (41 % of its cap of 0.490), `wrist_flex` 0.211 N·m (87 % of 0.2426, the thinnest; 82 %
+    `shoulder_lift` 0.203 N·m (52 % of its cap of 0.392; 41 % of 0.490 until 2026-12-12, when the STS3250's
+    sustained torque went from 40 % of stall to its rated 32 %), `wrist_flex` 0.211 N·m (87 % of 0.2426, the thinnest; 82 %
     at the 20° camera, as the camera tipped down sits further ahead of the wrist), and
     `wrist_roll`, `gripper` and `shoulder_pan` almost nothing. The caps are 25 % of each servo's sustained torque
     (`ARM_STOW_TORQUE_FRAC`).
   - **On the robot:** while stowed, set each arm servo's torque limit to `stow_torque_fractions()` of its stall
-    (0.0825 for the STS3215s, 0.1 for the STS3250), through the torque-limit register. Put them back to full before
+    (0.0825 for the STS3215s, 0.08 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
   - **The robot's CoM** with it is at (17.09, −0.15, 50.25) mm at the walk stance, and the tripod's stability margin
@@ -1040,26 +1044,70 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     ahead of the centre). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.3 mm and the margin
     111.1 mm. The rail can't centre the CoM now: it would need the battery at x −172.4 mm, past the rail's end.
   - In the sim at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
-    second and touches nothing else. Its joints stay within 0.40° of the stow with full limits, and 0.50° with the
+    second and touches nothing else. Its joints stay within 0.40° of the stow with full limits, and 0.49° with the
     stow caps, both the wrist flex. The wrist flex's mean torque is 0.212 N·m (87 % of its cap). The elbow servo
-    carries about 0.120 N·m (50 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into
-    the pad. The Jetson's case (R70, 77.8 g) moves none of these figures.
+    carries about 0.120 N·m (49 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into
+    the pad. The Jetson's case (R70, 77.8 g) moves none of these figures. (Re-measured 2026-12-12 at the sim's rotor
+    inertia of 0.0280 kg·m² and the STS3250's 32 %.)
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
     paths from the stow to the pick clear over the whole zone. Their closest box gap is at the stow itself: the
     shoulder's box 5.34 mm from the forearm's (before R70, the upper arm's box 2.95 mm from the Jetson's air gap).
+- **Carry** (`cad/carry.py`, `ARM_CARRY_DEG`; design `docs/superpowers/specs/2026-12-11-arm-carry-pose-design.md`
+  with its 2026-12-12 amendment, results in decisions section 19). The arm holds 150 g (`ARM_ITEM_MASS_G`) in closed
+  jaws, the forearm raised off its rest: pan 0°, lift −85°, elbow −10°, wrist flex 89°, wrist roll −87.21°, gripper
+  −4.5° (the closed end). No folded pose passed every rule, so the search grids the elbow too and the user chose this
+  raised pose. The required items are the pick's box (60 × 40 × 40 mm), a lying soda can (Ø66 × 122) and a lying
+  500 ml bottle (Ø65 × 205), each centred on the tool point. A standing can and bottle are measured and reported,
+  not required. The caps are 50 % of each servo's sustained torque (`ARM_CARRY_TORQUE_FRAC`): 0.485 N·m, and
+  0.784 for the STS3250. The build prints eight rows:
+  - `arm carry clear (carry rule 1)` (hard): every arm part and each item keeps `ARM_STOW_CLEAR` (3 mm) from the body,
+    deck, Jetson case, arm base, itself and the legs, the item's holders aside; the forearm keeps it from the
+    rest's pad too, since nothing holds it on the pad. The text gives the closest gap (3.50 mm, forearm to upper
+    arm).
+  - `arm carry camera looks ahead (carry rule 2)` (hard): the camera's pitch (14.0° down), and for each item the
+    share of the 112 look-ahead ground points hidden by the item and the jaws: the box 76.8 %, the can 95.5 %, the
+    bottle 95.5 %. It passes when the camera looks ahead and every point lies in its view (0 out of view, 0 blocked
+    by the robot). The share is reported, not limited.
+  - `arm carry inside its box (carry rule 3)` (hard): the stow's box with the item counted: nothing under the top
+    plate (lowest z 45.15 mm, the plate at 37.15), the arm within |y| 60 mm but the jaw links (within 120 mm), and
+    the reach past the front feet (gripper −64.2 mm; items −53.9, −37.8, −33.9 mm; 80 allowed).
+  - `arm carry holding torque (carry rule 4)` (hard): each item's holding torque at its centre with no rest force
+    against the carry caps. The wrist flex is the worst, 0.445 N·m of 0.485 (92 %); the elbow 0.350 (72 %), the
+    shoulder lift 0.395 of 0.784 (50 %).
+  - `arm carry grip (carry rule 5)` (hard): the squeeze 150 g needs at 2 g with friction 0.5 and the claws' 74.2 mm
+    lever, 0.437 N·m, against the gripper's carry cap of 0.485 N·m.
+  - `arm carry CoM margin (carry rule 6)` (hard): the CoM with the item inside the six feet's polygon, 226.6 mm
+    (50 required).
+  - `arm carry: what each item hides of the camera's view` (reported): the hidden shares again, with the standing
+    can and bottle (90.2 % each), and where each item and the jaws sit in the RGB image as angles from the optical
+    axis (for the SLAM mask): the box across −33.2 to 18.8°, up/down −27.5 to 1.5°; the can −34.9 to 21.3° and
+    −27.5 to 14.7°; the bottle −34.8 to 21.1° and −27.5 to 27.5°, the whole height of the image. These bound every
+    point of the item and of every jaw link's part in view: their triangles clipped to the view, not only their
+    corners (a lying bottle's corners all lie on its end caps, out of view).
+  - `arm carry: standing items` (reported, reads FAIL): each standing item's verdict per rule. The can fails
+    the torque (wrist flex 0.504 N·m against 0.485), the bottle the torque (0.565) and the box (its front end at x
+    343.3 mm, past the front feet's 232.9 plus 80; its centre is at x 238.0). Both pass the look, the clearances and
+    the CoM.
+  - In the sim (`python -m pytest tests/test_arm_specs.py -k "carry or carries"`): with the bottle in the jaws on
+    the carry caps, the tripod's top-speed walks, forward and sideways, keep every arm joint within 0.79° of the
+    carry pose, with the tool point's peak acceleration 1.07 g (2 g allowed; the walks assert it). The end-to-end
+    pick carries the box, the lying can and the lying bottle, each ending 0.66 m ahead; the arm touches nothing but
+    the item and the ground with its jaws, and its rest while stowed.
+    `python -m pytest tests/cad/test_carry.py -m slow` re-runs the search that gives `ARM_CARRY_DEG`.
 - **Pick (D6).** The zone is ground points at x 260–340 mm and y −60 to 60 mm (27–107 mm ahead of the front feet),
   at the walk stance with all six feet down.
   - All 25 points of a 5 × 5 grid over it are reachable, the tool point 20 mm over the ground and the gripper
     leaning at most 20° from straight down (30 allowed).
   - The gripper opens to 22° for the pick (`PICK_OPEN`). Its claws are then at least 62.5 mm apart from the tool
     point's level up to the item's top, and the item spans up to 57.8 mm across the jaws.
-  - A 150 g item needs 1.323 N·m at worst, at `shoulder_lift`, of its STS3250's sustained 1.96, and 0.569 N·m at
-    `elbow_flex`, of its STS3215's sustained 0.970. The heaviest item it can hold at the zone's far corners is 437 g,
+  - A 150 g item needs 1.323 N·m at worst, at `shoulder_lift`, 84 % of its STS3250's sustained 1.568 (the servo's
+    rated 16 kg·cm, 32 % of stall; taken as 40 %, 1.96, until 2026-12-12), and 0.569 N·m at `elbow_flex`, of its
+    STS3215's sustained 0.970. The heaviest item it can hold at the zone's far corners is 260 g (437 g at the 40 %),
     limited by `shoulder_lift`.
   - The CoM stays 191.8 mm inside the six feet while picking (50 required). The arm keeps 3.11 mm clear of the robot
     and of itself (2 required; only the jaws may touch the ground). The closest pair is the wrist and jaw B.
   - In the sim, the scripted pick at the zone's centre and two opposite corners lifts the item 79.8 to 79.9 mm. The
-    body drifts 0.73 mm at most and tilts less than 0.1° (5 mm and 2° allowed), with the Jetson's case as without it. The sim's fingers are rigid boxes over the claws, and they pinch the item's top edges (spec F8);
+    body drifts 0.72 mm at most and tilts less than 0.1° (5 mm and 2° allowed), with the Jetson's case as without it. The sim's fingers are rigid boxes over the claws, and they pinch the item's top edges (spec F8);
     the claws' bend isn't simulated.
 
 ## Strength and stiffness
@@ -1207,7 +1255,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   magnet's pocket is 1.26 mm from the recess's corner, and the front two 1.3 mm from the deck's front edge. The
   cover's pockets keep 1.2 mm of wall round them (`CASE_POCKET_WALL`), in a case whose own walls are about 2 mm.
 - **In the pan turntable unit** (the turntable's rulings, named in each part's docstring and listed with their
-  reasons in [§18 of the SO-101 arm decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md#18-the-pan-turntable-2026-12-12)):
+  reasons in [§20 of the SO-101 arm decisions](../docs/superpowers/specs/2026-12-02-so101-arm-decisions.md#20-the-pan-turntable-2026-12-12)):
   - the clamp ring's foot, 1.35 mm wide, between the hub inside it and the bearing's seal outside (turntable R17), and
     its top face, 2.85 mm round its bore (turntable R19). The ring carries only its ribs' clamp, about 100 N, in
     compression;
@@ -1403,7 +1451,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   the part.
 - **The Jetson case's `CASE_*` values marked "measured" come from your case's mesh** (`cad.jetson_case`; each comment
   names the function that measures it), and no build row re-measures them. After changing the case, its file or any
-  `CASE_*` value, run `python -m cad.jetson_case` to write the cover again, then its tests,
+  `CASE_*` value, run the build (or `python -m cad.jetson_case`) to write the cover again, then its tests,
   `python -m pytest tests/cad/test_jetson_case.py`: they re-measure the mesh and fail on a constant that no longer
   matches. Without the mesh they skip.
 - **Then rebuild:** run `python -m cad.build`. It regenerates `cad/out/mass_properties.json`, since its hash of

@@ -1034,16 +1034,23 @@ def _look_blockers(q_deg: Sequence[float], legs: str = "gait") -> np.ndarray:
     return np.concatenate([t for _, t in parts]) if parts else np.zeros((0, 3, 3))
 
 
-def _hides_most(q_deg: Sequence[float], legs: str, starts: np.ndarray, ends: np.ndarray) -> str:
-    """The name of _look_parts' item (a leg's solid at any of its poses counted as one) that crosses the most of the
-    rays starts -> ends (wrist_camera.segments_hit), the first on a tie; "" where none crosses one."""
+def _most_hidden(parts: Sequence[tuple[str, np.ndarray]], starts: np.ndarray, ends: np.ndarray) -> str:
+    """The name of the part of parts ((name, triangles (n, 3, 3)), _look_parts' form; the parts of one name counted as
+    one) that crosses the most of the rays starts -> ends (wrist_camera.segments_hit), the first on a tie; "" where
+    none crosses one. _hides_most's, and cad.carry.carry_look's with the held item among the parts."""
     from cad import wrist_camera
     hidden: dict[str, np.ndarray] = {}
-    for name, tris in _look_parts(q_deg, legs):
+    for name, tris in parts:
         hit = wrist_camera.segments_hit(starts, ends, tris)
         hidden[name] = hidden[name] | hit if name in hidden else hit
     name, most = max(((n, int(h.sum())) for n, h in hidden.items()), key=lambda c: c[1], default=("", 0))
     return name if most else ""
+
+
+def _hides_most(q_deg: Sequence[float], legs: str, starts: np.ndarray, ends: np.ndarray) -> str:
+    """The name of _look_parts' item (a leg's solid at any of its poses counted as one) that crosses the most of the
+    rays starts -> ends (_most_hidden), the first on a tie; "" where none crosses one."""
+    return _most_hidden(_look_parts(q_deg, legs), starts, ends)
 
 
 def look_ahead(q_deg: Sequence[float], legs: str = "gait") -> LookAhead:
@@ -1157,17 +1164,25 @@ def _grid(lo: float, hi: float, step: float) -> np.ndarray:
 
 
 @functools.cache
+def level_roll_move_deg() -> float:
+    """deg: the roll that levels the gripper less a bare -90 (STOW_ROLLS_DEG[0]), about +2.79: what stow_rolls_deg
+    and cad.carry.carry_rolls_deg add to their rolls. The level root nearest -90 (hexapod.arm._level_roll, with the pan
+    ahead and the other joints at 0) less -90."""
+    q = np.zeros(len(shared.ARM_JOINTS))
+    q[shared.ARM_JOINTS.index("wrist_roll")] = math.radians(STOW_ROLLS_DEG[0])
+    return math.degrees(shared._level_roll(q)) - STOW_ROLLS_DEG[0]
+
+
+@functools.cache
 def stow_rolls_deg() -> tuple[float, ...]:
     """The wrist rolls the stow search tries (deg, STOW_ROLL_DIGITS decimals): STOW_ROLLS_DEG, each moved by the roll
     that levels the gripper. The official SO-101's wrist_roll joint turns the gripper 2.79 deg about the roll axis at
     roll 0 (its URDF origin's 0.0487 rad), so at a bare -90 the jaws' closing axis and the camera sit rolled ~3 deg (the
     camera's frame tilted, its aim ~1 deg off ahead). The level root nearest -90 (hexapod.arm._level_roll, the picks'
     -87.2, with the pan ahead and the other joints at 0: the pan ahead keeps every flex axis along y, so the root is
-    the same at any lift, elbow and wrist flex) less -90 is the move; the user's choice (2026-12-07)."""
-    q = np.zeros(len(shared.ARM_JOINTS))
-    roll = shared.ARM_JOINTS.index("wrist_roll")
-    q[roll] = math.radians(STOW_ROLLS_DEG[0])
-    move = math.degrees(shared._level_roll(q)) - STOW_ROLLS_DEG[0]
+    the same at any lift, elbow and wrist flex) less -90 is the move (level_roll_move_deg); the user's choice
+    (2026-12-07)."""
+    move = level_roll_move_deg()
     return tuple(round(r + move, STOW_ROLL_DIGITS) for r in STOW_ROLLS_DEG)
 
 
@@ -1221,38 +1236,71 @@ def _rest_ok_many(q_deg: np.ndarray, frames: dict[str, np.ndarray]) -> np.ndarra
     return held & (lo <= hi) & (push >= P.ARM_STOW_SEAT_MIN_NM)
 
 
+def _box_kinds(links: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
+    """The box rule's kind of each of the links' boxes (_box_ok's reach and jaw): how far past the front feet it may
+    reach, mm (ARM_STOW_FRONT_REACH for the gripper links', so101.GRIPPER_LINKS, else 0), and whether it is a jaw
+    link's (so101.JAW_LINKS)."""
+    reach = np.array([P.ARM_STOW_FRONT_REACH if link in so101.GRIPPER_LINKS else 0.0 for link in links])
+    return reach, np.array([link in so101.JAW_LINKS for link in links], dtype=bool)
+
+
+def _box_ok(corners: np.ndarray, reach: np.ndarray, jaw: np.ndarray) -> np.ndarray:
+    """(n,) bool: the screen's box rule (rule 4 with F1, stow_box_problems' test on boxes) for each pose's boxes, their
+    corners (n, boxes, 8, 3) in the torso frame, mm: every corner above the top plate (BODY_TOP_Z); each box up to its
+    reach (mm, per box: _box_kinds) past the front feet (stow_front_x); a jaw box (jaw, per box) within
+    ARM_STOW_JAW_HALF_Y of the centre line and past ARM_STOW_HALF_Y only with its lowest corner at the legs' top
+    (cad.body.leg_max_z) + ARM_STOW_CLEAR or above, the others within ARM_STOW_HALF_Y. stow_screen's kernel, and
+    cad.carry's with the held item counted as a jaw box."""
+    from cad import body
+    half_y, above_legs = np.where(jaw, P.ARM_STOW_JAW_HALF_Y, P.ARM_STOW_HALF_Y), body.leg_max_z() + P.ARM_STOW_CLEAR
+    low, wide = corners[..., 2].min(2), np.abs(corners[..., 1]).max(2)          # (n, boxes)
+    return ((low.min(1) >= P.BODY_TOP_Z) & (corners[..., 0].max(2) <= stow_front_x() + reach).all(1)
+            & (wide <= half_y).all(1) & (~jaw | (wide <= P.ARM_STOW_HALF_Y) | (low >= above_legs)).all(1))
+
+
+def _robot_clear(c: np.ndarray, ax: np.ndarray, half: np.ndarray, corners: np.ndarray) -> np.ndarray:
+    """(n,) bool: whether each pose's oriented box (centres (n, 3), axes as columns (n, 3, 3), half sizes (3,), corners
+    (n, 8, 3), torso frame, mm) lies more than ARM_STOW_CLEAR from every _screen_obstacles box: their axis-aligned
+    boxes' gap first, then the separating axes (cad.arm_screen.obb_apart). stow_screen's kernel, and cad.carry's."""
+    clear = P.ARM_STOW_CLEAR
+    olo, ohi, oc, oa, oh = _screen_obstacles()
+    lo, hi = corners.min(1), corners.max(1)
+    d = np.maximum(0.0, np.maximum(lo[:, None, :] - ohi[None], olo[None] - hi[:, None, :]))
+    near = np.argwhere(np.sqrt((d * d).sum(-1)) <= clear)
+    good = np.ones(len(c), dtype=bool)
+    if len(near):
+        p, o = near[:, 0], near[:, 1]
+        good[p[~arm_screen.obb_apart(c[p], ax[p], half, oc[o], oa[o], oh[o], clear)]] = False
+    return good
+
+
 @functools.cache
 def stow_screen() -> tuple[ScreenPose, ...]:
     """The stow search's cheap screen (the 2026-12-04 fold design's search; spec D5). The poses: stow_grid's lift (and
     the user's, P.ARM_STOW_LIFT_DEG, when set) and wrist flex, the pan at STOW_PAN_DEG, the elbow at the seat
     (ARM_REST_SEAT_DEG itself: rest_hold counts the forearm seated only within 0.05 deg of it), the gripper at each of stow_gripper_degs (SR10) and the wrist roll at each of
     stow_rolls_deg. A ScreenPose is kept for each whose ARM_COLLISION boxes (each round its link's meshes) keep the box
-    (rule 4, F1: above the top plate; the gripper links', so101.GRIPPER_LINKS, up to ARM_STOW_FRONT_REACH past the
-    front feet, the others' behind them; the jaw links', so101.JAW_LINKS, within ARM_STOW_JAW_HALF_Y of the centre line
-    and past ARM_STOW_HALF_Y only with their lowest corner at the legs' top, cad.body.leg_max_z, + ARM_STOW_CLEAR or
-    above, the others' within ARM_STOW_HALF_Y); whose gripper points forward (rule 2: forward_ok of its approach axis)
-    and whose camera looks ahead (spec C4: wrist_camera.look_axes_ok of the RGB optical axis), both exact (the
-    kinematics); and whose boxes come no nearer than ARM_STOW_CLEAR to the robot's items (_screen_obstacles' oriented
-    boxes) or to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't share a joint and aren't
-    excluded), by the separating axes. The boxes hold the solids, so a pose it keeps may still fail the exact rules
-    (stow_passes), and one it drops breaks them or comes within the boxes' slack of breaking them. The shoulder's boxes
-    aren't held to the robot (they don't move: the exact report has them), and neither are the user's lift's
-    (P.ARM_STOW_LIFT_DEG): the exact rule 1 (stow_report) alone holds its clearance to the robot, so the boxes' slack
-    can't drop the lift the user chose (at -83 the upper arm's box comes 2.95 mm from the Jetson's air gap, its solids
-    3.05 mm). rest_ok is rule 5 exactly (_rest_ok_many:
-    the statics need no solids), a flag, not a filter: stow_weight_gap reads the poses that fail it. Sorted by
-    _rank_key."""
-    from cad import body, wrist_camera
+    (_box_ok: rule 4, F1: above the top plate; the gripper links', so101.GRIPPER_LINKS, up to ARM_STOW_FRONT_REACH past
+    the front feet, the others' behind them; the jaw links', so101.JAW_LINKS, within ARM_STOW_JAW_HALF_Y of the centre
+    line and past ARM_STOW_HALF_Y only with their lowest corner at the legs' top, cad.body.leg_max_z, + ARM_STOW_CLEAR
+    or above, the others' within ARM_STOW_HALF_Y); whose gripper points forward (rule 2: forward_ok of its approach
+    axis) and whose camera looks ahead (spec C4: wrist_camera.look_axes_ok of the RGB optical axis), both exact (the
+    kinematics); and whose boxes come no nearer than ARM_STOW_CLEAR to the robot's items (_robot_clear:
+    _screen_obstacles' oriented boxes) or to each other (cad.arm_screen.self_clear: the sim's pairs, links that don't
+    share a joint and aren't excluded), by the separating axes. The boxes hold the solids, so a pose it keeps may still
+    fail the exact rules (stow_passes), and one it drops breaks them or comes within the boxes' slack of breaking them.
+    The shoulder's boxes aren't held to the robot (they don't move: the exact report has them), and neither are the
+    user's lift's (P.ARM_STOW_LIFT_DEG): the exact rule 1 (stow_report) alone holds its clearance to the robot, so the
+    boxes' slack can't drop the lift the user chose (at -83 the upper arm's box comes 2.95 mm from the Jetson's air gap,
+    its solids 3.05 mm). rest_ok is rule 5 exactly (_rest_ok_many: the statics need no solids), a flag, not a filter:
+    stow_weight_gap reads the poses that fail it. Sorted by _rank_key."""
+    from cad import wrist_camera
     lift, flex = stow_grid()
     if P.ARM_STOW_LIFT_DEG is not None:                  # the user's lift, screened beside the grid's (_rank_key)
         lift = np.union1d(lift, [P.ARM_STOW_LIFT_DEG])
-    clear, front = P.ARM_STOW_CLEAR, stow_front_x()
-    olo, ohi, oc, oa, oh = _screen_obstacles()
+    clear = P.ARM_STOW_CLEAR
     boxes = arm_screen.collision_boxes()
-    links = [b[0] for b in boxes]
-    reach = np.array([P.ARM_STOW_FRONT_REACH if link in so101.GRIPPER_LINKS else 0.0 for link in links])
-    jaw = np.array([link in so101.JAW_LINKS for link in links])
-    half_y, above_legs = np.where(jaw, P.ARM_STOW_JAW_HALF_Y, P.ARM_STOW_HALF_Y), body.leg_max_z() + clear
+    reach, jaw = _box_kinds([b[0] for b in boxes])
     cam_link, _, cam_quat = so101.wrist_cam()
     cam_axis = shared._quat_matrix(cam_quat)[:, 2]          # the optical axis in its link's frame
     w, r, g = np.meshgrid(flex, np.array(stow_rolls_deg()), np.array(stow_gripper_degs()), indexing="ij")
@@ -1263,26 +1311,19 @@ def stow_screen() -> tuple[ScreenPose, ...]:
         q[:, 0], q[:, 1], q[:, 2], q[:, 3:] = STOW_PAN_DEG, a, P.ARM_REST_SEAT_DEG, rest
         frames = arm_screen.link_transforms_many(np.radians(q))
         c, ax, corners = arm_screen.placed_boxes(frames)
-        low, wide = corners[..., 2].min(2), np.abs(corners[..., 1]).max(2)          # (n, boxes)
-        ok = ((low.min(1) >= P.BODY_TOP_Z) & (corners[..., 0].max(2) <= front + reach).all(1)
-              & (wide <= half_y).all(1) & (~jaw | (wide <= P.ARM_STOW_HALF_Y) | (low >= above_legs)).all(1))
+        ok = _box_ok(corners, reach, jaw)
         ok &= wrist_camera.look_axes_ok(frames[cam_link][:, :3, :3] @ cam_axis)
         idx = np.flatnonzero(ok)
         axes = arm_screen.approach_axes_many(frames)
         idx = idx[np.array([forward_ok(axes[i]) for i in idx], dtype=bool)]
         if not len(idx):
             continue
-        lo, hi = corners[idx].min(2), corners[idx].max(2)
         good = np.ones(len(idx), dtype=bool)
         users = P.ARM_STOW_LIFT_DEG is not None and abs(a - P.ARM_STOW_LIFT_DEG) < 1e-9   # left to the exact rule 1
         for b, (link, _, half, _) in enumerate(boxes):
             if link == SHOULDER or users:
                 continue
-            d = np.maximum(0.0, np.maximum(lo[:, b, None, :] - ohi[None], olo[None] - hi[:, b, None, :]))
-            near = np.argwhere(np.sqrt((d * d).sum(-1)) <= clear)
-            if len(near):
-                p, o = near[:, 0], near[:, 1]
-                good[p[~arm_screen.obb_apart(c[idx[p], b], ax[idx[p], b], half, oc[o], oa[o], oh[o], clear)]] = False
+            good &= _robot_clear(c[idx, b], ax[idx, b], half, corners[idx, b])
         idx = idx[good]
         if not len(idx):
             continue

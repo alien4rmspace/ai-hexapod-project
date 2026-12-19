@@ -17,10 +17,22 @@ their own design, plan and build log, and use those logs' labels. Section 11, ad
 the same, and §12 records its merge with `main`. Sections 13 and 14, added on `stow-lift-83` on 2026-12-07, record
 your −83° lift and 30° camera with the Fin-Ray gripper's figures, and §15 their merge with `main` and the stow's
 figures on the claws. §16 records that stow's merge with the Jetson's case on the deck (R70, branch `jetson-case`),
-and §17 the sim's stow and pick figures re-run with the case. §18, added on `arm-turntable` on 2026-12-12, records the
-pan turntable that replaced the arm's base and its shoulder bracket.
+and §17 the sim's stow and pick figures re-run with the case. §18 corrects the sim's rotor inertia and the STS3250's
+sustained torque, and §19 adds the carry pose (branch `arm-carry`). §20, added on `arm-turntable` on 2026-12-12,
+records the pan turntable that replaced the arm's base and its shoulder bracket, and §21 its merge with `main`,
+with the walks re-run on it.
 
-**Status on `arm-turntable` (2026-12-12: the pan turntable, §18; not merged):**
+**Status today (`main`, 2026-12-19: the pan turntable, §20, merged with `main`'s carry, §19, §21):**
+- The arm stands on the pan turntable (§20) and carries an item in the raised carry pose (§19). On your "Merge
+  locally", `main` (`777dffa`) was merged into `arm-turntable`, and `main` was moved forward to the merge (§21).
+- `python -m cad.build` on the merge: all 194 hard checks pass, and 40 of 44 reported rows. The four FAILs: the
+  battery's travel, ground clearance at the low stance, the body's structure mass and the carry's standing items.
+- `python -m pytest` on the merge: 1626 passed, 1 skipped (as before the merge), in 71 min.
+- **The one new finding:** carrying the bottle, the tripod's femur walking sideways goes past its sustained
+  limit, its 1 s RMS to 100.5 % (99.5 % before the turntable). Stowed, every servo stays under, 99.4 % at most.
+- Nothing is pushed: GitHub's `main` is `78079c6`.
+
+**Status on `arm-turntable` before the merge (2026-12-12: the pan turntable, §20; the record):**
 - The arm stands on a drop-in turntable unit: two 6808 bearings carry it and the pan servo only turns it, through a
   two-disc coupling. `arm_base`, `arm_base_collar` and the stock shoulder bracket are gone; `arm_shoulder_bracket` is
   cut from the stock one. The top plate needs a reprint for the unit's window.
@@ -29,8 +41,8 @@ pan turntable that replaced the arm's base and its shoulder bracket.
 - `python -m pytest`: 1559 passed, 1 skipped (the STS3250's missing STEP, as on `main`). Nothing is pushed or
   merged.
 
-**Status today (`main`, 2026-12-10: the stow of §15 merged with the Jetson's case, §16, and the sim re-run with the
-case, §17):**
+**Status on `main` before that (2026-12-10: the stow of §15 merged with the Jetson's case, §16, and the sim re-run with
+the case, §17):**
 - The arm and its stow are §15's. On your "Merge to main", `main` (`42ebe02`, the stow) was merged into
   `jetson-case`, and `main` was fast-forwarded to the merge (§16). The Jetson's case moves the robot's CoM and the
   stowed arm's nearest item, not the arm. Re-run with the case, the sim's stowed walk and picks are as before (§17).
@@ -125,7 +137,8 @@ case, §17):**
      *Done:* `main` brought `sim-bam-armature` in at the merge of 2026-12-06 (§10), and `arm-finray`'s side was kept.
    - **After the merge of `main` (§10).** The heaviest item at the zone's far corners is now 415 g, not 487: `main`
      rates the STS3250 for 40 % of its stall sustained (1.96 N·m), and the shoulder lift now limits it. 150 g still
-     holds, at 70 % of the shoulder lift's sustained torque. Two calls of mine there are yours to overturn: the
+     holds, at 70 % of the shoulder lift's sustained torque. *Update (§18):* the STS3250 is now rated at 32 %
+     (1.568 N·m), its rated load. Two calls of mine there are yours to overturn: the
      gripper's palm and jaws keep the old mass rule, and one sim-only contact at a pose the robot doesn't use is
      pinned in a test (§10).
 5. **Added on `arm-claws` (2026-12-07): the claw gripper (§11).**
@@ -135,7 +148,7 @@ case, §17):**
      against its bolts' 250 N, so it now passes, just. The stowed wrist flex holds 0.199 N·m, 82 % of its stow cap
      (83 % in the sim). The stowed elbow carries 0.116 N·m in the sim, 48 %. The robot's CoM with the arm stowed is
      at x +16.3 mm, the tripod's margin 107.7 mm, and the battery would have to sit at x −161.8 mm to re-centre it.
-     The heaviest item at the far corners is 437 g. The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
+     The heaviest item at the far corners is 437 g (*§18:* 260 g on the STS3250's rated load). The gripper's palm and jaws are now on the slicer rule (§11), so that call of mine in §10 is settled.
      *Update (§15):* those stow figures were at the −70° stow; at your −83° stow with the 30° camera they are item 4's.
 
 ---
@@ -1237,7 +1250,225 @@ the case) give back §15's figures, so the method is theirs.
   mass file as it was.
 - `python -m pytest tests -m "not slow"`: 1484 passed, 1 skipped (the slow four deselected), as on the merge; 2496 s.
 
-## 18. The pan turntable (2026-12-12)
+## 18. The sim's rotor inertia and the STS3250's sustained torque corrected (2026-12-12)
+
+**Why:** you asked for every value in the sim to be checked against its source (2026-12-11). Two rested on the
+wrong one, and you approved both corrections ("Yes, apply both", 2026-12-12).
+
+- **The rotor inertia** (`servo_armature`, `hexapod/config.py`): 0.0261 → 0.0280 kg·m². 0.0261 was Rhoban BAM's fit
+  of the 7.4 V STS3215 (§10's `sim-bam-armature`). BAM also fits the 12 V one, which is ours:
+  `bam/params/feetech_sts3215_12V/m1.json`, 0.02798. The SO-101 model's 0.028 is the same value.
+- **The STS3250's sustained torque:** 40 % → 32 % of stall, 1.96 → 1.568 N·m. The ST-3250-C002's listing rates it
+  for 16 kg·cm (1.569 N·m) of its 50 kg·cm stall. The 40 % (`f134ad8`) was set before the rated load was looked
+  up. The STS3215's 33 % is its rated 10 of 30 kg·cm and stays. No datasheet was downloaded; the figure is from
+  the seller's page.
+
+**The legs** (each gait at its top speed, 9 s after 3 s to settle; the worst leg's 1 s RMS as a share of its
+sustained limit: coxa, femur, knee):
+
+| | Before (0.0261, femur 40 %) | Now (0.0280, femur 32 %) |
+|---|---|---|
+| Tripod forward | 74, 64, 83 % | 77, 82, 85 % |
+| Tripod sideways | 72, 77, 91 % | 75, 98, 93 % |
+| Ripple forward | 50, 55, 59 % | 52, 70, 62 % |
+| Ripple sideways | 47, 57, 63 % | 49, 73, 65 % |
+| Wave forward | 38, 51, 55 % | 40, 65, 56 % |
+| Wave sideways | 42, 50, 58 % | 43, 63, 59 % |
+| The worst peak (a tripod femur, sideways), of stall | 97.0 % | 97.8 % |
+
+- **The femur is now the tightest servo, not the knee:** 98 % of its limit in the tripod walking sideways. The
+  rotor inertia adds 1 to 3 points to each figure; the rest of the femur's rise is the limit itself (× 1.25).
+- **No servo goes over its limit.** Checked in all three gaits at top speed forward, backward, to either side, on
+  both diagonals, turning on the spot and turning while walking, 12 s each from a standing start. The worst is
+  98.5 % (a tripod femur walking to the right).
+
+**The arm** (its shoulder lift is the one STS3250):
+
+| | Before | Now |
+|---|---|---|
+| The shoulder lift's sustained torque | 1.96 N·m | 1.568 |
+| Its stow cap; as a share of its stall (`stow_torque_fractions()`) | 0.490 N·m; 0.1 | 0.392; 0.08 |
+| The stow, rule 5: the shoulder lift's 0.203 N·m against its cap | 41 % | 52 % |
+| 150 g at the far corner, (340, −60): the shoulder lift's 1.323 N·m against its sustained torque | 67 % | 84 % |
+| The heaviest item at the far corners | 437 g | 260 g |
+| Sim, 150 g held at (340, ±60): the shoulder lift's 1.28 N·m against its sustained torque | 0.65 | 0.82 |
+| Sim walk, worst off the stow (full limits; stow caps), both the wrist flex | 0.40°; 0.50° | 0.40; 0.49 |
+| The wrist flex's mean torque | 0.212 N·m, 87 % | 0.212, 87 % |
+| The elbow's mean torque | 0.120 N·m, 50 % | 0.120, 49 % |
+| The shoulder lift's mean torque | 0.205 N·m, 42 % | 0.205, 52 % |
+| The elbow past its seat: worst, at the landing; mean, seated | 0.25°; 0.20° | 0.25; 0.20 |
+| The picks: the item lifted | 79.8–79.9 mm | 79.8–79.9 |
+| The picks: the body's worst drift and tilt | 0.73 mm, 0.081° | 0.72, 0.081 |
+| The picks: the arm back at the stow | within 0.36° | 0.36 |
+
+- **The stow stands.** Only the elbow has a lever on the pad, and its cap didn't move: the pad's force range
+  (5.84 to 11.12 N, 8.48 N at the seat) and the wrist flex's 87 % are as they were. The wrist flex is still the
+  thinnest margin.
+- **The pick stands, with less room.** In the scripted pick at (340, 60) the shoulder lift's 1 s RMS reaches 92 % of
+  its limit, the pick's worst; at (300, 0) and (260, −60) the worst is the elbow, 80 % and 77 %. Nothing goes over.
+- **The heaviest item is 260 g, not 437 g.** 150 g still holds, but the margin for a heavier item is 110 g.
+
+**What this leaves open:**
+- **The carry pose** (branch `arm-carry`, `a994f8e`) sized its 50 % caps on the 1.96 N·m. Re-check them on 1.568
+  before it is built.
+- **The redesign study** (2026-12-12) measured at 0.0261 and 40 %. Its femur shares of the sustained limit are
+  1.25 × higher on the rated load; its question 8 is answered by this section.
+- **The STS3250's rotor inertia** is still taken as the STS3215's. It has a coreless motor and nobody has
+  measured it.
+- **`python -m cad.build` wasn't re-run.** `cad/params.py` is untouched, so the mass file, the STEPs and the
+  checks' verdicts stand. The three rows that quote the sustained torque (the 150 g hold, the heaviest item, the
+  stow's torques) will print the new numbers at the next build.
+
+**Tests:** `python -m pytest tests --ignore=tests/cad -m "not slow"`: 254 passed. `tests/cad/test_arm.py`,
+`test_arm_rest.py`, `test_arm_screen.py` and `test_arm_base.py`: 128 passed (1 slow deselected). The rest of
+`tests/cad` reads neither value and wasn't run.
+
+## 19. The carry pose (2026-12-12)
+
+**What it is:** the arm holds a 150 g item (`ARM_ITEM_MASS_G`) in closed jaws while the robot walks to a bin. Design:
+`2026-12-11-arm-carry-pose-design.md` and its amendment of 2026-12-12. Built on 2f08862 (§18's STS3250 at 32 %).
+
+**Your choice.** No folded pose passed every rule: with the camera seeing every look-ahead point, a lying can or
+bottle sits 14 or 19 mm past the front reach or under the top plate, and the closed claws break the reach too (the
+search's screen kept 0 of 101,270 poses). You chose the raised carry, the forearm off its rest, and kept it ("i meant
+raised carry anyway") after being shown that a can or bottle hides about 95 % of the camera's look-ahead ground. A
+holder on the deck and a body camera were the alternatives you declined.
+
+Two relaxations were measured first, against the design's exact rules (scratch, not the build's code):
+
+| Option | Passes | Ground ahead hidden: box / can / bottle | Most-loaded servo, of its carry cap |
+|---|---|---|---|
+| On the rest, front reach 110 mm (not 80) | (0, −95, 88.28, 2, −87.21) | 46 / 90 / 89 % | wrist flex 92 % |
+| On the rest, out-of-view ground counted as hidden | none | | |
+| **Off the rest, the elbow searched** | (0, −85, −10, 89, −87.21) | 77 / 95.5 / 95.5 % | wrist flex 92 % |
+
+The wrist camera looks between the jaws, so a held item sits in the middle of its view: inside the box rules the
+lying bottle never hides less than 86.6 %.
+
+**The pose** (`ARM_CARRY_DEG`, `cad/params.py`; measured by `cad.carry.carry_search`; a slow test re-runs it):
+
+| Joint | Angle |
+|---|---|
+| shoulder_pan | 0° |
+| shoulder_lift | −85° |
+| elbow_flex | −10° (off the rest; the stow's is 88.28°) |
+| wrist_flex | 89° |
+| wrist_roll | −87.21° |
+| gripper | −4.5° (the closed end: the target) |
+
+The camera looks 14.0° below horizontal. The gripper ends 64.2 mm behind the front feet (80 mm past them allowed).
+The lowest arm part is 45.15 mm high (the top plate's top is 37.15). The closest gap is 3.50 mm, forearm to upper arm
+(3 mm required).
+
+**The items** (each lying across the jaws, its centre on the tool point; the standing ones are reported, not
+required):
+
+| Item | Hidden share (112 points) | In the image, across / up-down (deg) | Jaws touch at | Reach past front feet |
+|---|---|---|---|---|
+| Box 60 × 40 × 40 | 76.8 % | −33.2 to 18.8 / −27.5 to 1.5 | 10.72° | −53.9 mm |
+| Can Ø66 × 122 | 95.5 % | −34.9 to 21.3 / −27.5 to 14.7 | 19.14° | −37.8 mm |
+| Bottle Ø65 × 205 | 95.5 % | −34.8 to 21.1 / −27.5 to 27.5 | 18.73° | −33.9 mm |
+| Can standing | 90.2 % | −35.8 to 22.4 / −27.5 to 9.1 | 22.52° | |
+| Bottle standing | 90.2 % | −35.7 to 22.3 / −27.5 to 12.0 | 22.04° | past the limit (below) |
+
+The hidden share counts only the item and the jaws; nothing else of the robot hides a point, and every point is in
+the camera's view. The image angles bound every point of the item and of every jaw link's part that the camera sees,
+for the SLAM mask: their triangles are clipped to the view. The lying bottle crosses the whole height of the image.
+The first figures, before the final review, kept only the triangles' corners in view and the jaw parts a look-ahead
+ray reached; a lying bottle's corners all lie on its end caps, out of view, so its own reach up the image (to 27.5°,
+not −7.5°) was missed.
+
+**The holding torques** (150 g at the item's centre, no rest force, against the carry caps of 50 % of sustained):
+
+| Servo | Holds | Carry cap | Share |
+|---|---|---|---|
+| shoulder_lift (STS3250) | 0.395 N·m | 0.784 | 50 % |
+| elbow_flex | 0.350 | 0.485 | 72 % |
+| wrist_flex | 0.445 | 0.485 | 92 % (the thinnest margin) |
+| shoulder_pan, wrist_roll, gripper | about 0 | 0.485 | 0 % |
+
+- The wrist flex's share is 91.7 to 91.8 % for all three required items.
+- **The caps as register fractions** (`carry_torque_fractions()`): 0.165 for the STS3215s (0.485 of 2.94 N·m), 0.16
+  for the STS3250 (0.784 of 4.9).
+- **The grip:** the squeeze needs 0.437 N·m to hold 150 g at 2 g (`ARM_CARRY_GRIP_G`) with friction 0.5 and the
+  claws' 74.2 mm lever. The gripper's carry cap is 0.485 N·m, so it holds with 11 % to spare. It is commanded to its
+  closed end, not to the contact angle, so it squeezes at its cap.
+- **The CoM** stays 226.6 mm inside the six feet's polygon with each item (50 mm required).
+
+**The standing items** (reported, not required; the row reads FAIL by design):
+
+| Item | Torque (wrist flex, of its cap 0.485 N·m) | Box | Look, clearance, CoM |
+|---|---|---|---|
+| Can standing | 0.504 N·m: fails | passes | pass |
+| Bottle standing | 0.565 N·m: fails | fails: front end x 343.3 mm (centre 238.0), limit 232.9 + 80 = 312.9 | pass |
+
+If you want to carry them standing, the later pick design runs its own search.
+
+**The sim** (bottle welded in the jaws at the carry pose, the tripod at its top speed 0.16 m/s for 4 s, forward and
+sideways, after 1 s to settle: the walks start settled, ruling R13):
+
+| | Forward | Sideways |
+|---|---|---|
+| Worst sag on the carry caps, the wrist flex | 0.790° | 0.787° |
+| The other joints' worst sag (lift, elbow) | 0.48°, 0.69° | 0.41°, 0.63° |
+| The wrist flex's mean torque, of its cap | 92 % | 92 % |
+| The wrist flex's peak torque, of its cap | 109 % | 110 % |
+| The elbow's peak torque, of its cap | 99 % | 84 % |
+| `peak_accel_g` of the tool point (gravity included, 50 ms window) | 1.070 g | 1.067 g |
+
+- From the spawn's 5 mm landing the wrist flex sags 1.10 to 1.13°, over the 1° band, so the walks start settled
+  (ruling R13), as a carry does after a pick.
+- **The tool point's peak is 1.07 g, under 2 g.** Nothing for you to decide. The walk tests assert it under 2 g, so
+  a gait change that passed it would fail them.
+- The peaks past 100 % of the carry cap are momentary, in the servo torque (actuator plus back-EMF). The mean is
+  below the cap. The torque monitor flagged nothing over a sustained limit. The gripper's own force never passes its
+  cap.
+- With the end-to-end pick (the box, the lying can and the lying bottle, each carried 4 s, then lowered and
+  released), each item ends 0.664 to 0.666 m ahead of where it was picked, and nothing was touched but the rest
+  (stowed), the item and the ground, both by the jaws.
+- **In and out, changed after the final review (2026-12-12, rulings R15 and R16).** Going in, the elbow opens
+  first, from the unfold pose's 58.28° to −10°, then the other joints move. Coming out, the other joints go back to
+  the unfold pose's angles first, then the elbow. The first version used the stow's order (the elbow last in,
+  first out), and that drove a lying can into the arm's shoulder in 14 control steps of "carry" and 11 of "unfold",
+  and a lying bottle in 36 and 33 (the upper arm too, in 1 and 29). The new order touches nothing with any of the
+  three. Coming out, the full limits come back on every servo but the gripper: it stays on its carry cap,
+  commanded to its closed end, until the release. With its full limit and that target it would squeeze at its
+  2.94 N·m stall, six times the cap.
+- **After the walk the robot stands 1.5 s** (`CARRY_STOP`) before unfolding. The tripod needs 0.32 s to slow from
+  0.16 m/s and then up to a gait cycle (1 s) to step every leg back; the last foot comes down 1.02 to 1.06 s after
+  the walk. The end-to-end test holds all six feet on the ground at every step but the walk's.
+
+**The legs, carrying** (the bottle held, the carry caps on, each gait at its top speed, 9 s after 3 s to settle; the
+worst leg's 1 s RMS as a share of its sustained limit, then its peak as a share of stall, coxa / femur / knee):
+
+| Gait, direction | 1 s RMS, of sustained | Peak, of stall |
+|---|---|---|
+| Tripod forward | 77, 82, 87 % | 81, 91, 83 % |
+| Tripod sideways | 75, **99.5**, 94 % | 81, 98, 84 % |
+| Ripple forward | 53, 70, 63 % | 67, 83, 81 % |
+| Ripple sideways | 49, 75, 65 % | 68, 89, 82 % |
+| Wave forward | 49, 62, 52 % | 57, 77, 69 % |
+| Wave sideways | 36, 77, 62 % | 55, 81, 80 % |
+
+- **The tightest leg servo is the tripod's femur walking sideways, at 99.5 % of its sustained limit.** With the arm
+  stowed and empty (§18) it was 98 %. No leg servo passes 100 % of sustained, and no peak passes 100 % of stall (the
+  highest, 97.8 %, is the same femur). It is a thin margin, though: a little more load would pass it. This is a
+  finding for you, not something I fixed.
+- The knee in the tripod walking sideways is at 94 % (93 % stowed and empty). The other gaits have room.
+
+**What this leaves open:**
+- **The camera.** While carrying, the robot sees about 5 % of the look-ahead ground with a can or bottle (23 % with
+  the box). SLAM has to mask the item's footprint above and walk blind to the rest.
+- **The femur at 99.5 %** in the tripod walking sideways. The redesign study's software refit targets it; it
+  isn't part of this.
+- **Real trash weighs less** (about 15 g and 25 g for an empty can and bottle), so all of this is the cautious case.
+- **The turntable** (`arm-turntable`) would move the arm's base. If it lands, the carry search re-runs.
+- **No `view.py` flag.** `PickScript(sim, xy, carry=seconds)` is the only way in the sim.
+
+**Tests:** `python -m cad.build`: 177 of 177 hard checks pass, 41 of 46 reported rows (the standing-items row is
+one of the reported FAILs, by design).
+
+## 20. The pan turntable (2026-12-12)
 
 Design: `2026-12-10-arm-turntable-drop-in-design.md` (approved at `4bd1174`); plan:
 `../plans/2026-12-10-arm-turntable-drop-in.md` (`ca6bb84`). The build log, with the turntable's rulings R1–R26, is
@@ -1365,3 +1596,68 @@ and 39 of 42 reported rows (40 of 44). The three FAILs are the known ones: the b
 the low stance, and the body's structure mass (371.7 g, your call of 2026-12-04). The mass file
 (`cad/out/mass_properties.json`) is unchanged by it. `python -m pytest -q -p no:cacheprovider`: 1559 passed, 1 skipped
 (the STS3250: no STEP yet), 50 min.
+
+## 21. Merged with `main` (2026-12-19)
+
+On your "Merge locally" (2026-12-18): `main` (`777dffa`: §18's rotor inertia and STS3250 rating, §19's carry) was
+merged into `arm-turntable`, and `main` was moved forward to the merge. The main folder stays on `stow-lift-83`, whose
+own commit (§18) is in `main` already.
+
+**The conflicts** (seven files, each a list or a paragraph both sides had grown; both sides kept in each):
+- `cad/checks.py`: the check groups (`turntable_checks`, then `arm_carry_checks`), `ARM_STEP_ROWS` (the carry's
+  three rows in; the old base's `ARM_FIT_ROW` and `ARM_RIB_ROW` stay out) and the module's docstring.
+- `cad/build.py` and `tests/cad/test_build.py`: the imports (`jetson_case` and `turntable`).
+- `README.md`: the stowed walk's paragraph, then the carry's section. `cad/README.md`: the BOM's notes (the disc's
+  line and the Jetson cover's new path); the build wrote the BOM back unchanged.
+- This page: `main`'s §18 and §19, and the turntable's section, which was also 18. It is §20 now, and the links to it
+  in `cad/README.md` and the hexapod decisions are renumbered.
+- `cad/out/mass_properties.json`: regenerated; only its params hash moved (the carry's constants change no mass).
+
+**Build:** `python -m cad.build` (1333 s): 194 of 194 hard checks pass (171 at the split, the carry's 6 and the
+turntable's 17), and 40 of 44 reported rows (the carry's 2 reported rows in, the turntable's net 2 out). The four
+FAILs are the three known ones and §19's standing items, by design. The pan plug row, a FAIL on `main`, passes. The
+carry's six hard rows pass on the turntable: its CoM margin is 224.5 mm for each item.
+
+**Suite:** `python -m pytest` on the merge: 1626 passed, 1 skipped (1559 on the branch, plus the tests `main` added for
+the carry and the rotor inertia). The tests that read the two READMEs ran again on their final text: 71 passed.
+
+**The walks, re-run on the merge** (each measured the same way on `main` first, which gave §18's and §19's figures
+back; read-only scripts, not the suite's):
+
+| | `main` | The merge |
+|---|---|---|
+| Robot with the arm | 4939.9 g | 5066.6 g |
+| Stowed walk, worst off the stow (full limits; stow caps), the wrist flex | 0.40°; 0.49° | 0.40°; 0.49° |
+| Stowed walk, the wrist flex's mean torque, of its stow cap | 87 % | 87 % |
+| Carry walk on the carry caps, worst sag (the wrist flex), forward; sideways | 0.790°; 0.787° | 0.791°; 0.787° |
+| Carry walk, the wrist flex's mean and peak torque, of its carry cap | 92 %, 109–110 % | 92 %, 109–110 % |
+| Carry walk, the elbow's peak, of its cap, forward; sideways | 99 %; 84 % | 99 %; 85 % |
+| Carry walk, the tool point's `peak_accel_g` | 1.073–1.081 g | 1.078–1.079 g |
+
+The arm's own figures don't move: the turntable's mass is on the pan axis, under the lift joint.
+
+**The legs** (each gait at its top speed, 9 s after 3 s to settle; the worst leg's 1 s RMS as a share of its
+sustained limit, coxa / femur / knee; `main`'s first):
+
+| Gait, direction | Stowed, empty: `main` | The merge | Carrying the bottle: `main` | The merge |
+|---|---|---|---|---|
+| Tripod forward | 77, 82.5, 85 % | 77, 83.5, 86 % | 77, 81.5, 87 % | 77, 82.5, 88 % |
+| Tripod sideways | 75, 98.4, 93 % | 75, 99.3, 94 % | 75, 99.5, 94 % | 75, **100.5**, 95 % |
+| Ripple forward | 52, 70, 62 % | 52, 71.5, 62 % | 53, 70, 63 % | 53, 71, 63 % |
+| Ripple sideways | 48.5, 73, 65 % | 49, 73.5, 65 % | 48.5, 75, 65 % | 48.5, 75, 66 % |
+| Wave forward | 39.5, 65, 56 % | 39.5, 66, 57 % | 49, 62, 52 % | 49, 63, 53 % |
+| Wave sideways | 43, 63.5, 59 % | 43, 64, 60 % | 36, 77, 62 % | 36, 77, 62.5 % |
+
+The peaks, of stall, are as before: 97.8 % at most, the same femur.
+
+- **Carrying the bottle, the tripod's femur walking sideways passes its sustained limit: 100.5 %.** §19 called its
+  99.5 % a thin margin that a little more load would pass, and the turntable's 127 g is that load: it adds up to
+  about 1 point to the femurs, in every gait. The 1 s RMS peaks over the limit and comes back under; the monitor's flag is
+  clear at the end of the 9 s. This is a finding for you, not something I changed: the merge keeps every limit as it
+  was. Ripple and wave carry with room (the femurs 77 % at most), and so does the tripod forward (82.5 %). The
+  redesign study's gait refit (its femur 98 → 85 % stowed, measured before the turntable) is the fix it points to.
+- **Stowed, nothing goes over in any direction.** All three gaits at top speed, forward, backward, either side, both
+  forward diagonals, turning on the spot and turning while walking, 12 s each from a standing start: the worst is
+  99.4 % (a tripod femur walking left), 98.5 % on `main`.
+- Not re-run: the scripted picks' own figures and the carry's spawn-landing sag; the suite's pick and carry tests
+  ran on the merge.

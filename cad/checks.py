@@ -52,7 +52,8 @@ pan range on the pan turntable unit, the pan servo's lead among its obstacles, a
 this kernel), turntable_checks (the pan turntable unit, the 2026-12-10 arm turntable spec 5.3, 5.5, 5.10: its loads at
 2x the worst pick on the bearings, seats, bolts and the new shoulder bracket, the coupling, the hanging servo's nose
 against the body, the parts that turn inside it, and its flange bolts' reach with the arm on; cad.turntable,
-cad.pan_coupling), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4),
+cad.pan_coupling), arm_stow_checks (the stowed arm, spec D5, its camera's look-ahead, C4), arm_carry_checks (the
+carry pose holding an item in the jaws, its six rules and what each item hides of the camera),
 arm_pick_checks (the pick zone, spec D6: reach, clearance, the item's torque, the CoM and the heaviest item),
 gripper_checks (the twin-jaw gripper, spec G6, G7, G10, K6: the hold's friction margin and the teeth's stress, and
 its mass under the Fin-Ray gripper's on the slicer rule, hard; its range and its mass against the Fin-Ray parts it
@@ -853,6 +854,14 @@ ARM_STOW_FORWARD_ROW = "arm stowed points forward (D5)"
 ARM_STOW_TORQUE_ROW = "arm stow holding torque (D5)"
 ARM_STOW_LOOK_ROW = "arm stowed camera looks ahead (C4)"
 ARM_STOW_WEIGHT_ROW = f"arm stow: grams off the gripper for a {P.ARM_STOW_LOOK_DEG:g} deg camera"
+ARM_CARRY_CLEAR_ROW = "arm carry clear (carry rule 1)"
+ARM_CARRY_LOOK_ROW = "arm carry camera looks ahead (carry rule 2)"
+ARM_CARRY_BOX_ROW = "arm carry inside its box (carry rule 3)"
+ARM_CARRY_TORQUE_ROW = "arm carry holding torque (carry rule 4)"
+ARM_CARRY_GRIP_ROW = "arm carry grip (carry rule 5)"
+ARM_CARRY_COM_ROW = "arm carry CoM margin (carry rule 6)"
+ARM_CARRY_VIEW_ROW = "arm carry: what each item hides of the camera's view"
+ARM_CARRY_STANDING_ROW = "arm carry: standing items"
 CAMERA_VIEW_ROW = "wrist camera grasp view (C3)"
 CAMERA_JAW_ROW = "wrist camera clears both jaws (C5)"
 CAMERA_WRIST_ROW = "wrist camera clears the wrist at every roll (C5)"
@@ -880,8 +889,9 @@ GRIPPER_PART_ROWS = tuple(f"{k}: {n}" for n in so101.TWIN_MESHES for k in ("bed 
 """The twin-jaw gripper's printed parts' bed-fit and nut-wall rows (gripper_part_rows; spec G10, R11). The palm and the
 two jaws are cut from the official STEPs; the claw is drawn from params, but its rows are read with theirs, so all of
 them fail without the STEPs."""
-ARM_STEP_ROWS = (ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW, PICK_CLEAR_ROW,
-                 PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS, TT_BRACKET_ROW, TT_REACH_ROW)
+ARM_STEP_ROWS = (ARM_SWEEP_ROW, ARM_STOW_CLEAR_ROW, ARM_STOW_BOX_ROW, ARM_STOW_LOOK_ROW,
+                 ARM_CARRY_CLEAR_ROW, ARM_CARRY_LOOK_ROW, ARM_CARRY_BOX_ROW,
+                 PICK_CLEAR_ROW, PICK_UNFOLD_ROW, *GRIPPER_PART_ROWS, TT_BRACKET_ROW, TT_REACH_ROW)
 """The hard rows that fail without the files the arm's solids come from, naming what's missing: the whole arm's
 without the STEPs or the camera's STLs (arm.steps_missing); ARM_OFFICIAL_STEP_ROWS only without the official STEPs."""
 ARM_OFFICIAL_STEP_ROWS = (ARM_SWEEP_ROW, *GRIPPER_PART_ROWS, TT_BRACKET_ROW)
@@ -1726,6 +1736,123 @@ def arm_stow_checks() -> list[CheckResult]:
             arm_stow_weight_row()]
 
 
+def _carry_pose() -> str:
+    return f"ARM_CARRY_DEG ({', '.join(f'{v:g}' for v in P.ARM_CARRY_DEG)})"
+
+
+def _carry_torque_row(q: Sequence[float]) -> CheckResult:
+    """ARM_CARRY_TORQUE_ROW (rule 4, hard): each required item's holding torque (cad.carry.carry_hold, 150 g at its
+    centre, off the seat so no rest force) against the carry caps; the text gives each joint's |torque| over its cap for
+    the item that loads a joint most, and every item's worst. Needs no STEPs."""
+    from cad import carry
+    items = carry.required_items()
+    holds = {it.name: carry.carry_hold(q, it) for it in items}
+    caps = arm.shared.carry_torque_limits()
+    ratio = {n: max(abs(t) / c for t, c in zip(h.at_seat, caps)) for n, h in holds.items()}
+    top = max(ratio, key=ratio.get)
+    held = ", ".join(f"{j} {abs(t):.3f}/{c:.3f}" for j, t, c in zip(arm.shared.ARM_JOINTS, holds[top].at_seat, caps))
+    each = ", ".join(f"the {n} {holds[n].worst} {ratio[n]:.1%}" for n in ratio)
+    return CheckResult(ARM_CARRY_TORQUE_ROW, all(h.ok for h in holds.values()),
+                       f"each joint's |torque| over its carry cap (N*m) for the {top}, the worst item, with "
+                       f"{P.ARM_ITEM_MASS_G:g} g at its centre and no rest force (off the seat): {held}; the worst "
+                       f"joint of each item over its cap: {each}; at {_carry_pose()}", True)
+
+
+def _footprint_text(fp: tuple[float, float, float, float]) -> str:
+    if math.isnan(fp[0]):
+        return "nothing in the RGB view"
+    return f"across {fp[0]:.1f} to {fp[1]:.1f} deg, up/down {fp[2]:.1f} to {fp[3]:.1f} deg"
+
+
+def _carry_standing_row(q: Sequence[float]) -> CheckResult:
+    """ARM_CARRY_STANDING_ROW (reported): each standing item's verdict per carry rule at ARM_CARRY_DEG
+    (cad.carry.carry_rules), with the numbers (cad.carry._carry_readings) of the rules it fails; OK only when every
+    standing item passes every rule. Needs the STEPs."""
+    from cad import carry
+    parts, ok = [], True
+    for it in (i for i in carry.ITEMS if i.standing):
+        verdicts = [(name, check(q)) for name, check in carry.carry_rules(it)]
+        ok &= all(v for _, v in verdicts)
+        reading = carry._carry_readings(tuple(q), it) if not all(v for _, v in verdicts) else {}
+        parts.append(f"the {it.name}: " + ", ".join(
+            f"{name} {'passes' if v else f'FAILS ({reading[name]})'}" for name, v in verdicts))
+    return CheckResult(ARM_CARRY_STANDING_ROW, ok, "; ".join(parts) + f"; at {_carry_pose()}", False)
+
+
+def arm_carry_checks() -> list[CheckResult]:
+    """The carry pose's rows (cad.carry; the spec 2026-12-11-arm-carry-pose-design.md's "The rules" and "What the build
+    reports") at ARM_CARRY_DEG, for every required item (box, can, bottle) with the jaws at its contact angle. Hard:
+    the arm and the item clear the robot and the arm itself by ARM_STOW_CLEAR, the forearm the upper arm and the rest's
+    pad too (ARM_CARRY_CLEAR_ROW, rule 1); the camera looks ahead with only the item and the jaws hiding any of it
+    (ARM_CARRY_LOOK_ROW, rule 2; the text gives the camera's pitch and each item's hidden share); the arm and the item
+    keep the box (ARM_CARRY_BOX_ROW, rule 3; the reach past the front feet); the holding torque within the carry caps
+    (_carry_torque_row, rule 4); the grip (ARM_CARRY_GRIP_ROW, rule 5); the CoM margin (ARM_CARRY_COM_ROW, rule 6).
+    Reported: what each item, the standing ones too, hides of the camera's view and where it sits in the image
+    (ARM_CARRY_VIEW_ROW; cad.carry.carry_footprint), and each standing item's verdict per rule
+    (ARM_CARRY_STANDING_ROW). The rows that need the STEPs fail without them, naming them; the torque, grip and CoM
+    rows need none."""
+    from cad import carry
+    q, items = P.ARM_CARRY_DEG, carry.required_items()
+    pose = _carry_pose()
+    margins = {it.name: carry.carry_com_margin(q, it) for it in items}
+    com = CheckResult(ARM_CARRY_COM_ROW, all(m >= P.ARM_PICK_MARGIN for m in margins.values()),
+                      "inside the six feet's polygon: " + ", ".join(f"the {n} {m:.1f} mm" for n, m in margins.items())
+                      + f" (ARM_PICK_MARGIN {P.ARM_PICK_MARGIN:g}), {P.ARM_ITEM_MASS_G:g} g at the item's centre; "
+                      f"at {pose}", True)
+    squeezes, need, cap = carry.grip_reading()
+    grip = CheckResult(ARM_CARRY_GRIP_ROW, squeezes,
+                       f"the squeeze needs {need:.3f} N*m (ARM_ITEM_MASS_G {P.ARM_ITEM_MASS_G:g} g at "
+                       f"ARM_CARRY_GRIP_G {P.ARM_CARRY_GRIP_G:g}, friction ARM_CARRY_GRIP_MU {P.ARM_CARRY_GRIP_MU:g}, "
+                       f"lever ARM_CARRY_GRIP_LEVER_MM {P.ARM_CARRY_GRIP_LEVER_MM:g} mm); the gripper's carry cap "
+                       f"gives {cap:.3f} N*m", True)
+    torque = _carry_torque_row(q)
+    missing = arm.steps_missing()
+    if missing:
+        return [CheckResult(ARM_CARRY_CLEAR_ROW, False, missing, True),
+                CheckResult(ARM_CARRY_LOOK_ROW, False, missing, True),
+                CheckResult(ARM_CARRY_BOX_ROW, False, missing, True), torque, grip, com,
+                CheckResult(ARM_CARRY_VIEW_ROW, False, missing, False),
+                CheckResult(ARM_CARRY_STANDING_ROW, False, missing, False)]
+    clear, bad = [], False
+    for it in items:
+        r, fold = carry.carry_report(q, it, P.ARM_STOW_CLEAR), carry.carry_fold_clearance(carry.item_q(q, it))
+        bad |= not (arm.sweep_clears(r, P.ARM_STOW_CLEAR) and fold.mm >= P.ARM_STOW_CLEAR)
+        folded = f"{fold.mm:.2f} mm, {fold.a} to {fold.b}" if fold.a else f"over {fold.mm:g} mm"
+        clear.append(f"the {it.name}: {_sweep_text(r)}; the fold (the forearm to the upper arm, the rest's pad too off "
+                     f"the seat): {folded}")
+    clear_row = CheckResult(ARM_CARRY_CLEAR_ROW, not bad,
+                            " | ".join(clear) + f" (ARM_STOW_CLEAR {P.ARM_STOW_CLEAR:g}) at {pose}", True)
+    looks = {it.name: carry.carry_look(q, it) for it in items}
+    pitch = arm.look_pitch_deg(carry.item_q(q, items[0]))
+    look_row = CheckResult(
+        ARM_CARRY_LOOK_ROW, all(v.ok for v in looks.values()),
+        f"the camera {pitch:.1f} deg down; hidden share of the {next(iter(looks.values())).points} ground points "
+        f"(by the item and the jaws): " + ", ".join(
+            f"the {n} {v.hidden:.1%} ({v.out_of_view} out of the RGB view, {v.robot_blocked} blocked by the robot"
+            + (f", the most by {v.worst}" if v.worst else "") + ")" for n, v in looks.items()) + f"; at {pose}", True)
+    front, reach, boxes, box_ok = arm.stow_front_x(), [], [], True
+    for it in items:
+        problems = carry.carry_box_problems(q, it)
+        box_ok &= not problems
+        past = carry.item_solid(it, q).bounding_box().max.X - front
+        reach.append(f"the {it.name} {past:.2f}")
+        boxes += problems
+    held = carry.item_q(q, items[0])
+    box_row = CheckResult(
+        ARM_CARRY_BOX_ROW, box_ok,
+        "; ".join(boxes + [f"gripper {arm.stow_reach_mm(held):.2f} mm past the front feet, items "
+                           f"{', '.join(reach)} mm (ARM_STOW_FRONT_REACH {P.ARM_STOW_FRONT_REACH:g}); "
+                           f"{_stow_box_text(held)}; at {pose}"]), True)
+    view = "; ".join(
+        f"the {it.name} hides {carry.carry_look(q, it).hidden:.1%}, in the image "
+        f"{_footprint_text(carry.carry_footprint(q, it))}"
+        for it in carry.ITEMS)
+    view_row = CheckResult(ARM_CARRY_VIEW_ROW, all(v.ok for v in looks.values()),
+                           f"{view} (every point of the item and the jaws in the RGB view, their triangles clipped to "
+                           f"it, as angles from the optical axis); at {pose}", False)
+    return [clear_row, look_row, box_row, torque, grip, com, view_row, _carry_standing_row(q)]
+
+
 def _unfold_row() -> CheckResult:
     """PICK_UNFOLD_ROW (hard; final review I2; needs the STEPs): the pick's path out of the stow and "above" the item
     (cad.arm.unfold_path) at the zone's centre and its four corners (cad.arm.unfold_targets, from ARM_PICK_X and
@@ -2214,7 +2341,7 @@ def camera_checks() -> list[CheckResult]:
 
 CHECKS: list[Callable[[], list[CheckResult]]] = [part_checks, fit_checks, leg_checks, body_checks, assembly_checks,
                                                  robot_checks, arm_checks, turntable_checks, arm_stow_checks,
-                                                 arm_pick_checks,
+                                                 arm_carry_checks, arm_pick_checks,
                                                  gripper_checks, camera_checks,
                                                  mass_checks, stiffness_checks, body_stiffness_checks, urdf_checks]
 """What run_all gathers, in order: each returns its CheckResults."""

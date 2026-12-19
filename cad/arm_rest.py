@@ -223,13 +223,14 @@ def pad_normal() -> tuple[float, float, float]:
     return tuple(float(v) for v in n / np.linalg.norm(n))
 
 
-def fold_clearance(q_deg: Sequence[float]) -> Gap:
+def fold_clearance(q_deg: Sequence[float], pad: bool = False) -> Gap:
     """Rule 1's fold clearance (SR9) at the arm's angles q_deg (ARM_JOINTS order, deg): the closest pair of the
-    forearm's solids against the upper arm's but the pad and the joint pairs (joint_pairs), as a cad.checks Gap (up to
-    P.CLEARANCE_CAP; past it the cap, unnamed). Only the elbow bears on it. Needs the official STEPs."""
+    forearm's solids against the upper arm's but the pad (with `pad`, the pad's too: cad.carry's off the seat, ruling
+    R11) and the joint pairs (joint_pairs), as a cad.checks Gap (up to P.CLEARANCE_CAP; past it the cap, unnamed). Only
+    the elbow bears on it. Needs the official STEPs."""
     from cad import checks
     sweep = checks._Sweep(P.CLEARANCE_CAP)
-    sweep.add(f"q {arm._q_text(q_deg)}", _fold_pairs(float(q_deg[ELBOW]), pad=False))
+    sweep.add(f"q {arm._q_text(q_deg)}", _fold_pairs(float(q_deg[ELBOW]), pad=pad))
     return sweep.run().closest
 
 
@@ -328,17 +329,22 @@ def rest_lever(q_deg: Sequence[float]) -> np.ndarray:
     return lever
 
 
-def rest_hold(q_deg: Sequence[float], item_kg: float = 0.0) -> RestHold:
-    """Rule 5 with the rest (ruling SR4) at q_deg (ARM_JOINTS order, deg), an item of item_kg at the tool point.
+def rest_hold(q_deg: Sequence[float], item_kg: float = 0.0, caps: Sequence[float] | None = None,
+              item_point: Sequence[float] | None = None) -> RestHold:
+    """Rule 5 with the rest (ruling SR4) at q_deg (ARM_JOINTS order, deg), an item of item_kg at item_point (torso
+    frame, m; default the tool point). caps (N*m per joint) default to hexapod.arm.stow_torque_limits.
     Seated (the elbow within SEATED_TOL_DEG of P.ARM_REST_SEAT_DEG): the pad pushes the forearm with some F >= 0, and
-    each joint's torque is its gravity's less F times its lever. A joint with a lever keeps within its stow cap
-    (hexapod.arm.stow_torque_limits) for F in [(g - cap) / a, (g + cap) / a], one without needs |g| <= cap; f_range is
-    their intersection with [0, inf). ok: f_range is not None and the elbow's gravity pushes into the rest by
-    P.ARM_STOW_SEAT_MIN_NM or more. Off the seat the forearm isn't on the pad: F = 0, and ok is every joint's |g| <=
-    cap [F4]. The rows report each servo at f_seat. Needs no STEPs."""
+    each joint's torque is its gravity's less F times its lever. A joint with a lever keeps within its cap for F in
+    [(g - cap) / a, (g + cap) / a], one without needs |g| <= cap; f_range is their intersection with [0, inf).
+    ok: f_range is not None and the elbow's gravity pushes into the rest by P.ARM_STOW_SEAT_MIN_NM or more. Off the
+    seat the forearm isn't on the pad: F = 0, and ok is every joint's |g| <= cap [F4]. The rows report each servo at
+    f_seat. Needs no STEPs."""
     q = np.asarray(q_deg, dtype=float)
     gravity = shared.holding_torques(np.radians(q), item_kg)
-    lever, caps = rest_lever(q), shared.stow_torque_limits()
+    if item_point is not None:
+        gravity = shared.holding_torques(np.radians(q)) + arm.item_torques(np.radians(q), item_kg, item_point)
+    lever = rest_lever(q)
+    caps = shared.stow_torque_limits() if caps is None else np.asarray(caps, dtype=float)
     seated = abs(float(q[ELBOW]) - P.ARM_REST_SEAT_DEG) <= SEATED_TOL_DEG
     push = float(gravity[ELBOW] * np.sign(lever[ELBOW]))
     f_seat = float(gravity[ELBOW] / lever[ELBOW]) if seated and abs(lever[ELBOW]) > LEVER_MIN else 0.0

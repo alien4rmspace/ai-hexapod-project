@@ -3,13 +3,14 @@ design, `docs/superpowers/specs/2026-12-06-jetson-case-magnet-mount-design.md`).
 
 "Orin_nano_case" (a PrusaSlicer 2.6 3MF of 2023-08-17 naming no designer or licence): its cover ("main") is the user's
 own download, `Orin_nano_case_main (1).3MF`, kept out of git as cad/vendor/orin_case/Orin_nano_case_main.3MF. Its
-licence is unknown and the repo is public, so neither it nor anything made from it (the magnet cover's 3MF) is ever
-committed. cad.params holds the numbers measured from it (the CASE_* constants), so a clone without it still builds;
-tests/cad/test_jetson_case.py re-measures them when the file is there.
+licence is unknown and the repo is public, so neither it nor anything made from it (the magnet cover's 3MF, written
+to cad/out/step with the print STEPs) is ever committed. cad.params holds the numbers measured from it (the CASE_*
+constants), so a clone without it still builds; tests/cad/test_jetson_case.py re-measures them when the file is there.
 
 - `present()`: the file is in cad/vendor/orin_case/ at its size (SIZE); `verified()`: and its sha256 is SHA256, read
   on every call. FETCH says how to get it.
-- `python -m cad.jetson_case` (`main`) writes the magnet cover, OUT_3MF, beside the file and prints its path and what
+- The magnet cover, OUT_3MF, is cad/out/step/jetson_case_cover_x1.3mf, beside the print STEPs: cad.build writes it
+  with them (`write_3mf`), and so does `python -m cad.jetson_case` (`main`), which also prints its path and what
   `measure()` finds. It returns 1, printing FETCH, when the file is absent, and 2 when it isn't the verified file
   (nothing is written).
 - The 3MF is read with zipfile and xml.etree only: nothing in it runs.
@@ -51,11 +52,12 @@ from cad.part import BuiltPart, effective_density
 
 CASE_DIR = so101.VENDOR_DIR / "orin_case"
 THREE_MF = CASE_DIR / "Orin_nano_case_main.3MF"
-OUT_3MF = CASE_DIR / "Orin_nano_case_main_magnets.3mf"
+OUT_NAME = "jetson_case_cover_x1.3mf"                    # named like the print STEPs, <part>_x<count>
+OUT_3MF = Path(__file__).parent / "out" / "step" / OUT_NAME   # beside them (cad.build's step folder, gitignored)
 SIZE = 59194
 SHA256 = "f9e736aa18e4a946c1a7b48b75f7ba6a72ff7e091f908fa5a0d4d40499866ce5"
 FETCH = ("copy the user's case download, Orin_nano_case_main (1).3MF, to cad/vendor/orin_case/Orin_nano_case_main.3MF, "
-         "then run python -m cad.jetson_case")
+         "then run python -m cad.build (or python -m cad.jetson_case for the cover alone)")
 
 _NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
 _MIN_Z = (Align.CENTER, Align.CENTER, Align.MIN)

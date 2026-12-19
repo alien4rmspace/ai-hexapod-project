@@ -347,3 +347,23 @@ def test_rest_hold_needs_no_steps(monkeypatch):
     hold = arm_rest.rest_hold(P.ARM_STOW_DEG)
     assert hold.ok and hold.seated and hold.f_range is not None, hold
     assert hold.f_range[0] <= hold.f_seat <= hold.f_range[1], (hold.f_seat, hold.f_range)
+
+
+def test_rest_hold_defaults_unchanged():
+    from cad import arm_rest
+    a, b = arm_rest.rest_hold(P.ARM_STOW_DEG), arm_rest.rest_hold(P.ARM_STOW_DEG, 0.0, None, None)
+    assert a.at_seat == approx(b.at_seat) and a.ok == b.ok
+
+
+def test_rest_hold_with_the_carry_caps():
+    from cad import arm_rest
+    q = P.ARM_STOW_DEG
+    assert not arm_rest.rest_hold(q, 0.150).ok                       # the wrist at 184 % of its stow cap
+    assert arm_rest.rest_hold(q, 0.150, caps=shared.carry_torque_limits()).ok
+
+
+def test_rest_hold_item_point_at_the_tool_point_is_the_default():
+    from cad import arm_rest
+    q = P.ARM_STOW_DEG
+    tool = shared.tool_transform(np.radians(q))[:3, 3]
+    assert arm_rest.rest_hold(q, 0.150, item_point=tool).at_seat == approx(arm_rest.rest_hold(q, 0.150).at_seat)

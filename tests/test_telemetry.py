@@ -3,7 +3,9 @@ import csv
 import numpy as np
 import pytest
 
-from hexapod.telemetry import CsvLogger, TorqueMonitor
+from hexapod.telemetry import CsvLogger, TorqueMonitor, peak_accel_g
+
+G = 9.81    # m/s^2
 
 
 def test_monitor_flags_sustained_overload():
@@ -89,6 +91,26 @@ def test_columns_show_recent_peak():
     labels, values = mon.columns()
     assert labels.splitlines()[1] == "LF"
     assert "100" in values.splitlines()[1]
+
+
+def test_peak_accel_of_a_still_run_is_1g():
+    assert peak_accel_g(np.zeros((1000, 3)), 0.001) == pytest.approx(1.0)
+
+
+def test_peak_accel_averages_out_a_single_step_spike():
+    """A 10 g jolt for one 1 ms step, upward (on top of gravity's 1 g), counts for 10 / 50 of it in the 50 ms window:
+    1.2 g, so it adds under 0.5 g."""
+    acc = np.zeros((1000, 3))
+    acc[500, 2] = 10 * G
+    assert 1.0 < peak_accel_g(acc, 0.001) < 1.5
+    assert peak_accel_g(acc, 0.001) == pytest.approx(1.2)
+
+
+def test_peak_accel_keeps_a_sustained_push():
+    """1 g upward held for 100 ms, twice the window: 2 g (gravity's 1 g plus it)."""
+    acc = np.zeros((1000, 3))
+    acc[400:500, 2] = G
+    assert peak_accel_g(acc, 0.001) == pytest.approx(2.0)
 
 
 def test_load_sensor_relates_to_servo_torque():

@@ -11,7 +11,7 @@ import pytest
 from build123d import Vector
 from pytest import approx
 
-from cad import jetson_case, magnet_coupon
+from cad import build, jetson_case, magnet_coupon
 from cad.part import first_layer_area, overhangs
 from cad.parts import PART_COUNTS
 from cad import params as P
@@ -132,10 +132,21 @@ def test_case_mesh_never_in_git():
     assert r.returncode == 0
 
 
+def test_cover_goes_with_the_print_steps():
+    """The magnet cover is written beside the print STEPs (cad/out/step), named like them (<part>_x<count>), and git
+    ignores it there too: it is made from the user's case, which is never committed."""
+    assert jetson_case.OUT_3MF == build.OUT_DIR / "step" / jetson_case.OUT_NAME
+    assert jetson_case.OUT_NAME == "jetson_case_cover_x1.3mf"
+    rel = jetson_case.OUT_3MF.resolve().relative_to(REPO).as_posix()
+    assert subprocess.run(["git", "check-ignore", "-q", rel], cwd=REPO).returncode == 0
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="git isn't available")
 def test_case_files_untracked():
-    """Nothing under cad/vendor/orin_case/ is tracked: not the user's case, not the magnet cover made from it."""
-    r = subprocess.run(["git", "ls-files", "cad/vendor/orin_case"], cwd=REPO, capture_output=True, text=True)
+    """Nothing under cad/vendor/orin_case/ is tracked, nor the magnet cover in cad/out/step: not the user's case, not
+    the cover made from it."""
+    rel = jetson_case.OUT_3MF.resolve().relative_to(REPO).as_posix()
+    r = subprocess.run(["git", "ls-files", "cad/vendor/orin_case", rel], cwd=REPO, capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout == ""
 
 

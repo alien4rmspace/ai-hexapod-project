@@ -259,7 +259,7 @@ def test_ik_result_reports_what_it_reached():
 
 def test_150g_within_sustained_over_the_zone():
     """ARM_ITEM_MASS_G held at every pick target: each of the five servoed joints within its own servo's sustained
-    torque (hexapod.config.arm_servo, ruling P25), the shoulder lift's STS3250 at 1.96 N*m (40 % of its 4.90 stall)
+    torque (hexapod.config.arm_servo, ruling P25), the shoulder lift's STS3250 at 1.568 N*m (32 % of its 4.90 stall)
     and the others' STS3215 at 0.970 N*m (33 % of 2.94). The map is pinned, so a joint can't silently get another
     servo's cap."""
     joints = arm.ARM_JOINTS[:5]
@@ -277,6 +277,10 @@ def test_unreachable_target_not_ok():
 
 def test_stow_pose_is_the_params_stow():
     assert arm.stow_pose() == pytest.approx(np.radians(P.ARM_STOW_DEG))
+
+
+def test_carry_pose_radians():
+    assert arm.carry_pose() == pytest.approx(np.radians(P.ARM_CARRY_DEG))
 
 
 # --- collision primitives ---
@@ -389,3 +393,15 @@ def test_stow_torque_limits():
     fractions = arm.stow_torque_fractions()
     assert fractions == pytest.approx(caps / np.array([s.stall_torque for s in arm_servos()]))
     assert fractions[arm.ARM_JOINTS.index("elbow_flex")] == pytest.approx(0.243 / 2.94, abs=1e-3)
+
+
+def test_grip_need_at_the_full_reach():
+    assert arm.grip_need_nm(90.4) == pytest.approx(0.0904 * 0.150 * 9.81 * 2.0 / 0.5, rel=1e-6)   # 0.532
+
+
+def test_carry_caps():
+    from hexapod.config import arm_servos
+    caps, sustained = arm.carry_torque_limits(), arm.sustained_torques()
+    assert caps[:5] == pytest.approx(0.5 * sustained[:5])
+    assert caps[5] == pytest.approx(min(sustained[5], max(0.5 * sustained[5], arm.grip_need_nm())))
+    assert arm.carry_torque_fractions() == pytest.approx(caps / np.array([s.stall_torque for s in arm_servos()]))

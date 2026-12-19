@@ -891,6 +891,30 @@ ARM_PICK_DRIFT = 5.0       # mm: the scripted pick keeps the body within this of
 ARM_PICK_TILT_DEG = 2.0    # deg: and within this of its starting tilt
 ARM_LIFT = 80.0            # mm: the scripted pick lifts the item this far
 ARM_GRASP_RADIUS = 15.0    # mm: the grasp weld turns on only with the tool point this close to the item's centre
+# The carry pose (spec 2026-12-11-arm-carry-pose-design.md): the arm folded with a 150 g item held in the jaws.
+ARM_CARRY_TORQUE_FRAC = 0.50  # each arm servo's carry cap, of its sustained torque (spec "The caps")
+ARM_CARRY_GRIP_G = 2.0     # multiples of g: the grip holds the item at this times gravity (1 g of the walk's jolts
+#                            on top of gravity; spec: the grip)
+ARM_CARRY_GRIP_MU = 0.5    # friction between the TPU claws and the item (spec: the grip)
+ARM_CARRY_HIDE_TOL = 5.0   # percentage points: carry poses within this of the least hidden share count as ties
+ARM_CARRY_ROLL_STEP_DEG = 15.0  # deg: the carry search's wrist-roll sampling, over +-90 from the level gripper
+ARM_CARRY_STAND_GRIP = 20.0     # mm: a standing item is gripped this far below its top end
+ARM_CARRY_CAN = (66.0, 122.0)     # mm: diameter, length: a 330 ml drink can (spec "The items")
+ARM_CARRY_BOTTLE = (65.0, 205.0)  # mm: diameter, length: a 500 ml drink bottle (spec "The items")
+# Where the closing claws first touch each item (cad.carry.contact_deg: the last gripper angle clear of it, closing from
+# the open end, 0.01 deg; the TPU claw meshes, gap tolerance CONTACT_TOL 0.05 mm), measured 2026-12-12:
+ARM_CARRY_CONTACT_DEG = {"box": 10.72, "can": 19.14, "bottle": 18.73, "can standing": 22.52, "bottle standing": 22.04}
+# The grip's lever, mm (cad.carry.grip_lever_mm): the largest, over the box, can and bottle, of a claw facet touching
+# the item at its contact angle, from its own jaw's hinge axis; measured 2026-12-12 (the claw's reach is 90.4):
+ARM_CARRY_GRIP_LEVER_MM = 74.2
+ARM_CARRY_DEG = (0.0, -85.0, -10.0, 89.0, -87.21, -4.5)   # measured (cad.carry.carry_search, 2026-12-12;
+                           # test_carry_is_the_search_result re-runs it): the carrying arm's joint angles, deg
+                           # (ARM_JOINTS order), the raised carry (spec amendment 2026-12-12): the forearm off its
+                           # rest, the elbow gridded every 5 deg, the gripper's target its closed end. Of the 2,427
+                           # poses the screen keeps, the least hidden that passes every rule hides 91.1 %; within
+                           # ARM_CARRY_HIDE_TOL of it this one loads the servos least. Hidden by the item and jaws:
+                           # box 76.8 %, can 95.5 %, bottle 95.5 % of the 112 look-ahead points; load 91.8 % of the
+                           # wrist flex's carry cap (no rest force); CoM 226.6 mm inside the feet
 ARM_BASE_EST_G = 100.0     # g: the arm base's mass in estimate mode only (no CAD mass properties for it)
 # The wrist camera's pose, grasp view and clearances (spec C2, C3, C5 of the 2026-12-03 wrist-camera design;
 # cad.wrist_camera's camera_pose_search, grasp_view, jaw_clearance_mm and wrist_roll_clearance_mm). The camera's own

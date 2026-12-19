@@ -19,6 +19,8 @@ from .cad_visuals import CadVisuals, load_visuals
 
 LEG_NAMES = ("LF", "LM", "LR", "RF", "RM", "RR")
 JOINT_NAMES = ("coxa", "femur", "tibia")
+ARM_ITEM_SHAPES = ("box", "can", "bottle")   # RobotConfig.arm_item_shape's: the pick's box, the carry's lying can and
+                                             # bottle (spec 2026-12-11-arm-carry-pose-design.md, "The items")
 
 
 @dataclass(frozen=True)
@@ -33,8 +35,9 @@ class ServoSpec:
 # Speeds and masses are datasheet estimates; correct them if you measure better values.
 # STS3215 12 V: 30 kg*cm stall, ~0.222 s/60 deg, ~55 g.
 STS3215 = ServoSpec("STS3215", 2.94, 4.72, 0.33, P.STS3215_MASS_G / 1000)
-# STS3250 12 V: 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g; it holds 40 % of stall continuously (1.96 N*m).
-STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.40, P.STS3250_MASS_G / 1000)
+# STS3250 12 V (ST-3250-C002): 50 kg*cm stall, ~0.133 s/60 deg, ~74.5 g; rated load 16 kg*cm, so it holds 32 % of
+# stall continuously (1.57 N*m). 40 % (1.96 N*m) until 2026-12-12, set before the rated load was looked up.
+STS3250 = ServoSpec("STS3250", 4.90, 7.87, 0.32, P.STS3250_MASS_G / 1000)
 SERVO_SPECS = {"sts3215": STS3215, "sts3250": STS3250}  # by cad.params.VENDOR key
 
 
@@ -72,7 +75,7 @@ class RobotConfig:
     # Estimate mode only (mass_props None, as with RobotConfig(mass_props=None) or no
     # cad/out/mass_properties.json): the robot's total mass, 4.2 kg, and the link masses are the
     # original estimate. With the CAD's mass file (the default) its masses, CoMs and inertias are
-    # used instead (about 4.24 kg) and these are ignored.
+    # used instead (about 4.17 kg without the arm) and these are ignored.
     total_mass: float = 4.2
     coxa_link_mass: float = 0.030
     femur_link_mass: float = 0.050
@@ -99,10 +102,13 @@ class RobotConfig:
     # built from its parts (P.SHOULDER_INERTIAL), the twin-jaw parts, the camera and its hardware on the gripper link,
     # and the rest pad on the upper arm.
     arm: bool = True
-    # An item for the arm to pick: a free box (ARM_ITEM_SIZE) resting on the ground with its centre at this (x, y) in
-    # metres, world frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
+    # An item for the arm to pick: a free body resting on the ground with its centre at this (x, y) in metres, world
+    # frame (the torso spawns over the origin facing +x). None leaves it out. Not in the robot's mass.
     arm_item: tuple[float, float] | None = None
     arm_item_mass: float = P.ARM_ITEM_MASS_G / 1000  # kg
+    # Its shape, one of ARM_ITEM_SHAPES: "box" the pick's (ARM_ITEM_SIZE); "can" and "bottle" the carry's
+    # (ARM_CARRY_CAN, ARM_CARRY_BOTTLE: diameter, length), cylinders lying on their side, their axis along the world's x
+    arm_item_shape: str = "box"
 
     # Servos
     coxa_servo: ServoSpec = STS3215
@@ -110,12 +116,12 @@ class RobotConfig:
     tibia_servo: ServoSpec = STS3215
     servo_stall_error_deg: float = 5.0  # position error at which a servo reaches stall
     # Reflected rotor inertia (MuJoCo armature), kg*m^2: the STS3215's as Rhoban's BAM fitted it on a pendulum bench
-    # (the 7.4 V version, its Coulomb-viscous model m1: 0.02608; github.com/Rhoban/bam,
-    # bam/params/feetech_sts3215_7_4V/m1.json). BAM's fits that add load-dependent friction give 0.022-0.023, but this
+    # (the 12 V version, ours; its Coulomb-viscous model m1: 0.02798; github.com/Rhoban/bam,
+    # bam/params/feetech_sts3215_12V/m1.json). BAM's fits that add load-dependent friction give 0.023-0.025, but this
     # sim models no such friction, so m1's is the matching value. The SO-101 MJCF's 0.028 (cad/vendor/so101, its
-    # sts3215 default class) is 7 % over it. Our 12 V C018 (1:345 gearing) and the STS3250 are taken to match until
-    # they're measured.
-    servo_armature: float = 0.0261
+    # sts3215 default class) is the same. 0.0261 until 2026-12-12: BAM's fit of the 7.4 V version (its m1, 0.02608),
+    # not our servo. The STS3250 (a coreless motor, the same 1:345 gearing) is taken to match until it's measured.
+    servo_armature: float = 0.0280
     # Servo derivative (D) term as a damping ratio, on top of the motor's own back-EMF damping.
     # 0.6 makes the total roughly critically damped. Unknown for the real STS servos until
     # measured: tune it so a commanded step in sim matches a step recorded on the hardware.
@@ -137,6 +143,8 @@ class RobotConfig:
             raise ValueError("an arm_item needs the arm (arm=True)")
         if self.arm_item_mass <= 0:
             raise ValueError(f"the item's mass must be positive (got {self.arm_item_mass} kg)")
+        if self.arm_item_shape not in ARM_ITEM_SHAPES:
+            raise ValueError(f"the item's shape must be one of {ARM_ITEM_SHAPES} (got {self.arm_item_shape!r})")
 
     def mass_with_payload(self) -> float:
         """The robot's mass: the bare robot (the CAD's total_mass, or total_mass in estimate mode), the arm and the

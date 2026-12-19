@@ -71,9 +71,9 @@ copy stays on disk, as a record.
 
 The user's own download, kept out of git (`.gitignore`: `cad/vendor/orin_case/`): the 3MF names no designer or licence,
 and the repo is public, so neither it nor the magnet cover made from it is committed. `cad.jetson_case` reads it (its
-size and sha256 checked against `jetson_case.SIZE` and `jetson_case.SHA256`), and `python -m cad.jetson_case` writes the
-magnet cover, `orin_case/Orin_nano_case_main_magnets.3mf`, beside it. The numbers measured from it are `cad/params.py`'s
-`CASE_*`, so a clone without it still builds; the tests that need the mesh skip.
+size and sha256 checked against `jetson_case.SIZE` and `jetson_case.SHA256`), and the build writes the magnet cover
+made from it beside the print STEPs, `cad/out/step/jetson_case_cover_x1.3mf` (gitignored too). The numbers measured
+from it are `cad/params.py`'s `CASE_*`, so a clone without it still builds; the tests that need the mesh skip.
 
 | File | Part | Source | Downloaded | sha256 | License | Status |
 |---|---|---|---|---|---|---|

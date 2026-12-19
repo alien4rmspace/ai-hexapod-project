@@ -134,3 +134,33 @@ def test_payload_sits_on_the_slab_in_estimate_mode():
     g = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "payload")
     half_height = m.geom_size[g][2]
     assert m.geom_pos[g] == pytest.approx([0, 0, cfg.body_thickness / 2 + half_height])
+
+
+@pytest.mark.parametrize("shape, radius, half_length", [("can", 0.033, 0.061), ("bottle", 0.0325, 0.1025)])
+def test_cylinder_items_lie_on_the_ground(shape, radius, half_length):
+    """The carry's lying items (the can, Ø66 x 122 mm, and the bottle, Ø65 x 205): a cylinder of 150 g, its axis along
+    the world's x, its side on the ground at spawn (the `stand` keyframe) and still there after 0.5 s."""
+    m = load_model(RobotConfig(arm_item=(0.3, 0.1), arm_item_shape=shape))
+    d = mujoco.MjData(m)
+    mujoco.mj_resetDataKeyframe(m, d, _id(m, mujoco.mjtObj.mjOBJ_KEY, "stand"))
+    mujoco.mj_forward(m, d)
+    geom = m.geom("item")
+    assert geom.type == mujoco.mjtGeom.mjGEOM_CYLINDER
+    assert geom.size[:2] == pytest.approx([radius, half_length])
+    assert m.body("item").mass[0] == pytest.approx(0.150)
+    assert np.abs(d.geom("item").xmat.reshape(3, 3)[:, 2]) == pytest.approx([1, 0, 0])   # a cylinder's axis is its z
+    assert d.geom("item").xpos == pytest.approx([0.3, 0.1, radius])
+    for _ in range(250):
+        mujoco.mj_step(m, d)
+    assert d.geom("item").xpos == pytest.approx([0.3, 0.1, radius], abs=1e-3)
+
+
+def test_item_shape_is_a_box_by_default():
+    assert RobotConfig().arm_item_shape == "box"
+    m = load_model(RobotConfig(arm_item=(0.3, 0.0)))
+    assert m.geom("item").type == mujoco.mjtGeom.mjGEOM_BOX
+
+
+def test_unknown_item_shape_rejected():
+    with pytest.raises(ValueError, match="ball"):
+        RobotConfig(arm_item=(0.3, 0.0), arm_item_shape="ball")
