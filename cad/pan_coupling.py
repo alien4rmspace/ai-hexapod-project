@@ -1,7 +1,7 @@
 """The pan coupling's calculation, its sizes and its assembly order (spec 5.5).
 
 The pan servo hangs under the arm pad and its horn drives the turntable's hub through two flat PETG flexure discs and
-a floating spacer, nested in the hub's bore. Each disc has 4 bosses on the bolt circle radius R, joined by 4 straight
+a floating spacer, nested in the hub's bore. The discs are PETG, the spacer ASA (P.ARM_MATERIAL). Each disc has 4 bosses on the bolt circle radius R, joined by 4 straight
 links (each l long, b wide in the disc's plane and t thick); opposite bosses bolt to the same side. The lower disc
 runs from a horn adapter to the spacer, the upper from the spacer to the hub's web. The links are stiff along their
 length (the twist) and soft out of plane (the offset and the float).
@@ -19,7 +19,8 @@ near 1, so the links are barely beams and the hand formulas err (by how much onl
 twist the hub by hand against the held servo before the arm is fitted. The twist is at the sustained torque, the stall
 (the arm blocked mid-pan) goes through the tension links alone, and the offset's cyclic bend adds to both.
 
-`discs_search` measures `TT_DISCS`; `test_discs_are_the_searchs` pins it. It holds the spacer's section at the built
+`discs_search` measures `TT_DISCS`; `test_discs_are_the_searchs` pins it (but the spacer's length, kept at the 17 mm
+the parts were drawn with when the spacer went to ASA). It holds the spacer's section at the built
 one's (at TT_DISCS[0]), so a search that moved R would be re-run on the spacer rebuilt there. `stack` gives the
 levels the discs set in the built parts; `room_problems` checks them. `oldham_min_contact_r` and `jaw_side_n` say why
 an Oldham coupling and a jaw coupling lost.
@@ -129,7 +130,7 @@ def twist_split(d: Discs, j_spacer: float | None = None) -> tuple[float, float]:
     k_a = P.PETG_E * d.b * d.t / link_length(d)                # a link along its length
     j = spacer_j() if j_spacer is None else j_spacer
     return (math.degrees(2 * T / (2 * k_a * d.R ** 2)),           # two discs in series, each 2 k_a R^2
-            math.degrees(T * spacer_length(d) / (P.PETG_G * j)))
+            math.degrees(T * spacer_length(d) / (P.ASA_G * j)))      # the spacer prints in ARM_MATERIAL, ASA
 
 
 def discs(d: Discs, j_spacer: float | None = None) -> Result:

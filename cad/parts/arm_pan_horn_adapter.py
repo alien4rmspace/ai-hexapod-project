@@ -110,7 +110,7 @@ def build() -> BuiltPart:
     turn = Location((0, 0, 0), (0, 0, -P.TT_COUPLING_DEG))          # the notches along x
     bb = solid.moved(turn).bounding_box()
     return BuiltPart(
-        name="arm_pan_horn_adapter", solid=solid, material="PETG", print_class="link",
+        name="arm_pan_horn_adapter", solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
         datums={"horn_face": Location((0, 0, h["face"])), "pad_top": Location((0, 0, h["pad_top"]))},
         screws=[a_screw()] * len(a_axes()), nuts=0, nut_pockets=[])

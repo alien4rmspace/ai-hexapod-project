@@ -162,7 +162,7 @@ def build() -> BuiltPart:
 
     bb = solid.moved(to_mesh.inverse()).bounding_box()       # upright: the flange's underside on the bed
     return BuiltPart(
-        name=NAME, solid=solid, material="PETG", print_class="link",
+        name=NAME, solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * to_mesh.inverse(),
         datums={"pan_output": to_mesh, "flange_underside": to_mesh * Location((0.0, 0.0, z_bot))},
         screws=[], nuts=len(pockets), nut_pockets=[to_mesh * p for p in pockets])

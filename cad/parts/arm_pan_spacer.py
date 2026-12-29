@@ -118,7 +118,7 @@ def build() -> BuiltPart:
     pose = Location((0, 0, 0), (0, 0, P.TT_COUPLING_DEG)) * Location((0, 0, 0), (180.0, 0, 0))  # top down, grooves on x
     bb = solid.moved(pose).bounding_box()
     return BuiltPart(
-        name="arm_pan_spacer", solid=solid, material="PETG", print_class="link",
+        name="arm_pan_spacer", solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * pose,
         datums={"top": Location((0, 0, h["top"])), "bottom": Location((0, 0, h["bottom"])),
                 "floor": Location((0, 0, h["floor"]))},

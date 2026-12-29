@@ -49,8 +49,9 @@ def _reference_model() -> mujoco.MjModel:
     """The official MJCF with its mesh geoms and assets stripped (the chain, joints, inertials and sites stay; it
     compiles without the meshes), its `gripperframe` site moved to so101.site()'s pose (the twin tool point, spec G8
     of the twin-jaw design), the gripper's two official bodies' inertials the twin gripper's (P.TWIN_INERTIALS, spec
-    G7), the rest pad's link's with the pad (P.ARM_REST_INERTIAL, ruling S2-2), each mimic link of so101.links() added
-    (_with_mimics: jaw B, its joint after ARM_JOINTS) and its base body at mount_transform()."""
+    G7), the stock links' as printed (P.STOCK_LINK_INERTIALS), the rest pad's link's with the pad (P.ARM_REST_INERTIAL,
+    ruling S2-2), each mimic link of so101.links() added (_with_mimics: jaw B, its joint after ARM_JOINTS) and its base
+    body at mount_transform()."""
     xml = so101.XML_PATH.read_text(encoding="utf-8")
     xml = re.sub(r"<asset>.*?</asset>", "", xml, flags=re.S)
     xml = re.sub(r"<geom[^>]*mesh=[^>]*/>", "", xml)
@@ -61,7 +62,7 @@ def _reference_model() -> mujoco.MjModel:
                                f'quat="{" ".join(map(repr, site_quat))}"/>', xml)
     assert n == 1
     for link in so101.links():
-        if (link.name in P.TWIN_INERTIALS or link.name == P.ARM_REST_LINK) and link.mimic is None:   # jaw B: below
+        if link.mimic is None and link.name in (*P.TWIN_INERTIALS, *P.STOCK_LINK_INERTIALS):        # jaw B: below
             i = link.inertial
             xml, n = re.subn(rf'(<body name="{link.name}"[^>]*>.*?)<inertial[^>]*/>',
                              lambda s: s[1] + f'<inertial pos="{" ".join(map(repr, i.com))}" mass="{i.mass!r}" '

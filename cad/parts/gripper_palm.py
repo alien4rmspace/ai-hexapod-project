@@ -189,7 +189,7 @@ def build() -> BuiltPart:
     at = (inv * Location(tuple(point))).position
     ahead = (inv * Location(tuple(point + direction))).position - at
     return BuiltPart(
-        name=NAME, solid=solid, material="PETG", print_class="link",
+        name=NAME, solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
         datums={"pin": Axis(at, ahead)},
         screws=[twin_jaw.pin_bolt_length()], nuts=1 + len(P.CAMERA_BOSSES),

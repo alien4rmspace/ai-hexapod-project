@@ -49,8 +49,8 @@ needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.asset
 
 
 def _want_mass() -> float:
-    """kg, R-C: mass_report's robot (total_mass: the torso and six legs), its arm base and the SO-101's links (the
-    official inertials; its stock base is left out, ours replaces it)."""
+    """kg, R-C: mass_report's robot (total_mass: the torso and six legs), its arm base and the SO-101's links
+    (so101.links' inertials; its stock base is left out, ours replaces it)."""
     p = mass_report.properties()
     return p.total_mass + p.arm_base.mass + sum(link.inertial.mass for link in ARM_LINKS)
 
@@ -278,7 +278,7 @@ def _assert_same(a: Inertial, b: Inertial) -> None:
 def test_inertials_match_the_report(model):
     """Each body's mass, CoM and full inertia tensor (its products' signs too) are mass_report's link inertials; the
     tibia's is split between the tibia and the foot (its foot cap), which together are mass_report's tibia. base_link
-    carries the arm base too (spec D9: it is fixed), each arm link its official inertial; the tool frame none."""
+    carries the arm base too (spec D9: it is fixed), each arm link so101.links' inertial; the tool frame none."""
     li = mass_report.link_inertials()
     _assert_same(_inertial(model, "base_link"), mass_report.combine([li["torso"], mass_report.arm_base_inertial()]))
     for link in ARM_LINKS:

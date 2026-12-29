@@ -82,9 +82,9 @@ def look_pitch_many(frames: dict[str, np.ndarray]) -> np.ndarray:
 
 
 def com_z_many(frames: dict[str, np.ndarray]) -> np.ndarray:
-    """The turning links' CoM height (m, torso frame; so101.links' inertials: the official ones, the shoulder's built
-    from its parts (P.SHOULDER_INERTIAL), the twin-jaw parts, the camera and its hardware on the gripper link, the rest
-    pad on the upper arm) for each pose of frames: (n,)."""
+    """The turning links' CoM height (m, torso frame; so101.links' inertials: the shoulder's built from its parts
+    (P.SHOULDER_INERTIAL), the stock links as printed (P.STOCK_LINK_INERTIALS), the twin-jaw parts, the camera and its
+    hardware on the gripper link, the rest pad on the upper arm) for each pose of frames: (n,)."""
     total, s = 0.0, 0.0
     for l, _, j, _ in shared._chain():
         if j is None:

@@ -17,7 +17,8 @@ cad.turntable.disc_locations turns each disc so its raised pair is where that di
 sit the A' screws' heads (upper disc) and the B nuts (lower disc), inside the boss. The lower disc's links frame an
 open centre, which the A-nut keeper's peg fills (cad.parts.arm_pan_nut_keeper, R18); the keeper lies on its flat top.
 
-Print pose: the flat face (z = +t/2) on the bed, the raised bosses up: no overhang.
+Print pose: the flat face (z = +t/2) on the bed, the raised bosses up: no overhang. PETG, not ARM_MATERIAL: ASA is
+stiffer along its layers, and discs of it would push the servo over TT_COUPLING_SIDE_N and TT_COUPLING_FLOAT_N.
 """
 from __future__ import annotations
 

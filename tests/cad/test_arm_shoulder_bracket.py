@@ -181,11 +181,11 @@ def test_mesh_solids_and_placements():
 
 @needs_steps
 def test_bracket_part_record():
-    """PETG at the "link" class, one solid, printed upright (the arm frame moved, not turned) on its flange's
+    """ARM_MATERIAL (ASA) at the "link" class, one solid, printed upright (the arm frame moved, not turned) on its flange's
     underside, inside the bed."""
     from cad.part import fits_bed
     part = arm_shoulder_bracket.build()
-    assert (part.name, part.material, part.print_class) == ("arm_shoulder_bracket", "PETG", "link")
+    assert (part.name, part.material, part.print_class) == ("arm_shoulder_bracket", "ASA", "link")
     assert len(part.solid.solids()) == 1
     assert fits_bed(part)
     upright = part.print_location * turntable.arm_to_mesh(STOCK)       # the arm frame in the print pose

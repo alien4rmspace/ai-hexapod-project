@@ -89,7 +89,7 @@ def build() -> BuiltPart:
     flip = Location((0, 0, 0), (180.0, 0, 0)) * Location((0, 0, 0), (0, 0, -P.TT_COUPLING_DEG))   # the top down
     bb = solid.moved(flip).bounding_box()
     return BuiltPart(
-        name="arm_pan_nut_keeper", solid=solid, material="PETG", print_class="link",
+        name="arm_pan_nut_keeper", solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * flip,
         datums={"bottom": Location((0, 0, h["bottom"])), "top": Location((0, 0, h["top"]))},
         screws=[], nuts=0, nut_pockets=[], loose_nuts=len(a_axes()))

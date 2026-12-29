@@ -21,8 +21,9 @@ In order:
 4. A STEP per printed part in its print pose (flat face on the bed), cad/out/step/<part>_x<count>.step with its
    count from PART_COUNTS (ARM_STEP_PARTS for the arm's STEP-built parts), the arm's parts in cad/out/step/arm
    (ARM_STEP_DIR, `is_arm_part`): the files to slice. A print STEP left from an older build is removed. Beside
-   them, the magnet coupons in cad/out/step/test and, with the user's case download (`jetson_case.verified`), the
-   Jetson case's magnet cover, cad/out/step/jetson_case_cover_x1.3mf (`write_case_cover`; a 3MF: the case is a mesh).
+   them, the magnet coupons and the turntable housing's fit test in cad/out/step/test and, with the user's case
+   download (`jetson_case.verified`), the Jetson case's magnet cover, cad/out/step/jetson_case_cover_x1.3mf
+   (`write_case_cover`; a 3MF: the case is a mesh).
 5. The robot at the walk stance, cad/out/step/hexapod_walk.step: each placed solid an instance named by its label
    (LF_femur, coxa_servo_LF) holding its part (cad.assembly.assembly_compound), the SO-101 stowed (left out, with a
    line saying so, without its STEPs).
@@ -53,8 +54,8 @@ from typing import Mapping, Sequence
 from build123d import GeomType, export_step
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from cad import (arm, assembly, checks, jetson_case, magnet_coupon, mass_report, sim_visuals, so101, stiffness,
-                 turntable, twin_jaw, urdf, vendor_parts, wrist_camera)
+from cad import (arm, assembly, checks, housing_coupon, jetson_case, magnet_coupon, mass_report, sim_visuals, so101,
+                 stiffness, turntable, twin_jaw, urdf, vendor_parts, wrist_camera)
 from cad import params as P
 from cad.checks import CheckResult
 from cad.part import BuiltPart, effective_density, print_bbox
@@ -327,11 +328,12 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
       its outer ring, in the turntable unit) plus the arm's parts it doesn't place (arm_unplaced_parts: five servos,
       bought as 12 V parts, and the wrist camera), the camera's USB cable (an estimate: the route's length,
       wrist_camera.cable_length_mm, the right-angle plug of ruling P14), and the SO-101 arm (so101_status), its stock
-      base and shoulder bracket unused, whose mass is the links with their five servos (the official inertials but
-      the shoulder's, P.SHOULDER_INERTIAL, built from its parts: the new bracket, the stock holder, the STS3250 and the
-      turntable's turning half with the 6808s' inner rings), the twin gripper, the camera on its bracket and the rest
-      pad, so a reader adding up the BOM is told not to count those twice (the printed rows, the camera's and the
-      inner rings' share of the 6808 row), and that the pan servo's mass still counts."""
+      base and shoulder bracket unused, whose mass is the links with their five servos (the stock links as
+      printed, P.STOCK_LINK_INERTIALS, and the shoulder's, P.SHOULDER_INERTIAL, from its parts: the new bracket, the
+      stock holder, the STS3250 and the turntable's turning half with the 6808s' inner rings), the twin gripper, the
+      camera on its bracket and the rest pad, so a reader adding up the BOM is told not to count those twice (the
+      printed rows, the camera's and the inner rings' share of the 6808 row), and that the pan servo's mass still
+      counts."""
     absent = [name for name in ARM_STEP_PARTS if name not in parts]
     if absent:
         raise FileNotFoundError(f"the BOM needs the arm's parts cut from the official STEPs ({', '.join(absent)}): "
@@ -367,10 +369,12 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               "isn't printed."]
 
     ours = [n for n in so101.TWIN_MESHES if n != claw]          # the palm and the two jaws
-    mine = ", ".join(f"`{n}`" for n in ours[:-1]) + f" and `{ours[-1]}`"
+    palm, *jaws = ours
+    mine = (f"`{palm}` is {parts[palm].material}, " + " and ".join(f"`{n}`" for n in jaws)
+            + f" {parts[jaws[0]].material}")
     lines += ["", "### Claw gripper (our own TPU claws)", "",      # its print row is the printed parts' table's, once
               f"`{claw}` is printed twice, one claw per jaw, in TPU 95A lying on its side with no supports: slice "
-              f"`cad/out/step/{print_step_name(claw)}` as it lies. Our {mine} are PETG.", "",
+              f"`cad/out/step/{print_step_name(claw)}` as it lies. Our {mine}.", "",
               f"The twin-jaw gripper comes to {twin_jaw.gripper_mass_g():.1f} g (`twin_jaw.gripper_mass_g`: the palm, "
               f"the two jaws, the {claws} claws, {P.CLAW_SCREWS} M3 x {claw_screw(parts)} and jaw B's pin; not its "
               f"servo), against {P.TWIN_FINRAY_SLICER_G:g} g for the Fin-Ray gripper it replaces on the same slicer "
@@ -479,8 +483,10 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"(`Rotation_Pitch_SO101`) unused (the pan turntable unit and `{so101.SHOULDER_BRACKET}` replace them), "
               f"the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its "
               f"bracket. "
-              f"{links_g:.0f} g is the links with their five servos (the official inertials but the shoulder's, "
-              f"`SHOULDER_INERTIAL`, built from its parts: `{so101.SHOULDER_BRACKET}`, the stock motor holder, the "
+              f"{links_g:.0f} g is the links with their five servos (the stock links as printed in ASA at "
+              f"{P.PRINT_SETTINGS['arm_link'][0]} walls and {P.PRINT_SETTINGS['arm_link'][1]:.0%} infill, "
+              f"`STOCK_LINK_INERTIALS`, and the shoulder's, `SHOULDER_INERTIAL`, built from its parts: "
+              f"`{so101.SHOULDER_BRACKET}`, the stock motor holder, the "
               f"STS3250 and the turntable's turning half, with the 6808s' inner rings and its screws and nuts), the "
               f"gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, "
               f"and the rest pad: the servo rows above count those servos for buying, and the printed rows {printed} "
@@ -636,6 +642,8 @@ def _write_all(parts: Mapping[str, BuiltPart], results: list[CheckResult], clock
     clock.log(f"print STEPs in {step_dir}: " + ", ".join(_size(p) for p in steps))
     coupons = magnet_coupon.write_steps(step_dir / "test")
     clock.log("magnet coupons (print to test the magnet fit): " + ", ".join(_size(p) for p in coupons))
+    clock.log("turntable housing fit test (print it and try a 6808 in it): "
+              + _size(housing_coupon.write_step(step_dir / "test")))
     cover = write_case_cover(step_dir)
     clock.log(f"Jetson case cover (print it with the STEPs): {_size(cover)}" if cover
               else f"Jetson case cover: not written: {jetson_case.FETCH}")

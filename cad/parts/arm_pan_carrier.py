@@ -180,7 +180,7 @@ def build() -> BuiltPart:
     nut_face = P.BODY_TOP_Z + P.TT_HOUSING_FLANGE_T - P.M3_NUT_DEPTH
     lug = lay.bottom + P.TT_SERVO_TOP_Z
     return BuiltPart(
-        name="arm_pan_carrier", solid=solid, material="PETG", print_class="link",
+        name="arm_pan_carrier", solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * up,
         datums={"servo": servo_datum()},
         screws=[screw_length(nut_face - lug)] * 2, nuts=0, nut_pockets=[])

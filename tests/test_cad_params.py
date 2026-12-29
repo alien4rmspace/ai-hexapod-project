@@ -78,4 +78,8 @@ def test_asa_constants_and_the_body_material():
     assert P.BODY_MATERIAL == "ASA"
     assert P.MATERIAL_E["ASA"] == P.ASA_E and P.MATERIAL_NU["ASA"] == P.ASA_NU
     assert P.MATERIAL_STRENGTH_MPA["ASA"] == P.ASA_STRENGTH_MPA
+    assert (P.ASA_E_XY, P.ASA_STRENGTH_ALONG_MPA) == (2379.0, 43.0)          # the same sheet's X-Y figures
+    assert P.ASA_G == pytest.approx(P.ASA_E / (2 * (1 + P.ASA_NU)))
+    assert P.ARM_MATERIAL == "ASA"                         # the user's "Switch to ASA", 2026-12-28
+    assert P.ARM_LAYER_MPA == P.ASA_STRENGTH_MPA / 2 == 15.0     # halved for margin, as the camera bracket's root
     assert P.MATERIAL_E["PETG"] == P.PETG_E == 1800.0       # the legs and the baselines stay on PETG

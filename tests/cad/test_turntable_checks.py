@@ -93,7 +93,7 @@ def test_bolt_tension_from_the_pattern_centroid():
 def test_loads_pass():
     l = turntable.loads()
     assert l.moment_nm == pytest.approx(P.SHOCK_FACTOR * arm.pan_tipping_moment())
-    assert l.seat_mpa <= P.PETG_STRENGTH_MPA and l.ledge_mpa <= P.PETG_STRENGTH_MPA
+    assert l.seat_mpa <= P.ARM_LAYER_MPA and l.ledge_mpa <= P.ARM_LAYER_MPA
     assert l.hub_bolt_n <= P.M3_CLAMP_N and l.flange_bolt_n <= P.M3_CLAMP_N
     assert l.bracket_mpa <= l.bracket_limit_mpa
 
@@ -118,11 +118,11 @@ def test_loads_follow_the_spec():
 @needs_official_steps
 def test_bracket_section_prints_across_its_layers():
     """The section just over the cut (arm z TT_BRACKET_CUT_Z + 0.5) is level and the bracket prints upright (spec 5.6:
-    the flange's underside on the bed), so its bending pulls across the layers: PETG_STRENGTH_MPA. Its stress is the
+    the flange's underside on the bed), so its bending pulls across the layers: ARM_LAYER_MPA. Its stress is the
     worse bending of the two axes plus the axial load over its skin."""
     s, l = turntable.bracket_section(), turntable.loads()
     assert s.z == pytest.approx(P.TT_BRACKET_CUT_Z + 0.5)
-    assert s.layer_angle_deg == pytest.approx(0.0, abs=1e-9) and s.limit_mpa == P.PETG_STRENGTH_MPA
+    assert s.layer_angle_deg == pytest.approx(0.0, abs=1e-9) and s.limit_mpa == P.ARM_LAYER_MPA
     nmm = l.moment_nm * 1000
     assert l.bracket_mpa == pytest.approx(max(nmm * s.cx / s.ix, nmm * s.cy / s.iy) + l.axial_n / s.area)
     assert l.bracket_limit_mpa == s.limit_mpa

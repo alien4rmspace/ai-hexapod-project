@@ -31,15 +31,18 @@ def test_arm_mass_above_the_base():
     assert sum(l.inertial.mass for l in so101.official_links() if l.name != "base") == pytest.approx(0.485006, abs=1e-6)
     assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(
         0.485006 - 0.100006 + P.SHOULDER_INERTIAL[0] + sum(P.TWIN_INERTIALS[n][0] for n in P.TWIN_INERTIALS)
-        - 0.087 - 0.012 + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0], abs=1e-6)
+        - 0.087 - 0.012 + P.CAMERA_INERTIAL[0] + P.ARM_REST_INERTIAL[0]
+        - 0.286 + sum(i[0] for i in P.STOCK_LINK_INERTIALS.values()), abs=1e-6)
     # the shoulder's parts (SHOULDER_INERTIAL, the 2026-12-10 turntable spec 5.11: the new bracket, the turning parts,
     # the inner rings, their fasteners, the stock holder and the STS3250) for the official 100.006 g, the twin-jaw
     # gripper's three links for the official 87 g and 12 g, the wrist camera's 112.93 g (the camera, its bracket, four
     # screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g (ARM_REST_INERTIAL, on main's slicer skin since the
-    # merge): 0.485006 - 0.100006 + 0.196646 + (0.095603 + 0.034669 + 0.031730) - 0.099 + 0.112925 + 0.001725
-    # = 0.759298 (the palm with the bosses; each jaw with its claw and two M3x35; the camera's plate 5 mm and
-    # its bracket ASA since 2026-12-07)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.759298, abs=1e-6)
+    # merge), and the stock links as printed (STOCK_LINK_INERTIALS) for the official 103, 104 and 79 g:
+    # 0.485006 - 0.100006 + 0.186995 + (0.091385 + 0.034669 + 0.031730) - 0.099 + 0.112925 + 0.001725
+    # - 0.286 + (0.108796 + 0.109865 + 0.080537) = 0.758627 (the palm with the bosses; each jaw with its claw and two
+    # M3x35; the camera's plate 5 mm and its bracket ASA since 2026-12-07; the shoulder's parts, the palm and the stock
+    # links ASA since 2026-12-28, was 0.759298)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.758627, abs=1e-6)
 
 
 def test_shoulder_is_its_parts():
@@ -52,12 +55,12 @@ def test_shoulder_is_its_parts():
     assert not hasattr(P, "ARM_LIFT_SERVO_AT") and not hasattr(so101, "_plus_point_mass")
     # every other official link is the XML's but for the gripper links' meshes (test_gripper_meshes_are_twin), the
     # gripper's range (P.TWIN_GRIPPER_RANGE_DEG), the wrist roll's (P.TWIN_WRIST_ROLL_DEG, ruling S31), the gripper
-    # links' inertials (P.TWIN_INERTIALS) and the rest pad's link's mesh and mass (test_rest_pad_on_its_link); jaw_b
-    # isn't in the XML
+    # links' inertials (P.TWIN_INERTIALS), the stock links' (P.STOCK_LINK_INERTIALS, test_stock_links) and the rest
+    # pad's link's mesh and mass (test_rest_pad_on_its_link); jaw_b isn't in the XML
     assert all(replace(fit[n], meshes=off[n].meshes, range_rad=off[n].range_rad, inertial=off[n].inertial) == off[n]
                for n in off if n != "shoulder")
     assert all(fit[n].inertial == off[n].inertial for n in off
-               if n not in ("shoulder", P.ARM_REST_LINK) and n not in P.TWIN_INERTIALS)
+               if n != "shoulder" and n not in P.STOCK_LINK_INERTIALS and n not in P.TWIN_INERTIALS)
     assert fit["moving_jaw_so101_v1"].range_rad == pytest.approx((math.radians(-4.5), math.radians(96.0)), abs=1e-12)
     assert fit["gripper"].range_rad == pytest.approx(tuple(map(math.radians, P.TWIN_WRIST_ROLL_DEG)), abs=1e-12)
     assert fit["gripper"].range_rad != pytest.approx(off["gripper"].range_rad)          # narrowed: not the XML's
@@ -271,11 +274,11 @@ def test_claw_mesh_poses_compose():
 
 
 def test_gripper_links_carry_the_twin_mass():
-    """The three gripper links' inertials are TWIN_INERTIALS: the gripper the STS3215 (55 g), the palm (38.3) and the
+    """The three gripper links' inertials are TWIN_INERTIALS: the gripper the STS3215 (55 g), the palm (34.0) and the
     pin stack (2.34); each jaw its jaw (17.8 for A, 14.9 for B), its claw (11.2) and two M3x35 (2.8 each)."""
     by = {l.name: l for l in so101.links()}
     # the gripper link also carries the wrist camera's 112.93 g (test_gripper_mass_adds_the_camera)
-    assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0383 + 0.00234 + 0.11293, abs=0.002)
+    assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0340 + 0.00234 + 0.11293, abs=0.002)
     assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0178 + 0.0112 + 2 * 0.0028, abs=0.002)
     assert by["jaw_b"].inertial.mass == pytest.approx(0.0149 + 0.0112 + 2 * 0.0028, abs=0.002)
     for name in GRIPPER_LINKS:
@@ -332,19 +335,18 @@ def test_combine_is_mass_report_combine():
 def test_rest_pad_on_its_link():
     """The rest pad (ruling SR1, S2-2) is on ARM_REST_LINK only: its one STL (both its solids, in the link's frame) at
     the origin with the identity quaternion, once as a visual and once as a collision-class entry, after the XML's.
-    The link's mass is the XML's plus ARM_REST_INERTIAL's (so101._combine), and its collision shapes end with the
-    pad's two boxes."""
+    The link's mass is the printed link's (P.STOCK_LINK_INERTIALS) plus ARM_REST_INERTIAL's (so101._combine), and its
+    collision shapes end with the pad's two boxes."""
     by = {l.name: l for l in so101.links()}
-    off = {l.name: l for l in so101.official_links()}
     assert so101.REST_MESHES == ("arm_rest_pad",)
     got = sorted((m.collision, m.pos, m.quat) for m in by[P.ARM_REST_LINK].meshes if m.name == "arm_rest_pad")
     assert got == [(False, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)), (True, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0))]
     for l in so101.links():
         if l.name != P.ARM_REST_LINK:
             assert not any(m.name in so101.REST_MESHES for m in l.meshes), l.name
-    link, xml = by[P.ARM_REST_LINK].inertial, off[P.ARM_REST_LINK].inertial
-    assert link.mass == pytest.approx(xml.mass + P.ARM_REST_INERTIAL[0], abs=1e-9)
-    assert link == so101._combine(xml, Inertial(*P.ARM_REST_INERTIAL))
+    link, own = by[P.ARM_REST_LINK].inertial, Inertial(*P.STOCK_LINK_INERTIALS[P.ARM_REST_LINK])
+    assert link.mass == pytest.approx(own.mass + P.ARM_REST_INERTIAL[0], abs=1e-9)
+    assert link == so101._combine(own, Inertial(*P.ARM_REST_INERTIAL))
     assert P.ARM_COLLISION[P.ARM_REST_LINK][-len(P.ARM_REST_COLLISION):] == P.ARM_REST_COLLISION
 
 

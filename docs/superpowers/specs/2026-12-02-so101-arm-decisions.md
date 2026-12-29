@@ -20,9 +20,17 @@ figures on the claws. §16 records that stow's merge with the Jetson's case on t
 and §17 the sim's stow and pick figures re-run with the case. §18 corrects the sim's rotor inertia and the STS3250's
 sustained torque, and §19 adds the carry pose (branch `arm-carry`). §20, added on `arm-turntable` on 2026-12-12,
 records the pan turntable that replaced the arm's base and its shoulder bracket, and §21 its merge with `main`,
-with the walks re-run on it.
+with the walks re-run on it. §22 (2026-12-28) prints the arm in ASA, weighs its stock links as printed and adds the
+housing's fit test.
 
-**Status today (`main`, 2026-12-19: the pan turntable, §20, merged with `main`'s carry, §19, §21):**
+**Status today (2026-12-28: the arm in ASA, §22; branch `arm-asa`, from `c62654f`):**
+- The arm prints in ASA but for the gripper's two jaws and the coupling's two discs, which stay PETG. The stock links
+  print at 3 walls and 20 % infill, and the sim weighs them so. Print the housing's fit test before the housing.
+- `python -m cad.build`: all 194 hard checks pass, and 40 of 44 reported rows, with the same four FAILs as `main`.
+- `python -m pytest`, run in parallel groups: 1637 passed, 1 skipped.
+- Carrying the bottle, the tripod's femur walking sideways still goes just past its sustained limit, 100.4 %.
+
+**Status on `main` before that (2026-12-19: the pan turntable, §20, merged with `main`'s carry, §19, §21):**
 - The arm stands on the pan turntable (§20) and carries an item in the raised carry pose (§19). On your "Merge
   locally", `main` (`777dffa`) was merged into `arm-turntable`, and `main` was moved forward to the merge (§21).
 - `python -m cad.build` on the merge: all 194 hard checks pass, and 40 of 44 reported rows. The four FAILs: the
@@ -1661,3 +1669,75 @@ The peaks, of stall, are as before: 97.8 % at most, the same femur.
   99.4 % (a tripod femur walking left), 98.5 % on `main`.
 - Not re-run: the scripted picks' own figures and the carry's spawn-landing sag; the suite's pick and carry tests
   ran on the merge.
+
+
+## 22. The arm in ASA, and the housing's fit test (2026-12-28)
+
+You asked "can we print the arm in asa?", then said "Switch to ASA" to this split, "also lets do a turntable housing
+fit test", and, of the stock links, "lets change those links to 3 walls and 20% infill". It replaces your 2026-12-03
+choice to keep the arm in PETG (§5's crush ribs, then in the old base).
+
+**What prints in what** (`ARM_MATERIAL`, ASA; our own parts keep 5 walls and 40 %):
+
+| Parts | Material |
+|---|---|
+| The turntable unit but its discs, `arm_shoulder_bracket`, the stock shoulder motor holder, `gripper_palm` | ASA (were PETG) |
+| The stock upper arm, lower arm, wrist holder and wrist | ASA at 3 walls and 20 % infill (`PRINT_SETTINGS["arm_link"]`) |
+| `wrist_cam_bracket` | ASA (as since 2026-12-07) |
+| `gripper_jaw_a`, `gripper_jaw_b` | PETG: their teeth take 45.9 MPa at the servo's full stall, within PETG's 47 and over ASA's 43 along its layers |
+| `arm_pan_disc` × 2 | PETG: at ASA's modulus along its layers (2379 MPa for 1800) they would push the servo 20.9 N sideways (20 allowed) and 15.5 N over the float (12.5) |
+| The claws, the rest pad | TPU |
+
+No part changed shape: the print STEPs are the same solids, so a PETG part you already have fits an ASA one.
+
+**My calls:**
+- **ASA's limits.** Across the layers the arm's ASA parts are held to `ARM_LAYER_MPA`, 15 MPa: half of
+  `ASA_STRENGTH_MPA`, the camera bracket's rule. Along them, `ASA_STRENGTH_ALONG_MPA`, 43 (the data sheet's X-Y 43.8 ±
+  0.8, its low end). *Otherwise:* PETG's 14 scaled by the makers' own sheets (32 / 42.8 MPa in Z) is 10.5 MPa; every
+  row passes at that too.
+- **The coupling's spacer stays 17 mm.** Its twist now counts ASA's shear modulus (`ASA_G`), 0.0275° for 0.030, and
+  with that room the search's tie-break would take 18 mm (14.1 N of side load for 15.8, the float force the same). That
+  would change the spacer's and the horn adapter's shapes. *Otherwise:* `TT_DISCS` to 18 and reprint both.
+- **The stock links are weighed as printed** (`cad.stock_links`, `STOCK_LINK_INERTIALS`), no longer at the official
+  model's masses. At your 3 walls and 20 % they are 134 g of plastic against the model's 121 g: the links with their
+  servos weigh 108.8, 109.9 and 80.5 g for 103, 104 and 79. At 5 walls and 25 % they would be 175 g. Their few small
+  screws aren't counted.
+- **The shoulder's stock motor holder stays at 5 walls and 40 %** (15 g): it holds the shoulder lift's STS3250, the
+  arm's most loaded joint. *Otherwise:* `turntable.stock_holder`'s print class to `arm_link`.
+- **The carry pose stays yours,** (0, −85, −10, 89, −87.21, −4.5). With the new masses the search returns
+  (0, −90, −5, 89, −87.21, −4.5), but the two tie exactly: the same view hidden (95.54 %) and the same worst load, the
+  wrist flex at 91.1 % of its cap (91.8 before). On `main` yours won by a rounding error of 1e-16. The other sits 7 mm
+  lower and works the shoulder lift harder (54 % of its cap for 51). The search's test now accepts a tie, and still
+  fails if some pose hides less or loads less. *Otherwise:* `ARM_CARRY_DEG` to the search's, and re-run the carry.
+- **`CRUSH_RIB_FLOW_MPA` stays a PETG estimate,** and no check applies it to the carrier's or the clamp ring's ribs.
+
+**The numbers:**
+
+| | PETG (`c62654f`) | ASA | Limit |
+|---|---|---|---|
+| Gripper | 106.9 g | 102.6 g | |
+| Shoulder link | 196.6 g | 187.0 g | |
+| Upper arm, lower arm, wrist links (servos in) | 286.0 g | 299.2 g | |
+| All that turns on the pan | 759.3 g | 758.6 g | |
+| The unit's fixed half | 142 g | 135.5 g | |
+| The arm in all; the robot | 901 g; 5066.6 g | 894 g; 5059.4 g | |
+| Heaviest item at the zone's far corners | 260 g | 259 g | |
+| Shoulder lift holding 150 g there | 1.323 N·m | 1.326 N·m | 1.568 |
+| Tipping at 2 × the worst pick; load per bearing | 3.15 N·m; 185 N | 3.15 N·m; 186 N | 3450 N |
+| Bearing seats; upper ledge | 0.51; 0.057 MPa | 0.51; 0.057 MPa | 14 → 15 |
+| New bracket's section | 2.64 MPa | 2.65 MPa | 14 → 15 |
+| Coupling twist (the spacer's share) | 0.249° (0.030) | 0.247° (0.0275) | 0.25° |
+| CoM, arm stowed (mm); tripod margin | 17.09, −0.15, 50.25; 106.9 mm | 16.81, −0.17, 50.37; 107.1 mm | |
+| Stowed, of its cap: shoulder lift; wrist flex | 52; 87 % | 49; 85 % | 100 % |
+| Carrying, of its cap: wrist flex | 91.8 % | 91.1 % | 100 % |
+| Tripod sideways, stowed: femur, 1 s RMS | 99.3 % | 99.3 % | 100 % |
+| Tripod sideways, carrying the bottle: femur | 100.5 % | 100.4 % | 100 % |
+
+**The fit test:** `cad/out/step/test/turntable_housing_fit_test.step` (`cad.housing_coupon`), a ring 58.2 mm across and
+10 mm tall, 6.8 g, cut from the housing itself: its upper seat and 3 mm of the ledge under it, so a change to the housing
+changes the test. Three slots through the floor open under the outer race, to push the bearing back out by that race
+(my addition). `cad/README.md`, Printing, says what a right, a tight and a loose fit look like and what to change. It
+tries the bore alone: the hub's 40 mm seats, an outside fit, want their own print, as the README says.
+
+**Not checked:** ASA's shrinkage on your printer (what the ring is for), the palm's and the stock links' strength in any
+material, and how an ASA crush rib relaxes.

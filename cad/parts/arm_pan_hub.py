@@ -144,7 +144,7 @@ def build() -> BuiltPart:
     flip = Location((0.0, 0.0, 0.0), (180.0, 0.0, 0.0))     # upside down: the top face on the bed
     bb = solid.moved(flip).bounding_box()
     return BuiltPart(
-        name="arm_pan_hub", solid=solid, material="PETG", print_class="link",
+        name="arm_pan_hub", solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * flip,
         datums={"pan_output": Location(), "race_lower": Location((0.0, 0.0, z_race)),   # the lower inner race's bottom
                 "top": Location((0.0, 0.0, z_top))},

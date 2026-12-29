@@ -24,8 +24,9 @@ limit (with the femur at its floor the knee folds only to KNEE_MIN_AT_FEMUR_MIN)
 
 The arm (spec D9), named as the sim names it (hexapod.model_builder): the official SO-101 links but the stock base
 (cad.so101), `arm_<link>`, each on its joint `arm_<joint>` in the official frames, the shoulder's on base_link at the
-mount (hexapod.arm.mount_transform), with so101.links' inertials: the official model's, the shoulder's built from its
-parts (P.SHOULDER_INERTIAL: the new bracket, the stock holder, the STS3250 and the turntable's turning half), the
+mount (hexapod.arm.mount_transform), with so101.links' inertials: the shoulder's built from its parts
+(P.SHOULDER_INERTIAL: the new bracket, the stock holder, the STS3250 and the turntable's turning half), the stock links
+as printed (P.STOCK_LINK_INERTIALS), the
 twin-jaw parts, the wrist camera and its hardware on the gripper link, and the rest pad on the upper arm. Limits are
 hexapod.arm.joint_limits() (the pan narrowed to ARM_PAN_RANGE_DEG, spec D2), effort and velocity each joint's own
 servo's (hexapod.config.arm_servo: the STS3250 on the shoulder lift, the legs' STS3215 model on the rest). A mimic

@@ -1596,8 +1596,8 @@ def tip_clearance_mm() -> float:
 
 def part_masses_g() -> dict[str, float]:
     """Each printed part's mass, g (so101.TWIN_MESHES: the palm, the two jaws and the claw, one of the two): its solid
-    at cad.part.effective_density (R68's slicer rule) in its own material at its print class, the palm and jaws PETG
-    at "link", the claw TPU at "claw". P.TWIN_PART_MASSES_G holds them to 0.1 g."""
+    at cad.part.effective_density (R68's slicer rule) in its own material at its print class, the palm ASA and the
+    jaws PETG at "link", the claw TPU at "claw". P.TWIN_PART_MASSES_G holds them to 0.1 g."""
     from cad.part import effective_density
     return {name: effective_density(part) * part.solid.volume * 1e-6 for name, part in _built().items()}
 

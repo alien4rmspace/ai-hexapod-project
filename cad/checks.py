@@ -1458,7 +1458,7 @@ def _bolt_text(l: turntable.Loads, tension: float, bolts: Sequence[tuple[float, 
 def load_rows(l: turntable.Loads) -> list[CheckResult]:
     """Spec 5.10's loads (cad.turntable.loads): the bearings' radial load against the 6808's static rating, reported
     (BEARING_6808_C0_N stands in for the AXK listing's: unverified); hard, the seats' and the upper ledge's bearing
-    stress against PETG_STRENGTH_MPA (R8: the weight bears on the flat upper ledge), and the hub's and the flange's
+    stress against ARM_LAYER_MPA (R8: the weight bears on the flat upper ledge), and the hub's and the flange's
     worst bolts against M3_CLAMP_N."""
     spacing = P.BEARING_6808[2] + P.TT_BEARING_GAP
     hub = ", ".join(f"{a:g}" for a in P.TT_HUB_BOLT_DEG)
@@ -1468,12 +1468,12 @@ def load_rows(l: turntable.Loads) -> list[CheckResult]:
                     f"its static rating {P.BEARING_6808_C0_N:g} N (BEARING_6808_C0_N: SKF 61808's, standing in for "
                     f"the AXK listing; unverified), {P.BEARING_6808_C0_N / l.radial_n:.0f}x; axially "
                     f"{l.axial_n:.1f} N ({P.SHOCK_FACTOR:g}x the turning weight); {_tipping_text(l)}", False),
-        CheckResult(TT_SEAT_ROW, max(l.seat_mpa, l.ledge_mpa) <= P.PETG_STRENGTH_MPA,
+        CheckResult(TT_SEAT_ROW, max(l.seat_mpa, l.ledge_mpa) <= P.ARM_LAYER_MPA,
                     f"each seat {l.seat_mpa:.2f} MPa ({l.radial_n:.0f} N over {P.BEARING_6808[1]:g} x "
                     f"{P.BEARING_6808[2]:g}); the upper ledge, flat under the upper race where the weight bears (R8), "
                     f"{l.ledge_mpa:.3f} MPa ({l.axial_n:.1f} N over {turntable.upper_ledge_area():.0f} mm^2, "
-                    f"TT_LEDGE_D {P.TT_LEDGE_D:g} to the race's OD); against PETG_STRENGTH_MPA "
-                    f"{P.PETG_STRENGTH_MPA:g}, {_tipping_text(l)}", True),
+                    f"TT_LEDGE_D {P.TT_LEDGE_D:g} to the race's OD); against ARM_LAYER_MPA "
+                    f"{P.ARM_LAYER_MPA:g}, {_tipping_text(l)}", True),
         CheckResult(TT_HUB_BOLT_ROW, l.hub_bolt_n <= P.M3_CLAMP_N,
                     _bolt_text(l, l.hub_bolt_n, turntable.hub_bolts(),
                                f"hub bolts, arm frame r {P.TT_BORE_BOLT_R:g} at {hub} deg"), True),
@@ -1490,11 +1490,11 @@ def tt_bracket_row(l: turntable.Loads) -> CheckResult:
     if missing:
         return CheckResult(TT_BRACKET_ROW, False, missing, True)
     s, nmm = turntable.bracket_section(), l.moment_nm * arm.MM
-    limit = "PETG_STRENGTH_MPA" if s.limit_mpa == P.PETG_STRENGTH_MPA else "PETG_YIELD_MPA"
+    limit = "ARM_LAYER_MPA" if s.limit_mpa == P.ARM_LAYER_MPA else "ASA_STRENGTH_ALONG_MPA"
     return CheckResult(TT_BRACKET_ROW, l.bracket_mpa <= l.bracket_limit_mpa,
                        f"{l.bracket_mpa:.2f} MPa against {limit} {l.bracket_limit_mpa:g} (the section's normal "
                        f"{s.layer_angle_deg:.0f} deg off the print's z, so "
-                       f"{'across' if s.limit_mpa == P.PETG_STRENGTH_MPA else 'along'} the layers) at arm z {s.z:g}, "
+                       f"{'across' if s.limit_mpa == P.ARM_LAYER_MPA else 'along'} the layers) at arm z {s.z:g}, "
                        f"its skin alone: M c / I {nmm * s.cx / s.ix:.2f} about x (I {s.ix:.0f} mm^4, c {s.cx:.1f} mm) "
                        f"and {nmm * s.cy / s.iy:.2f} about y (I {s.iy:.0f}, c {s.cy:.1f}), the worse plus "
                        f"{l.axial_n:.1f} N over {s.area:.0f} mm^2; {_tipping_text(l)}", True)

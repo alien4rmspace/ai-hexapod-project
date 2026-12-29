@@ -60,7 +60,7 @@ def build() -> BuiltPart:
     turn = Location((0, 0, 0), (180, 0, 0))                    # the band's outer face (mesh +z) down
     bb = solid.moved(turn).bounding_box()
     return BuiltPart(
-        name=NAME, solid=solid, material="PETG", print_class="link",
+        name=NAME, solid=solid, material="PETG", print_class="link",   # not ASA: the teeth's stall stress
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn,
         datums={"hinge": Axis((0, 0, 0), (0, 0, 1))},
         screws=list(SCREWS), nuts=0, nut_pockets=[])

@@ -2,8 +2,9 @@
 parsed with the standard library only: the kinematic tree, joint ranges, link inertials, mesh placements and sites.
 `official_links()` is the XML as parsed; `links()` is the arm as fitted on the hexapod (spec S1 of the 2026-12-02 grip
 and STS3250 design): the official model's, with the shoulder's inertial from its parts (the STS3250 for its shoulder
-lift among them: P.SHOULDER_INERTIAL), the twin-jaw gripper on its gripper links (carrying the wrist camera and its
-hardware, with the gripper and wrist roll ranges the twin jaws measured), and the stow's rest pad on the upper arm.
+lift among them: P.SHOULDER_INERTIAL), the stock printed links' as the user prints them (P.STOCK_LINK_INERTIALS,
+cad.stock_links), the twin-jaw gripper on its gripper links (carrying the wrist camera and its hardware, with the
+gripper and wrist roll ranges the twin jaws measured), and the stow's rest pad on the upper arm.
 Everything else reads `links()`.
 
 Units are the XML's: metres, radians, kilograms; quaternions are MuJoCo's (w, x, y, z); every position and
@@ -288,6 +289,8 @@ def links() -> tuple[Link, ...]:
       (P.SHOULDER_INERTIAL, cad.turntable.shoulder_inertial: the bracket, the stock holder, the shoulder-lift STS3250
       of spec S1 of the 2026-12-02 grip and STS3250 design, the turning parts, the bearings' inner rings and their
       fasteners), not the official one's;
+    - the upper arm's, lower arm's and wrist's inertials as printed at PRINT_SETTINGS["arm_link"]
+      (P.STOCK_LINK_INERTIALS, cad.stock_links.link_inertials: the stock parts and their STS3215s), not the XML's;
     - the twin-jaw gripper (spec G8, G9 of the 2026-12-03 twin-jaw design): on `gripper` and `moving_jaw_so101_v1`,
       twin_meshes()' palm and jaw A where the stock follower and moving jaw were, and their inertials from the twin
       parts (P.TWIN_INERTIALS), not the XML's;
@@ -306,6 +309,8 @@ def links() -> tuple[Link, ...]:
     for l in official_links():
         if l.name == _SHOULDER:
             l = replace(l, meshes=turntable_meshes(), inertial=Inertial(*P.SHOULDER_INERTIAL))
+        if l.name in P.STOCK_LINK_INERTIALS:
+            l = replace(l, inertial=Inertial(*P.STOCK_LINK_INERTIALS[l.name]))
         if l.name in twin:
             l = replace(l, meshes=twin[l.name], inertial=Inertial(*P.TWIN_INERTIALS[l.name]))
         if l.name == _ROLL_LINK:

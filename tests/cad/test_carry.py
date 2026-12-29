@@ -183,7 +183,14 @@ def test_rolls():
 @needs_steps
 @pytest.mark.slow
 def test_carry_is_the_search_result():
-    assert carry.carry_search() == pytest.approx(P.ARM_CARRY_DEG, abs=0.5)
+    """ARM_CARRY_DEG is the search's pick, or ties with it on the ranking's hidden share and load. Trading the lift for
+    the elbow at the same sum (-85, -10 for -90, -5) turns the gripper the same way, so the wrist flex, the most loaded,
+    holds the same torque: such poses differ only by rounding (1e-16), which the masses of 2026-12-28 tipped to
+    (-90, -5). The user approved (-85, -10), so it stays; a pose that hides less or loads less fails here."""
+    def ranked(q):
+        items = carry.required_items()
+        return max(carry.carry_look(q, it).hidden for it in items), max(carry._load(q, it) for it in items)
+    assert ranked(P.ARM_CARRY_DEG) == pytest.approx(ranked(carry.carry_search()), abs=1e-9)
 
 
 @needs_steps

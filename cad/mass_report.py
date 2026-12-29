@@ -10,8 +10,9 @@ their link frames (cad.leg.link_solids; all six legs share them). The SO-101's b
 unit's fixed parts and the pan STS3215: `arm_base_inertial`, its own entry in the JSON with its collision box) is left
 out of the torso: it is the arm's (spec D8). The CoM report stands the robot at the walk stance, every coxa at 0; with
 the arm it adds cad.arm.arm_inertial at the stow (ARM_STOW_DEG): the base from its geometry and the SO-101's links from
-cad.so101.links' inertials (the official model's, but the shoulder's from its parts, P.SHOULDER_INERTIAL with the
-STS3250 in it; the twin-jaw parts, the camera and its hardware on the gripper link, and the rest pad on the upper arm).
+cad.so101.links' inertials (the shoulder's from its parts, P.SHOULDER_INERTIAL with the STS3250 in it; the stock links
+as printed, P.STOCK_LINK_INERTIALS; the twin-jaw parts, the camera and its hardware on the gripper link, and the rest
+pad on the upper arm).
 A tripod's margin is the signed distance (plan view) from the CoM to the nearest edge of the triangle its three feet's
 contact points make, negative outside; the support margin is the same to the six feet's polygon (`support_margin`, the
 pick's CoM rule, spec D6).
@@ -425,8 +426,9 @@ def markdown(props: CadMassProperties, report: dict[str, dict], sources: dict[st
         _row("arm base (the pan turntable unit's fixed parts, pan STS3215)", props.arm_base, "body"), "",
         f"Each leg {leg_g:.1f} g, six legs {6 * leg_g:.1f} g, torso {props.torso.mass / KG_PER_G:.1f} g. "
         f"**Total {props.total_mass / KG_PER_G:.0f} g** without the arm. The arm adds {arm_g:.0f} g: its base "
-        f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the official model's inertials but "
-        f"the shoulder's `SHOULDER_INERTIAL` from its parts ({shoulder:.1f} g: the new bracket, the stock holder, the "
+        f"{base_g:.1f} g (above) and the SO-101's links {arm_g - base_g:.1f} g (the stock links as printed, "
+        f"`STOCK_LINK_INERTIALS`, the shoulder's `SHOULDER_INERTIAL` from its parts ({shoulder:.1f} g: the new "
+        "bracket, the stock holder, the "
         "STS3250, the turntable's turning parts, the bearings' inner rings and their fasteners), and the twin-jaw "
         "gripper links' `TWIN_INERTIALS`).", "",
         f"The gripper: {twin_jaw.gripper_mass_g():.1f} g (palm, jaws, claws, screws, pin stack) against the "

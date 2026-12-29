@@ -137,9 +137,9 @@ holding the forearm up.
   - With the shoulder lift above 65°, a pad comes within 2 mm of the shoulder. It
     touches the shoulder from 91°. No pick goes above 61.4°. Whether to limit the lift
     in software is your call.
-- **The weight on the servos while stowed:** the elbow's gravity torque is 0.78 N·m. The
-  pad takes it, with a push of about 8.5 N, so the elbow servo holds nothing in the CAD's
-  statics. The wrist flex holds 0.211 N·m, 87 % of its cap of 0.243 N·m. That is the
+- **The weight on the servos while stowed:** the elbow's gravity torque is 0.77 N·m. The
+  pad takes it, with a push of about 8.4 N, so the elbow servo holds nothing in the CAD's
+  statics. The wrist flex holds 0.207 N·m, 85 % of its cap of 0.243 N·m. That is the
   thinnest margin (82 % at the earlier 20° camera: tipping the camera down moves its
   weight further ahead of the wrist).
 
@@ -148,7 +148,7 @@ holding the forearm up.
 While stowed, limit each arm servo's torque. Use `stow_torque_fractions()` in
 `hexapod/arm.py`. It gives each servo's cap as a fraction of its stall torque: 0.0825 for
 the five STS3215s (0.243 N·m of 2.94) and 0.08 for the STS3250 on the shoulder lift
-(0.392 N·m of 4.9; it holds 0.203 N·m there, 52 % of that). Write that fraction through
+(0.392 N·m of 4.9; it holds 0.193 N·m there, 49 % of that). Write that fraction through
 the servo's torque-limit register.
 
 - Set the limits when the arm is stowed. Put them back to full before the arm unfolds.
@@ -161,14 +161,13 @@ the servo's torque-limit register.
 
 In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seated on the
 pad in every step after the first second, and touches nothing else. With full limits it
-stays within 0.40° of the stow; with the stow limits, within 0.49°. Both worst cases are
-the wrist flex. The wrist flex's mean torque is 0.212 N·m, 87 % of its cap. The elbow
-servo carries about 0.120 N·m (49 % of its cap) while seated, because the sim's contact
+stays within 0.39° of the stow; with the stow limits, within 0.47°. Both worst cases are
+the wrist flex. The wrist flex's mean torque is 0.209 N·m, 86 % of its cap. The elbow
+servo carries about 0.117 N·m (48 % of its cap) while seated, because the sim's contact
 is soft: the forearm sinks about 0.25° into the pad. These runs carry the Jetson's case
 on the deck (R70); its 77.8 g moves none of these figures. (Re-measured 2026-12-12 at
-the rotor inertia and the STS3250 limit under Known limits.) Re-run on 2026-12-19 on the
-pan turntable, which made the arm about 127 g heavier, most of it on the pan axis, they
-are unchanged.
+the rotor inertia and the STS3250 limit under Known limits, and 2026-12-28 with the arm
+in ASA and its stock links at 3 walls and 20 % infill.)
 
 ### Commanding the carry
 
@@ -211,8 +210,8 @@ holder on the deck or a body camera, knowing that. The details are in
   | wrist_roll | 0.485 | 0.165 |
   | gripper | 0.485 | 0.165 |
 
-  The wrist flex is the thinnest: it holds 0.445 N·m, 92 % of its cap. The elbow holds 0.350 N·m (72 %) and the
-  shoulder lift 0.395 N·m (50 %).
+  The wrist flex is the thinnest: it holds 0.442 N·m, 91 % of its cap. The elbow holds 0.347 N·m (71 %) and the
+  shoulder lift 0.403 N·m (51 %).
 - **In the sim,** `PickScript(sim, (x, y), carry=4.0)` runs the pick, takes the item into the carry pose,
   walks the tripod for 4 s at its top speed (0.16 m/s), stands 1.5 s while the gait stops, and then unfolds,
   lowers, releases and stows. There is no `view.py` flag for it yet. `RobotConfig(arm_item_shape="can")` or
@@ -220,12 +219,12 @@ holder on the deck or a body camera, knowing that. The details are in
   it was picked, and the arm touches it only with its jaws.
 
 In the sim at the tripod's top speed, forward and sideways, with the bottle held and the carry caps on, every arm
-joint stays within 0.79° of the carry pose (the wrist flex; the shoulder lift's worst is 0.48°). The wrist flex's
-mean torque is 92 % of its cap, with peaks of 109 to 110 %. The tool point's peak acceleration, gravity included, is
+joint stays within 0.79° of the carry pose (the wrist flex; the shoulder lift's worst is 0.49°). The wrist flex's
+mean torque is 92 % of its cap, with peaks of 108 to 109 %. The tool point's peak acceleration, gravity included, is
 1.07 to 1.08 g (the grip is sized for 2 g). The walks start settled; from the spawn's 5 mm landing the wrist flex sags
-1.10 to 1.13°. (Re-run on 2026-12-19 on the pan turntable: the same.) The leg servos' loads
-with the arm carrying are in decisions sections 19 and 21: on the pan turntable, the tripod's femur walking sideways
-with the bottle goes past its sustained limit, to 100.5 % (see Known limits).
+1.10 to 1.13°. (Re-run on 2026-12-28 with the arm in ASA, but for the landing's sag.) The leg servos' loads
+with the arm carrying are in decisions sections 19, 21 and 22: the tripod's femur walking sideways with the bottle
+goes past its sustained limit, to 100.4 % (see Known limits).
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. The gripper's, the camera's, the rest pad's and the pan turntable's meshes
@@ -247,8 +246,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (5.07 kg
-from the CAD with the arm, 4.17 kg without, so `--payload 1.0` makes a 6.07 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (5.06 kg
+from the CAD with the arm, 4.17 kg without, so `--payload 1.0` makes a 6.06 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the top of the Jetson's case. It is a notional mass, so the stowed
 arm passes through it without touching it.
@@ -288,9 +287,9 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.17 kg without the arm). The arm adds 901 g: the pan turntable
-unit's fixed half with the pan servo (142 g), from the same file, and 759 g on the pan.
-That is the SO-101's links from its official model, but the shoulder's, which is built
+and bought parts (4.17 kg without the arm). The arm adds 894 g: the pan turntable
+unit's fixed half with the pan servo (135 g), from the same file, and 759 g on the pan.
+That is the SO-101's stock links as printed (3 walls, 20 % infill), the shoulder, built
 from its parts (the new bracket, the STS3250 and the turntable's turning half), plus the
 gripper, the camera on its bracket and the rest pad, from their measured masses in
 `cad/params.py`. After changing `cad/params.py`, rebuild it with
@@ -371,18 +370,18 @@ to inspect it or open it in MuJoCo's own viewer.
 - **Tripod at full speed.** At its top speed the tripod runs close to the sustained
   limits, and sideways it has almost no margin: the femur servos' 1 s RMS reaches 99%
   of their limit walking sideways (the knees 94%), and forward the knees reach 86%
-  (the femurs 84%). No servo goes over, also backward, diagonally or turning (99.4% at
-  most, a tripod femur walking left). Ripple and wave
-  stay well inside every limit at theirs (the femurs 72% and 66% forward, 74% and 64%
+  (the femurs 83%). No servo goes over, also backward, diagonally or turning (99.3% at
+  most, a tripod femur walking left or right). Ripple and wave
+  stay well inside every limit at theirs (the femurs 71% and 66% forward, 74% and 64%
   sideways; the knees 62% and 57%, 65% and 60%). A longer `--swing` eases the tripod
   but lowers every gait's top speed. No servo's peak reaches stall at any gait's top
   speed, forward or sideways (98% at most, a tripod femur walking sideways). A servo
   being pushed backwards can momentarily exceed its stall torque. (Measured
-  2026-12-19 with the arm on the pan turntable, stowed at −83°, and the Jetson's case on
-  the deck, 9 s at top speed after 3 s to settle; the sweep of directions 12 s each from
+  2026-12-28 with the arm in ASA on the pan turntable, stowed at −83°, and the Jetson's
+  case on the deck, 9 s at top speed after 3 s to settle; the sweep of directions 12 s each from
   a standing start. Before the turntable: 98%, 93%, 85% and 82%, 98.5% at most.)
 - **Tripod sideways, carrying.** With the bottle held in the carry pose, the tripod's
-  femur walking sideways goes past its sustained limit: its 1 s RMS peaks at 100.5%
+  femur walking sideways goes past its sustained limit: its 1 s RMS peaks at 100.4%
   (99.5% before the turntable). It doesn't stay over: the monitor's flag is clear at the
   end of the 9 s. Forward it reaches 82.5%, and the knees 95% sideways. Ripple and wave
   carry with room (the femurs 77% at most). To keep inside every limit, walk a carry in

@@ -300,14 +300,14 @@ def _outside_the_band():
 
 
 @needs_steps
-def test_palm_is_printed_petg():
-    """The palm (plan D1: PETG, the link print class), one solid in the follower's mesh frame. Its datum "pin" is jaw
+def test_palm_is_printed_asa():
+    """The palm (ARM_MATERIAL, ASA; the link print class), one solid in the follower's mesh frame. Its datum "pin" is jaw
     B's pin (twin_jaw.pin_axis) in that frame; the pin bolt is its one screw. Its nuts: the nyloc, in a side-loaded
     slot M3_NYLOC_H + FIT_SLIP thick (ruling S3), then the camera bosses' two M3 nuts, each in an M3_NUT_DEPTH slot at
     gripper_palm.camera_slots() (their screws are the camera bracket's). It prints standing on its cut
     (TWIN_PALM_CUT_Z)."""
     part = gripper_palm.build()
-    assert (part.name, part.material, part.print_class) == ("gripper_palm", "PETG", "link")
+    assert (part.name, part.material, part.print_class) == ("gripper_palm", "ASA", "link")
     assert part.solid.is_valid and len(part.solid.solids()) == 1
     assert part.screws == [twin_jaw.pin_bolt_length()] and part.nuts == 3
     slot, *camera = part.nut_pockets

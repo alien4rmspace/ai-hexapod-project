@@ -319,13 +319,14 @@ def test_bom_claw_print_row_and_no_finray(bom):
             and f"{P.TWIN_FINRAY_SLICER_G:g} g" in bom and f"{P.TWIN_MASS_TARGET_G:.1f} g" in bom
             and "`TWIN_FINRAY_SLICER_G`" in bom and "`TWIN_MASS_TARGET_G`" in bom)
     assert "claws" in bom and f"{twin_jaw.CLAW}` is printed twice" in bom
+    assert "Our `gripper_palm` is ASA, `gripper_jaw_a` and `gripper_jaw_b` PETG." in bom
 
 
 @needs_steps
 def test_bom_gripper_and_pad_rows(all_parts, bom):
-    """The arm's STEP-built parts in the printed-parts table: the palm and the two jaws in PETG at the link class and
+    """The arm's STEP-built parts in the printed-parts table: the palm in ASA and the two jaws in PETG at the link class and
     the claw (printed twice) in TPU at its own class, their masses P.TWIN_PART_MASSES_G; the rest pad in TPU at the foot class, one
-    print of its two pads, its mass from its part, its bond named; the turntable's shoulder bracket in PETG at the link
+    print of its two pads, its mass from its part, its bond named; the turntable's shoulder bracket in ASA at the link
     class, one print, its mass from its part; their print STEPs in ARM_STEP_DIR. The filament totals count them."""
     assert set(build.ARM_STEP_PARTS) == {*so101.TWIN_MESHES, "arm_rest_pad", "arm_shoulder_bracket"}
     assert set(build.ARM_STEP_PARTS) <= set(all_parts)
@@ -333,7 +334,8 @@ def test_bom_gripper_and_pad_rows(all_parts, bom):
     for name in so101.TWIN_MESHES:
         part, k = all_parts[name], build.part_count(name)
         bb, (walls, infill) = print_bbox(part), P.PRINT_SETTINGS[part.print_class]
-        assert (part.material, part.print_class) == (("TPU", "claw") if name == twin_jaw.CLAW else ("PETG", "link"))
+        assert (part.material, part.print_class) == {twin_jaw.CLAW: ("TPU", "claw"), "gripper_palm": ("ASA", "link")
+                                                     }.get(name, ("PETG", "link"))
         assert (f"| {name} | {k} | {part.material} | {walls} walls, {infill:.0%} infill | {bb.size.X:.1f} x "
                 f"{bb.size.Y:.1f} x {bb.size.Z:.1f} | {P.TWIN_PART_MASSES_G[name]:.1f} | `arm/{name}_x{k}.step` |") in bom
     pad = all_parts["arm_rest_pad"]
@@ -346,9 +348,9 @@ def test_bom_gripper_and_pad_rows(all_parts, bom):
     bracket = all_parts["arm_shoulder_bracket"]
     bb = print_bbox(bracket)
     g = mass_report.solid_inertial(bracket.solid, effective_density(bracket)).mass / mass_report.KG_PER_G
-    assert (build.part_count("arm_shoulder_bracket"), bracket.material, bracket.print_class) == (1, "PETG", "link")
+    assert (build.part_count("arm_shoulder_bracket"), bracket.material, bracket.print_class) == (1, "ASA", "link")
     walls, infill = P.PRINT_SETTINGS["link"]
-    assert (f"| arm_shoulder_bracket | 1 | PETG | {walls} walls, {infill:.0%} infill | {bb.size.X:.1f} x "
+    assert (f"| arm_shoulder_bracket | 1 | ASA | {walls} walls, {infill:.0%} infill | {bb.size.X:.1f} x "
             f"{bb.size.Y:.1f} x {bb.size.Z:.1f} | {g:.1f} | `arm/arm_shoulder_bracket_x1.step` |") in bom
     grams = Counter()
     for name, part in all_parts.items():
@@ -356,7 +358,7 @@ def test_bom_gripper_and_pad_rows(all_parts, bom):
                 mass_report.solid_inertial(part.solid, effective_density(part)).mass / mass_report.KG_PER_G)
         grams[part.material] += build.part_count(name) * each
     line = _row(bom, "Filament for one robot")
-    assert f"{grams['PETG']:.0f} g of PETG" in line and f"{grams['TPU']:.0f} g of TPU" in line
+    assert all(f"{grams[m]:.0f} g of {m}" in line for m in ("PETG", "ASA", "TPU"))
     assert "blade" not in line
 
 

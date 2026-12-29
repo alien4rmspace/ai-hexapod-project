@@ -104,7 +104,7 @@ def test_parts_print(name):
     p = build_all()[name]
     assert fits_bed(p) and not overhangs(p) and nut_wall_violations(p.solid, p.nut_pockets) == []
     assert first_layer_area(p) >= P.PRINT_FIRST_LAYER_MIN and p.nuts == len(p.nut_pockets)
-    assert p.material == "PETG" and p.print_class == "link"
+    assert p.material == P.ARM_MATERIAL == "ASA" and p.print_class == "link"
 
 
 def test_part_registry():
@@ -394,7 +394,8 @@ def test_turning_parts_print(name):
     p = build_all()[name]
     assert fits_bed(p) and nut_wall_violations(p.solid, p.nut_pockets) == []
     assert first_layer_area(p) >= P.PRINT_FIRST_LAYER_MIN and p.nuts == len(p.nut_pockets)
-    assert p.material == "PETG" and p.print_class == "link"
+    assert p.print_class == "link"
+    assert p.material == ("PETG" if name == "arm_pan_disc" else P.ARM_MATERIAL)    # ASA discs push too hard (the disc's)
     bad = overhangs(p)
     axis = (p.print_location * Location((0, 0, 0))).position          # the pan axis in the print pose
     if name == "arm_pan_hub":

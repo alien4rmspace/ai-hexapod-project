@@ -91,6 +91,11 @@ ASA_E = 1965.0             # Polymaker ASA's Young's modulus, MPa: its technical
 ASA_NU = 0.35              # ASA's Poisson's ratio (typical datasheet value; Polymaker doesn't list it)
 ASA_STRENGTH_MPA = 30.0    # printed ASA's tensile strength, MPa: the same data sheet (read 2026-12-04), Z 32 +- 1.8
                            # (X-Y 43.8 +- 0.8), taken at its low end, as PETG_STRENGTH_MPA takes PETG's interlayer one
+ASA_E_XY = 2379.0          # printed ASA's modulus along its layers, MPa: the same sheet's X-Y figure. Only a part that
+                           # bends in its layers reads it (why the pan coupling's discs stay PETG)
+ASA_STRENGTH_ALONG_MPA = 43.0  # printed ASA's strength along its layers, MPa: the same sheet's X-Y 43.8 +- 0.8, at its
+                           # low end. The gripper's teeth take 45.9 at full stall, so the jaws stay PETG
+ASA_G = ASA_E / (2 * (1 + ASA_NU))   # MPa: ASA's shear modulus (the pan coupling's spacer)
 
 # --- 623 bearing ---
 BRG_ID, BRG_OD, BRG_W = 3.0, 10.0, 4.0   # bore, outer diameter, width
@@ -112,8 +117,8 @@ M3_NYLOC_H = 4.0           # M3 nyloc (nylon-insert lock) nut height, ISO 10511:
 M3_WASHER_OD, M3_WASHER_T = 7.0, 0.5  # ISO 7089 M3 washer: under each tibia joint bolt's head (the leg redesign),
                                       # and the two on jaw B's pin (twin-jaw design R9)
 M3_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)  # stocked screw lengths
-M3_CLAMP_N = 500.0         # estimate: an M3's clamp force, N, snugged into a captured nut in PETG (the pan
-                           # turntable's bolts)
+M3_CLAMP_N = 500.0         # estimate: an M3's clamp force, N, snugged into a captured nut in a printed part (the pan
+                           # turntable's bolts, in ASA since 2026-12-28)
 FIT_PRESS = 0.2            # press-fit diametral allowance
 FIT_SLIP = 0.3             # slip-fit diametral allowance
 FIT_CRUSH = 0.2            # crush ribs' interference, per side: each rib stands this far into the housing it holds and
@@ -128,12 +133,17 @@ PETG_DENSITY = 1.27           # g/cm^3
 TPU_DENSITY = 1.21            # g/cm^3
 ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (Polymaker ASA row; read 2026-12-04),
                               # https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
-# The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04), and so does the wrist
-# camera's bracket (the user's print, 2026-12-07). The legs, the arm's other printed parts and the pan turntable stay
-# PETG, the
-# feet TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the body material's figures; the legs' beam
-# check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
+# The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04), and so do the wrist
+# camera's bracket (the user's print, 2026-12-07) and the arm's own parts, the pan turntable and the gripper's palm among
+# them (the user's "Switch to ASA", 2026-12-28). In PETG: the legs, the gripper's two jaws (their teeth's stall stress is
+# over ASA_STRENGTH_ALONG_MPA) and the pan coupling's two discs (in ASA they push over TT_COUPLING_SIDE_N and
+# TT_COUPLING_FLOAT_N). The feet are TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the body
+# material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
 BODY_MATERIAL = "ASA"
+ARM_MATERIAL = "ASA"          # the turntable unit (but its discs), the shoulder's bracket and holder, the gripper's palm
+ARM_LAYER_MPA = ASA_STRENGTH_MPA / 2   # = 15: what the arm's ASA parts may take across their layers, MPa: halved for
+                              # margin, as the camera bracket's root is. (PETG's 14 scaled by the makers' own Z figures,
+                              # 32 / 42.8, would be 10.5; the worst of these parts takes 2.6)
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
                    "battery_cap", "deck", "deck_post", "adapter_frame")     # cad.parts names: the torso's printed parts
 MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
@@ -141,8 +151,9 @@ MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                     
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
 MATERIAL_STRENGTH_MPA = {"PETG": PETG_STRENGTH_MPA, "ASA": ASA_STRENGTH_MPA}
 PRINT_LINE_W = 0.42           # extrusion line width
-PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15)}  # (walls, infill); the frame (the
-                              # body's ASA parts) at 4 walls since 2026-12-05, as the user prints it (was 3);
+PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15),  # (walls, infill); the frame (the
+                  "arm_link": (3, 0.20)}  # body's ASA parts) at 4 walls since 2026-12-05, as the user prints it (was 3);
+                              # "arm_link" is the SO-101's stock links (cad.stock_links; the user, 2026-12-28);
                               # "claw" is set with the claw gripper's params
 PRINT_TOP_LAYERS, PRINT_BOTTOM_LAYERS = 5, 3  # solid layers (of PRINT_LAYER_H) on a print's up- and down-facing
                               # surfaces: the user's OrcaSlicer profile (2026-12-05). cad.part.effective_density counts
@@ -912,9 +923,10 @@ ARM_CARRY_DEG = (0.0, -85.0, -10.0, 89.0, -87.21, -4.5)   # measured (cad.carry.
                            # (ARM_JOINTS order), the raised carry (spec amendment 2026-12-12): the forearm off its
                            # rest, the elbow gridded every 5 deg, the gripper's target its closed end. Of the 2,427
                            # poses the screen keeps, the least hidden that passes every rule hides 91.1 %; within
-                           # ARM_CARRY_HIDE_TOL of it this one loads the servos least. Hidden by the item and jaws:
-                           # box 76.8 %, can 95.5 %, bottle 95.5 % of the 112 look-ahead points; load 91.8 % of the
-                           # wrist flex's carry cap (no rest force); CoM 226.6 mm inside the feet
+                           # ARM_CARRY_HIDE_TOL of it this one loads the servos least, tied since 2026-12-28 with
+                           # (0, -90, -5, ...), the search's pick now (decisions section 22). Hidden by the item and
+                           # jaws: box 76.8 %, can 95.5 %, bottle 95.5 % of the 112 look-ahead points; load 91.1 % of
+                           # the wrist flex's carry cap (no rest force); CoM 224.8 mm inside the feet
 ARM_BASE_EST_G = 100.0     # g: the arm base's mass in estimate mode only (no CAD mass properties for it)
 # The wrist camera's pose, grasp view and clearances (spec C2, C3, C5 of the 2026-12-03 wrist-camera design;
 # cad.wrist_camera's camera_pose_search, grasp_view, jaw_clearance_mm and wrist_roll_clearance_mm). The camera's own
@@ -1210,19 +1222,20 @@ TWIN_TOOL_POS = (-0.5, -0.1, -101.96)  # measured (cad.twin_jaw.tool_pos_mm(CLAW
                            # test_tool_point_is_measured re-measures; test_tool_point_on_the_mirror_plane checks
 TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7, K6 of the 2026-12-06 claw design): g, to 0.1, each
                            # printed part at cad.part.effective_density (R68's slicer rule: a solid skin, the print class's
-                           # walls and the top and bottom layers) in its material: the palm and jaws PETG at "link", the
-                           # claw TPU at "claw" (one of the two). Palm 38.3, jaw A 17.8, jaw B 14.9, claw 11.2 (the every-face
-                           # rule the arm used before the claws read 45.7, 18.5, 17.8 and 11.2).
+                           # walls and the top and bottom layers) in its material: the palm ASA and the jaws PETG at "link", the
+                           # claw TPU at "claw" (one of the two). Palm 34.0 (38.3 in PETG, to 2026-12-28), jaw A
+                           # 17.8, jaw B 14.9, claw 11.2 (the every-face rule the arm used before the claws read 45.7,
+                           # 18.5, 17.8 and 11.2).
                            # test_part_masses_are_params re-measures them to 0.05 g, test_part_masses_are_the_slicer_rule
                            # checks the rule
-    "gripper_palm": 38.3,
+    "gripper_palm": 34.0,
     "gripper_jaw_a": 17.8,
     "gripper_jaw_b": 14.9,
     "gripper_claw": 11.2}
 TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MASSES_G["finray_moving_jaw"]
                       + 4 * FINRAY_PART_MASSES_G["finray_blade"] + 8 * M3X20_MASS_G)  # g, 114.6 (spec G7): the
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
-                           # screws), what cad.twin_jaw.gripper_mass_g (106.94 on the slicer rule: palm 38.3, jaws 17.8 and
+                           # screws), what cad.twin_jaw.gripper_mass_g (102.64 on the slicer rule: palm 34.0, jaws 17.8 and
                            # 14.9, two claws 22.4, four M3x35 11.2, pin stack 2.34) is read against. Over it is not a stop
                            # (G7): G13 notes it. The eight stands for the Fin-Ray's M3x20 bolts (M3X20_MASS_G)
 TWIN_FINRAY_SLICER_G = 120.9  # measured (twin_jaw._built at effective_density, the blades, the eight M3x20 and the pin stack;
@@ -1240,9 +1253,9 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
                            # effective_density's "claw" class) and its two claw screws (cad.twin_jaw.claw_screw_g each,
                            # point masses at their middles, claw_screw_points); `jaw_b`: jaw B, its claw and screws.
                            # cad.so101.links() carries them. test_link_inertials_are_params re-measures them
-    "gripper": (0.0956027866,
-            (-0.000433855935, 0.000911205643, -0.0203435279),
-            (2.19594375e-05, 3.5440835e-05, 4.17355289e-05, -1.58752301e-06, 6.57725626e-08, -3.51412887e-07)),
+    "gripper": (0.0913848416,
+            (2.72055642e-05, 0.000810882514, -0.0205549392),
+            (2.05404649e-05, 3.33650594e-05, 3.92653722e-05, -1.50038127e-06, 1.78395926e-07, -3.38758015e-07)),
     "moving_jaw_so101_v1": (0.0346687141,
             (-0.00150259514, -0.0255990071, 0.0226432077),
             (2.12909517e-05, 6.6786034e-06, 1.78252239e-05, -7.97134482e-07, 2.33659963e-07, -2.38804355e-06)),
@@ -1307,27 +1320,41 @@ ARM_COLLISION = {          # the SO-101 links' collision shapes for the sim (spe
 }
 ARM_COLLISION["gripper"] = (*TWIN_COLLISION["gripper"], *CAMERA_COLLISION)   # the camera's two boxes last (spec C7): code
                            # that wants the twin gripper's own boxes takes TWIN_COLLISION's, not a position here
+STOCK_LINK_INERTIALS = {   # measured (cad.stock_links.link_inertials; python -m cad.stock_links prints it): the stock
+                           # printed links' inertials as the user prints them, ASA at PRINT_SETTINGS["arm_link"], each
+                           # with its STS3215, without the rest pad (ARM_REST_INERTIAL); the form and units are
+                           # SHOULDER_INERTIAL's. The official model's are 0.103, 0.104 and 0.079 kg
+    "upper_arm": (0.108795584,
+        (-0.0868528177, -0.00748399313, 0.0183873555),
+        (4.43147001e-05, 0.000165730585, 0.000158102091, -2.11348869e-05, -1.08744207e-07, 2.06722118e-08)),
+    "lower_arm": (0.109864992,
+        (-0.0948857178, 0.00298332571, 0.0182451352),
+        (3.22145974e-05, 0.000178168164, 0.00016132362, 8.1060863e-06, 1.42953865e-06, -5.0009099e-08)),
+    "wrist": (0.0805372972,
+        (-0.000123225832, -0.0376293091, 0.0274027607),
+        (4.03041375e-05, 2.72769876e-05, 2.30935019e-05, 1.19811583e-08, -5.71939976e-08, 4.36486596e-06)),
+}
 SHOULDER_INERTIAL = (      # measured (cad.turntable.shoulder_inertial; the 2026-12-10 arm turntable design, spec 5.11;
                            # python -m cad.turntable --inertial prints it): the shoulder link's inertial from its parts,
                            # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in its body frame, SI
                            # like TWIN_INERTIALS. Each at its mesh pose: the new bracket
-                           # (cad.parts.arm_shoulder_bracket) and the stock holder, PETG at the "link" class
+                           # (cad.parts.arm_shoulder_bracket) and the stock holder, ASA at the "link" class
                            # (cad.part.effective_density); the STS3250 (its VENDOR mass spread through the STS3215
                            # STEP); the turning parts (cad.turntable.TURNING_PARTS, at their densities); both bearings'
                            # inner rings (BEARING_6808_MASS_G over the two rings' volume); the fasteners those parts
                            # book (cad.turntable.shoulder_fasteners, point masses at their middles). The official
                            # model's shoulder (100.006 g, the STS3215 in it) isn't used. cad.so101.links() carries it.
                            # test_shoulder_inertial_is_params re-measures it
-    0.196645722,
-    (-0.0199176084, -2.13231113e-05, -0.0120455646),
-    (0.000196628728, 0.000234340909, 9.5387828e-05, -2.08044118e-07, -7.10501545e-05, 1.11272382e-07))
+    0.186994909,
+    (-0.0199626168, -6.98790253e-06, -0.01262393),
+    (0.000189795756, 0.000225463495, 8.99102978e-05, -1.89938433e-07, -6.84188346e-05, 1.54832138e-07))
 # The stowed arm's rest (spec "The rest" of docs/superpowers/specs/2026-12-04-arm-stow-fold-design.md; rulings SR1, SR2)
 ARM_REST_LINK = "upper_arm"  # the link the rest pad is bonded to (ruling SR1): the folding forearm lands on the upper
                            # arm, its parent, so the seat doesn't move with the lift
 ARM_REST_PAD_T = 4.0       # mm: the rest pad's TPU over its cheek's flat face (ruling SR2): over MIN_WALL, so it gives a
                            # little under the walking bounces; it prints in the "foot" class, the TPU foot caps'
 ARM_REST_PAD_BOND = "flexible polyurethane adhesive (shoe-repair type)"   # (my call; F13) bonds the pad to the printed
-                           # upper arm: TPU is itself a polyurethane, so it takes the TPU and the printed PLA/PETG alike,
+                           # upper arm: TPU is itself a polyurethane, so it takes the TPU and the printed PLA/ASA alike,
                            # and it cures flexible, so the joint gives with the pad instead of cracking under the bounces
 ARM_REST_BARE = ((1.8706, -11.8522, -2.2976), (0.0, -0.970641, 0.2405328))
                            # measured (cad.arm_rest.fold_contact(pad=False); test_rest_contacts_are_params): where the
@@ -1683,7 +1710,9 @@ TT_COUPLING_FLOAT_N = 12.5     # the most axial force across that float: the use
 TT_DISC_BOSS_D = M3_HEAD_D + 1.0   # a disc's boss round each M3 bolt
 TT_DISCS = (12.75, 10.0, 1.0, 17.0)   # measured (cad.pan_coupling.discs_search): bolt circle R, link width b, thickness t, spacer L, mm;
                            # the spacer's twist counted (R9), so the search stops where the discs' and the spacer's sum to
-                           # the twist limit (was (12.75, 11.0, 0.8, 27.0), the discs alone)
+                           # the twist limit (was (12.75, 11.0, 0.8, 27.0), the discs alone). With the spacer in ASA the
+                           # search's tie-break would take L 18 (14.1 N of side load for 15.8, the float force the same);
+                           # kept at 17, so the material moved no part's shape (test_discs_are_the_searchs)
 # The turning parts (spec 5.4, 5.5; R8): the hub (cad.parts.arm_pan_hub) goes up through both inner races from below
 # and holds them by its own shoulder; the clamp ring (cad.parts.arm_pan_clamp) over the upper race, under the bracket's
 # flange; the coupling in the hub's bore. Torso z. The coupling's A axes join the horn adapter to the lower disc and the

@@ -90,7 +90,9 @@ def test_teeth_within_the_in_layer_yield():
     """Hard (spec G6, D2): the whole stall crosses the mesh while an off-centre item meets one jaw alone."""
     assert teeth_torque_nm() == arm_servo("gripper").stall_torque
     assert jaw_b_torque_nm() == teeth_torque_nm() / 2
-    assert tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, teeth_torque_nm()) <= P.PETG_YIELD_MPA
+    stress = tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, teeth_torque_nm())
+    assert stress <= P.PETG_YIELD_MPA
+    assert stress > P.ASA_STRENGTH_ALONG_MPA     # why the jaws stay PETG with the rest of the arm in ASA (2026-12-28)
 
 
 def test_face_fits_inside_the_housing():
@@ -1126,7 +1128,7 @@ def test_link_inertials_literals():
     """Pinned literals (ruling S15), not the formulas: each jaw link holds its jaw, its TPU claw and two M3x35 (2.8 g
     each, M3_SCREW_G_PER_MM); the gripper link the STS3215's 55 g, the palm and the pin stack (about 2.3 g)."""
     got = twin_jaw.link_inertials()
-    assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 38.3 + 2.2, abs=1.0)
+    assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 34.0 + 2.2, abs=1.0)
     assert got[twin_jaw.MOVING].mass * 1000 == approx(17.8 + 11.2 + 2 * 2.8, abs=1.0)
     assert got[so101.JAW_B].mass * 1000 == approx(14.9 + 11.2 + 2 * 2.8, abs=1.0)
 
@@ -1153,12 +1155,12 @@ def test_gripper_rows():
     assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok and rows[names[3]].ok
     light = rows[names[3]].value
     assert f"{twin_jaw.gripper_mass_g():.1f} g" in light and "120.9 g" in light and "two claws" in light
-    assert "palm 38.3" in light and "jaw a 17.8" in light and "jaw b 14.9" in light and "claw 11.2 x 2" in light
+    assert "palm 34" in light and "jaw a 17.8" in light and "jaw b 14.9" in light and "claw 11.2 x 2" in light
     assert "pin stack" in light and f"M3 x {twin_jaw.claw_screw_length()}" in light
     assert "the palm and two jaws at effective_density" in light and "all at effective_density" not in light
     assert "-4.5" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 22 deg" in rows[names[2]].value
     mass = rows[names[4]]                   # reported against the 114.6 g target (G7): the claws bring it under
-    assert mass.ok and "106.9 g" in mass.value and "114.6" in mass.value
+    assert mass.ok and "102.6 g" in mass.value and "114.6" in mass.value
     assert "claw 11.2 x 2" in mass.value and "(two claws)" not in mass.value
     assert f"M3 x {twin_jaw.claw_screw_length()}" in mass.value
 

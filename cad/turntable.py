@@ -1,4 +1,4 @@
-"""The pan turntable as a drop-in unit through the arm pad (spec 5.1, 5.2): two 6808 bearings in a PETG housing, the
+"""The pan turntable as a drop-in unit through the arm pad (spec 5.1, 5.2): two 6808 bearings in a printed housing, the
 pan STS3215 hanging under the body's top plate.
 
 Frames. The torso frame is the body's (z up, x forward). The arm frame has its origin on the pan output (the
@@ -403,7 +403,7 @@ _PIVOT_TOL = 1e-9               # mm^2: a bolt group whose sum of d^2 is under t
 BRACKET_SECTION_ABOVE = 0.5     # mm: the bracket's section is checked this far over its cut, in the stock part just
                                 # clear of the flange's fused join (the plan's; not a part dimension)
 LAYER_LIMIT_DEG = 45.0          # a section whose plane's normal lies within this of its part's print z bends across the
-                                # layers (PETG_STRENGTH_MPA); past it, along them (PETG_YIELD_MPA)
+                                # layers (ARM_LAYER_MPA); past it, along them (ASA_STRENGTH_ALONG_MPA)
 
 
 def bolt_tension(points: Sequence[tuple[float, float]], moment_nmm: float, step_deg: float = 1.0) -> float:
@@ -441,7 +441,7 @@ class BracketSection(NamedTuple):
     cy: float
     area: float               # mm^2, its skin's area: the axial load's
     layer_angle_deg: float    # the plane's normal off the bracket's print z
-    limit_mpa: float          # PETG_STRENGTH_MPA within LAYER_LIMIT_DEG of it, else PETG_YIELD_MPA
+    limit_mpa: float          # ARM_LAYER_MPA within LAYER_LIMIT_DEG of it, else ASA_STRENGTH_ALONG_MPA
 
 
 def _skin_area(solid: Shape, plane: Plane) -> float:
@@ -480,7 +480,7 @@ def bracket_section() -> BracketSection:
     to_arm = (part.print_location * to_mesh).inverse()        # the print frame in the arm frame
     up = ((to_arm * Location((0.0, 0.0, 1.0))).position - to_arm.position).normalized()
     angle = math.degrees(math.acos(min(1.0, abs(up.dot(plane.z_dir)))))
-    limit = P.PETG_STRENGTH_MPA if angle <= LAYER_LIMIT_DEG else P.PETG_YIELD_MPA
+    limit = P.ARM_LAYER_MPA if angle <= LAYER_LIMIT_DEG else P.ASA_STRENGTH_ALONG_MPA
     return BracketSection(z, sx.i, sx.c, sy.i, sy.c, _skin_area(solid, plane), angle, limit)
 
 
@@ -727,7 +727,7 @@ def shoulder_fasteners() -> list[Fastener]:
 
 
 def stock_holder():
-    """The shoulder's stock motor holder (STOCK_HOLDER's STEP solid, its mesh frame) as a printed PETG part at the
+    """The shoulder's stock motor holder (STOCK_HOLDER's STEP solid, its mesh frame) as a printed part in ARM_MATERIAL at the
     "link" class (cad.part.BuiltPart), for cad.part.effective_density: printed as its STEP stands, its lowest point on
     the bed. Its walls are thin enough that its skin is its whole volume in any pose, so the pose doesn't change its
     density. Needs the official STEPs (FileNotFoundError naming them)."""
@@ -736,7 +736,7 @@ def stock_holder():
     arm._need_official_steps()
     solid = arm.step_solid(STOCK_HOLDER)
     bb = solid.bounding_box()
-    return BuiltPart(name=STOCK_HOLDER, solid=solid, material="PETG", print_class="link",
+    return BuiltPart(name=STOCK_HOLDER, solid=solid, material=P.ARM_MATERIAL, print_class="link",
                      print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)), datums={}, screws=[], nuts=0,
                      nut_pockets=[])
 

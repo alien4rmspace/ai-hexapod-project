@@ -124,7 +124,7 @@ def build() -> BuiltPart:
     solid = Part(solid.wrapped)
     bb = solid.bounding_box()
     return BuiltPart(
-        name="arm_pan_housing", solid=solid, material="PETG", print_class="link",
+        name="arm_pan_housing", solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),
         datums={"pan_output": Location(), "seat_lower": Location((0.0, 0.0, lo)),        # each outer race's bottom
                 "seat_upper": Location((0.0, 0.0, up))},

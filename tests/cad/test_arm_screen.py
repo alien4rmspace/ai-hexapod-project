@@ -36,7 +36,7 @@ def test_statics_are_hexapod_arms():
 
 
 def test_com_z_is_the_links():
-    """The turning links' CoM height: their official inertials where hexapod.arm puts them."""
+    """The turning links' CoM height: their inertials (so101.links) where hexapod.arm puts them."""
     q = _poses(20)
     z = arm_screen.com_z_many(arm_screen.link_transforms_many(q))
     links = [l for l, _, j, _ in harm._chain() if j is not None]

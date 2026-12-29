@@ -85,7 +85,7 @@ def build() -> BuiltPart:
     solid = Part(solid.wrapped)
     bb = solid.bounding_box()
     return BuiltPart(
-        name="arm_pan_clamp", solid=solid, material="PETG", print_class="link",
+        name="arm_pan_clamp", solid=solid, material=P.ARM_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),             # foot down
         datums={"pan_output": Location(), "race_upper": Location((0.0, 0.0, z_race))},   # the upper inner race's top
         screws=[], nuts=0, nut_pockets=[])
