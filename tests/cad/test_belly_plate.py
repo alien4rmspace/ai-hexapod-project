@@ -448,12 +448,12 @@ def test_plate_row():
 
 def test_the_rebate_stop_is_the_bars_end_and_the_arm_past_the_window_stands_whole():
     """The re-review's probes (fix round 2), on the solids, for bar A: under the plug window a bar FEMUR_PLUG_BAR_T
-    thick runs from the rebate's +x stop to the arm past the window, so the stop is the bar's end, held by its root and by
-    the bar (`stub_root`), not a stub; under the plate's top its sides are open (the rebate on its -x side, the servo's
-    back gap and the outside on its y sides), and the window above the bar is open to the knee axle's height. The arm
-    past the window stands whole from the underside up through the plate's top. The plate's +y edge stands FIT_SLIP / 2
-    off the stop, the bar and the arm past the window, and off the pad; its -y edge as far off the groove's +x stop's
-    face."""
+    thick runs from the rebate's +x stop to the arm past the window, so the stop is the bar's end, held by its root
+    and by the bar (`stub_root`), not a stub; under the plate's top its sides are open (the rebate on its -x side, the
+    servo's back gap and the outside on its y sides), and the window above the bar is open to the knee axle's height
+    (its corners rounded at FEMUR_PLUG_WINDOW_R). The arm past the window stands whole from the underside up through
+    the plate's top. The plate's +y edge stands FIT_SLIP / 2 off the stop, the bar and the arm past the window, and
+    off the pad; its -y edge as far off the groove's +x stop's face."""
     seat, femur, plate = femur_mod.belly_seat(), femur_mod.without_ribs(), belly_plate._plate(P.FIT_SLIP / 2)
     c, z = P.FIT_SLIP / 2, -13.9
     x_stub, y_mid = (seat.rebate[1] + seat.stops[1]) / 2, (seat.arm_y + seat.out_y) / 2
@@ -463,7 +463,7 @@ def test_the_rebate_stop_is_the_bars_end_and_the_arm_past_the_window_stands_whol
         assert not femur.is_inside(Vector(x, y, z))
     for x in (seat.stops[1] + 0.1, (seat.stops[1] + x_end) / 2, x_end - 0.1):     # the bar, the stop's +x side on
         assert all(femur.is_inside(Vector(x, y_mid, zz)) for zz in (seat.z_under + 0.1, z, z_bar - 0.1))
-        assert all(not femur.is_inside(Vector(x, y_mid, zz)) for zz in (z_bar + 0.1, 0.0, 11.0))
+        assert all(not femur.is_inside(Vector(x, y_mid, zz)) for zz in (z_bar + P.FEMUR_PLUG_WINDOW_R + 0.1, 0.0, 9.0))
     for x in (x_end + 0.1, P.BELLY_PLATE_X[1] - 0.1):
         assert femur.is_inside(Vector(x, y_mid, seat.z_under + 0.1))
         assert all(femur.is_inside(Vector(x, yy, zz)) for yy in (seat.arm_y + 0.1, y_mid, seat.out_y - 0.1)

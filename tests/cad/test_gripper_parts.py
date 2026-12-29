@@ -100,29 +100,29 @@ def _loose(solid, r: float, z: float, lo: float, hi: float) -> list[float]:
 @needs_steps
 def test_jaw_a_backs_its_sector():
     """S22: the web joins the sector's inner edge to the hub over all its bearings, in the band below the relief: no
-    free inner rim. Points 0.5 inside the inner edge (rf - 2 m = 14.217, so r 13.717) and at the web's join to the hub
+    free inner rim. Points 0.5 inside the inner edge (rf - 2 m = 14.283, so r 13.783) and at the web's join to the hub
     (r 10.5: the web runs from 9.8, the stock hub's back disc to 10), half-way down the band from the relief's floor
     (gripper y -19.8 to -24.1: mesh z 19.7 to 24.0, so 21.85), every 5 deg across the sector."""
     solid = gripper_jaw_a.build().solid
     z = 21.85
-    assert twin_jaw.sector_inner_r() - 0.5 == approx(13.717066, abs=1e-6)
+    assert twin_jaw.sector_inner_r() - 0.5 == approx(13.782953, abs=1e-6)
     lo, hi = twin_jaw.sector_bearings_deg(A)
-    assert (lo, hi) == approx((45.714286, 219.285714), abs=1e-6)    # 180 - (100 + 2 x 360 / 21), 180 - (-5 - ...)
-    for r in (13.717066, 10.5):
+    assert (lo, hi) == approx((44.0, 221.0), abs=1e-6)              # 180 - (100 + 2 x 360 / 20), 180 - (-5 - ...)
+    for r in (13.782953, 10.5):
         assert not _loose(solid, r, z, lo, hi), r
 
 
 @needs_steps
 def test_jaw_b_backs_its_sector():
     """S22, as jaw A's: the hub disc and the band web join the sector's inner edge over all its bearings: points 0.5
-    inside the inner edge (r 13.717) and at the web's join to the hub (r 10.5), at the band's middle (mesh z 21: jaw B
+    inside the inner edge (r 13.783) and at the web's join to the hub (r 10.5), at the band's middle (mesh z 21: jaw B
     has no relief), every 5 deg across the sector, all outside the pin's bore."""
     solid = gripper_jaw_b.build().solid
     z = sum(twin_jaw.band_mesh_z()) / 2
     assert z == approx(21.0, abs=1e-6)
     lo, hi = twin_jaw.sector_bearings_deg(B)
-    assert (lo, hi) == approx((-39.285714, 134.285714), abs=1e-6)   # -5 - 2 x 360 / 21, 100 + 2 x 360 / 21
-    for r in (13.717066, 10.5):
+    assert (lo, hi) == approx((-41.0, 136.0), abs=1e-6)             # -5 - 2 x 360 / 20, 100 + 2 x 360 / 20
+    for r in (13.782953, 10.5):
         assert r > P.TWIN_PIN_BORE / 2
         assert not _loose(solid, r, z, lo, hi), r
 

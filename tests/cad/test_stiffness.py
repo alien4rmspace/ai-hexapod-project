@@ -138,10 +138,11 @@ def test_femur_neck_is_found():
     """R42: the femur's weakest section is the neck where the knee plate's hub hole meets the arm's plug window
     (x 107.5 .. 110.45): its stations' stress rows take it, and their deflection counts it over its own length (Task
     3's ruling). It was under 5,000 mm^4 with the window open below; bar A (FEMUR_PLUG_BAR_T, R64) closes it, which
-    gives the neck a bottom chord: about 18,400, still the femur's weakest, under the 27,000 just past it."""
+    gives the neck a bottom chord: about 18,700 with the window's rounded corners (FEMUR_PLUG_WINDOW_R), 21,800 where
+    they widen it at x 110.25, still the femur's weakest, under the 31,000 just past it."""
     w = stiffness.weakest_sections()["femur"]
     assert 107.5 <= w.s <= 111.0 and 15000.0 < w.i < 20000.0
-    assert sum(st.i < 20000.0 for st in stiffness.link_beams()["femur"]) == 2     # the two stations either side of 110
+    assert sum(st.i < 25000.0 for st in stiffness.link_beams()["femur"]) == 2     # the two stations either side of 110
 
 
 def test_femur_channel_is_all_skin():

@@ -131,6 +131,29 @@ def test_knee_plate_slot_opens_toward_the_tibia(femur):
 # The knee insertion path (R19 (b), R22) is tested with the real tibia in test_tibia.py.
 
 
+def test_screw_holes_are_snug(femur):
+    """The joint-fits design (2026-12-29): the servo case screws' holes are 2.2 mm (M2) and the horn screws' 3.2 (M3),
+    so a screw whose clamp has relaxed lets the joint shift by 0.2 mm at most. Probed on the solid 0.05 either side of each
+    hole's edge: the knee servo's four case screws half-way through the print under their heads, the hip horn's four in
+    the hub."""
+    assert (P.SERVO_SCREW_CLEAR, P.HORN_SCREW_CLEAR) == (2.2, 3.2)
+    assert P.COXA_CASE_SCREW_HOLE == P.SERVO_SCREW_CLEAR
+    gk, gh = P.STS3215_GEOM, P.STS3250_GEOM
+    probes = [(femur.datums["tibia_servo"], x, y, z + (0.5 if z > -gk.body[2] / 2 else -0.5) * P.SERVO_SCREW_GRIP,
+               P.SERVO_SCREW_CLEAR / 2) for x, y, z in femur_mod.case_screw_holes(gk)]
+    s, r = femur_mod.pitch_stack(gh), gh.horn_bolt_circle / 2
+    for k in range(gh.horn_bolts):
+        a = math.radians(gh.horn_bolt_angle + 360 / gh.horn_bolts * k)
+        probes.append((femur.datums["femur_servo"], r * math.cos(a), r * math.sin(a), (s.hub_face + s.horn_cheek_in) / 2,
+                       P.HORN_SCREW_CLEAR / 2))
+    for at, x, y, z, hole in probes:
+        for k in range(8):
+            c, q = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
+            for off, inside in ((-0.05, False), (0.05, True)):
+                p = (at * Location((x + (hole + off) * c, y + (hole + off) * q, z))).position
+                assert femur.solid.is_inside(p) == inside, (x, y, z, k, off)
+
+
 def test_case_screw_counterbores_keep_min_wall(femur):
     assert len(femur_mod.case_screw_holes(P.STS3215_GEOM)) == 4
     assert probe_misses(femur, femur_mod.counterbore_probes()) == []
@@ -241,9 +264,10 @@ def test_knee_lead_groove():
 
 def test_plug_window_is_closed_below_by_the_bar(femur):
     """Bar A (the owner's choice, 2026-12-04, from the neck study): the knee's bus-plug window is cut at its nominal
-    BUS_PLUG_WINDOW, 9 x 24 mm about the plug (z +-12), open to both faces of the arm, and a FEMUR_PLUG_BAR_T bar closes
-    it below, the arm's full thickness from the window's one side to the other, so the neck has a bottom chord. Reopen
-    the window below and this fails."""
+    BUS_PLUG_WINDOW, 9 x 24 mm about the plug (z +-12), open to both faces of the arm, its four corners rounded at
+    FEMUR_PLUG_WINDOW_R (2 mm: the joint-fits design, 2026-12-29), and a FEMUR_PLUG_BAR_T bar closes it below, the arm's
+    full thickness from the window's one side to the other, so the neck has a bottom chord. Reopen the window below and
+    this fails."""
     seat = femur_mod.belly_seat()
     x0, x1 = seat.stops[1], seat.stops[1] + P.BUS_PLUG_WINDOW[0]
     z_bar = seat.z_under + P.FEMUR_PLUG_BAR_T
@@ -255,8 +279,11 @@ def test_plug_window_is_closed_below_by_the_bar(femur):
         return 0.0 if common is None else common.volume
     bar = (x1 - x0) * (seat.out_y - seat.arm_y) * P.FEMUR_PLUG_BAR_T
     assert solid(x0, x1, seat.arm_y, seat.out_y, seat.z_under, z_bar) == pytest.approx(bar, rel=1e-6)   # the bar
-    assert solid(x0, x1, seat.arm_y - 0.5, seat.out_y + 0.5, z_bar, -z_bar) == pytest.approx(0.0, abs=1e-6)  # window
-    for x in (x0 + 0.1, (x0 + x1) / 2, x1 - 0.1):
+    r = P.FEMUR_PLUG_WINDOW_R
+    corners = 4 * (1 - math.pi / 4) * r ** 2 * (seat.out_y - seat.arm_y)         # what the rounded corners leave
+    assert r == 2.0
+    assert solid(x0, x1, seat.arm_y - 0.5, seat.out_y + 0.5, z_bar, -z_bar) == pytest.approx(corners, rel=1e-6)
+    for x in (x0 + r, (x0 + x1) / 2, x1 - r):
         for y in (seat.arm_y + 0.1, seat.out_y - 0.1):
             assert femur.solid.is_inside(Vector(x, y, z_bar - 0.1))
             assert not femur.solid.is_inside(Vector(x, y, z_bar + 0.1))

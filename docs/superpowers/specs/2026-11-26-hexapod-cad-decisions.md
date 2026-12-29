@@ -349,14 +349,14 @@ whose own calls are in
 | R10 | Stance tolerance 0.75° (plan arithmetic slip). |
 | R11 | STS3250 = parametric placeholder from STS3215 numbers until measured (your call). |
 | R12 | Keep the 623 bearing idlers (your call). |
-| R13 | Servo case screws: Ø2.4 clearance holes for the supplied M2 self-tappers, not in the BOM. |
+| R13 | Servo case screws: Ø2.4 clearance holes (2.2 since R74) for the supplied M2 self-tappers, not in the BOM. |
 | R14 | Femur prints on its support-free face; bearing seats get a teardrop roof. |
 | R15–R17, R20, R24 | Named thin-wall exceptions set by the servo or bearing (623 spacer boss, hub inner wall, case-screw pads, horn cheek, nut-slot faces); idler cheeks 7 mm. |
 | R18 | Hip pitch stack centred on y = 0. |
 | R19 | Hub holes become slots; horn centre screw goes in last. |
 | R21 | Every idler-axle nut in a side-loaded captured slot. |
 | R22 | 0.3 mm assembly play at each hub face. |
-| R23 | Assembly order: axle screw, horn screws, then the centre screw with medium threadlocker. |
+| R23 | Assembly order: axle screw, horn screws, then the centre screw with medium threadlocker (one made for plastics since R74). |
 | R25 | Knee-lead protection solved in the leg task. |
 | R26 | Knee range 28–160° (tibia clears from 27.1°; the gait needs ≥ 33°). |
 | R27 | Femur −60° with knee < 34.5° is a documented coupled limit (the gait never goes there). |
@@ -404,6 +404,7 @@ whose own calls are in
 | Arm pad (pan turntable) | The arm pad takes the pan turntable unit: a window through it (x 50.0 to 102.4, y −24.1 to 30.1, `cad.turntable.window()`) that the bare pan servo passes straight down through, `SERVO_CLEAR` all round; six nut pockets under it, one under each of the unit's M3 × 12 flange bolts at (107, ±28.5), (90, ±33) and (73, ±28.5), in place of the arm base's four; and no 20 mm cable hole (`ARM_PASS_D` removed): the pan servo's leads come up the unit's carrier instead. The pad's thickening now follows the unit's flange outline, clipped at the body's front face (x 118). The top plate is 0.7 g lighter (`body_top` 194.7 g in the BOM, the torso 1923.3 g) and must be reprinted. At the pick the pad twists 0.0362 deg/(N·m), stiffer than the 0.0475 before (its baseline, the goal's, is 0.3034), and the body's twist is 37.02 N·m/deg (36.48 before); the structure 371.7 g (372.4). |
 | R72 | Your call: the foot spigot's point cut 2.9 mm short and the TPU caps printed solid; 5.8 mm of TPU under the tip (2.8), 11.8 g on the robot; the rest pad in a print class of its own ([13.1](#131-your-call-a-blunt-spigot-under-a-solid-cap-r72-2026-12-28)). |
 | R73 | Your call: the legs in ASA, as you print them; 158 g off the robot, the foot's sideways give 2.48 → 2.29 mm, the tripod's femur under its limit with the bottle (99.5 %); the shank joint's nuts 7 % over ASA's allowable at stall, accepted and held there ([14.1](#141-your-call-the-legs-print-in-asa-r73-2026-12-28)). |
+| R74 | Your call: snug screw holes (2.2 and 3.2 mm), the femur's plug window rounded at 2 mm, 20-tooth gripper gears with rounded roots, and a threadlocker made for plastics ([15.1](#151-your-call-snug-screw-holes-a-rounded-window-20-tooth-gears-r74-2026-12-29)). |
 
 ---
 
@@ -1624,3 +1625,62 @@ bearings and the insert in the first leg before printing the other five.
 
 **Cost if wrong:** set `LEG_MATERIAL` back to "PETG", with `LEG_E`, `LEG_G`, `LEG_LAYER_MPA` and `LEG_ALONG_MPA` to
 PETG's 1800, 667, 14 and 47 MPa, and rebuild.
+
+## 15. Screw holes, the plug window and the gripper's gears (R74)
+
+### 15.1 Your call: snug screw holes, a rounded window, 20-tooth gears (R74, 2026-12-29)
+
+**Why:** you asked for ways to improve the whole CAD. The review's list had eight items. You set aside the first four (a
+stiffer coxa bracket, 6 walls, a bigger yaw bearing, steel rings under the 623s) and said "Make the changes" to the
+rest. The short design is [here](2026-12-29-joint-fits-and-gear-teeth-design.md).
+
+- **Snug holes.** `SERVO_SCREW_CLEAR` 2.4 → 2.2 mm and `HORN_SCREW_CLEAR` 3.4 → 3.2. The horn joints hold by the screws'
+  friction. When a clamp relaxes, the part can shift by the slack in the hole, and that slack is now half as much for
+  both. R65 had already done it for the coxa bracket's case screws. The arm's servo mounts share the constants, so they
+  follow.
+- **The femur's plug window** has 2 mm corners (`FEMUR_PLUG_WINDOW_R`). It cuts the femur's most stressed section.
+- **The gripper's gears** have 20 teeth instead of 21, with a 0.6 mm fillet in each root corner (`TWIN_ROOT_FILLET`). The
+  search rounded to the nearest count, 21, which needs a negative profile shift, and that narrows every tooth. It now
+  rounds down, so the shift widens them, and picks the least stressed module. Module 2 and the 6 mm face stay.
+- **Threadlocker.** The README asked for medium (blue) threadlocker. The usual one's data sheet (Loctite 243) warns that
+  it can crack thermoplastics. It now asks for Loctite 425, a low-strength grade for screws in metal and plastic, and
+  says how to use it: one screw at a time, a day to cure, no acetone near the prints (it dissolves ASA).
+- **The check after the first hour** covers the horn, centre and axle screws too, not only the joint bolts and the belly
+  plate's screw, with the robot switched off and on a stand.
+
+**My calls:**
+- **The jaws stay PETG,** though the gear formula's 28.6 MPa is now under ASA's 43. The formula leaves out the root
+  corner's peak. A finite-element tooth loaded at its tip puts that near 55 MPa, 40 averaged over 0.25 mm (109 and 73
+  before). The peak is over PETG's 47 too, in a spot smaller than a printed line, so the jaws keep the stronger of the
+  two. *Otherwise:* ASA jaws would need a test squeeze at full stall first.
+- **The holes assume M3 horn screws and M2 case screws** on both servo models, which nobody has measured. *Otherwise:*
+  the README says what to change, and which drill opens a tight hole.
+
+**What it moved:**
+
+| | Before | After | Limit |
+|---|---|---|---|
+| Room round a case screw; a horn screw | 0.4; 0.4 mm | 0.2; 0.2 mm | |
+| Femur's neck, LC2 at walk; low | 11.1; 10.4 MPa | 10.6; 10.0 MPa | 14.3 |
+| Femur's neck, LC3 at walk; low | 13.3; 12.5 MPa | 12.7; 12.0 MPa | 28.7 |
+| Gripper tooth at the servo's full stall, one jaw alone | 45.9 MPa | 28.6 MPa | 47 (PETG) |
+| Contact ratio of the gears | 1.67 | 1.32 | 1.2 or more |
+| The two jaws and the palm | 66.7 g | 66.5 g | |
+| Robot, with the arm; without | 4913; 4019 g | 4913; 4019 g | |
+
+- The build: 194 of 194 hard rows pass and 40 of 45 reported, the same five FAILs as before.
+- The tests: 1652 pass, the slow ones among them, and 1 is skipped, as before (the STS3250 has no STEP file here).
+- The gears' contact ratio fell because fewer, thicker teeth overlap less. Above 1.2 one pair still hands over to the next
+  smoothly. More in the arm decisions'
+  [section 23](2026-12-02-so101-arm-decisions.md#23-20-tooth-gripper-gears-2026-12-29).
+- Two figures in `cad/README.md` that were already out of date are corrected: the CoM's margins while picking (190.6 mm)
+  and carrying (224.5 mm).
+
+**What to print again:** nothing has to be. Parts you already have still fit. The two jaws only work as a pair, so print
+both or neither: 20 teeth don't mesh with 21. The palm you have fits the new jaws: checked at 52 angles over the
+gripper's range, it clears them by as much as the new one.
+
+**Not checked:** Loctite 425 on ASA. Its data sheet lists plastics but doesn't name ASA, so try it on scrap. It grips less
+than the blue one, so the first-hour check matters more. The gear figures are a formula and a 2-D model, not a test.
+
+**Cost if wrong:** each is one constant in `cad/params.py`; for the gears, `gear_choice`'s rule as well.

@@ -210,7 +210,7 @@ holder on the deck or a body camera, knowing that. The details are in
   | wrist_roll | 0.485 | 0.165 |
   | gripper | 0.485 | 0.165 |
 
-  The wrist flex is the thinnest: it holds 0.442 N·m, 91 % of its cap. The elbow holds 0.347 N·m (71 %) and the
+  The wrist flex is the thinnest: it holds 0.442 N·m, 91 % of its cap. The elbow holds 0.346 N·m (71 %) and the
   shoulder lift 0.403 N·m (51 %).
 - **In the sim,** `PickScript(sim, (x, y), carry=4.0)` runs the pick, takes the item into the carry pose,
   walks the tripod for 4 s at its top speed (0.16 m/s), stands 1.5 s while the gait stops, and then unfolds,
@@ -288,7 +288,7 @@ in either; the model, kinematics and gaits all follow.
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
 and bought parts (4.02 kg without the arm). The arm adds 894 g: the pan turntable
-unit's fixed half with the pan servo (135 g), from the same file, and 759 g on the pan.
+unit's fixed half with the pan servo (135 g), from the same file, and 758 g on the pan.
 That is the SO-101's stock links as printed (3 walls, 20 % infill), the shoulder, built
 from its parts (the new bracket, the STS3250 and the turntable's turning half), plus the
 gripper, the camera on its bracket and the rest pad, from their measured masses in

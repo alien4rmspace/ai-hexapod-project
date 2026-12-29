@@ -122,6 +122,8 @@ def test_horn_screw_holes_on_bolt_circle(tibia):
         assert not tibia.solid.is_inside(hole(r, s.horn_cheek_out - 0.5))     # counterbore
         wall_r = r + P.HORN_SCREW_CLEAR / 2 + P.MIN_WALL
         assert tibia.solid.is_inside(hole(wall_r - 0.2, g.horn_h + 0.5))
+        assert not tibia.solid.is_inside(hole(r + P.HORN_SCREW_CLEAR / 2 - 0.05, g.horn_h + 0.5))      # snug: its edge
+        assert tibia.solid.is_inside(hole(r + P.HORN_SCREW_CLEAR / 2 + 0.05, g.horn_h + 0.5))
         assert not tibia.solid.is_inside(hole(s.hub_d / 2 + 0.2, g.horn_h + 0.5))
         assert tibia.solid.is_inside(hole(r + (P.M3_HEAD_D + P.FIT_SLIP) / 2 + P.MIN_WALL - 0.2,
                                           (s.horn_cheek_in + s.horn_cheek_out) / 2))   # cheek round it

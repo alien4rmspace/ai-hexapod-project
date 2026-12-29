@@ -60,27 +60,51 @@ def test_tooth_stress_is_lewis():
     # s = 2 * (1.5708 - 2 * 0.14147 * 0.36397) - 0.15 = 2 * (1.5708 - 0.10298) - 0.15 = 2.9356 - 0.15 = 2.7856,
     # s0 = 3.1416, factor (3.1416 / 2.7856)^2 = 1.2719: sigma = 36.085 * 1.2719 = 45.896 MPa
     assert tooth_stress_mpa(2.0, 21, 6.0, 2.94, 20.7) == approx(45.896, abs=0.001)
+    # The gears as they are, 20 teeth (the joint-fits design, 2026-12-29): Y(20) = 0.322, Lewis = 142.03 / (12 * 0.322)
+    # = 36.757 MPa. Shift x = +0.39148 (20 teeth span 40 < 41.4): s = 2 * (1.5708 + 2 * 0.39148 * 0.36397) - 0.15 =
+    # 2 * (1.5708 + 0.28497) - 0.15 = 3.5615, factor (3.1416 / 3.5615)^2 = 0.77809: sigma = 36.757 * 0.77809 = 28.600
+    assert tooth_stress_mpa(2.0, 20, 6.0, 2.94, 20.7) == approx(28.600, abs=0.001)
 
 
 def test_gear_choice_is_params():
     got = gear_choice()
     assert got == (P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE), \
         f"P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE are {(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE)}; measured {got}"
-    assert P.TWIN_TEETH == round(2 * P.TWIN_PITCH_R / P.TWIN_MODULE)
+    assert P.TWIN_TEETH == math.floor(2 * P.TWIN_PITCH_R / P.TWIN_MODULE) == 20
+    assert profile_shift(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_PITCH_R) > 0       # shifted out: a wider tooth
+
+
+def test_gear_choice_takes_the_lowest_stress(monkeypatch):
+    """The joint-fits design (2026-12-29): of the modules that pass at the narrowest face, the least stressed, not the
+    smallest: 1.5 (27 teeth) passes too, at 38.3 MPa, and 2 (20 teeth) takes 28.6. The modules' order doesn't matter."""
+    assert tooth_stress_mpa(1.5, 27, 6.0, 2.94, 20.7) == approx(38.270, abs=0.001) and 38.270 < P.PETG_YIELD_MPA
+    for modules in ((1.5, 2.0), (2.0, 1.5)):
+        monkeypatch.setattr(P, "TWIN_MODULES", modules)
+        assert gear_choice() == (2.0, 20, 6.0)
+    monkeypatch.setattr(P, "TWIN_MODULES", (1.0, 1.25, 1.5))
+    assert gear_choice() == (1.5, 27, 6.0)
+
+
+def test_gear_choice_takes_the_narrowest_face(monkeypatch):
+    """The face comes before the stress: with 0.1 mm steps 6.0, 6.1 and 6.2 all fit (max_face_mm 6.2) and pass, and a
+    wider one is less stressed, but 6.0 is picked."""
+    monkeypatch.setattr(P, "TWIN_FACE_STEP", 0.1)
+    assert twin_jaw._faces() == approx([6.0, 6.1, 6.2])
+    assert gear_choice() == (2.0, 20, 6.0)
 
 
 def test_gear_choice_names_each_module_when_none_passes(monkeypatch):
     monkeypatch.setattr(P, "TWIN_MODULES", (1.0,))
-    # module 1 on R 20.7: round(41.4) = 41 teeth, at face 6 (the widest that fits) 60.4 MPa (P.TWIN_MODULE's comment)
+    # module 1 on R 20.7: floor(41.4) = 41 teeth, at face 6 (the widest that fits) 60.4 MPa (P.TWIN_MODULE's comment)
     with pytest.raises(ValueError, match=r"module 1 \(41 teeth\) 60\.4 MPa"):
         gear_choice()
 
 
 def test_gear_choice_records_a_module_that_cannot_be_cut(monkeypatch):
-    """A module whose stress can't be had (5: round(41.4 / 5) = 8 teeth, under the Lewis table's 12) goes in the
+    """A module whose stress can't be had (5: floor(41.4 / 5) = 8 teeth, under the Lewis table's 12) goes in the
     record, and the search goes on to the next."""
     monkeypatch.setattr(P, "TWIN_MODULES", (5.0, 2.0))
-    assert gear_choice() == (2.0, 21, 6.0)
+    assert gear_choice() == (2.0, 20, 6.0)
     monkeypatch.setattr(P, "TWIN_MODULES", (5.0,))
     with pytest.raises(ValueError, match=r"module 5 \(8 teeth\).*not 8"):
         gear_choice()
@@ -91,8 +115,7 @@ def test_teeth_within_the_in_layer_yield():
     assert teeth_torque_nm() == arm_servo("gripper").stall_torque
     assert jaw_b_torque_nm() == teeth_torque_nm() / 2
     stress = tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, teeth_torque_nm())
-    assert stress <= P.PETG_YIELD_MPA
-    assert stress > P.ASA_STRENGTH_ALONG_MPA     # why the jaws stay PETG with the rest of the arm in ASA (2026-12-28)
+    assert stress == approx(28.6, abs=0.05) and stress <= P.PETG_YIELD_MPA
 
 
 def test_face_fits_inside_the_housing():
@@ -244,29 +267,98 @@ def test_claw_poses():
 
 
 def test_gear_radii():
-    assert (P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_PITCH_R, P.TWIN_PRESSURE_DEG, P.TWIN_GEAR_THIN) == (2.0, 21, 20.7, 20.0,
+    assert (P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_PITCH_R, P.TWIN_PRESSURE_DEG, P.TWIN_GEAR_THIN) == (2.0, 20, 20.7, 20.0,
                                                                                                     0.15)
     g = twin_jaw.gear_radii()
     assert set(g) == {"r", "rb", "rf", "ra", "x", "s"}
-    # m 2, N 21, R 20.7, a 20 deg:
-    # r = 2 * 21 / 2 = 21.0; rb = 21 cos 20 = 21 * 0.9396926 = 19.733545
-    # x: cos a' = 2 * 21 * cos 20 / (2 * 20.7) = 39.467090 / 41.4 = 0.9533114, a' = 17.5771 deg, inv a' = 0.0100006,
-    #    inv 20 = 0.0149044: x = 21 * (0.0100006 - 0.0149044) / (2 tan 20) = 21 * -0.0049038 / 0.7279405 = -0.141467
-    # rf = 21 - 2 * (1.25 + 0.141467) = 21 - 2.782934 = 18.217066
-    # ra = min(21 + 2 * (1 - 0.141467), 41.4 - 18.217066 - 0.25 * 2) = min(22.717066, 22.682934) = 22.682934
-    # s = 2 * (pi / 2 - 2 * 0.141467 * tan 20) - 0.15 = 2 * (1.5707963 - 0.1029797) - 0.15 = 2.9356332 - 0.15
-    #   = 2.785633
-    assert g["r"] == 21.0
-    assert g["rb"] == approx(19.733545, abs=1e-6)
-    assert g["x"] == approx(-0.141467, abs=1e-6)
-    assert g["rf"] == approx(18.217066, abs=1e-6)
-    assert twin_jaw.sector_inner_r() == approx(14.217066, abs=1e-6)     # the sector's inner edge: rf - 2 m, 2 m = 4
-    assert g["ra"] == approx(22.682934, abs=1e-6)
-    assert g["s"] == approx(2.785633, abs=1e-6)
+    # m 2, N 20, R 20.7, a 20 deg:
+    # r = 2 * 20 / 2 = 20.0; rb = 20 cos 20 = 20 * 0.9396926 = 18.793852
+    # x: cos a' = 2 * 20 * cos 20 / (2 * 20.7) = 37.587705 / 41.4 = 0.9079156, a' = 24.7811 deg, inv a' = 0.0291530,
+    #    inv 20 = 0.0149044: x = 20 * (0.0291530 - 0.0149044) / (2 tan 20) = 20 * 0.0142486 / 0.7279405 = 0.391476
+    # rf = 20 - 2 * (1.25 - 0.391476) = 20 - 1.717047 = 18.282953
+    # ra = min(20 + 2 * (1 + 0.391476), 41.4 - 18.282953 - 0.25 * 2) = min(22.782953, 22.617047) = 22.617047
+    # s = 2 * (pi / 2 + 2 * 0.391476 * tan 20) - 0.15 = 2 * (1.5707963 + 0.2849716) - 0.15 = 3.7115358 - 0.15
+    #   = 3.561536
+    assert g["r"] == 20.0
+    assert g["rb"] == approx(18.793852, abs=1e-6)
+    assert g["x"] == approx(0.391476, abs=1e-6)
+    assert g["rf"] == approx(18.282953, abs=1e-6)
+    assert twin_jaw.sector_inner_r() == approx(14.282953, abs=1e-6)     # the sector's inner edge: rf - 2 m, 2 m = 4
+    assert g["ra"] == approx(22.617047, abs=1e-6)
+    assert g["s"] == approx(3.561536, abs=1e-6)
     assert g["ra"] <= 2 * P.TWIN_PITCH_R - g["rf"] - 0.25 * P.TWIN_MODULE + 1e-9
     assert 2 * twin_jaw.tooth_half_angle(g["r"]) * g["r"] == approx(g["s"])      # the drawn tooth is G6's (S18)
     assert twin_jaw.tooth_half_angle(g["rf"]) == twin_jaw.tooth_half_angle(g["rb"])     # radial below the base circle
-    assert twin_jaw.tooth_half_angle(g["ra"]) > 0                                       # not pointed
+    assert 2 * g["ra"] * twin_jaw.tooth_half_angle(g["ra"]) == approx(1.104, abs=0.001)     # mm, the tip: two 0.4 lines
+    assert 2 * g["ra"] * twin_jaw.tooth_half_angle(g["ra"]) >= 0.8                          # and more, not pointed
+
+
+def test_teeth_hand_over_smoothly():
+    """The contact ratio (the arc of action over the pitch) stays 1.2 or more: the next pair of teeth is in mesh before
+    one leaves it. 2 sqrt(ra^2 - rb^2) - 2 R sin a' over pi m cos a: 2 * 12.582 - 17.353 = 7.811 over 5.904 = 1.323."""
+    g = twin_jaw.gear_radii()
+    working = math.acos(g["rb"] / P.TWIN_PITCH_R)
+    approach = math.sqrt(g["ra"] ** 2 - g["rb"] ** 2)
+    ratio = ((2 * approach - 2 * P.TWIN_PITCH_R * math.sin(working))
+             / (math.pi * P.TWIN_MODULE * math.cos(math.radians(P.TWIN_PRESSURE_DEG))))
+    assert ratio == approx(1.323, abs=0.001) and ratio >= 1.2
+
+
+def test_root_fillet_joins_the_flank_to_the_root():
+    """The joint-fits design (2026-12-29): an arc of TWIN_ROOT_FILLET (0.6 mm) in each tooth's root corner, tangent to
+    the root circle and to the flank. Its centre is 0.6 outside the root circle, on the flank moved out by 0.6: on an
+    involute that is the same involute turned by 0.6 / rb about the hinge. It joins the flank at rho 18.834, well under
+    the least radius the other gear's teeth touch (19.390), so the flank they roll on is as it was."""
+    f, g = P.TWIN_ROOT_FILLET, twin_jaw.gear_radii()
+    assert f == 0.6
+    turn, rho = twin_jaw.root_fillet()
+    centre = g["rf"] + f
+    assert turn == approx(twin_jaw.tooth_half_angle(centre) + f / g["rb"])
+    assert math.degrees(turn) == approx(7.767, abs=1e-3)
+    assert turn < math.pi / P.TWIN_TEETH                                   # two fillets fit in a space: 7.77 of 9 deg
+    c = np.array([centre * math.cos(turn), centre * math.sin(turn)])
+    radii = np.linspace(g["rb"], g["ra"], 20001)
+    half = np.array([twin_jaw.tooth_half_angle(r) for r in radii])
+    far = np.hypot(radii * np.cos(half) - c[0], radii * np.sin(half) - c[1])
+    assert far.min() == approx(f, abs=1e-6)                                   # touches the flank, doesn't cut it
+    assert radii[far.argmin()] == approx(rho, abs=1e-3) and rho == approx(18.834, abs=1e-3)
+    reach = 2 * math.sqrt(P.TWIN_PITCH_R ** 2 - g["rb"] ** 2) - math.sqrt(g["ra"] ** 2 - g["rb"] ** 2)
+    assert rho < math.hypot(g["rb"], reach) == approx(19.390, abs=1e-3)
+
+
+def test_root_fillet_on_a_radial_flank(monkeypatch):
+    """With the base circle well outside the root (21 teeth: rb 19.734, rf 18.217) the fillet's centre lies under the
+    base circle, where the flank is radial: its arc is tangent to that line, at sqrt((rf + f)^2 - f^2)."""
+    monkeypatch.setattr(P, "TWIN_TEETH", 21)
+    g, f = twin_jaw.gear_radii(), P.TWIN_ROOT_FILLET
+    turn, rho = twin_jaw.root_fillet()
+    assert rho == approx(math.sqrt((g["rf"] + f) ** 2 - f ** 2)) and rho < g["rb"]
+    assert (g["rf"] + f) * math.sin(turn - twin_jaw.tooth_half_angle(g["rb"])) == approx(f)
+
+
+def test_root_fillet_must_fit(monkeypatch):
+    monkeypatch.setattr(P, "TWIN_ROOT_FILLET", 1.2)
+    with pytest.raises(ValueError, match="TWIN_ROOT_FILLET"):
+        twin_jaw.root_fillet()
+
+
+def test_sector_profile_has_the_root_fillets():
+    """On the profile: beside each whole tooth, on both sides, points at 0.6 from the fillet's centre from the root
+    circle up to the flank, and none nearer; the arc turns by no more than FILLET_STEP_DEG a point."""
+    g, f = twin_jaw.gear_radii(), P.TWIN_ROOT_FILLET
+    turn, _rho = twin_jaw.root_fillet()
+    for jaw in twin_jaw.JAWS:
+        pts = twin_jaw.sector_profile(jaw)
+        for c in twin_jaw._tooth_centres(jaw):
+            for side in (-1, 1):
+                a = c + side * turn
+                at = (g["rf"] + f) * np.array([math.cos(a), math.sin(a)])
+                far = np.hypot(*(pts - at).T)
+                assert far.min() >= f - 1e-9, (jaw, c, side)
+                on = pts[np.isclose(far, f, atol=1e-9)] - at
+                bearings = np.sort(np.unwrap(np.arctan2(on[:, 1], on[:, 0])))
+                assert bearings[-1] - bearings[0] > math.radians(60), (jaw, c, side)
+                assert np.diff(bearings).max() <= math.radians(twin_jaw.FILLET_STEP_DEG) + 1e-9, (jaw, c, side)
 
 
 def _claw_least_x(deg: float) -> float:
@@ -326,19 +418,19 @@ def test_sector_profile_is_the_toothed_rim():
         assert bearings.min() == approx(lo, abs=1e-9) and bearings.max() == approx(hi, abs=1e-9)
         tips = np.isclose(rho, g["ra"], atol=1e-9)
         teeth = np.count_nonzero(tips[1:] & ~tips[:-1]) + int(tips[0])
-        assert teeth == 10, jaw       # 21 teeth to the turn, 17.143 deg apart, over 173.6 deg (105 of travel + 4
-        # teeth): whole teeth only, each 4.654 deg either side of its centre at the root. A's centres 60..214.286
-        # (42.857 and 231.429 overhang 45.714..219.286), B's -25.714..128.571 (in -39.286..134.286)
+        assert teeth == 9, jaw        # 20 teeth to the turn, 18 deg apart, over 177 deg (105 of travel + 4 teeth):
+        # whole teeth only, each with its root fillets 7.767 deg either side of its centre. A's centres 54..198 (36
+        # and 216 overhang 44..221), B's -27..117 (in -41..136)
 
 
 def test_teeth_mesh_without_interference():
     """No overlap and a gap at every whole degree; the least gap is the designed backlash on one side.
 
-    Each tooth is thinned by TWIN_GEAR_THIN (0.15) at its reference radius r 21.0 (R3), so at the working pitch radius
-    R 20.7 the pair's circular backlash is 2 x 0.15 x (20.7 / 21.0) = 0.295714, split evenly between the two flanks
-    while the jaws mirror; along the line of action (the working pressure angle, cos a' = 0.9533114, test_gear_radii)
-    each side's gap is 0.15 x 0.9857143 x 0.9533114 = 0.140954. The sampled flanks' chords lie inside the involutes,
-    so the profiles' least gap comes out a little wider (0.1414)."""
+    Each tooth is thinned by TWIN_GEAR_THIN (0.15) at its reference radius r 20.0 (R3), so at the working pitch radius
+    R 20.7 the pair's circular backlash is 2 x 0.15 x (20.7 / 20.0) = 0.3105, split evenly between the two flanks
+    while the jaws mirror; along the line of action (the working pressure angle, cos a' = 0.9079156, test_gear_radii)
+    each side's gap is 0.15 x 1.035 x 0.9079156 = 0.140954. The sampled flanks' chords lie inside the involutes,
+    so the profiles' least gap comes out a little wider."""
     bad, gaps = [], []
     for d in _travel_degrees():
         overlap, gap = twin_jaw.teeth_overlap_mm2(d), twin_jaw.teeth_gap_mm(d)
@@ -381,7 +473,7 @@ def test_peg_relief_cuts_jaw_a_only():
     z_face, z_far = twin_jaw.band_mesh_z()
     z_relief = twin_jaw.mesh_z(P.TWIN_RELIEF_Y)
     assert z_face < z_relief < z_far
-    for bearing in (60.0, 180.0, 210.0):                     # inside jaw A's sector (45.7 to 219.3)
+    for bearing in (60.0, 180.0, 210.0):                     # inside jaw A's sector (44 to 221)
         x, y = rho * math.cos(math.radians(bearing)), rho * math.sin(math.radians(bearing))
         assert not a.is_inside(Vector(x, y, (z_face + z_relief) / 2)), bearing
         assert b.is_inside(Vector(-x, y, (z_face + z_relief) / 2)), bearing
@@ -876,27 +968,27 @@ def test_wrist_roll_window_is_a_half_turn():
 def test_wrist_roll_range_is_measured():
     """Re-measures P.TWIN_WRIST_ROLL_DEG at its ends (twin_jaw.wrist_roll_range_deg walks out from 0 a whole degree at
     a time, some 15 min; this checks its last steps): at each end nothing comes too near the wrist at any gripper angle
-    of grip_degs() (the closed end, every whole degree, the open end), and a degree past it a jaw, the closed one, comes
-    within P.TWIN_WRIST_CLEAR of the wrist bracket: jaw A at 98, jaw B at -93."""
+    of grip_degs() (the closed end, every whole degree, the open end), and a degree past it a jaw comes within
+    P.TWIN_WRIST_CLEAR of the wrist bracket: jaw A at 98 (first at gripper 2), jaw B at -93 (closed)."""
     lo, hi = P.TWIN_WRIST_ROLL_DEG
     degs = twin_jaw.grip_degs()
     assert len(degs) == 102 and degs[:2] == [-4.5, -4.0] and degs[-2:] == [95.0, 96.0]
     assert twin_jaw.wrist_clash(lo, degs) == "" and twin_jaw.wrist_clash(hi, degs) == ""
-    assert twin_jaw.wrist_clash(hi + 1, degs) == "jaw A within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.5"
+    assert twin_jaw.wrist_clash(hi + 1, degs) == "jaw A within 1 mm of wrist_roll_pitch_so101_v2 at gripper 2"
     assert twin_jaw.wrist_clash(lo - 1, degs) == "jaw B within 1 mm of wrist_roll_pitch_so101_v2 at gripper -4.5"
 
 
 @needs_all
 def test_wrist_clearance_is_the_measured():
     """The least clearance inside the window, pinned (rulings S30 step 2, S31): at its ends, where it binds, the least
-    over grip_degs() is jaw B's to the wrist bracket, 1.018 mm at -92 deg (gripper 8), and jaw A's, 1.344 mm at 97
-    (gripper 0), both over P.TWIN_WRIST_CLEAR, so the sim's and the MJCF's wrist-jaw excludes
+    over grip_degs() is jaw B's to the wrist bracket, 1.044 mm at -92 deg (gripper -1), and jaw A's, 1.366 mm at 97
+    (gripper 5), both over P.TWIN_WRIST_CLEAR, so the sim's and the MJCF's wrist-jaw excludes
     (hexapod.arm.WRIST_JAW_EXCLUDES) hide no contact; at the stow's roll, 0, the jaws clear the wrist by more than
     WRIST_REACH_MM (10.6 mm, to its servo)."""
     lo, hi = P.TWIN_WRIST_ROLL_DEG
-    assert twin_jaw.wrist_clearance_mm(lo, 8.0) == approx(1.018, abs=0.001)
-    assert twin_jaw.wrist_clearance_mm(hi, 0.0) == approx(1.344, abs=0.001)
-    assert min(1.018, 1.344) >= P.TWIN_WRIST_CLEAR
+    assert twin_jaw.wrist_clearance_mm(lo, -1.0) == approx(1.044, abs=0.001)
+    assert twin_jaw.wrist_clearance_mm(hi, 5.0) == approx(1.366, abs=0.001)
+    assert min(1.044, 1.366) >= P.TWIN_WRIST_CLEAR
     assert twin_jaw.wrist_clearance_mm(0.0, P.TWIN_GRIPPER_RANGE_DEG[0]) > twin_jaw.WRIST_REACH_MM
 
 
@@ -1129,8 +1221,8 @@ def test_link_inertials_literals():
     each, M3_SCREW_G_PER_MM); the gripper link the STS3215's 55 g, the palm and the pin stack (about 2.3 g)."""
     got = twin_jaw.link_inertials()
     assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 34.0 + 2.2, abs=1.0)
-    assert got[twin_jaw.MOVING].mass * 1000 == approx(17.8 + 11.2 + 2 * 2.8, abs=1.0)
-    assert got[so101.JAW_B].mass * 1000 == approx(14.9 + 11.2 + 2 * 2.8, abs=1.0)
+    assert got[twin_jaw.MOVING].mass * 1000 == approx(17.7 + 11.2 + 2 * 2.8, abs=1.0)
+    assert got[so101.JAW_B].mass * 1000 == approx(14.7 + 11.2 + 2 * 2.8, abs=1.0)
 
 
 # --- the checks rows and the mass report's line (spec G6, G7, G10) ---
@@ -1155,25 +1247,25 @@ def test_gripper_rows():
     assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok and rows[names[3]].ok
     light = rows[names[3]].value
     assert f"{twin_jaw.gripper_mass_g():.1f} g" in light and "120.9 g" in light and "two claws" in light
-    assert "palm 34" in light and "jaw a 17.8" in light and "jaw b 14.9" in light and "claw 11.2 x 2" in light
+    assert "palm 34" in light and "jaw a 17.7" in light and "jaw b 14.7" in light and "claw 11.2 x 2" in light
     assert "pin stack" in light and f"M3 x {twin_jaw.claw_screw_length()}" in light
     assert "the palm and two jaws at effective_density" in light and "all at effective_density" not in light
     assert "-4.5" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 22 deg" in rows[names[2]].value
     mass = rows[names[4]]                   # reported against the 114.6 g target (G7): the claws bring it under
-    assert mass.ok and "102.6 g" in mass.value and "114.6" in mass.value
+    assert mass.ok and "102.4 g" in mass.value and "114.6" in mass.value
     assert "claw 11.2 x 2" in mass.value and "(two claws)" not in mass.value
     assert f"M3 x {twin_jaw.claw_screw_length()}" in mass.value
 
 
 def test_teeth_row_reports_the_share():
-    """Both jaws bearing, each carries half the stall: the full stall's 45.9 MPa halves to about 22.9."""
+    """Both jaws bearing, each carries half the stall: the full stall's 28.6 MPa halves to 14.3."""
     value = _rows()[checks.GRIPPER_TEETH_ROW].value
     full = tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.teeth_torque_nm())
     share = tooth_stress_mpa(P.TWIN_MODULE, P.TWIN_TEETH, P.TWIN_FACE, twin_jaw.jaw_b_torque_nm())
     assert f"{share:.1f}" in value
-    assert full == approx(45.9, abs=0.05) and share == approx(22.9, abs=0.05)
-    assert "both jaws bearing (half each): 22.9 MPa" in value
-    assert "45.9" in value
+    assert full == approx(28.6, abs=0.05) and share == approx(14.3, abs=0.05)
+    assert "both jaws bearing (half each): 14.3 MPa" in value
+    assert "28.6" in value
 
 
 @pytest.fixture

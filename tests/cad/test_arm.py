@@ -841,10 +841,10 @@ def test_unfold_path_clears_the_robot():
 def test_unfold_path_clears_over_the_zone():
     """Final review I2: the path out of the stow and "above" the item is held at the pick zone's centre and its four
     corners (params' ARM_PICK_X by ARM_PICK_Y, never hard-coded), by either model: the ARM_COLLISION boxes, or where
-    they touch, the exact solids. The (260, +60) corner's "above" pose touches the boxes (jaw B to the front-left knee
-    lead: -0.47 mm with the claws, where the reviewer measured -2.09 mm with the blades) and clears on the exact solids.
-    So `mm <= 0.0` below has 0.47 mm of headroom: should the boxes clear there, this corner stops exercising the
-    exact-solid fallback and the check fails."""
+    they touch, the exact solids. With the 20-tooth gears' narrower jaw B (2026-12-29) the boxes alone clear the zone.
+    The closest is the (260, +60) corner's "above" pose, jaw B to the front-left knee lead: 1.03 mm, where the boxes
+    touched by 0.47 before and only the exact solids cleared it. test_unfold_falls_back_on_the_exact_solids holds that
+    fallback."""
     targets = arm.unfold_targets()
     (x0, x1), (y0, y1) = P.ARM_PICK_X, P.ARM_PICK_Y
     assert targets[0] == ((x0 + x1) / 2, (y0 + y1) / 2)
@@ -852,9 +852,20 @@ def test_unfold_path_clears_over_the_zone():
     for t in targets:
         ok, text = arm.unfold_path_clears(t)
         assert ok, (t, text)
-    gaps, (mm, _, pair) = arm._path_box_gaps(arm.unfold_path((x0, y1)))
+    _, (mm, _, pair) = arm._path_box_gaps(arm.unfold_path((x0, y1)))
+    assert mm > 0.0 and "jaw_b" in pair, (mm, pair)
+
+
+@needs_steps
+def test_unfold_falls_back_on_the_exact_solids():
+    """Where the boxes touch, the exact solids decide: 10 mm past the zone's (260, +60) corner, jaw B's box meets the
+    front-left knee lead's by 2.4 mm at the "above" pose, and the solids clear it. Should the boxes clear there too,
+    this stops exercising the fallback and fails: move the target further out."""
+    target = (P.ARM_PICK_X[0], P.ARM_PICK_Y[1] + 10.0)
+    _, (mm, _, pair) = arm._path_box_gaps(arm.unfold_path(target))
     assert mm <= 0.0 and "jaw_b" in pair, (mm, pair)          # the boxes alone would fail here: the exact solids pass it
-    assert arm.unfold_path_clears((x0, y1))[1].count("the exact solids clear them") == 1
+    ok, text = arm.unfold_path_clears(target)
+    assert ok and text.count("the exact solids clear them") == 1, text
 
 
 @needs_steps

@@ -208,8 +208,9 @@ def test_servo_in_its_carrier():
     for x, y, z in P.STS3215_GEOM.case_holes[2:4]:                                  # the far top pair
         on = carrier.datums["servo"]
         assert not carrier.solid.is_inside((on * Location((x, y, z + 1.0))).position)
-        ring = P.SERVO_SCREW_CLEAR / 2 + 0.3
-        assert carrier.solid.is_inside((on * Location((x + ring, y, z + 1.0))).position)
+        for off, inside in ((-0.05, False), (0.05, True)):                          # snug (2026-12-29): the hole's edge
+            ring = P.SERVO_SCREW_CLEAR / 2 + off
+            assert carrier.solid.is_inside((on * Location((x + ring, y, z + 1.0))).position) == inside
     for x, y, z in P.STS3215_GEOM.case_holes[0:2]:                                  # the near pair: no screws
         assert not carrier.solid.is_inside((carrier.datums["servo"] * Location((x, y, z + 1.0))).position)
 
@@ -584,6 +585,20 @@ def _hardware() -> dict:
         hw[f"A' head {k}"] = _on(a, P.M3_HEAD_D / 2, up - t / 2 - P.M3_HEAD_H, up - t / 2)
         hw[f"A' screw {k}"] = _on(a, P.M3_D / 2, up - t / 2, up - t / 2 + sp.a_screw())
     return hw
+
+
+def test_horn_adapter_screw_holes_are_snug():
+    """The pan horn's four screws pass HORN_SCREW_CLEAR holes under their heads (3.2, the joint-fits design,
+    2026-12-29): probed 0.05 either side of each hole's edge, half-way through the print under the heads."""
+    from cad.parts import arm_pan_horn_adapter as ad
+    solid, z = build_all()["arm_pan_horn_adapter"].solid, ad.heights()["face"] + P.SERVO_SCREW_GRIP / 2
+    assert len(ad.horn_holes()) == 4
+    for x, y in ad.horn_holes():
+        for k in range(8):
+            c, s = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
+            for off, inside in ((-0.05, False), (0.05, True)):
+                r = P.HORN_SCREW_CLEAR / 2 + off
+                assert solid.is_inside(Vector(x + r * c, y + r * s, z)) == inside, (x, y, k, off)
 
 
 def test_disc_is_the_calculations():

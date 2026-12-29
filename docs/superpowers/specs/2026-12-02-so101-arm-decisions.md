@@ -1749,3 +1749,25 @@ elbow in the sim, 0.118 N·m for 0.117.
 
 **Not checked:** ASA's shrinkage on your printer (what the ring is for), the palm's and the stock links' strength in any
 material, and how an ASA crush rib relaxes.
+
+## 23. 20-tooth gripper gears (2026-12-29)
+
+The gripper's gears went from 21 teeth to 20, with a 0.6 mm fillet in each root corner: R74, the CAD decisions'
+[section 15](2026-11-26-hexapod-cad-decisions.md#15-screw-holes-the-plug-window-and-the-grippers-gears-r74). It replaces
+the 21 teeth, the −0.141 shift and the 45.9 MPa in the sections above.
+
+| | 21 teeth | 20 teeth |
+|---|---|---|
+| Profile shift, modules | −0.141 | +0.391 |
+| Tooth's thickness at the reference circle | 2.79 mm | 3.56 mm |
+| Bending stress at full stall, one jaw alone (PETG 47) | 45.9 MPa | 28.6 MPa |
+| Root corner's peak, a 2-D finite-element tooth loaded at its tip | 109 MPa | 55 MPa |
+| Gap between the teeth, each side | 0.14 mm | 0.14 mm |
+| Contact ratio (1.2 or more hands over smoothly) | 1.67 | 1.32 |
+| Least clearance to the wrist, at −92° and 97° of roll | 1.018; 1.344 mm | 1.044; 1.366 mm |
+| Jaw A; jaw B; palm | 17.8; 14.9; 34.0 g | 17.7; 14.7; 34.1 g |
+
+The gripper's range, the wrist roll's range, the hold and the tool point don't move. The sim's one known false contact
+goes: jaw B's collision box, a little narrower, now clears the front foot by 1.1 mm at the corner pose where the two
+overlapped by 0.3 (the jaw itself is 3.7 mm clear there, as before). The same box also clears the front-left knee's lead
+by 1.0 mm on the way to the pick zone's (260, +60) corner, where it touched by 0.47 and needed the exact solids to pass.

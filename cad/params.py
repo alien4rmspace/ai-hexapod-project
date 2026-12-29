@@ -94,7 +94,7 @@ ASA_STRENGTH_MPA = 30.0    # printed ASA's tensile strength, MPa: the same data 
 ASA_E_XY = 2379.0          # printed ASA's modulus along its layers, MPa: the same sheet's X-Y figure. Only a part that
                            # bends in its layers reads it (why the pan coupling's discs stay PETG)
 ASA_STRENGTH_ALONG_MPA = 43.0  # printed ASA's strength along its layers, MPa: the same sheet's X-Y 43.8 +- 0.8, at its
-                           # low end. The gripper's teeth take 45.9 at full stall, so the jaws stay PETG
+                           # low end. The gripper's jaws stay PETG (TWIN_MODULE's comment)
 ASA_G = ASA_E / (2 * (1 + ASA_NU))   # MPa: ASA's shear modulus (the pan coupling's spacer)
 
 # --- 623 bearing ---
@@ -406,26 +406,30 @@ CAMERA_CABLE_LOOP_R = 30.0               # mm: chosen: the radius of the cable's
 # holder owns the screw and nut. The yaw joint (coxa bracket on the body) uses the same stack.
 # cad.parts.femur.pitch_stack(geom) turns these into servo-z positions; the femur's datums
 # expose the resulting locations. At both joints the holder is centred on the leg plane (y = 0).
-SERVO_SCREW_CLEAR = 2.4    # through-hole for the supplied servo case screws (M2 self-tapping, R13; not in the BOM)
+SERVO_SCREW_CLEAR = 2.2    # through-hole for the supplied servo case screws (M2 self-tapping, R13; not in the BOM): snug (2.4
+                           # until 2026-12-29, the joint-fits design), so a relaxed screw lets the servo shift by 0.2 at
+                           # most, not 0.4. The screws are unverified: measure one before printing
 SERVO_SCREW_CBORE_D = 4.5  # counterbore for their heads (estimate: M2 pan head about 4.0); the holder's
                            # pads keep MIN_WALL round it. Deliberate MIN_WALL exception (R16): where a
-                           # pad is trimmed to the STS3215 housing's bottom bump, about 1.9 mm remain
+                           # pad is trimmed to the STS3215 housing's bottom bump, about 2 mm remain
                            # beside the through-hole (below the counterbore); the servo sets that
 SERVO_SCREW_GRIP = 3.0     # printed material left under a case-screw head (supplied screw length unverified)
 SERVO_CLEAR = 0.5          # printed pocket to servo housing, each side
-HORN_SCREW_CLEAR = M3_CLEAR  # supplied horn screws, assumed M3 (horn holes dia 2.5 = M3 tap size;
-                             # unverified); counterbored for an M3 head; not in the BOM
+HORN_SCREW_CLEAR = 3.2     # supplied horn screws, assumed M3 (horn holes dia 2.5 = M3 tap size;
+                           # unverified: measure one before printing); counterbored for an M3 head; not in the BOM. Snug,
+                           # under M3_CLEAR (3.4 until 2026-12-29, the joint-fits design): the horn joints hold by the
+                           # screws' friction, and the hole's slack is the joint's play once their clamp relaxes
 HORN_CENTRE_HEAD_D = 5.4   # horn centre-screw head (STS3215 STEP, 1.5 proud of the horn face; STS3250 assumed the same)
 HORN_CENTRE_HOLE_D = HORN_CENTRE_HEAD_D + FIT_SLIP  # = 5.7: through each rider's hub and horn cheek (R19), so
                            # the centre screw goes in last. Deliberate MIN_WALL exceptions (R16, R20), set by the
-                           # horn's pattern (5.4 head inside a 14 mm bolt circle): 2.45 mm remain between this hole
+                           # horn's pattern (5.4 head inside a 14 mm bolt circle): 2.55 mm remain between this hole
                            # and the horn-screw holes in the hub, 1.25 mm between it and their M3-head counterbores
                            # in the horn cheek
 PITCH_PLATE_T = 4.0        # holder plate on the housing top, servo z 0 .. 4
 PITCH_HUB_D = float(math.ceil(max(STS3215_GEOM.horn_bolt_circle, STS3250_GEOM.horn_bolt_circle)
                               + HORN_SCREW_CLEAR + 2 * MIN_WALL))
-                           # = 24: rider hub on the horn face: horn_bolt_circle 14 + HORN_SCREW_CLEAR 3.4
-                           # + 2 MIN_WALL = 23.4, rounded up; overhangs the 20 mm horn
+                           # = 24: rider hub on the horn face: horn_bolt_circle 14 + HORN_SCREW_CLEAR 3.2
+                           # + 2 MIN_WALL = 23.2, rounded up; overhangs the 20 mm horn
 PITCH_HORN_CLEAR = 0.5     # radial gap from the rider's hub (and the horn) to the holder plate's hole
 PITCH_ASSY_CLEAR = 0.3     # rider's axial play when slid on (R22), modelled mid-play: half of it stands the hub
                            # face off the horn face, half stands the idler cheek (bearing flush) off the holder's
@@ -474,6 +478,9 @@ FEMUR_PLUG_BAR_T = FEMUR_KNEE_UNDER - BUS_PLUG_WINDOW[1] / 2
                            # along their pins through the window's sides. It ties the rebate's +x stop to the arm
                            # past the window (belly_plate.stub_root). Prints as a 9 mm flat bridge (the femur prints
                            # upside down): a pointed roof won't fit, the plug comes within 1.9 mm of it
+FEMUR_PLUG_WINDOW_R = 2.0  # that window's four corners' radius (the joint-fits design, 2026-12-29; square before): it is
+                           # cut through the neck, the femur's most stressed section, and a sharp corner is where a crack
+                           # starts. The plugs stay 1.9 mm clear of the round. The neck's LC2 peak 11.1 -> 10.6 MPa
 FEMUR_END_WALL_T = 4.0     # far-end wall behind the knee servo
 FEMUR_BRIDGE_T = 4.0       # wall joining the hip cheeks, from x = PITCH_CLEVIS_R
 FEMUR_HIP_BOX_END = 40.0   # x where the closed box joining the hip cheeks ends (MIN_WALL end wall)
@@ -694,7 +701,8 @@ COXA_CASE_SCREW_GRIP = 4.0   # printed material under the STS3250's case-screw h
                              # takes 1 mm of the screw's engagement in the servo case, and the supplied screws' length
                              # is unverified (R13): check each still bites about 3 mm into the case, else use M2
                              # self-tappers 1 mm longer (cad/README)
-COXA_CASE_SCREW_HOLE = 2.2   # the bracket's case-screw through-holes, snug (was the shared SERVO_SCREW_CLEAR 2.4), so
+COXA_CASE_SCREW_HOLE = SERVO_SCREW_CLEAR   # = 2.2: the bracket's case-screw through-holes, snug (R65; every servo mount's
+                             # since 2026-12-29), so
                              # the screws, not the crush ribs, carry the STS3250's reaction: the roof's strip at the
                              # rib holds x0.23 at LC2, the screw group >= x2.4 either way (the study's s6). A printed
                              # hole comes out about 0.1 under, so the supplied M2 self-tapper's 2.0 thread still
@@ -1106,18 +1114,27 @@ TWIN_PRESSURE_DEG = 20.0   # the gears' pressure angle: involute teeth, 20 deg f
 TWIN_MODULES = (1.0, 1.25, 1.5, 2.0)  # mm: the modules gear_choice tries, smallest first (spec G2)
 TWIN_FACE_MIN = 6.0        # mm: the narrowest gear face gear_choice tries (spec G2)
 TWIN_FACE_STEP = 1.0       # mm: gear_choice's face width step, up to cad.twin_jaw.max_face_mm (spec G2)
-TWIN_MODULE = 2.0          # measured (cad.twin_jaw.gear_choice; spec G2, G6, D2): mm, the smallest module whose teeth,
-                           # at the narrowest face that fits, are within PETG_YIELD_MPA at the gripper servo's full
-                           # stall (2.94 N m: an off-centre item meets one jaw alone). The stress is Lewis's scaled for
-                           # the tooth as cut, thinned by TWIN_GEAR_THIN and profile-shifted
+TWIN_MODULE = 2.0          # measured (cad.twin_jaw.gear_choice; spec G2, G6, D2): mm, the module whose teeth, at the
+                           # narrowest face that fits, take the least stress, within PETG_YIELD_MPA, at the gripper
+                           # servo's full stall (2.94 N m: an off-centre item meets one jaw alone). The stress is Lewis's
+                           # scaled for the tooth as cut, thinned by TWIN_GEAR_THIN and profile-shifted
                            # (cad.twin_jaw.tooth_stress_mpa, ruling S17). At face 6, the only face that fits
-                           # (max_face_mm 6.2): module 1 (41 teeth) 60.4 MPa, 1.25 (33) 56.8, 1.5 (28) 62.0, 2 (21)
-                           # 45.9, 1.1 under the 47; jaw B's half share when both jaws bear is 22.9.
-                           # test_gear_choice_is_params re-measures, test_teeth_within_the_in_layer_yield checks
-TWIN_TEETH = 21            # measured (cad.twin_jaw.gear_choice): each sector's tooth count on the full circle,
-                           # round(2 TWIN_PITCH_R / TWIN_MODULE); both gears take an equal profile shift (-0.141
-                           # modules, cad.twin_jaw.profile_shift) for the 2 TWIN_PITCH_R centre distance (R2).
+                           # (max_face_mm 6.2): module 1 (41 teeth) 60.4 MPa, 1.25 (33) 56.8, 1.5 (27) 38.3, 2 (20)
+                           # 28.6; jaw B's half share when both jaws bear is 14.3. With 21 teeth, until 2026-12-29 (the
+                           # joint-fits design), 45.9. Lewis's 28.6 is under ASA's 43 along its layers too, but it
+                           # leaves out the root corner's stress peak, about 55 MPa with TWIN_ROOT_FILLET (a 2-D
+                           # finite-element tooth loaded at its tip; 40 averaged over 0.25 mm; 109 and 73 with 21
+                           # square-cornered teeth). The peak is over PETG's 47 too, so the jaws keep the stronger of
+                           # the two plastics. test_gear_choice_is_params re-measures, test_teeth_within_the_in_layer_yield checks
+TWIN_TEETH = 20            # measured (cad.twin_jaw.gear_choice): each sector's tooth count on the full circle,
+                           # 2 TWIN_PITCH_R / TWIN_MODULE (20.7) rounded down, so the equal profile shift both gears take
+                           # for the 2 TWIN_PITCH_R centre distance (R2; cad.twin_jaw.profile_shift) is positive, +0.391
+                           # modules, and widens the teeth (21, the nearest count until 2026-12-29, took -0.141, which
+                           # narrowed them). A 21-tooth jaw doesn't mesh with a 20-tooth one: print both.
                            # test_gear_choice_is_params re-measures
+TWIN_ROOT_FILLET = 0.6     # mm: the fillet in each tooth's root corners (cad.twin_jaw.root_fillet; the 2026-12-29
+                           # joint-fits design; square before). The gap between the teeth is the same with fillets up to
+                           # 0.8 mm: they end under the part of the flank the other gear's teeth touch
 TWIN_FACE = 6.0            # measured (cad.twin_jaw.gear_choice): mm, the gears' face width along the pin.
                            # test_gear_choice_is_params re-measures; test_face_fits_inside_the_housing
 TWIN_GEAR_Y = -18.1        # measured (cad.twin_jaw.gear_inner_y; R1): mm, the gear band's servo-side face. The servo's
@@ -1132,9 +1149,9 @@ TWIN_HOUSING_MIN_Y = -28.0  # measured (cad.twin_jaw.housing_min_y): mm, the sto
 TWIN_RELIEF_R = 17.5       # measured (cad.twin_jaw.peg_relief; ruling S19): mm, the radius about jaw A's hinge of the
                            # relief in its gear sector's web, on the servo's side. The STS3215 has six 2 mm pegs on its
                            # -y face (at x 6.15, from y -17.6 to -19.3) that stand 1.2 mm into the gear band, 13.3 to
-                           # 16.97 mm from the shaft: inside the web (from rf - 2 m, 14.2, to the root, rf 18.2), which
+                           # 16.97 mm from the shaft: inside the web (from rf - 2 m, 14.3, to the root, rf 18.3), which
                            # turns over them at every gripper angle. 16.97 + SERVO_CLEAR = 17.47, rounded up to 0.1.
-                           # The teeth and the root ring (17.5 to 18.2) keep the full face; jaw B, whose hinge is
+                           # The teeth and the root ring (17.5 to 18.3) keep the full face; jaw B, whose hinge is
                            # 26.5 mm and more from the pegs, has none. test_peg_relief_is_measured re-measures
 TWIN_RELIEF_Y = -19.8      # measured (cad.twin_jaw.peg_relief; S19): mm, the relief's floor in the gripper's y: the
                            # pegs' least y, -19.3, less SERVO_CLEAR, rounded down to 0.1. The relief runs from
@@ -1171,11 +1188,11 @@ TWIN_WRIST_ROLL_DEG = (-92.0, 97.0)  # measured (cad.twin_jaw.wrist_roll_range_d
                            # joint's range, narrowed from the official (-157.21, 162.79): the widest whole-degree window
                            # about 0 at every degree of which, at every gripper angle of TWIN_GRIPPER_RANGE_DEG (its
                            # ends and every whole degree), each jaw link's meshes clear the wrist link's by
-                           # TWIN_WRIST_CLEAR and the palm doesn't touch them. A degree past each end the closed jaw
-                           # comes within 1 mm of the wrist bracket (jaw A at 98, jaw B at -93; their gear sectors reach
-                           # under it); inside, the least clearance is jaw B's 1.018 mm at -92 (gripper 8), jaw A's
-                           # 1.344 at 97 (gripper 0): all as with the blades, re-measured with the claws (2026-12-06
-                           # claw design). 189 deg: the twin gripper is the same turned a half turn (its jaws
+                           # TWIN_WRIST_CLEAR and the palm doesn't touch them. A degree past each end a jaw at or near
+                           # closed comes within 1 mm of the wrist bracket (jaw A at 98, jaw B at -93; their gear sectors
+                           # reach under it); inside, the least clearance is jaw B's 1.044 mm at -92 (gripper -1), jaw A's
+                           # 1.366 at 97 (gripper 5), re-measured with the 20-tooth gears (the 2026-12-29 joint-fits
+                           # design; 1.018 and 1.344 with 21). 189 deg: the twin gripper is the same turned a half turn (its jaws
                            # swap), so every grasp has a roll inside it, the picks' (-87.2; the other level root +92.8)
                            # among them. cad.so101.links() carries it. test_wrist_roll_range_is_measured re-measures;
                            # test_wrist_roll_window_is_a_half_turn and test_wrist_clearance_is_the_measured check
@@ -1220,11 +1237,11 @@ TWIN_COLLISION = {         # measured (cad.twin_jaw.fit_collision; spec G9): the
         ("box", (32.6, 32.0, 19.3), (-2.6, 4.0, -18.3), (1.0, 0.0, 0.0, 0.0)),     # the palm, its camera bosses
     ),
     "moving_jaw_so101_v1": (
-        ("box", (17.8, 26.5, 24.0), (-5.0, -3.8, 18.9), (1.0, 0.0, 0.0, 0.0)),     # jaw A: root
+        ("box", (18.3, 26.5, 24.0), (-4.4, -3.8, 18.9), (1.0, 0.0, 0.0, 0.0)),     # jaw A: root
         ("box", (34.5, 10.0, 10.2), (-1.2, -55.7, 18.9), (0.4829851, 0.4829851, -0.5164546, -0.5164546)),  # its finger
     ),
     "jaw_b": (
-        ("box", (18.7, 26.5, 19.8), (3.9, -3.8, 23.2), (1.0, 0.0, 0.0, 0.0)),      # jaw B: root
+        ("box", (17.9, 26.4, 19.8), (4.6, -3.9, 23.2), (1.0, 0.0, 0.0, 0.0)),      # jaw B: root
         ("box", (34.5, 10.0, 10.2), (1.2, -55.7, 18.9), (0.5164546, -0.5164546, 0.4829851, -0.4829851)),  # its finger
     ),
 }
@@ -1239,20 +1256,20 @@ TWIN_TOOL_POS = (-0.5, -0.1, -101.96)  # measured (cad.twin_jaw.tool_pos_mm(CLAW
 TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7, K6 of the 2026-12-06 claw design): g, to 0.1, each
                            # printed part at cad.part.effective_density (R68's slicer rule: a solid skin, the print class's
                            # walls and the top and bottom layers) in its material: the palm ASA and the jaws PETG at "link", the
-                           # claw TPU at "claw" (one of the two). Palm 34.0 (38.3 in PETG, to 2026-12-28), jaw A
-                           # 17.8, jaw B 14.9, claw 11.2 (the every-face rule the arm used before the claws read 45.7,
+                           # claw TPU at "claw" (one of the two). Palm 34.1 (38.3 in PETG, to 2026-12-28), jaw A
+                           # 17.7, jaw B 14.7, claw 11.2 (the every-face rule the arm used before the claws read 45.7,
                            # 18.5, 17.8 and 11.2).
                            # test_part_masses_are_params re-measures them to 0.05 g, test_part_masses_are_the_slicer_rule
                            # checks the rule
-    "gripper_palm": 34.0,
-    "gripper_jaw_a": 17.8,
-    "gripper_jaw_b": 14.9,
+    "gripper_palm": 34.1,
+    "gripper_jaw_a": 17.7,
+    "gripper_jaw_b": 14.7,
     "gripper_claw": 11.2}
 TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MASSES_G["finray_moving_jaw"]
                       + 4 * FINRAY_PART_MASSES_G["finray_blade"] + 8 * M3X20_MASS_G)  # g, 114.6 (spec G7): the
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
-                           # screws), what cad.twin_jaw.gripper_mass_g (102.64 on the slicer rule: palm 34.0, jaws 17.8 and
-                           # 14.9, two claws 22.4, four M3x35 11.2, pin stack 2.34) is read against. Over it is not a stop
+                           # screws), what cad.twin_jaw.gripper_mass_g (102.44 on the slicer rule: palm 34.1, jaws 17.7 and
+                           # 14.7, two claws 22.4, four M3x35 11.2, pin stack 2.34) is read against. Over it is not a stop
                            # (G7): G13 notes it. The eight stands for the Fin-Ray's M3x20 bolts (M3X20_MASS_G)
 TWIN_FINRAY_SLICER_G = 120.9  # measured (twin_jaw._built at effective_density, the blades, the eight M3x20 and the pin stack;
                            # spec K6 of the 2026-12-06 claw design): g, 120.944 unrounded, rounded down to 0.1. The Fin-Ray twin
@@ -1269,15 +1286,15 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
                            # effective_density's "claw" class) and its two claw screws (cad.twin_jaw.claw_screw_g each,
                            # point masses at their middles, claw_screw_points); `jaw_b`: jaw B, its claw and screws.
                            # cad.so101.links() carries them. test_link_inertials_are_params re-measures them
-    "gripper": (0.0913848416,
-            (2.72055642e-05, 0.000810882514, -0.0205549392),
-            (2.05404649e-05, 3.33650594e-05, 3.92653722e-05, -1.50038127e-06, 1.78395926e-07, -3.38758015e-07)),
-    "moving_jaw_so101_v1": (0.0346687141,
-            (-0.00150259514, -0.0255990071, 0.0226432077),
-            (2.12909517e-05, 6.6786034e-06, 1.78252239e-05, -7.97134482e-07, 2.33659963e-07, -2.38804355e-06)),
-    "jaw_b": (0.0317297374,
-            (0.00155014253, -0.02672348, 0.0246039081),
-            (1.91187282e-05, 5.06358742e-06, 1.70751168e-05, 8.09235388e-07, -1.31374014e-07, -3.86976768e-06)),
+    "gripper": (0.0914127913,
+            (2.63413352e-05, 0.000803468739, -0.0205511991),
+            (2.0562252e-05, 3.33725833e-05, 3.92848537e-05, -1.50242834e-06, 1.7898008e-07, -3.30552903e-07)),
+    "moving_jaw_so101_v1": (0.034497711,
+            (-0.0014604811, -0.0255955305, 0.0226452315),
+            (2.13139549e-05, 6.62655636e-06, 1.7877935e-05, -8.35473392e-07, 2.0452155e-07, -2.42297474e-06)),
+    "jaw_b": (0.0315521556,
+            (0.00158545873, -0.0268059503, 0.0245837389),
+            (1.9008904e-05, 5.02189295e-06, 1.69847333e-05, 7.7780189e-07, -1.4521678e-07, -3.84277557e-06)),
 }
 CAMERA_INERTIAL = (        # measured (cad.wrist_camera.camera_inertial; spec C6 of the 2026-12-03 wrist-camera design):
                            # (mass kg, CoM m (3), fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in the `gripper` link's

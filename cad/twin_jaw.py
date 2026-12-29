@@ -12,11 +12,12 @@ The gears and the pin (spec G2):
   P.TWIN_GEAR_Y) and the housing's -y outline (`housing_min_y`, P.TWIN_HOUSING_MIN_Y). Along jaw B's pin, from the
   outline in: the outer boss (P.TWIN_BOSS_T), a washer, the play (R9), the gear face, a washer and the inner boss,
   which holds the nyloc nut in a side-loaded slot (`pin_inner_y`). `max_face_mm` is what that leaves for the face.
-- The module, teeth and face (`gear_choice`): the smallest module, then the smallest face, whose bending stress at
-  the servo's full stall (D2: an off-centre item meets one jaw alone, and the whole stall crosses the mesh until the
-  other arrives) is within PETG_YIELD_MPA. No allowed module puts a whole number of teeth on R, so both gears take an
-  equal profile shift that makes the centre distance exactly 2R (`profile_shift`, R2). The stress is Lewis's for the
-  tooth as cut, thinned (R3) and shifted (`tooth_stress_mpa`, ruling S17).
+- The module, teeth and face (`gear_choice`): the smallest face, then the module least stressed at it, whose bending
+  stress at the servo's full stall (D2: an off-centre item meets one jaw alone, and the whole stall crosses the mesh
+  until the other arrives) is within PETG_YIELD_MPA. No allowed module puts a whole number of teeth on R, so the count
+  is rounded down and both gears take an equal, positive profile shift, which widens the teeth, to make the centre
+  distance exactly 2R (`profile_shift`, R2; the 2026-12-29 joint-fits design). The stress is Lewis's for the tooth as
+  cut, thinned (R3) and shifted (`tooth_stress_mpa`, ruling S17).
 
 The jaws and the gear sectors (spec G1, G2):
 - The frames (`jaw_frames`, `mesh_frames`): jaw A rides on the official moving-jaw link (MOVING), jaw B on
@@ -24,10 +25,11 @@ The jaws and the gear sectors (spec G1, G2):
   (JAW_SIGN, R6). The two mirror each other about x = `mirror_x()`. Each jaw part (JAWS) is built in its mesh frame,
   the stock moving jaw's mesh pose in its link. The jaws close no further than where jaw A's claw reaches the mirror
   plane, where jaw B's meets it (`closing_bound_deg`: cad.claw.meet_deg, S24, K4): P.TWIN_TRAVEL_DEG starts there.
-- The sectors (`sector_profile`, `sector_solid`): involute teeth (`gear_radii`, `tooth_half_angle`) on the toothed
-  rim of each jaw (out from `sector_inner_r`), over the bearings that cover the travel and two teeth more at each end
-  (`sector_bearings_deg`, R4), in the gear band (`band_y`, `band_mesh_z`). Jaw B's teeth are jaw A's mirrored and
-  turned half a pitch, so a space faces each of jaw A's teeth (R5). `teeth_overlap_mm2` and `teeth_gap_mm` check the
+- The sectors (`sector_profile`, `sector_solid`): involute teeth (`gear_radii`, `tooth_half_angle`), a fillet in each
+  root corner (`root_fillet`, P.TWIN_ROOT_FILLET), on the toothed rim of each jaw (out from `sector_inner_r`), over
+  the bearings that cover the travel and two teeth more at each end (`sector_bearings_deg`, R4), in the gear band
+  (`band_y`, `band_mesh_z`). Jaw B's teeth are jaw A's mirrored and turned half a pitch, so a space faces each of jaw
+  A's teeth (R5). `teeth_overlap_mm2` and `teeth_gap_mm` check the
   pair mesh. Jaw A's web turns over six pegs on the servo's -y face, so it has a relief on that side (`peg_relief`,
   P.TWIN_RELIEF_R and P.TWIN_RELIEF_Y, ruling S19; `relieved`). `sector_envelope`, a sector revolved a full turn, is
   what the servo is cleared against (S20).
@@ -128,7 +130,8 @@ JAW_SIGN = {"gripper_jaw_a": 1, "gripper_jaw_b": -1}  # each jaw's turn per grip
 MIRROR = np.diag([-1.0, 1.0, 1.0])         # the mirror in the jaws' mesh frames, x negated: a point of jaw A's frame,
 MIRROR.setflags(write=False)               # so mirrored, is its mirror image's in jaw B's (spec G1; jaw_frames)
 ARC_STEP_DEG = 1.0                         # sector_profile samples its arcs at least this often
-FLANK_POINTS = 12                          # sector_profile's points on each involute flank, base (or root) to tip
+FILLET_STEP_DEG = 10.0                     # and its root fillets' (about their own centres: 0.002 mm off a 0.6 mm arc)
+FLANK_POINTS = 12                          # sector_profile's points on each involute flank, fillet (or base) to tip
 CLEAR_TOL = 1e-6                           # mm: a clearance this far under its least still passes (the STEP's noise)
 CLOSE_SEARCH_DEG = (-30.0, 30.0)           # deg: cad.claw.meet_deg looks between (the claw past the mirror plane at
                                            # the first, short of it at the second)
@@ -184,9 +187,11 @@ def tooth_stress_mpa(module: float, teeth: int, face: float, torque_nm: float, r
     profile shift that makes the centre distance 2 radius (profile_shift, x) is negative wherever m N > 2 radius,
     which narrows the tooth. Lewis's stress goes as one over the square of the tooth's thickness, so it is scaled by
     the square of the full tooth's pitch-line thickness, s0 = pi m / 2, over this one's,
-    s = m (pi / 2 + 2 x tan a) - P.TWIN_GEAR_THIN (tooth_thickness_mm). The pitch line's ratio is conservative:
-    Lewis's section is at the root, which is thicker than the pitch line, so the same loss is a smaller fraction of
-    it (the root loses less than the pitch line)."""
+    s = m (pi / 2 + 2 x tan a) - P.TWIN_GEAR_THIN (tooth_thickness_mm). The pitch line's ratio is conservative
+    for a tooth that loses thickness: Lewis's section is at the root, which is thicker than the pitch line, so the same
+    loss is a smaller fraction of it. For one that gains (a positive shift, as the gears have since the 2026-12-29
+    joint-fits design) it reads a little low: bending and compression at the root, loaded at the tip, come to about 30
+    MPa where it gives 28.6."""
     r = P.TWIN_PITCH_R if radius is None else radius
     s0 = math.pi * module / 2
     s = tooth_thickness_mm(module, teeth, r)
@@ -224,26 +229,30 @@ def _faces() -> list[float]:
 
 
 def gear_choice() -> tuple[float, int, float]:
-    """(module mm, teeth, face mm): the smallest module of P.TWIN_MODULES first, then the smallest face width that
-    fits (_faces), N = round(2 R / m) teeth on R = P.TWIN_PITCH_R; the first whose tooth_stress_mpa at
-    teeth_torque_nm() is within P.PETG_YIELD_MPA (D2). A module whose stress can't be had (tooth_stress_mpa's
-    ValueError: no mesh at 2 R, a tooth count off the Lewis table, no tooth left) is passed over. ValueError if none
-    passes, naming each module's stress at the widest face that fits, or why it has none."""
+    """(module mm, teeth, face mm): of P.TWIN_MODULES and the face widths that fit (_faces), those whose
+    tooth_stress_mpa at teeth_torque_nm() is within P.PETG_YIELD_MPA (D2): the smallest face, then the least stress at
+    it. N = floor(2 R / m) teeth on R = P.TWIN_PITCH_R: rounded down, so m N is never over 2 R and the profile shift
+    never negative, which would narrow the teeth (the 2026-12-29 joint-fits design; the nearest count, and the smallest
+    module, before). A module whose stress can't be had (tooth_stress_mpa's ValueError: no mesh at 2 R, a tooth count
+    off the Lewis table, no tooth left) is passed over. ValueError if none passes, naming each module's stress at the
+    widest face that fits, or why it has none."""
     torque, faces = teeth_torque_nm(), _faces()
     if not faces:
         raise ValueError(f"no face width fits: max_face_mm() is {max_face_mm():.2f} mm, under "
                          f"TWIN_FACE_MIN {P.TWIN_FACE_MIN:g}")
-    tried = []
+    tried, passing = [], []
     for module in P.TWIN_MODULES:
-        teeth = round(2 * P.TWIN_PITCH_R / module)
+        teeth = math.floor(2 * P.TWIN_PITCH_R / module + 1e-9)
         try:
-            for face in faces:
-                if tooth_stress_mpa(module, teeth, face, torque) <= P.PETG_YIELD_MPA:
-                    return module, teeth, face
-            stress = f"{tooth_stress_mpa(module, teeth, faces[-1], torque):.1f} MPa"
+            stresses = [tooth_stress_mpa(module, teeth, face, torque) for face in faces]
         except ValueError as e:
-            stress = f"no stress: {e}"
-        tried.append(f"module {module:g} ({teeth} teeth) {stress}")
+            tried.append(f"module {module:g} ({teeth} teeth) no stress: {e}")
+            continue
+        tried.append(f"module {module:g} ({teeth} teeth) {stresses[-1]:.1f} MPa")
+        passing += [(face, s, module, teeth) for face, s in zip(faces, stresses) if s <= P.PETG_YIELD_MPA]
+    if passing:
+        face, _stress, module, teeth = min(passing)
+        return module, teeth, face
     raise ValueError(f"no gear passes the teeth check at {torque:g} N m, R {P.TWIN_PITCH_R:g} mm, the widest face "
                      f"{faces[-1]:g} mm, against {P.PETG_YIELD_MPA:g} MPa: " + "; ".join(tried))
 
@@ -510,6 +519,26 @@ def tooth_half_angle(rho: float) -> float:
             - involute(math.acos(g["rb"] / max(rho, g["rb"]))))
 
 
+def root_fillet() -> tuple[float, float]:
+    """(rad, mm): the fillet in each root corner, an arc of f = P.TWIN_ROOT_FILLET tangent to the root circle and to the
+    flank (the 2026-12-29 joint-fits design): the bearing of its centre from the tooth's centre line, at rf + f from the
+    gear's centre, and the radius at which it joins the flank. The centre lies on the flank moved out by f: an involute
+    moved out by f is the same involute turned by f / rb, and the two touch f apart along the base circle's tangent.
+    Where that would fall under the base circle the flank is radial, and the arc is tangent to that line instead.
+    ValueError if a space is too narrow for its two."""
+    g, f = gear_radii(), P.TWIN_ROOT_FILLET
+    centre, rb = g["rf"] + f, g["rb"]
+    along = math.sqrt(max(centre ** 2 - rb ** 2, 0.0))         # the base circle's tangent, out to the centre
+    if along > f:
+        turn, joins = tooth_half_angle(centre) + f / rb, math.hypot(rb, along - f)
+    else:
+        turn, joins = tooth_half_angle(rb) + math.asin(f / centre), math.sqrt(centre ** 2 - f ** 2)
+    if turn > math.pi / P.TWIN_TEETH:
+        raise ValueError(f"TWIN_ROOT_FILLET {f:g} mm doesn't fit: its centre is {math.degrees(turn):.2f} deg from the "
+                         f"tooth's middle, past the space's at {180 / P.TWIN_TEETH:.2f}")
+    return turn, joins
+
+
 def sector_bearings_deg(jaw: str) -> tuple[float, float]:
     """(from, to) deg, from +x in the jaw's mesh x-y plane, increasing: the bearings the jaw's sector spans. The mesh
     point (where the pitch circles touch, on the hinges' line at x = mirror_x()) sits at bearing 180 - theta in jaw
@@ -523,8 +552,9 @@ def sector_bearings_deg(jaw: str) -> tuple[float, float]:
 def _tooth_centres(jaw: str) -> list[float]:
     """rad, increasing: the bearings of the jaw's teeth's centre lines, every 2 pi / N. Jaw A has a tooth on the
     hinges' line at gripper 0 (bearing pi); jaw B's are jaw A's mirrored, turned half a pitch, so a space faces it
-    (R5). Only the whole teeth: those whose root (centre +- tooth_half_angle(rf)) lies inside sector_bearings_deg."""
-    pitch, half = 2 * math.pi / P.TWIN_TEETH, tooth_half_angle(gear_radii()["rf"])
+    (R5). Only the whole teeth: those whose root and its fillets (centre +- root_fillet's bearing) lie inside
+    sector_bearings_deg."""
+    pitch, half = 2 * math.pi / P.TWIN_TEETH, root_fillet()[0]
     first = math.pi if _jaw(jaw) == JAWS[0] else pitch / 2
     b0, b1 = (math.radians(b) for b in sector_bearings_deg(jaw))
     ks = range(math.floor((b0 - first) / pitch) - 1, math.ceil((b1 - first) / pitch) + 2)
@@ -540,30 +570,47 @@ def _profile(jaw: str) -> np.ndarray:
     b0, b1 = (math.radians(b) for b in sector_bearings_deg(jaw))
     out: list[tuple[float, float]] = []
 
-    def at(rho: float, bearing: float) -> None:
-        p = (rho * math.cos(bearing), rho * math.sin(bearing))
+    def add(p: tuple[float, float]) -> None:
         if not out or math.dist(out[-1], p) > 1e-9:
             out.append(p)
+
+    def at(rho: float, bearing: float) -> None:
+        add((rho * math.cos(bearing), rho * math.sin(bearing)))
 
     def arc(rho: float, a0: float, a1: float) -> None:
         n = max(1, math.ceil(abs(a1 - a0) / math.radians(ARC_STEP_DEG) - 1e-9))
         for i in range(n + 1):
             at(rho, a0 + (a1 - a0) * i / n)
 
-    flank = np.linspace(max(rf, rb), ra, FLANK_POINTS)
-    root = tooth_half_angle(rf)
+    f = P.TWIN_ROOT_FILLET
+    turn, joins = root_fillet()
+
+    def fillet(c: float, side: int) -> list[tuple[float, float]]:
+        """The fillet on the side (-1 leading, 1 trailing) of the tooth at bearing c, from the root to the flank."""
+        b, on = c + side * turn, c + side * tooth_half_angle(joins)
+        x, y = (rf + f) * math.cos(b), (rf + f) * math.sin(b)
+        a0 = b + math.pi                       # the root circle's point is toward the gear's centre
+        sweep = math.atan2(joins * math.sin(on) - y, joins * math.cos(on) - x) - a0
+        sweep = (sweep + math.pi) % (2 * math.pi) - math.pi
+        n = max(1, math.ceil(abs(sweep) / math.radians(FILLET_STEP_DEG) - 1e-9))
+        return [(x + f * math.cos(a0 + sweep * i / n), y + f * math.sin(a0 + sweep * i / n)) for i in range(n + 1)]
+
+    flank = np.linspace(max(joins, rb), ra, FLANK_POINTS)
     at(inner, b0)
     at(rf, b0)
     here = b0
     for c in _tooth_centres(jaw):
-        arc(rf, here, c - root)
-        for rho in flank:                      # the leading flank (from rf radially to rb first, if rf < rb)
+        arc(rf, here, c - turn)
+        for p in fillet(c, -1):
+            add(p)
+        for rho in flank:                      # the leading flank (radially to rb first, if the fillet ends under it)
             at(rho, c - tooth_half_angle(rho))
         arc(ra, c - tooth_half_angle(ra), c + tooth_half_angle(ra))
         for rho in flank[::-1]:                # the trailing flank, back down
             at(rho, c + tooth_half_angle(rho))
-        at(rf, c + root)
-        here = c + root
+        for p in fillet(c, 1)[::-1]:
+            add(p)
+        here = c + turn
     arc(rf, here, b1)
     at(inner, b1)
     arc(inner, b1, b0)
@@ -576,10 +623,11 @@ def sector_profile(jaw: str) -> np.ndarray:
     """The jaw's gear sector as a closed polygon, (n, 2) mm in its mesh x-y plane (the last point joins the first):
     the toothed rim from its inner edge (sector_inner_r, rf - 2 m) out to the tips (gear_radii), over
     sector_bearings_deg(jaw), by increasing bearing. It starts at rf - 2 m on the first bearing and runs out to the
-    root; then, per tooth (_tooth_centres), the root arc to it, the leading flank at bearing centre -
-    tooth_half_angle(rho) for FLANK_POINTS radii rho from the base circle (or the root, if it is outside it) to the
-    tip, the tip arc and the trailing flank back down, at centre + tooth_half_angle(rho); then the root arc to the last
-    bearing, down to rf - 2 m, and the inner arc back. Arcs are sampled every ARC_STEP_DEG at most."""
+    root; then, per tooth (_tooth_centres), the root arc to it, its fillet (root_fillet), the leading flank at bearing
+    centre - tooth_half_angle(rho) for FLANK_POINTS radii rho from the fillet (or the base circle, if it is outside it)
+    to the tip, the tip arc, the trailing flank back down, at centre + tooth_half_angle(rho), and its fillet; then the
+    root arc to the last bearing, down to rf - 2 m, and the inner arc back. Arcs are sampled every ARC_STEP_DEG at most,
+    the fillets every FILLET_STEP_DEG."""
     return _profile(jaw).copy()
 
 

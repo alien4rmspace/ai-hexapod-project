@@ -168,6 +168,8 @@ def test_coxa_horn_screw_holes_on_bolt_circle(bracket):
         assert not bracket.solid.is_inside(hole(r, s.horn_cheek_out - 0.5))    # counterbore
         wall_r = r + P.HORN_SCREW_CLEAR / 2 + P.MIN_WALL
         assert bracket.solid.is_inside(hole(wall_r - 0.2, g.horn_h + 0.5))
+        assert not bracket.solid.is_inside(hole(r + P.HORN_SCREW_CLEAR / 2 - 0.05, g.horn_h + 0.5))      # snug: its edge
+        assert bracket.solid.is_inside(hole(r + P.HORN_SCREW_CLEAR / 2 + 0.05, g.horn_h + 0.5))
         assert not bracket.solid.is_inside(hole(s.hub_d / 2 + 0.2, g.horn_h + 0.5))
     # R19: the horn's centre screw goes in last, through the hub and the horn arm
     for z in (g.horn_h + 0.2, s.horn_cheek_in + 0.5, s.horn_cheek_out - 0.2):
@@ -247,10 +249,10 @@ def test_case_screws_are_snug_with_4_mm_under_their_heads(bracket):
     all four (the far-end pair on each face) pass snug COXA_CASE_SCREW_HOLE holes (2.2: the supplied M2 self-tapper's
     2.0 thread still clears one as printed, about 0.1 under, so its head clamps), with COXA_CASE_SCREW_GRIP (4) of print
     under each head, measured from the housing's face: print just inside the grip, none just past it. The plate is no
-    thicker, so its pair's heads sit on its outer face; the arm's pair are counterbored past the grip. Bracket-local:
-    the shared SERVO_SCREW_CLEAR and SERVO_SCREW_GRIP stay as the other parts have them."""
+    thicker, so its pair's heads sit on its outer face; the arm's pair are counterbored past the grip. The hole is every
+    servo mount's since 2026-12-29 (the joint-fits design); the grip is the bracket's own."""
     assert (P.COXA_CASE_SCREW_HOLE, P.COXA_CASE_SCREW_GRIP) == (2.2, 4.0)
-    assert (P.SERVO_SCREW_CLEAR, P.SERVO_SCREW_GRIP) == (2.4, 3.0)
+    assert (P.SERVO_SCREW_CLEAR, P.SERVO_SCREW_GRIP) == (2.2, 3.0)
     g, loc, solid = P.STS3250_GEOM, bracket.datums["femur_servo"], bracket.solid
     s, r, grip, d = femur_mod.pitch_stack(g), P.COXA_CASE_SCREW_HOLE / 2, P.COXA_CASE_SCREW_GRIP, 0.05
     r_head = (r + P.SERVO_SCREW_CBORE_D / 2) / 2                              # under the head, beside the hole

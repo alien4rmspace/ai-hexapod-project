@@ -38,13 +38,12 @@ BASE_SHOULDER = ("arm_shoulder", "base_link")
 TWIN_JAWS = ("arm_jaw_b", "arm_moving_jaw_so101_v1")     # siblings the gripper joint turns (hexapod.arm.adjacent)
 WRIST_JAWS = {("arm_moving_jaw_so101_v1", "arm_wrist"), ("arm_jaw_b", "arm_wrist")}   # boxes overlap, meshes clear
 ARM_EXCLUDED = {BASE_SHOULDER, TWIN_JAWS} | WRIST_JAWS   # (rulings S30, S31): the MJCF's arm excludes
-# R44's one box-only touch (Task 10, the merge of main): the arm at 0, its jaws stretched ahead, and the RF leg at the
-# low stance swung forward to coxa 42 with its knee folded to 160. Main's 210 mm tibia lifts the foot 0.31 mm into
-# jaw B's collision box (its first, the jaw's; 0.28 with the blades); jaw B's meshes, its claw's among them, clear
-# the foot by 3.7 mm (test_box_only_touch_meshes_clear; mujoco.mj_geomDistance on the MJCF). The mirror pose clears
-# (LF at coxa -42, 3.91 mm, 1.84 with the blades: jaw B sits off the mirror plane), and the stow touches nothing in
-# any pose.
-BOX_ONLY_TOUCHES = {("low coxa 42 knee 160", None): [("RF_foot", "arm_jaw_b")]}
+# R44's closest pose: the arm at 0, its jaws stretched ahead, and the RF leg at the low stance swung forward to coxa 42
+# with its knee folded to 160. Jaw B's collision box clears the foot by 1.11 mm and its meshes, its claw's among them, by
+# 3.72 (mujoco.mj_geomDistance on the MJCF; test_closest_foot_clears_jaw_b). Until the 20-tooth gears (2026-12-29) the
+# box, wider then, met the foot by 0.31 mm, the poses' one touch. The mirror pose clears by 5.2 (LF at coxa -42: jaw B
+# sits off the mirror plane), and the stow touches nothing in any pose.
+CLOSEST_FOOT = ("low coxa 42 knee 160", "RF_foot", "arm_jaw_b")
 needs_meshes = pytest.mark.skipif(not so101.assets_present(), reason=so101.assets_missing())
 
 
@@ -556,31 +555,28 @@ def test_no_self_contact(model, mjcf):
     sweeps, where the femurs pass at the ends of the coxa range; at 0 the jaw links' boxes meet each other and the
     wrist's, S30). base_link-arm_shoulder, which the MJCF still excludes, no longer touches: on the pan turntable (the
     2026-12-10 design) the shoulder's lowest box is the new bracket's, which stops at its flange on the hub's top,
-    3 mm over the unit's fixed parts (the upper outer ring's top), at every pan angle. The one exception is
-    BOX_ONLY_TOUCHES', exactly: jaw B's box and a foot at a corner pose, the meshes clear."""
+    3 mm over the unit's fixed parts (the upper outer ring's top), at every pan angle."""
     poses = {(p, arm): a for p, a in _contact_poses().items() for arm in (None, P.ARM_STOW_DEG)}
-    assert {p: h for p, a in poses.items() if (h := urdf.self_contacts(mjcf, a, p[1]))} == BOX_ONLY_TOUCHES
+    assert {p: h for p, a in poses.items() if (h := urdf.self_contacts(mjcf, a, p[1]))} == {}
     assert {p: h for p, a in poses.items()
-            if (h := set(urdf.self_contacts(model, a, p[1])) - BASE_COXA - ARM_EXCLUDED)} == \
-        {p: set(h) for p, h in BOX_ONLY_TOUCHES.items()}
+            if (h := set(urdf.self_contacts(model, a, p[1])) - BASE_COXA - ARM_EXCLUDED)} == {}
     assert set(urdf.self_contacts(model)) == BASE_COXA | (ARM_EXCLUDED - {BASE_SHOULDER})
 
 
 @needs_meshes
-def test_box_only_touch_meshes_clear(mjcf):
-    """BOX_ONLY_TOUCHES are the collision boxes' alone: at each pose the arm link's meshes (the visuals the MJCF
-    copies, each taken as its convex hull, which holds it) stay ARM_SWEEP_CLEAR or more from every geom of the other
-    body, where its box touches."""
-    poses = _contact_poses()
-    for (pose, arm_deg), pairs in BOX_ONLY_TOUCHES.items():
-        data = _pose(mjcf, {n: poses[pose] for n in LEG_NAMES}, None if arm_deg is None else np.radians(arm_deg))
-        for a, b in pairs:
-            arm_body, other = (b, a) if b.startswith("arm_") else (a, b)
-            on = lambda name: [g for g in range(mjcf.ngeom) if mjcf.geom_bodyid[g] == mjcf.body(name).id]
-            meshes = [g for g in on(arm_body) if mjcf.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH]
-            assert meshes, arm_body
-            gap = min(mujoco.mj_geomDistance(mjcf, data, g, h, 0.1, None) for g in meshes for h in on(other))
-            assert gap * 1000 >= P.ARM_SWEEP_CLEAR, (pose, arm_body, other, gap * 1000)
+def test_closest_foot_clears_jaw_b(mjcf):
+    """At CLOSEST_FOOT, jaw B's meshes (the visuals the MJCF copies, each taken as its convex hull, which holds it) stay
+    ARM_SWEEP_CLEAR or more from every geom of the foot, and its collision boxes clear it too."""
+    pose, foot, jaw = CLOSEST_FOOT
+    data = _pose(mjcf, {n: _contact_poses()[pose] for n in LEG_NAMES}, None)
+    on = lambda name: [g for g in range(mjcf.ngeom) if mjcf.geom_bodyid[g] == mjcf.body(name).id]  # noqa: E731
+    meshes = [g for g in on(jaw) if mjcf.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH]
+    boxes = [g for g in on(jaw) if g not in meshes]
+    assert meshes and boxes
+    gap = lambda mine: 1000 * min(mujoco.mj_geomDistance(mjcf, data, g, h, 0.1, None)  # noqa: E731
+                                  for g in mine for h in on(foot))
+    assert gap(meshes) >= P.ARM_SWEEP_CLEAR
+    assert gap(boxes) > 0
 
 
 def test_arm_contacts_are_seen(mjcf):

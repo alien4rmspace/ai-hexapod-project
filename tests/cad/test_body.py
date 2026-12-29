@@ -349,6 +349,9 @@ def test_coxa_case_screws(leg_name, solids):
         for depth in (0.2, P.SERVO_SCREW_GRIP - 0.2):                                     # print under the head
             assert plate.is_inside(_at(servo, x + r_under, y, z + out * depth)), (x, y, depth)
         assert not plate.is_inside(_at(servo, x, y, z + out * 1.0))                       # the screw's hole
+        for off, inside in ((-0.05, False), (0.05, True)):                                # snug (2026-12-29): its edge
+            assert plate.is_inside(_at(servo, x + P.SERVO_SCREW_CLEAR / 2 + off, y,
+                                       z + out * P.SERVO_SCREW_GRIP / 2)) == inside, (x, y, off)
 
 
 # --- the walls (Task 6) ---

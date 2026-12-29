@@ -429,8 +429,8 @@ def bom_markdown(parts: Mapping[str, BuiltPart]) -> str:
               f"{len(P.CAMERA_BOSSES)} M3 x {boss} down into the nuts in `{PIN_PART}`'s bosses ({len(P.CAMERA_BOSSES)} "
               "of the hex nuts).", "",
               "Not listed: the servos' own horn and case screws (they come with the servos), the bus leads, zip ties, "
-              "wiring, medium threadlocker, two-part epoxy for the magnets, double-sided foam tape for the diode box, "
-              "the kit's optional 1 mm foam pad.", ""]
+              "wiring, a threadlocker for plastics (Loctite 425), two-part epoxy for the magnets, double-sided foam "
+              "tape for the diode box, the kit's optional 1 mm foam pad.", ""]
 
     placed = Counter(p.kind.split(":", 1)[1] for p in assembly.robot() if p.kind.startswith("vendor:"))
     pan = Counter(p.kind.split(":", 1)[1] for p in assembly.arm_base_parts() if p.kind.startswith("vendor:"))
