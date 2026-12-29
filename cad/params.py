@@ -141,8 +141,10 @@ MATERIAL_E = {"PETG": PETG_E, "ASA": ASA_E}                                     
 MATERIAL_NU = {"PETG": PETG_NU, "ASA": ASA_NU}
 MATERIAL_STRENGTH_MPA = {"PETG": PETG_STRENGTH_MPA, "ASA": ASA_STRENGTH_MPA}
 PRINT_LINE_W = 0.42           # extrusion line width
-PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 0.15)}  # (walls, infill); the frame (the
-                              # body's ASA parts) at 4 walls since 2026-12-05, as the user prints it (was 3);
+PRINT_SETTINGS = {"link": (5, 0.40), "frame": (4, 0.20), "foot": (3, 1.00), "pad": (3, 0.15)}  # (walls,
+                              # infill); the frame (the body's ASA parts) at 4 walls since 2026-12-05, as the user
+                              # prints it (was 3); the foot caps solid since R72 (was 15 %), so pavement wears through
+                              # TPU and not into infill; "pad": the arm's rest pad, in the feet's class until then;
                               # "claw" is set with the claw gripper's params
 PRINT_TOP_LAYERS, PRINT_BOTTOM_LAYERS = 5, 3  # solid layers (of PRINT_LAYER_H) on a print's up- and down-facing
                               # surfaces: the user's OrcaSlicer profile (2026-12-05). cad.part.effective_density counts
@@ -724,6 +726,8 @@ TIBIA_FOOT_BLOCK = 10.0    # the shank's foot block above the shoulder (hollow i
 TIBIA_SPIGOT_R = 9.0       # foot-cap spigot radius: FOOT_R - TIBIA_SPIGOT_R - FIT_PRESS / 2 = 2.9 of TPU round it.
                            # Flat on its bed side (the shank's bed plane), with a 45 deg hull (tibia_shank.spigot_solid)
 TIBIA_SPIGOT_L = 16.0      # spigot's round length: shoulder to the foot centre, where its 45 deg end cone starts
+TIBIA_SPIGOT_TIP_CUT = 3.0  # R72: the end cone stops in a flat this far short of its point, and the cap's socket with
+                           # it, so 5.9 mm of TPU lies under the tip, where the foot lands (2.8 with the point)
 TIBIA_CAP_BOLT_SEAT = 8.5  # the cap cross-bolt's head seat off the foot axis, along the shank's bed normal (print-up):
                            # a counterbore floor inside the spigot's round (8.52 across the head), so the head bears
                            # on PETG and sits in the cap's hole 0.5 under its surface, retaining it
@@ -1325,7 +1329,7 @@ SHOULDER_INERTIAL = (      # measured (cad.turntable.shoulder_inertial; the 2026
 ARM_REST_LINK = "upper_arm"  # the link the rest pad is bonded to (ruling SR1): the folding forearm lands on the upper
                            # arm, its parent, so the seat doesn't move with the lift
 ARM_REST_PAD_T = 4.0       # mm: the rest pad's TPU over its cheek's flat face (ruling SR2): over MIN_WALL, so it gives a
-                           # little under the walking bounces; it prints in the "foot" class, the TPU foot caps'
+                           # little under the walking bounces; it prints in the "pad" class (the foot caps' until R72)
 ARM_REST_PAD_BOND = "flexible polyurethane adhesive (shoe-repair type)"   # (my call; F13) bonds the pad to the printed
                            # upper arm: TPU is itself a polyurethane, so it takes the TPU and the printed PLA/PETG alike,
                            # and it cures flexible, so the joint gives with the pad instead of cracking under the bounces
@@ -1369,7 +1373,7 @@ ARM_REST_LIFT_MAX_DEG = 65.0  # measured (cad.arm_rest.pad_lift_max; test_lift_m
                            # lower limit up, floored to 5 (ruling S2-3). Every pick waypoint lifts less
                            # (test_pick_waypoints_lift_within_the_max); the lift's joint limit stays +-100
 ARM_REST_INERTIAL = (      # measured (cad.arm_rest.rest_inertial; test_rest_inertial_is_params): the pad's two solids at
-                           # the "foot" class's printed TPU density (cad.part.effective_density), (mass kg, CoM m (3),
+                           # the "pad" class's printed TPU density (cad.part.effective_density), (mass kg, CoM m (3),
                            # fullinertia kg m^2 (6: Ixx Iyy Izz Ixy Ixz Iyz)) in ARM_REST_LINK's frame, SI.
                            # cad.so101.links() adds it to that link's (so101._combine). Re-measured on main's slicer
                            # skin (R68) at the merge of main (Task 10): 2.125 g before, with the walls on every face

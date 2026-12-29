@@ -61,12 +61,13 @@ def _rays(solid, size) -> list[tuple[np.ndarray, list[float]]]:
 
 @needs_steps
 def test_pad_is_tpu_and_thick_enough():
-    """The pad (ruling S2-2): two valid TPU solids in the "foot" class, one per cheek; each outer face spans its
+    """The pad (ruling S2-2): two valid TPU solids in the "pad" class, one per cheek; each outer face spans its
     ARM_REST_PAD_SIZE entry (along, across) to 0.1 mm, the two in one plane normal to ARM_REST_PAD_NORMAL, and every
     ray from 50 points of it along -normal meets the pad's back MIN_WALL in or deeper. Its print pose puts both outer
     faces on the bed."""
     part = _pad()
-    assert part.name == "arm_rest_pad" and part.material == "TPU" and part.print_class == "foot"
+    assert part.name == "arm_rest_pad" and part.material == "TPU" and part.print_class == "pad"
+    assert P.PRINT_SETTINGS["pad"] == (3, 0.15)          # its own since R72: the feet print solid
     assert part.screws == [] and part.nuts == 0 and part.nut_pockets == []
     assert part.solid.is_valid
     solids = _solids()

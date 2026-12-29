@@ -5,7 +5,7 @@ from build123d import Circle, Cylinder, Location, Pos, Vector
 
 from cad import params as P
 from cad.fasteners import NutSlot, nut_wall_violations, screw_length
-from cad.part import first_layer_area, overhangs, probe_misses
+from cad.part import effective_density, first_layer_area, overhangs, probe_misses
 from cad.parts import foot_cap as cap_mod
 from cad.parts import tibia, tibia_shank as sh
 
@@ -236,6 +236,25 @@ def test_cap_walls_at_least_2mm(cap):
     assert probe_misses(cap, probes) == []
 
 
+def test_cap_tip_is_thick_where_it_lands(cap):
+    """R72: on flat ground the foot lands within about 10 deg of its tip; the TPU there is at least 5.5 mm deep (2.84 at
+    the tip before the spigot's point was cut)."""
+    c = cap.datums["foot_centre"]
+    for deg in (0, 5, 10):
+        a = math.radians(deg)
+        for k in range(8):
+            b = math.radians(45 * k)
+            d = Vector(math.sin(a) * math.cos(b), math.sin(a) * math.sin(b), -math.cos(a))
+            for depth in (0.2, 3.0, 5.5):
+                assert cap.solid.is_inside(c + d * (P.FOOT_R - depth)), (deg, 45 * k, depth)
+
+
+def test_cap_prints_solid(cap):
+    """R72: solid TPU, so the tip wears through rubber and not into infill."""
+    assert P.PRINT_SETTINGS["foot"] == (3, 1.00)
+    assert effective_density(cap) == pytest.approx(P.TPU_DENSITY * 1000)
+
+
 def test_cap_press_fits_the_spigot(cap):
     """The socket is the shank's spigot grown by FIT_PRESS (diametral): a press fit once printed. The cross-bolt's head
     has its room with TPU round it, and the cap closes the nut's channel (foot_cap.fit_problems)."""
@@ -284,6 +303,18 @@ def test_spigot_end_cone_at_45(shank):
             q = d * (r * (1 - t)) + Vector(0, 0, zc - r * t)
             assert shank.solid.is_inside(q - m * 0.3), (tuple(d), t)
             assert not shank.solid.is_inside(q + m * 0.3), (tuple(d), t)
+
+
+def test_spigot_tip_is_blunt(shank, cap):
+    """R72: the end cone stops in a flat TIBIA_SPIGOT_TIP_CUT short of its point, square to the foot axis, and the
+    socket's floor is that flat moved out by FIT_PRESS / 2, so the cap seats on it as it does round the spigot."""
+    assert P.TIBIA_SPIGOT_TIP_CUT == pytest.approx(3.0)
+    flat = tibia.foot_centre_z() - P.TIBIA_SPIGOT_R + P.TIBIA_SPIGOT_TIP_CUT
+    for x, y in ((0, 0), (2, 0), (-2, 0), (0, 2), (0, -2)):
+        assert shank.solid.is_inside(Vector(x, y, flat + 0.05)), (x, y)
+        gap = Vector(x, y, flat - P.FIT_PRESS / 4)
+        assert not shank.solid.is_inside(gap) and not cap.solid.is_inside(gap), (x, y)
+        assert cap.solid.is_inside(Vector(x, y, flat - P.FIT_PRESS / 2 - 0.05)), (x, y)
 
 
 def test_bed_plane_touches_the_seam_and_the_spigot_flat(shank):
