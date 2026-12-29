@@ -163,11 +163,11 @@ In the sim at the tripod's top speed (0.16 m/s, 4 s), the stowed arm stays seate
 pad in every step after the first second, and touches nothing else. With full limits it
 stays within 0.39° of the stow; with the stow limits, within 0.47°. Both worst cases are
 the wrist flex. The wrist flex's mean torque is 0.209 N·m, 86 % of its cap. The elbow
-servo carries about 0.117 N·m (48 % of its cap) while seated, because the sim's contact
+servo carries about 0.118 N·m (49 % of its cap) while seated, because the sim's contact
 is soft: the forearm sinks about 0.25° into the pad. These runs carry the Jetson's case
 on the deck (R70); its 77.8 g moves none of these figures. (Re-measured 2026-12-12 at
 the rotor inertia and the STS3250 limit under Known limits, and 2026-12-28 with the arm
-in ASA and its stock links at 3 walls and 20 % infill.)
+and the legs in ASA and the arm's stock links at 3 walls and 20 % infill.)
 
 ### Commanding the carry
 
@@ -222,9 +222,9 @@ In the sim at the tripod's top speed, forward and sideways, with the bottle held
 joint stays within 0.79° of the carry pose (the wrist flex; the shoulder lift's worst is 0.49°). The wrist flex's
 mean torque is 92 % of its cap, with peaks of 108 to 109 %. The tool point's peak acceleration, gravity included, is
 1.07 to 1.08 g (the grip is sized for 2 g). The walks start settled; from the spawn's 5 mm landing the wrist flex sags
-1.10 to 1.13°. (Re-run on 2026-12-28 with the arm in ASA, but for the landing's sag.) The leg servos' loads
-with the arm carrying are in decisions sections 19, 21 and 22: the tripod's femur walking sideways with the bottle
-goes past its sustained limit, to 100.4 % (see Known limits).
+1.10 to 1.13°. (Re-run on 2026-12-28 with the arm and the legs in ASA, but for the landing's sag.) The leg
+servos' loads with the arm carrying are in decisions sections 19, 21 and 22: the tripod's femur walking sideways
+with the bottle reaches 99.5 % of its sustained limit (see Known limits).
 
 The arm's meshes and STEP files stay out of git; `python -m cad.vendor_fetch so101`
 fetches them. The gripper's, the camera's, the rest pad's and the pan turntable's meshes
@@ -246,8 +246,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (5.06 kg
-from the CAD with the arm, 4.17 kg without, so `--payload 1.0` makes a 6.06 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (4.91 kg
+from the CAD with the arm, 4.02 kg without, so `--payload 1.0` makes a 5.91 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the top of the Jetson's case. It is a notional mass, so the stowed
 arm passes through it without touching it.
@@ -287,7 +287,7 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.17 kg without the arm). The arm adds 894 g: the pan turntable
+and bought parts (4.02 kg without the arm). The arm adds 894 g: the pan turntable
 unit's fixed half with the pan servo (135 g), from the same file, and 759 g on the pan.
 That is the SO-101's stock links as printed (3 walls, 20 % infill), the shoulder, built
 from its parts (the new bracket, the STS3250 and the turntable's turning half), plus the
@@ -368,24 +368,25 @@ to inspect it or open it in MuJoCo's own viewer.
   six feet down at that moment. One or two feet jump between the ground and
   mid-swing, and those servos briefly spike. The robot stays upright.
 - **Tripod at full speed.** At its top speed the tripod runs close to the sustained
-  limits, and sideways it has almost no margin: the femur servos' 1 s RMS reaches 99%
-  of their limit walking sideways (the knees 94%), and forward the knees reach 86%
-  (the femurs 83%). No servo goes over, also backward, diagonally or turning (99.3% at
-  most, a tripod femur walking left or right). Ripple and wave
-  stay well inside every limit at theirs (the femurs 71% and 66% forward, 74% and 64%
-  sideways; the knees 62% and 57%, 65% and 60%). A longer `--swing` eases the tripod
+  limits, and sideways it has almost no margin: the femur servos' 1 s RMS reaches 98%
+  of their limit walking sideways (the knees 93%), and forward the knees reach 84%
+  (the femurs 83%). No servo goes over, also backward, diagonally or turning (98.4% at
+  most, a tripod femur walking right). Ripple and wave
+  stay well inside every limit at theirs (the femurs 71% and 65% forward, 73% and 63%
+  sideways; the knees 61% and 56%, 65% and 59%). A longer `--swing` eases the tripod
   but lowers every gait's top speed. No servo's peak reaches stall at any gait's top
   speed, forward or sideways (98% at most, a tripod femur walking sideways). A servo
   being pushed backwards can momentarily exceed its stall torque. (Measured
-  2026-12-28 with the arm in ASA on the pan turntable, stowed at −83°, and the Jetson's
-  case on the deck, 9 s at top speed after 3 s to settle; the sweep of directions 12 s each from
-  a standing start. Before the turntable: 98%, 93%, 85% and 82%, 98.5% at most.)
+  2026-12-28 with the legs and the arm in ASA, the arm on the pan turntable, stowed at
+  −83°, and the Jetson's case on the deck, 9 s at top speed after 3 s to settle; the sweep
+  of directions 12 s each from a standing start. With the legs in PETG: 99%,
+  94%, 86% and 83%, 99.3% at most.)
 - **Tripod sideways, carrying.** With the bottle held in the carry pose, the tripod's
-  femur walking sideways goes past its sustained limit: its 1 s RMS peaks at 100.4%
-  (99.5% before the turntable). It doesn't stay over: the monitor's flag is clear at the
-  end of the 9 s. Forward it reaches 82.5%, and the knees 95% sideways. Ripple and wave
-  carry with room (the femurs 77% at most). To keep inside every limit, walk a carry in
-  ripple or wave, or the tripod forward (decisions section 21).
+  femur walking sideways has no margin to speak of: its 1 s RMS peaks at 99.5% of its
+  sustained limit (100.4%, over it, with the legs in PETG). Forward it reaches 82%, and
+  the knees 94% sideways. Ripple and wave carry with room (the femurs 77% at most). For
+  some margin, walk a carry in ripple or wave, or the tripod forward (decisions sections
+  21 and 22).
 - **Knee at its stop.** The ranges in the table hold each option's other settings at
   their defaults: the start-up check tries the stride's ends and the swing's top at every
   height the keys reach (with the 210 mm tibia the low stance limits them; with the

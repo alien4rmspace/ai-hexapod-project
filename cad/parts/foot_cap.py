@@ -7,7 +7,7 @@ tibia_shank.cap_wall_min() (2.49) at the thinnest, round the spigot's bed-side h
 foot lands: the spigot's point is cut flat (R72). It prints solid (the "foot" class).
 
 One M3 cross-bolt retains it, along the shank's bed normal: the head passes a hole through the sleeve on the print-up
-side (+y) and bears on the spigot (PETG), the TPU round the head holding the cap; the nut sits in the spigot, its
+side (+y) and bears on the spigot, the TPU round the head holding the cap; the nut sits in the spigot, its
 slot's channel out the back (-x), which the cap closes. The shank owns that screw and nut: nuts never sit in TPU.
 
 Print pose: mouth down on the bed, tip up. The socket's ceiling is the spigot's 45 deg end cone and its hull's 45 deg

@@ -35,7 +35,7 @@ def test_cantilever_matches_formula():
     f, length, i = 30.0, 100.0, 10 * 10**3 / 12
     beam = beam_stations(_bar(), Plane.YZ, length, Vector(0, 1, 0), skin_only=False)
     assert beam_deflection(beam, lambda s: length - s, f) == pytest.approx(
-        f * length**3 / (3 * P.PETG_E * i), rel=0.02)
+        f * length**3 / (3 * P.LEG_E * i), rel=0.02)
 
 
 @pytest.mark.parametrize("stance", ["walk", "low"])
@@ -173,11 +173,11 @@ def test_deflection_is_the_sum_over_the_links():
         for link, rows in stiffness.link_tables().items():
             d = [stiffness.lever(stance, link, r.s) for r in rows]
             e = [stiffness.link_point(stance, link, r.s)[1] for r in rows]
-            bending = sum(f * x * x * r.ds / (P.PETG_E * r.i_in) for x, r in zip(d, rows))
+            bending = sum(f * x * x * r.ds / (P.LEG_E * r.i_in) for x, r in zip(d, rows))
             shear = sum(f * t[0] ** 2 * r.ds / r.ga for t, r in zip(e, rows) if r.ga is not None)
             assert c[link] * f == pytest.approx(bending + shear)
             weakest = beam_deflection(stiffness.link_beams()[link], lambda s: stiffness.lever(stance, link, s), f)
-            cut = sum(f * x * x * r.ds / (P.PETG_E * r.i_in) for x, r in zip(d, rows) if r.source != "lattice")
+            cut = sum(f * x * x * r.ds / (P.LEG_E * r.i_in) for x, r in zip(d, rows) if r.source != "lattice")
             assert cut <= weakest                                   # the cut rows: the tibia's lattice has no samples
         assert foot_deflection_mm(stance) == pytest.approx(f * sum(c.values()))
         assert stiffness.deflection_mm(stance, f) == pytest.approx(foot_deflection_mm(stance))
@@ -253,13 +253,14 @@ def test_stiffness_rows_in_run_all():
     assert f"{stiffness.governing_force().newtons:.1f} N" in hard.value and "not FEA" in hard.value
     reported = ["stiffness: under the brief's force", "stiffness: static foot forces", "stiffness: weakest sections",
                 "stiffness: peak bending stress", "stiffness: LC2 sideways foot deflection"]
+    nut = "strength: shank nut bearing (LC3)"
     strength = ["strength: LC2 fatigue", "strength: LC3 stall envelope", "strength: lattice buckling (LC3 x 1.5)",
                 "strength: shank joint (LC3)"]
-    assert sorted(by) == sorted(reported + strength + [hard.name, checks.PLATE_ROW, checks.PLATE_SPAN_ROW])
-    assert not any(by[n].hard for n in reported + [checks.PLATE_ROW, checks.PLATE_SPAN_ROW])
+    assert sorted(by) == sorted(reported + strength + [hard.name, nut, checks.PLATE_ROW, checks.PLATE_SPAN_ROW])
+    assert not any(by[n].hard for n in reported + [nut, checks.PLATE_ROW, checks.PLATE_SPAN_ROW])
     assert all(by[n].hard for n in strength)
     assert (checks.LC2_SIDEWAYS_ROW, checks.LC2_STRENGTH_ROW, checks.LC3_STRENGTH_ROW, checks.BUCKLING_ROW,
-            checks.JOINT_ROW) == (reported[-1], *strength)
+            checks.JOINT_ROW, checks.NUT_ROW) == (reported[-1], *strength, nut)
     brief = by["stiffness: under the brief's force"]
     assert "38.8 N" in brief.value and brief.ok
     for stance in ("walk", "low"):
@@ -268,7 +269,7 @@ def test_stiffness_rows_in_run_all():
     assert f"worst {n} {f:.1f} N" in by["stiffness: static foot forces"].value
     sigma = by["stiffness: peak bending stress"].value
     for link, (at_weak, peak) in stiffness.stresses().items():
-        assert f"{link} {at_weak.mpa:.1f} MPa ({at_weak.mpa / P.PETG_STRENGTH_MPA:.2f} of it)" in sigma
+        assert f"{link} {at_weak.mpa:.1f} MPa ({at_weak.mpa / P.LEG_LAYER_MPA:.2f} of it)" in sigma
         assert f"{peak.mpa:.1f} MPa" in sigma
     w = stiffness.weakest_sections()["femur"]
     assert f"femur {w.s:.1f} mm along, I {w.i:.0f} mm^4" in by["stiffness: weakest sections"].value
@@ -349,9 +350,9 @@ def test_unit_load_on_a_cantilever():
     pts = [(np.array([s, 0.0]), np.array([1.0, 0.0])) for s, _ in st]
     contact = np.array([L, -h])
     along, _ = stiffness.link_deflection(rows, pts, contact, np.array([0.0, F]), 0.0)
-    assert along == pytest.approx(F * L**3 / (3 * P.PETG_E * 1e4), rel=1e-3)
+    assert along == pytest.approx(F * L**3 / (3 * P.LEG_E * 1e4), rel=1e-3)
     _, lat = stiffness.link_deflection(rows, pts, contact, np.zeros(2), F)
-    assert lat == pytest.approx(F * L**3 / (3 * P.PETG_E * 2e3) + F * h * h * L / (P.PETG_G * 3e3), rel=1e-3)
+    assert lat == pytest.approx(F * L**3 / (3 * P.LEG_E * 2e3) + F * h * h * L / (P.LEG_G * 3e3), rel=1e-3)
 
 
 def test_unit_load_counts_shear_where_ga_is_set():
@@ -584,6 +585,23 @@ def test_femur_couples_come_from_its_layout():
     assert beam.tau == pytest.approx(1.5 / (30.32 * 3.0 * 49.0), rel=1e-3)
 
 
+def test_the_shank_nuts_miss_is_reported_and_held(monkeypatch):
+    """The legs in ASA (the user, 2026-12-28): at LC3 the shank joint's nuts bear over ASA's allowable, a miss the user
+    accepted. NUT_ROW reports it and fails. JOINT_ROW, hard, holds the washers to the allowable and the nuts to the
+    accepted SHANK_NUT_ACCEPTED_MPA, so a change that loads them more stops the build."""
+    joint, nut = checks.joint_rows()
+    assert (joint.name, joint.hard, joint.ok) == (checks.JOINT_ROW, True, True)
+    assert (nut.name, nut.hard, nut.ok) == (checks.NUT_ROW, False, False)
+    assert "nut bearing 30.8 MPa" in nut.value and "allowable 28.7" in nut.value and "accepted" in nut.value
+    monkeypatch.setattr(P, "SHANK_NUT_ACCEPTED_MPA", 30.0)
+    assert not checks.joint_rows()[0].ok
+    monkeypatch.setattr(P, "SHANK_NUT_ACCEPTED_MPA", 31.0)
+    monkeypatch.setattr(P, "LEG_ALONG_MPA", 47.0)                       # PETG's: the nuts passed there
+    assert all(r.ok for r in checks.joint_rows())
+    monkeypatch.setattr(P, "LEG_ALONG_MPA", 26.0)                       # the washers' 18.0 over 17.3
+    assert not checks.joint_rows()[0].ok
+
+
 def test_strength_and_sideways_rows_name_their_numbers():
     """The strength rows give, per stance, each link's worst peak (MPa, s, allowable); the sideways row both stances
     with the housing and without."""
@@ -653,11 +671,11 @@ def test_lc2_with_the_housing_beats_today():                           # Review 
 
 def test_housing_j_is_bredt_on_its_walls():
     """The housing's J: Bredt on (body[2] - wall) x (body[1] - wall), 33 x 22.7 mm, the line integral its perimeter over
-    the wall (2 mm), scaled by STS3215_HOUSING_G / PETG_G to PETG; added to the femur's rows in housing_zone, the
+    the wall (2 mm), scaled by STS3215_HOUSING_G / LEG_G to the legs' plastic; added to the femur's rows in housing_zone, the
     tibia's untouched."""
     a, b = 35.0 - 2.0, 24.7 - 2.0
-    want = 4 * (a * b) ** 2 / (2 * (a + b) / 2.0) * 1000.0 / (1800.0 / 2.7)
-    assert want == pytest.approx(60447.1, abs=0.1)
+    want = 4 * (a * b) ** 2 / (2 * (a + b) / 2.0) * 1000.0 / (1965.0 / 2.7)
+    assert want == pytest.approx(55371.4, abs=0.1)     # 60447.1 in PETG
     assert stiffness.housing_j() == pytest.approx(want)
     lo, hi = femur_mod.housing_zone()
     with_h, without = stiffness.link_tables(True), stiffness.link_tables(False)

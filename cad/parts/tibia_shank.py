@@ -95,7 +95,7 @@ def lattice_section(s: float) -> LatticeSection:
         c_in=hd, c_lat=hw,
         j=torsion.bredt_j(d * w, 2 * d / t_side + 2 * w / t_fb),
         tau=1 / (2 * d * w * dt),
-        ga=2 * P.PETG_E * ad * math.sin(th) ** 2 * math.cos(th))
+        ga=2 * P.LEG_E * ad * math.sin(th) ** 2 * math.cos(th))
 
 
 class Members(NamedTuple):
@@ -127,7 +127,7 @@ def euler_capacity() -> Members:
     ch, (dw, dt) = P.SHANK_CHORD, P.SHANK_DIAG
     side, fb = math.radians(P.SHANK_SIDE_DEG), math.radians(P.SHANK_FB_DEG)
     h, b, i_diag = P.SHANK_D[0] - ch, P.SHANK_W[0] - ch, min(dw * dt**3, dt * dw**3) / 12
-    euler = lambda i, length: math.pi**2 * P.PETG_E * i / length**2      # noqa: E731
+    euler = lambda i, length: math.pi**2 * P.LEG_E * i / length**2      # noqa: E731
     return Members(euler(ch**4 / 12, 2 * h / math.tan(side)), euler(i_diag, h / math.sin(side)),
                    euler(i_diag, b / math.sin(fb)))
 
@@ -618,7 +618,7 @@ def build() -> BuiltPart:
 
     # --- the foot: the spigot, and the cap cross-bolt along the bed's normal (a vertical hole in print). The head sits
     # print-up, on a counterbore floor TIBIA_CAP_BOLT_SEAT off the foot axis inside the spigot's round, so it bears on
-    # PETG (the bed side is flat at the bed plane, 7.7 off the axis there); the nut sits centred on the foot axis in a
+    # plastic (the bed side is flat at the bed plane, 7.7 off the axis there); the nut sits centred on the foot axis in a
     # slot whose channel opens out the back (-x), its roof a level 5.8 mm bridge in print ---
     body += spigot_solid(above=_EPS)
     up, zb = _up(), tibia.bolt_z()
@@ -637,7 +637,7 @@ def build() -> BuiltPart:
     bb = solid.moved(turn).bounding_box()
     print_location = Location((-bb.min.X, -bb.min.Y, -bb.min.Z)) * turn
     return BuiltPart(
-        name="tibia_shank", solid=solid, material="PETG", print_class="link", print_location=print_location,
+        name="tibia_shank", solid=solid, material=P.LEG_MATERIAL, print_class="link", print_location=print_location,
         datums={"foot_centre": Vector(0.0, 0.0, tibia.foot_centre_z()), "cap_bolt": head},
         screws=[screw], nuts=3, nut_pockets=[cap_slot] + joint_slots,
     )

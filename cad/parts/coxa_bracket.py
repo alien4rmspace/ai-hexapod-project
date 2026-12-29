@@ -534,7 +534,7 @@ def _bare() -> BuiltPart:
         "coxa_axle": coxa * Location((0, 0, sc.axle_head)),              # head seat of Task 11's axle screw
     }
     return BuiltPart(
-        name="coxa_bracket", solid=solid, material="PETG", print_class="link",
+        name="coxa_bracket", solid=solid, material=P.LEG_MATERIAL, print_class="link",
         print_location=print_location, datums=datums,
         screws=[screw_length(sf.axle_grip)], nuts=1, nut_pockets=[nut_loc],
     )

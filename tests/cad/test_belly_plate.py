@@ -78,7 +78,7 @@ def test_lc2_without_the_housing():                                     # Review
 def test_part_registry_and_print_pose():
     part = belly_plate.build()
     assert PART_COUNTS["belly_plate"] == 6 and build_all()["belly_plate"] is part
-    assert (part.name, part.material, part.print_class) == ("belly_plate", "PETG", "link")
+    assert (part.name, part.material, part.print_class) == ("belly_plate", P.LEG_MATERIAL, "link")
     assert part.solid.moved(part.print_location).bounding_box().min.Z == pytest.approx(0.0, abs=1e-6)
     assert tuple(part.print_location.orientation) == pytest.approx((0, 0, 0))   # not turned: outer face down, ribs up
 
@@ -335,7 +335,7 @@ def test_plate_row():
     assert ends["ear -x end"].mm2 == pytest.approx((seat.out_y - seat.pad[0]) * 2.6, abs=1e-3)
     assert all(b.mpa == pytest.approx(r.edge_n / b.mm2) for b in r.ends)
     assert r.lip_mpa == pytest.approx(r.edge_n / key, rel=1e-3) and r.lip_mpa < r.allowable
-    assert r.across_allowable == pytest.approx(14.0 / 1.5)
+    assert r.across_allowable == pytest.approx(15.0 / 1.5)
     assert r.lever_y == pytest.approx(21.0 + 20.925) and r.couple_nmm == pytest.approx(r.edge_n * r.lever_y)
     # the couple, by hand: (mm^2, x of its centre) of each face; the keys' faces 0.85 tall, the lip's 0.55 (on the
     # groove's floor and the wall over it), the groove's +x stop's 2.0; the +y edge's, measured, 2.0 + d / 2 (above
@@ -394,8 +394,8 @@ def test_plate_row():
     assert stub.mm2 == pytest.approx(2.3 * 7.0)
 
     def share(lever):              # the root, a guided cantilever (bending and shear), beside the bar along its length
-        root = 1 / (lever ** 3 / (P.PETG_E * 7.0 * 2.3 ** 3) + lever / (5 / 6 * P.PETG_G * 2.3 * 7.0))
-        return root / (root + P.PETG_E * 3.5 * 7.0 / 9.0)
+        root = 1 / (lever ** 3 / (P.LEG_E * 7.0 * 2.3 ** 3) + lever / (5 / 6 * P.LEG_G * 2.3 * 7.0))
+        return root / (root + P.LEG_E * 3.5 * 7.0 / 9.0)
     vx, vp = share(1.3) * r.edge_n, share(st.rib_h) * stub.preload
     assert (st.share(1.3), st.share(st.rib_h)) == pytest.approx((share(1.3), share(st.rib_h)))
     assert 0.5 < share(1.3) < share(st.rib_h) < 0.8              # above the 2D check's 0.34 and 0.46 (scratch); the

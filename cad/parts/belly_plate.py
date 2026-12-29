@@ -1,4 +1,4 @@
-"""The belly plate (the leg redesign's Task 10, spec s7.1, R48's locating floor): a BELLY_PLATE_T PETG plate under the
+"""The belly plate (the leg redesign's Task 10, spec s7.1, R48's locating floor): a BELLY_PLATE_T printed plate under the
 knee STS3215 that closes the femur's knee box. Its outer face sits at BELLY_PLATE_Z, 0.4 below the box and inside the
 flank strip the tibia keeps out of. It runs from the far-end wall to BELLY_PLATE_X[1], short of the knee axle's nut
 channel, and covers only the cavity's width where the plate's hub slot is, so the tibia's hub path stays clear. Femur
@@ -161,7 +161,7 @@ def build() -> BuiltPart:
     bb = solid.bounding_box()
     x, y = seat.insert
     return BuiltPart(
-        name="belly_plate", solid=solid, material="PETG", print_class="link",
+        name="belly_plate", solid=solid, material=P.LEG_MATERIAL, print_class="link",
         print_location=Location((-bb.min.X, -bb.min.Y, -bb.min.Z)),
         datums={"screw_head": _frame((x, y, P.BELLY_PLATE_Z + P.BELLY_SCREW_CBORE), (0, 0, 1))},  # its seat, +z up
         screws=[screw_length()], nuts=0, nut_pockets=[],
@@ -493,9 +493,9 @@ class Stub(NamedTuple):
         so its share is high. 1 with no bar."""
         if self.bar_mm2 <= 0.0:
             return 1.0
-        bend, shear = 12 * P.PETG_E * self.ly * self.lx ** 3 / 12, 5 / 6 * P.PETG_G * self.lx * self.ly
+        bend, shear = 12 * P.LEG_E * self.ly * self.lx ** 3 / 12, 5 / 6 * P.LEG_G * self.lx * self.ly
         root = 1.0 / (h ** 3 / bend + h / shear)
-        return root / (root + P.PETG_E * self.bar_mm2 / self.bar_l)
+        return root / (root + P.LEG_E * self.bar_mm2 / self.bar_l)
 
 
 @functools.cache

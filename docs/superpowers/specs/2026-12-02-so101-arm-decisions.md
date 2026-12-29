@@ -23,12 +23,15 @@ records the pan turntable that replaced the arm's base and its shoulder bracket,
 with the walks re-run on it. §22 (2026-12-28) prints the arm in ASA, weighs its stock links as printed and adds the
 housing's fit test.
 
-**Status today (2026-12-28: the arm in ASA, §22; branch `arm-asa`, from `c62654f`):**
+**Status today (2026-12-28: the arm in ASA, §22, and the legs too; branch `arm-asa`, with `main`'s `7cba982` merged in):**
 - The arm prints in ASA but for the gripper's two jaws and the coupling's two discs, which stay PETG. The stock links
   print at 3 walls and 20 % infill, and the sim weighs them so. Print the housing's fit test before the housing.
-- `python -m cad.build`: all 194 hard checks pass, and 40 of 44 reported rows, with the same four FAILs as `main`.
-- `python -m pytest`, run in parallel groups: 1637 passed, 1 skipped.
-- Carrying the bottle, the tripod's femur walking sideways still goes just past its sustained limit, 100.4 %.
+- The legs are in ASA too, with `main`'s blunt foot spigot and solid caps: the CAD decisions' sections 13 and 14 (R72,
+  R73). The robot weighs 4913 g with the arm.
+- `python -m cad.build`: all 194 hard checks pass, and 40 of 45 reported rows: `main`'s four FAILs and the shank
+  joint's nuts, a miss you accepted with the legs in ASA.
+- `python -m pytest`, run in parallel groups: 1642 passed, 1 skipped.
+- Carrying the bottle, the tripod's femur walking sideways now stays under its sustained limit, at 99.5 %.
 
 **Status on `main` before that (2026-12-19: the pan turntable, §20, merged with `main`'s carry, §19, §21):**
 - The arm stands on the pan turntable (§20) and carries an item in the raised carry pose (§19). On your "Merge
@@ -1738,6 +1741,11 @@ No part changed shape: the print STEPs are the same solids, so a PETG part you a
 changes the test. Three slots through the floor open under the outer race, to push the bearing back out by that race
 (my addition). `cad/README.md`, Printing, says what a right, a tight and a loose fit look like and what to change. It
 tries the bore alone: the hub's 40 mm seats, an outside fit, want their own print, as the README says.
+
+**With the legs in ASA too** (R73, the CAD decisions' section 14, the same day; 4913 g): the femur reads 98.3 % stowed and
+99.5 % carrying the bottle, the CoM is at (17.31, −0.17, 50.86) mm and the tripod's margin 106.7 mm. The table above is
+from before that and before `main`'s feet (R72). The arm's own stow and carry figures don't move, but for the stowed
+elbow in the sim, 0.118 N·m for 0.117.
 
 **Not checked:** ASA's shrinkage on your printer (what the ring is for), the palm's and the stock links' strength in any
 material, and how an ASA crush rib relaxes.

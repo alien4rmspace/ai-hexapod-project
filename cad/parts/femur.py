@@ -436,10 +436,10 @@ def window_points() -> dict[str, list[Vector]]:
 
 def web_ga() -> tuple[float, float, float]:
     """(x0, x1, GA): the truss web's span, from the hip box's end to the far-end wall's outer face, and its shear
-    stiffness, N: PETG_E x FEMUR_WEB_DIAG_W x MIN_WALL x sin^2 a cos a, a = FEMUR_WEB_DIAG_DEG (one face, spec s9).
+    stiffness, N: LEG_E x FEMUR_WEB_DIAG_W x MIN_WALL x sin^2 a cos a, a = FEMUR_WEB_DIAG_DEG (one face, spec s9).
     cad.stiffness.link_tables puts it on the femur's rows inside the span."""
     a = math.radians(P.FEMUR_WEB_DIAG_DEG)
-    ga = P.PETG_E * P.FEMUR_WEB_DIAG_W * P.MIN_WALL * math.sin(a) ** 2 * math.cos(a)
+    ga = P.LEG_E * P.FEMUR_WEB_DIAG_W * P.MIN_WALL * math.sin(a) ** 2 * math.cos(a)
     return P.FEMUR_HIP_BOX_END, _far_wall()[1], ga
 
 
@@ -524,7 +524,7 @@ def torsion_couples() -> list[torsion.Couple]:
     Each couple's plates carry the torque T as in-plane shear, T / h each, its peak 1.5 T / (h A) on a plate's section
     A (a rectangle's; the thinner cheek's, less its window): its tau per N.mm, which replaces the cut sections' (the
     final review). Not counted: the plates' in-plane bending under that shear, about 1.0 MPa at the clevis's root and
-    1.6 at the beam's ends at LC3's 2606 N.mm by hand, against rows (s 0 to 80.5) that read under 3 MPa of 31.3."""
+    1.6 at the beam's ends at LC3's 2606 N.mm by hand, against rows (s 0 to 80.5) that read under 3 MPa of 28.7."""
     from cad import torsion          # not at the top: cad.torsion imports cad.stiffness, which imports this module
     sh, tall, t = pitch_stack(P.STS3250_GEOM), 2 * P.FEMUR_HALF_H, P.MIN_WALL
     h_cheeks = abs(sh.horn_cheek_in + sh.horn_cheek_out - sh.idler_cheek_in - sh.idler_cheek_out) / 2
@@ -894,7 +894,7 @@ def _bare() -> BuiltPart:
         "belly_insert": _frame((x_ins, y_ins, seat.z_top), (0, 0, 1)),   # the insert's mouth, +z into its hole
     }
     return BuiltPart(
-        name="femur", solid=solid, material="PETG", print_class="link",
+        name="femur", solid=solid, material=P.LEG_MATERIAL, print_class="link",
         print_location=print_location, datums=datums,
         screws=[screw_length(sk.axle_grip)], nuts=1, nut_pockets=[nut_loc], inserts=1,
     )

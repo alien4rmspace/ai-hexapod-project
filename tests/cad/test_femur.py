@@ -320,7 +320,7 @@ def test_ribs_are_rings_that_reach_the_flange(femur):
 def test_web_shear_stiffness_in_the_tables():
     x0, x1, ga = femur_mod.web_ga()
     k = math.sin(math.radians(60)) ** 2 * math.cos(math.radians(60))
-    assert ga == pytest.approx(P.PETG_E * P.FEMUR_WEB_DIAG_W * P.MIN_WALL * k)
+    assert ga == pytest.approx(P.LEG_E * P.FEMUR_WEB_DIAG_W * P.MIN_WALL * k)
     rows = stiffness.link_tables()["femur"]
     assert all((r.ga == ga) == (x0 <= r.s < x1) for r in rows)
 

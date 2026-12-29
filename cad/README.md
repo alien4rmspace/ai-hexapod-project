@@ -94,10 +94,13 @@ Python 3.13, build123d 0.13.0 and MuJoCo. The build takes about 18 minutes, most
 It ends with a PASS/FAIL table. **Hard** rows must pass; the others report a number. If a hard check fails, the
 build names it (the row names the part), stops after the checks and exits with 1, writing nothing but the URDF and
 MJCF the URDF row wrote into `cad/urdf/`. A part that can't be built, or a check that raises, is a failing hard row
-too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Three
+too ("checks ran: ..." names the check and the error). Print only from a build that ends `build PASS`. Five
 reported rows read FAIL today and don't stop anything:
 - the battery's travel against the first 60 mm target;
 - the ground clearance in the low stance;
+- the tibia joint's nuts at the servos' stall, 7 % over ASA's allowable, which the user accepted with the legs in ASA
+  (2026-12-28; [Strength and stiffness](#strength-and-stiffness));
+- a can or a bottle carried standing (the lying ones and the box pass);
 - the body's structure mass against its 15 % cut, which the user traded for twist (see
   [Strength and stiffness](#strength-and-stiffness)).
 
@@ -159,7 +162,8 @@ ignored for the box; the build warns, naming the file.
   the battery rail, latch and caps, the deck, its four post tubes and the adapter frame (`BODY_MATERIAL`,
   `BODY_PART_NAMES`). So do the Jetson case's cover and the camera bracket (`wrist_cam_bracket`, as you printed it,
   2026-12-07) and, since 2026-12-28, the arm: the pan turntable unit, the new shoulder bracket and the gripper's palm
-  (`ARM_MATERIAL`). The legs (coxa bracket, femur, tibia) stay PETG here, and so do **four small parts of the arm:**
+  (`ARM_MATERIAL`), and the legs: the coxa bracket, the femur, the belly plate, the tibia and its shank
+  (`LEG_MATERIAL`; PETG before). Only **four small parts of the arm** are PETG:
   - `gripper_jaw_a` and `gripper_jaw_b`: their gear teeth take 45.9 MPa at the servo's full stall, within PETG's 47
     but over ASA's 43 along its layers (`ASA_STRENGTH_ALONG_MPA`);
   - `arm_pan_disc` × 2: ASA is stiffer along its layers, and discs of it would push the pan servo about 21 N sideways
@@ -169,8 +173,8 @@ ignored for the box; the build warns, naming the file.
   Polymaker's technical data sheet and its "Technical Data at a Glance" page, read 2026-12-04): density 1.13 g/cm³
   (`ASA_DENSITY`), Young's modulus 1965 MPa (`ASA_E`, the Z direction's: the walls print upright, and the shell model
   has one E for every direction; X-Y reads 2379), tensile strength 30 MPa (`ASA_STRENGTH_MPA`, Z 32 ± 1.8 at its low
-  end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none). The arm's ASA parts are held
-  to half of that 30 across their layers (`ARM_LAYER_MPA`, 15).
+  end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none). The arm's and the legs' ASA
+  parts are held to half of that 30 across their layers (`ARM_LAYER_MPA`, `LEG_LAYER_MPA`, 15).
 - **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table below:
   the legs 5 walls and 40 % infill, the frame parts 4 walls and 20 % (3 until 2026-12-05), the feet 3 walls and 100 %
   (solid since R72; 15 % before), each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`,
@@ -181,9 +185,9 @@ ignored for the box; the build warns, naming the file.
   settings set the masses the sim uses, so print with them.
 - **Print the legs with their 5 walls.** The strength checks count only the walls' skin (5 × 0.42 mm), and every
   figure here, the masses included, is for 5 walls. With bar A (R64) the strength rows also pass at 4 walls, with
-  less margin (the femur's LC2 peak 11.5 MPa of 15.7, the tibia's LC3 5.1 of 9.3; at 3 walls 12.2 and 6.2), but the
+  less margin (the femur's LC2 peak 11.5 MPa of 14.3, the tibia's LC3 5.1 of 10; at 3 walls 12.2 and 6.2), but the
   stiffness and the sim's masses would change. Before the bar, at 4 walls the femur's neck read 32.6 MPa at LC3,
-  over the 31.3 allowed (measured at ff186a8).
+  over the 31.3 PETG allows (measured at ff186a8).
 - **The pan turntable unit:** `arm_pan_housing`, `arm_pan_carrier`, `arm_pan_hub`, `arm_pan_clamp` and the
   coupling's `arm_pan_horn_adapter`, `arm_pan_disc` (× 2: one part for both discs), `arm_pan_spacer` and
   `arm_pan_nut_keeper`, with the new shoulder bracket, `arm_shoulder_bracket`: ASA at the legs' class, but the two
@@ -307,12 +311,12 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 
 | Part | Count | Material | Print settings | Size as printed (mm) | Mass each (g) | STEP |
 |---|---|---|---|---|---|---|
-| femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 94.1 | `femur_x6.step` |
-| coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 73.8 | `coxa_bracket_x6.step` |
-| tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.1 | `tibia_x6.step` |
-| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.3 x 122.6 x 26.1 | 29.1 | `tibia_shank_x6.step` |
+| femur | 6 | ASA | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 83.7 | `femur_x6.step` |
+| coxa_bracket | 6 | ASA | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 65.7 | `coxa_bracket_x6.step` |
+| tibia | 6 | ASA | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 33.9 | `tibia_x6.step` |
+| tibia_shank | 6 | ASA | 5 walls, 40% infill | 34.3 x 122.6 x 26.1 | 25.9 | `tibia_shank_x6.step` |
 | foot_cap | 6 | TPU | 3 walls, 100% infill | 24.0 x 24.0 x 28.0 | 7.1 | `foot_cap_x6.step` |
-| belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 3.9 | `belly_plate_x6.step` |
+| belly_plate | 6 | ASA | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 3.4 | `belly_plate_x6.step` |
 | body_bottom | 1 | ASA | 4 walls, 20% infill | 249.0 x 246.5 x 8.0 | 156.9 | `body_bottom_x1.step` |
 | body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 194.7 | `body_top_x1.step` |
 | body_servo_pad | 6 | ASA | 4 walls, 20% infill | 10.5 x 31.0 x 5.1 | 1.6 | `body_servo_pad_x6.step` |
@@ -353,7 +357,7 @@ Jetson case cover (not a part of the table: its mesh is the case download's, nev
 
 The twin-jaw gripper comes to 102.6 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1469 g of PETG, 55 g of TPU, 635 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1911 g of ASA, 67 g of TPU, 34 g of PETG; add some for brims and purging.
 
 ### Fasteners
 
@@ -525,11 +529,12 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    - slide an M3 nut into each of the two slots in the shank's top block;
    - set the shank's key into the pocket in the yoke's end;
    - fit the two M3 × 16 joint bolts, a washer under each head, down the yoke's channel into the nuts, with a drop
-     of medium threadlocker on each bolt's thread (not on the plastic): PETG creeps under a bolt's preload. The
+     of medium threadlocker on each bolt's thread (not on the plastic): plastic creeps under a bolt's preload. The
      slots take a plain 2.4 mm nut; a nyloc nut is too tall for them.
 
    A short 2.5 mm L key reaches the bolts, its short arm out the open back. Tighten each snug, then stop: an M3
-   driven hard crushes the PETG round its nut's slot, and the threadlocker, not the torque, keeps it from backing off.
+   driven hard crushes the plastic round its nut's slot, and the threadlocker, not the torque, keeps it from backing
+   off. These nuts are the leg's most loaded spot in ASA: go easy, and look for crushed plastic when you re-check them.
 7. **Foot.** Slide the cap bolt's nut into the slot in the shank's spigot, press the TPU cap onto the spigot until
    its rim meets the shoulder, and fit the cross-bolt through the cap into the nut.
 8. **Knee.** The tibia, shank and cap on, slides on from below at knee 90°, then the joint order above. The femur
@@ -543,7 +548,7 @@ its hub bolts to the horn, and its other cheek runs on a 623 bearing on an M3 ax
    - The lip's ends meet the groove's stops line to line. If a print runs long and the lip won't go in, shave its
      ends.
    - Fit the M3 × 6 up through the ear's counterbore into the insert. The key's long arm goes straight up to it.
-   - Tighten it snug, then stop. Driven hard, it can turn the insert in its 2.1 mm wall of PETG or crush the ear.
+   - Tighten it snug, then stop. Driven hard, it can turn the insert in its 2.1 mm wall of plastic or crush the ear.
 10. **Hip.** The femur slides onto the bracket, level, then the joint order above. The knee lead between the
     bracket's tie and the femur's first tie is the hip's slack loop: leave it free.
 
@@ -851,8 +856,8 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
   the 60 mm first asked for. With the arm folded, the rail cannot centre the CoM: it
-  would need the battery at x −170.2 mm, past the rail's −86 to −52. At −86 the CoM is at x 12.0 mm (the "CoM:
-  arm_battery_rearmost" row), and the tripod's margin is 111.4 mm.
+  would need the battery at x −170.2 mm, past the rail's −86 to −52. At −86 the CoM is at x 12.3 mm (the "CoM:
+  arm_battery_rearmost" row), and the tripod's margin is 111.1 mm.
 
 ## Joint ranges
 
@@ -1074,16 +1079,16 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     (0.0825 for the STS3215s, 0.08 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (16.81, −0.17, 50.37) mm at the walk stance, and the tripod's stability margin
-    is 107.1 mm (114.4 without the arm; 108.6 before the pan turntable added 127 g, most of it on the pan axis, 90 mm
-    ahead of the centre). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.0 mm and the margin
-    111.4 mm. The rail can't centre the CoM now: it would need the battery at x −170.2 mm, past the rail's end.
+  - **The robot's CoM** with it is at (17.31, −0.17, 50.86) mm at the walk stance, and the tripod's stability margin
+    is 106.7 mm (114.1 without the arm; 108.6 before the pan turntable added 127 g, most of it on the pan axis, 90 mm
+    ahead of the centre). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.3 mm and the margin
+    111.1 mm. The rail can't centre the CoM now: it would need the battery at x −170.2 mm, past the rail's end.
   - In the sim at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.39° of the stow with full limits, and 0.47° with the
     stow caps, both the wrist flex. The wrist flex's mean torque is 0.209 N·m (86 % of its cap). The elbow servo
-    carries about 0.117 N·m (48 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into
-    the pad. The Jetson's case (R70, 77.8 g) moves none of these figures. (Re-measured 2026-12-12 at the sim's rotor
-    inertia of 0.0280 kg·m² and the STS3250's 32 %.)
+    carries about 0.118 N·m (49 % of its cap) because the sim's contact is soft: the forearm sinks about 0.25° into
+    the pad. The Jetson's case (R70, 77.8 g) moves none of these figures. (Re-measured 2026-12-28 with the arm and the
+    legs in ASA, at the sim's rotor inertia of 0.0280 kg·m² and the STS3250's 32 %.)
   - The pick leaves the fold elbow-first: the elbow opens 30° (`PICK_UNFOLD_DEG`), then the rest of the arm moves. The
     paths from the stow to the pick clear over the whole zone. Their closest box gap is at the stow itself: the
     shoulder's box 5.34 mm from the forearm's (before R70, the upper arm's box 2.95 mm from the Jetson's air gap).
@@ -1147,8 +1152,8 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
 
 ## Strength and stiffness
 
-- **Beam theory, not FEA** (`cad/stiffness.py`, on PETG: `PETG_E`, `PETG_STRENGTH_MPA`). The femur and the tibia are beams, each cut into sections that
-  count only the printed skin (the walls); infill counts for nothing.
+- **Beam theory, not FEA** (`cad/stiffness.py`, on the legs' ASA: `LEG_E`, `LEG_G`, `LEG_LAYER_MPA`,
+  `LEG_ALONG_MPA`). The femur and the tibia are beams, each cut into sections that count only the printed skin (the walls); infill counts for nothing.
   - Each section bends both ways. Its twist comes from a stress-function (Prandtl) solve on its skin
     (`cad/torsion.py`); the femur's hip clevis and its beam twist as pairs of plates.
   - The tibia's lattice shank, between its two blocks, is taken from its chords' and diagonals' formulas instead,
@@ -1158,58 +1163,63 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
 - **Left out:** the bracket's and the servos' give (taken as rigid, but for the knee servo's housing below), shear
   except in the femur's truss web and the lattice, the TPU cap and the joints' play. The coxa bracket's strength and
   the body cradle's aren't modelled; the bracket's figures are a one-off study's (R65): its weakest spot, the inside
-  corner under the horn arm, now filleted, holds about 1.7 times its walking load and 1.2 times the stall load
-  across the layers, short of the 3 and 1.5 asked.
+  corner under the horn arm, now filleted, holds about 1.8 times its walking load and 1.3 times the stall load
+  across the layers at ASA's 15 MPa (1.7 and 1.2 at PETG's 14), short of the 3 and 1.5 asked.
 - **How the servos sit** (R60): crush ribs now grip each servo, where the old leg held it only by its far-end case
   screws. The knee servo sits between ribs under the femur's top flange and on the belly plate, the STS3250 on ribs
   in the bracket's pocket, and the coxa servo's output end in its cradle under the top plate. Of the three, only the
   knee servo's housing counts in the figures, and only where said below.
 - **Three load cases** (`cad/loads.py`, R51), each at the walk and the low stance:
   - **LC1, standing and walking:** the heaviest foot's share of the robot's weight with the SO-101 stowed on it,
-    × 2 for shock (`SHOCK_FACTOR`), or the brief's force if that is larger. Since the low stance moved in to 85 mm
-    (R67) the brief's is: `FEMUR_LOAD_NM` at that reach, × 2, 38.8 N straight down (the heaviest foot's 19.3 N × 2
-    is 38.6). The foot must deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.20 mm at walk, 0.21 low.
+    × 2 for shock (`SHOCK_FACTOR`), or the brief's force if that is larger. The two are close: the heaviest foot's
+    19.5 N × 2 is 38.9 N straight down, and the brief's, `FEMUR_LOAD_NM` at the low stance's 85 mm reach (R67) × 2,
+    is 38.8. The foot must deflect less than 1 mm (`DEFLECTION_MAX`, hard): 0.19 mm at walk and low.
   - **LC2, bumpy ground:** LC1 plus 16.3 N sideways, twice the sim's peak. The stress must stay under the fatigue
-    allowable (hard): the femur's peak is 11.1 MPa at walk and 10.4 low, of 15.7; the tibia's 2.1 and 2.4, of 4.7
-    (across the layers, in its cheeks). The foot's sideways deflection has a 2.6 mm target (reported; 2 mm before
-    the 210 mm tibia, R67): 2.47 mm at walk, 2.48 low.
+    allowable (hard): the femur's peak is 11.1 MPa at walk and 10.4 low, of 14.3, the closest of the legs' stress
+    rows; the tibia's 2.1 and 2.4, of 5.0 (across the layers, in its cheeks). The foot's sideways deflection has a
+    2.6 mm target (reported; 2 mm before the 210 mm tibia, R67): 2.28 mm at walk, 2.29 low.
   - **LC3, the stall envelope:** both pitch servos at stall in all four sign pairs, plus the coxa's side-load cap
     (17.8 N at both: the low stance's foot is as far out as the walk's). The stress must stay under the ultimate
-    allowable (hard): the femur's peak is 13.3 MPa at walk and 12.5 low, of 31.3; the tibia's 4.9, of 9.3. The
-    lattice's chords and diagonals take at least 5.0 times their LC3 force × 1.5 before they buckle, and the shank
-    joint's nuts bear 30.8 MPa, of 31.3: the closest of the passing hard rows (24.6 at the 180 mm tibia).
-  - **Allowables:** printed PETG's strength along the layers (47 MPa) or across them (14), ÷ 3 for LC2 and ÷ 1.5 for
-    LC3.
+    allowable (hard): the femur's peak is 13.3 MPa at walk and 12.5 low, of 28.7; the tibia's 4.9, of 10. The
+    lattice's chords and diagonals take at least 5.5 times their LC3 force × 1.5 before they buckle.
+  - **The one miss: the shank joint's nuts.** With both servos at stall each nut bears 30.8 MPa on the shank, 7 %
+    over the 28.7 allowed in ASA (PETG allowed 31.3). The user accepted it with the switch (2026-12-28). It still
+    leaves 1.4 times to ASA's 43 MPa, short of the 1.5 asked. "strength: shank nut bearing (LC3)" reports it as a
+    FAIL. The hard "strength: shank joint (LC3)" row holds the washers to the allowable (18.0 MPa) and the nuts to
+    `SHANK_NUT_ACCEPTED_MPA`, 31, so a change that loads them more stops the build.
+  - **Allowables:** printed ASA's strength along the layers (43 MPa) or across them (15, half its data sheet's Z
+    figure), ÷ 3 for LC2 and ÷ 1.5 for LC3.
 - **The knee servo's housing in torsion** (R55). Gripped top and bottom by its crush ribs, the knee servo's housing
   helps close the femur's knee box against twisting. The model counts it as a tube of 2 mm walls at a shear modulus
   of 1000 MPa (`STS3215_HOUSING_WALL`, `STS3215_HOUSING_G`: both estimates).
-  - The sideways figures above count it. Without it, if the ribs were loose, they are 6.30 mm at walk and 5.74 low
-    (5.56 / 5.18 at the 180 mm tibia). The old 180 mm leg, with no housing counted, gave 6.40 / 5.67 on this model
-    (spec: 6.07 / 5.38): the 210 mm tibia with loose ribs sags about as much as it did (R67).
-  - With the plate taken as fused only over its screw-held ear, they are 7.17 / 6.48 without the housing and
-    2.50 / 2.51 with it (the "belly plate: LC2 sideways, fused over the ear only" row).
+  - The sideways figures above count it. Without it, if the ribs were loose, they are 5.77 mm at walk and 5.26 low
+    (6.30 / 5.74 in PETG). The old 180 mm leg, in PETG with no housing counted, gave 6.40 / 5.67 on this model
+    (spec: 6.07 / 5.38).
+  - With the plate taken as fused only over its screw-held ear, they are 6.57 / 5.94 without the housing and
+    2.31 / 2.32 with it (the "belly plate: LC2 sideways, fused over the ear only" row).
   - The strength rows never count the housing.
 - **The femur's neck** (R59, which supersedes R43; R64). About 110 mm from the hip, where the knee hub's hole meets
   the bus-plug window, the femur is thinnest, and it carries the femur's peak stress in every case.
   - Bar A (your call, R64): the window is cut at its nominal 9 × 24 mm and a 3.5 mm bar (`FEMUR_PLUG_BAR_T`) closes
-    it below, so the neck has a bottom chord. Under LC3 it reads 13.3 MPa at walk and 12.5 low, of 31.3 (×2.35 and
-    ×2.50) with the 210 mm tibia (R67; 13.4 and 11.8 at 180 mm); before the bar it read 31.2 at 180 mm (×1.00) and
-    would read 31.5 at 210. Under LC2, 11.1 and 10.4 of 15.7 (×1.41 and ×1.51), the femur's lowest margin.
+    it below, so the neck has a bottom chord. Under LC3 it reads 13.3 MPa at walk and 12.5 low, of 28.7 (×2.15 and
+    ×2.29) with the 210 mm tibia (R67; 13.4 and 11.8 at 180 mm); before the bar it read 31.2 at 180 mm, over it, and
+    would read 31.5 at 210. Under LC2, 11.1 and 10.4 of 14.3 (×1.29 and ×1.38), the femur's lowest margin.
   - The solver reads the twisting shear up to 20 % low on the femur's 2.1 mm skin (the neck study). With it raised
-    20 %, the neck still passes: LC3 ×2.00, LC2 ×1.16 at walk (the study's figures, at the 180 mm tibia).
+    20 %, the neck still passes: LC3 ×1.83, LC2 ×1.06 at walk (the study's figures, at the 180 mm tibia in PETG,
+    ×2.00 and ×1.16, scaled to ASA's 43 MPa).
   - The belly plate doesn't reach it. No fixing fits past x 110.5, where the plate's hub slot and the plug window
     leave no wall to fix it to.
   - The femur prints flat, so the bending runs along the layers, the strong way.
   - The hard LC3 row guards it: a change that weakens the neck fails the build, and a test pins the bar.
 - **The belly plate's hold** (R58, reported). At the stall envelope, the knee box's twist pushes 21.5 N along each of
-  the plate's edges. The lip's and the ear's ends carry it by bearing on the femur (17.7 MPa at worst, of 31.3). The
-  two +x stops they bear on are thin walls, 1.5 and 2.3 mm: σ_eq 7.1 and 5.8 MPa, of 9.3 across the layers. The
+  the plate's edges. The lip's and the ear's ends carry it by bearing on the femur (17.7 MPa at worst, of 28.7). The
+  two +x stops they bear on are thin walls, 1.5 and 2.3 mm: σ_eq 7.0 and 5.8 MPa, of 10 across the layers. The
   rebate's carries the ear's crush ribs' standing preload too, 43 N at full flow pressure (they crush 0.1 mm,
   `BELLY_EAR_CRUSH`, half the servos' ribs); since bar A it is the end of the bar under the plug window, which takes
   part of it. Were its root to take all of it, σ_eq 8.3. The screw's clamp alone would hold 20 N.
 
 - **The body's shell model** (`cad/body_stiffness.py`, on the FE solver `cad/shell_fe.py`), in the body's material
-  (`BODY_MATERIAL`, ASA: `ASA_E`, `ASA_NU`, `ASA_STRENGTH_MPA`; the legs' beam check above stays on PETG). The two plates and the
+  (`BODY_MATERIAL`, ASA: `ASA_E`, `ASA_NU`, `ASA_STRENGTH_MPA`; the legs' beam check above reads the legs' own figures). The two plates and the
   walls between them are flat shells sampled from the built solids, counting the printed skins only. The fuse panel
   is a grid of its own, joined to the floor by rigid joints at its bolts only. Its load cases are
   the twist, each hip at the walk and low stances, the arm pad (stowed and at the pick corner) and the battery floor.
@@ -1218,7 +1228,7 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
   reported: the peak stress against `ASA_STRENGTH_MPA` (30 MPa) and the structure's
   mass against `BODY_STRUCTURE_BASELINE_G`.
 - **Which material each check uses:** the body's shell model, ASA (`ASA_E` 1965 MPa, the Z direction's);
-  the baselines, today's PETG body; the legs' beam check (R42), PETG.
+  the baselines, today's PETG body; the legs' beam check (R42), the legs' ASA.
 - **The numbers the build prints** (the `body stiffness:` and `body: structure mass` rows): twist 37.02 N*m/deg,
   3.67 x the baseline 10.10 (goal 3 x); the worst hip 0.42 of its baseline (RM walk), the arm pad 0.12 (pick) and the
   battery floor 0.53 (worst tripod LM RF RR), all at 1.00 or less. The twist, hips, arm pad and battery floor are hard
@@ -1310,7 +1320,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   0.2 mm on its faces within 45° of flat (`cad.part.effective_density`; until 2026-12-05 every face took the walls,
   which read the bottom plate 35 % heavy). Checked against OrcaSlicer: the bottom plate 156.9 g against its 162
   (`SLICED_BODY_BOTTOM_G`), the top plate 195.5 g against its 178.0 (`SLICED_BODY_TOP_G`: its thin hanging walls read
-  heavy), the pair 3.6 % heavy. Densities: PETG 1.27, ASA 1.13 and TPU 1.21 g/cm³ (the body and the arm ASA; the legs,
+  heavy), the pair 3.6 % heavy. Densities: PETG 1.27, ASA 1.13 and TPU 1.21 g/cm³ (the body, the legs and the arm ASA;
   the gripper's jaws and the coupling's discs PETG; the feet, the rest pad and the gripper's claws TPU). Bought parts
   weigh their `VENDOR` mass, spread through their STEP or box; a 6808's 25 g is split between its inner and outer
   rings by volume, the inner turning with the shoulder. The SO-101's upper arm, lower arm and wrist are built from
@@ -1430,11 +1440,11 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
   The coxa bracket's is a one-off study's (R65), not a build check.
 - **The stowed wrist flex** holds 0.207 N·m in the CAD's statics, 85 % of its stow cap of 0.243 N·m (0.209 N·m, 86 %,
   while the robot walks in the sim; 82 % with the camera at 20°: the 30° look costs it).
-- **The stowed elbow in the sim** carries about 0.117 N·m, 48 % of its stow cap, where the CAD's statics give 0. The
+- **The stowed elbow in the sim** carries about 0.118 N·m, 49 % of its stow cap, where the CAD's statics give 0. The
   sim's contact is soft, so the forearm sinks about 0.25° into the pad.
 - **The rest pad and the shoulder lift:** above a lift of 65° (`ARM_REST_LIFT_MAX_DEG`) a pad comes within 2 mm of
   the shoulder, and from 91° it touches it. No pick goes above 61.4°. A software limit on the lift is your call.
-- **The robot's CoM** with the arm stowed is at x +16.8 mm, and the tripod's stability margin is 107.1 mm (108.6 mm
+- **The robot's CoM** with the arm stowed is at x +17.3 mm, and the tripod's stability margin is 106.7 mm (108.6 mm
   before the pan turntable, 108.2 mm before the Jetson's case, 107.7 mm at the −70° stow, 120 mm with the arm's
   earlier stow and gripper). The battery rail can't bring the CoM back to the centre: that would need the battery at
   x −170.2 mm, past the rail's end.
@@ -1463,7 +1473,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
     copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with those boxes when they
     aren't.
 - **The URDF row** checks that both models have the 25 joints (the legs' 18, the arm's 6 and jaw B's), no actuators
-  and the CAD's mass with the arm (5059.4 g), and that the MJCF has no contact at qpos 0 and the three stances, the
+  and the CAD's mass with the arm (4913.1 g), and that the MJCF has no contact at qpos 0 and the three stances, the
   arm at 0 and stowed.
 
 ## Changing params.py

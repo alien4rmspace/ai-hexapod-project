@@ -74,7 +74,7 @@ def test_part_registry(tibia, cap):
     assert parts.PART_COUNTS["tibia_shank"] == 6
     built = parts.build_all()
     assert built["tibia"] is tibia and built["foot_cap"] is cap and built["tibia_shank"] is tibia_shank.build()
-    assert tibia.material == "PETG" and tibia.print_class == "link"
+    assert tibia.material == P.LEG_MATERIAL and tibia.print_class == "link"
 
 
 def test_contact_point_on_cap_surface(cap):

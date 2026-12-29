@@ -508,7 +508,7 @@ def build() -> BuiltPart:
         "joint_bolts": heads,                                            # on the washers, +z along the bolts
     }
     return BuiltPart(
-        name="tibia", solid=solid, material="PETG", print_class="link",
+        name="tibia", solid=solid, material=P.LEG_MATERIAL, print_class="link",
         print_location=print_location, datums=datums,
         screws=[screw, screw], nuts=0, nut_pockets=[], washers=2,
     )
@@ -536,7 +536,7 @@ def joint_key_paths() -> list[Part]:
 
 class JointLoad(NamedTuple):
     bolt_n: float             # N, the most loaded bolt's tension
-    nut_bearing_mpa: float    # its nut on the shank's PETG: the hex (M3_NUT_S) less the hole
+    nut_bearing_mpa: float    # its nut on the shank: the hex (M3_NUT_S) less the hole
     head_bearing_mpa: float   # its washer on the yoke's end block: the round (M3_WASHER_OD) less the hole
 
 

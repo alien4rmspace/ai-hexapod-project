@@ -66,7 +66,7 @@ def test_lattice_section_formulas():
     assert x.i_in == pytest.approx(4 * (ch * ch * (12 - ch / 2) ** 2 + ch**4 / 12))
     assert x.i_lat == pytest.approx(4 * (ch * ch * (13 - ch / 2) ** 2 + ch**4 / 12))
     k = math.sin(math.radians(62)) ** 2 * math.cos(math.radians(62))
-    assert x.ga == pytest.approx(2 * P.PETG_E * 9 * k)
+    assert x.ga == pytest.approx(2 * P.LEG_E * 9 * k)
 
 
 def test_chords_and_open_faces():
@@ -166,7 +166,7 @@ def test_spigot_hull_and_the_cap_wall():
 
 def test_cap_bolt_head_bears_on_petg():
     # the head sits on the round side (+y, print-up), on a counterbore floor wholly inside the spigot, so it clamps
-    # PETG and not the TPU cap (the bed side is flat at the bed plane, 7.7 off the axis there)
+    # the shank and not the TPU cap (the bed side is flat at the bed plane, 7.7 off the axis there)
     head = sh.build().datums["cap_bolt"]
     assert head.position.Y > 0
     floor = Circle((P.M3_HEAD_D + P.FIT_SLIP) / 2).moved(head)
@@ -176,13 +176,14 @@ def test_cap_bolt_head_bears_on_petg():
 def test_lattice_buckling_capacities():
     # pinned Euler loads at the seam's size, about each member's weaker axis (the spec 8's x16.2 and x11.5 were for
     # 5 mm chords and 5 x 3 diagonals; Task 6 lightened them)
-    cap, e, ch = sh.euler_capacity(), P.PETG_E, P.SHANK_CHORD
+    cap, e, ch = sh.euler_capacity(), P.LEG_E, P.SHANK_CHORD
     side, fb = math.radians(P.SHANK_SIDE_DEG), math.radians(P.SHANK_FB_DEG)
     i_diag = min(a * b**3 for a, b in (P.SHANK_DIAG, P.SHANK_DIAG[::-1])) / 12
     assert cap.chord == pytest.approx(math.pi**2 * e * ch**4 / 12 / (2 * (P.SHANK_D[0] - ch) / math.tan(side)) ** 2)
     assert cap.side == pytest.approx(math.pi**2 * e * i_diag / ((P.SHANK_D[0] - ch) / math.sin(side)) ** 2)
     assert cap.fb == pytest.approx(math.pi**2 * e * i_diag / ((P.SHANK_W[0] - ch) / math.sin(fb)) ** 2)
-    assert tuple(cap) == pytest.approx((1039.1, 238.5, 196.7), abs=0.1)   # R67's 4.2 chords; 4: 837.8, 233.7, 193.2
+    assert tuple(cap) == pytest.approx((1134.3, 260.3, 214.7), abs=0.1)   # R67's 4.2 chords, ASA (PETG: 1039.1, 238.5,
+    # 196.7; at 4 mm 837.8, 233.7, 193.2)
 
 
 def test_member_forces_statics():
@@ -268,7 +269,7 @@ def test_cap_press_fits_the_spigot(cap):
 
 
 def test_cap_bolt(shank, cap):
-    """One M3 cross-bolt along the bed's normal: its head bears on a counterbore floor in the spigot (PETG), print-up
+    """One M3 cross-bolt along the bed's normal: its head bears on a counterbore floor in the spigot (rigid, not TPU), print-up
     (+y), and sits in the cap's hole under the cap's surface, retaining the cap; its nut sits in a side-loaded slot in
     the spigot, captured on both faces, the slot's channel closed by the cap once fitted (the head's room and the closed
     channel: test_cap_press_fits_the_spigot)."""
@@ -283,9 +284,9 @@ def test_cap_bolt(shank, cap):
     assert shank.screws == [screw_length(grip)]
     assert grip + P.M3_NUT_H + P.M3_PROTRUDE <= shank.screws[0] + 1e-9
     r_seat = (P.M3_CLEAR + P.M3_HEAD_D) / 4                              # under the head, beside the shank
-    assert shank.solid.is_inside(_at(head, r_seat, 0, 0.5))              # PETG under the head
+    assert shank.solid.is_inside(_at(head, r_seat, 0, 0.5))              # the shank under the head
     assert P.TIBIA_CAP_BOLT_SEAT + P.M3_HEAD_H <= P.FOOT_R               # head under the cap's surface
-    # the screw passes PETG either side of the nut
+    # the screw passes the shank either side of the nut
     for z in (P.TIBIA_CAP_BOLT_SEAT / 2, off.dot(d) + 0.5):
         assert shank.solid.is_inside(_at(head, P.M3_CLEAR / 2 + 0.5, 0, z))
 

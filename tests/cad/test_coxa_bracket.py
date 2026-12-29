@@ -70,7 +70,7 @@ def test_part_registry(bracket):
     from cad import parts
     assert parts.PART_COUNTS["coxa_bracket"] == 6
     assert parts.build_all()["coxa_bracket"] is bracket
-    assert bracket.material == "PETG" and bracket.print_class == "link"
+    assert bracket.material == P.LEG_MATERIAL and bracket.print_class == "link"
 
 
 def test_above_body_floor(bracket):

@@ -16,7 +16,7 @@ counts both kinds, and cad.checks.run_all's "stiffness: weakest sections" row re
 vertical at the foot's contact point (straight under the foot sphere's centre), and the unit-load method gives the
 foot's vertical deflection
 
-    delta = sum over the stations of F d(s)^2 ds / (PETG_E I(s))  +  F e_u(s)^2 ds / GA(s) where a web carries shear
+    delta = sum over the stations of F d(s)^2 ds / (LEG_E I(s))  +  F e_u(s)^2 ds / GA(s) where a web carries shear
 
 with d(s) the horizontal lever from the station (on the link's axis) to the foot in the leg plane and I(s) the
 station's sections in series, each section's second moment about its centroid, bending about the joint-parallel axis
@@ -37,7 +37,7 @@ The foot force (R41) is the larger of
 The deflection is worked out in the walk and the low poses (the spec: the worse of the walking and low stance
 loads); cad.checks.run_all's hard row is the worse against DEFLECTION_MAX. Reported (R42): the bending stress M c / I
 under that force, M = F x the sample's lever and c its section's farthest fibre, at each link's weakest section and
-at its peak, against PETG_STRENGTH_MPA.
+at its peak, against LEG_LAYER_MPA.
 
 The leg redesign's load cases (cad.loads: LC1 the governing force, LC2 with a sideways force, LC3 the stall envelope)
 take the leg in three directions (`evaluate`). Each link is a table of rows, one per station (`link_tables`); the
@@ -309,9 +309,9 @@ def beam_stations(solid: Shape, plane: Plane, length: float, axis: Vector, skin_
 
 
 def beam_deflection(beam: Sequence[Station], lever: Callable[[float], float], force: float) -> float:
-    """mm, the integration helper: sum of force d(s)^2 ds / (PETG_E I(s)) over the beam's stations, d = lever(s) the
+    """mm, the integration helper: sum of force d(s)^2 ds / (LEG_E I(s)) over the beam's stations, d = lever(s) the
     station's lever (mm) to the force (N)."""
-    return sum(force * lever(st.s) ** 2 * st.ds / (P.PETG_E * st.i) for st in beam)
+    return sum(force * lever(st.s) ** 2 * st.ds / (P.LEG_E * st.i) for st in beam)
 
 
 # --- the leg ---
@@ -464,12 +464,12 @@ def _link_tables() -> tuple[tuple[str, tuple[Row, ...]], ...]:
 
 
 def housing_j() -> float:
-    """mm^4, the knee STS3215's housing as a PETG torsion constant (spec s7.1, s8; the leg redesign's Task 7): Bredt on
+    """mm^4, the knee STS3215's housing as a torsion constant in the legs' plastic (spec s7.1, s8; the leg redesign's Task 7): Bredt on
     its walls' mid-lines, (body[2] - wall) x (body[1] - wall), J = 4 A^2 / (perimeter / wall), wall
-    STS3215_HOUSING_WALL, scaled by STS3215_HOUSING_G / PETG_G (both estimates)."""
+    STS3215_HOUSING_WALL, scaled by STS3215_HOUSING_G / LEG_G (both estimates)."""
     g, t = P.STS3215_GEOM, P.STS3215_HOUSING_WALL
     a, b = g.body[2] - t, g.body[1] - t
-    return 4 * (a * b) ** 2 / (2 * (a + b) / t) * P.STS3215_HOUSING_G / P.PETG_G
+    return 4 * (a * b) ** 2 / (2 * (a + b) / t) * P.STS3215_HOUSING_G / P.LEG_G
 
 
 def _housed(link: str, rows: Sequence[Row]) -> tuple[Row, ...]:
@@ -665,9 +665,9 @@ def link_deflection(rows: Sequence[Row], points: Sequence[tuple[np.ndarray, np.n
                     force: np.ndarray, lateral: float) -> tuple[float, float]:
     """mm, one link's share of the foot's deflection by the unit-load method, each row standing for its ds at its
     (point, unit tangent) in `points` (section_loads):
-    - along the in-plane force: sum of m_in m_in' / (PETG_E i_in) ds, plus V V' / ga ds where the row has ga (V the
+    - along the in-plane force: sum of m_in m_in' / (LEG_E i_in) ds, plus V V' / ga ds where the row has ga (V the
       force's component square to the axis), the primed loads under a unit force along `force`;
-    - sideways: sum of (m_lat m_lat' / (PETG_E i_lat) + T T' / (PETG_G j)) ds, the primed under a unit sideways
+    - sideways: sum of (m_lat m_lat' / (LEG_E i_lat) + T T' / (LEG_G j)) ds, the primed under a unit sideways
       force."""
     size = float(np.hypot(*force))
     unit = force / size if size > 0 else np.zeros(2)
@@ -676,11 +676,11 @@ def link_deflection(rows: Sequence[Row], points: Sequence[tuple[np.ndarray, np.n
         m_in, m_lat, t = section_loads(p, e, contact, force, lateral)
         m_in_1, _, _ = section_loads(p, e, contact, unit, 0.0)
         _, m_lat_1, t_1 = section_loads(p, e, contact, np.zeros(2), 1.0)
-        along += m_in * m_in_1 / (P.PETG_E * r.i_in) * r.ds
+        along += m_in * m_in_1 / (P.LEG_E * r.i_in) * r.ds
         if r.ga is not None:
             normal = np.array([-e[1], e[0]])
             along += float(force @ normal) * float(unit @ normal) / r.ga * r.ds
-        side += (m_lat * m_lat_1 / (P.PETG_E * r.i_lat) + t * t_1 / (P.PETG_G * r.j)) * r.ds
+        side += (m_lat * m_lat_1 / (P.LEG_E * r.i_lat) + t * t_1 / (P.LEG_G * r.j)) * r.ds
     return along, side
 
 

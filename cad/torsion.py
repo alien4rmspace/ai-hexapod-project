@@ -99,7 +99,7 @@ def prandtl(skin_mask: np.ndarray, res: float) -> tuple[float, float]:
 def couple_j(span: float, h: float, i1: float, i2: float, cantilever: bool = False) -> float:
     """mm^4: the torsion constant two plates (second moments i1, i2, h apart) give a span between them by
     differential bending, 12 E h^2 / (G span^2 (1/i1 + 1/i2)), divided by 4 when one end is free (spec s9)."""
-    j = 12 * P.PETG_E * h**2 / (P.PETG_G * span**2 * (1 / i1 + 1 / i2))
+    j = 12 * P.LEG_E * h**2 / (P.LEG_G * span**2 * (1 / i1 + 1 / i2))
     return j / 4 if cantilever else j
 
 
@@ -112,7 +112,7 @@ def lattice_face_t(diag_area: float, angle_deg: float, h: float) -> float:
     """mm: the thickness of a solid web with the shear stiffness of a lattice face whose diagonals have cross
     section diag_area at angle_deg to the chord, h across: E A_d sin^2(th) cos(th) / (G h)."""
     th = np.radians(angle_deg)
-    return float(P.PETG_E * diag_area * np.sin(th) ** 2 * np.cos(th) / (P.PETG_G * h))
+    return float(P.LEG_E * diag_area * np.sin(th) ** 2 * np.cos(th) / (P.LEG_G * h))
 
 
 class Couple(NamedTuple):

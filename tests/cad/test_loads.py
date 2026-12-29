@@ -43,10 +43,10 @@ def test_lateral_cap(stance, cap):
 
 
 def test_allowables():
-    assert loads.allowable_mpa("LC2", along=True) == pytest.approx(47.0 / 3)
-    assert loads.allowable_mpa("LC2", along=False) == pytest.approx(14.0 / 3)
-    assert loads.allowable_mpa("LC3", along=True) == pytest.approx(47.0 / 1.5)
-    assert loads.allowable_mpa("LC3", along=False) == pytest.approx(14.0 / 1.5)
+    assert loads.allowable_mpa("LC2", along=True) == pytest.approx(43.0 / 3)
+    assert loads.allowable_mpa("LC2", along=False) == pytest.approx(15.0 / 3)
+    assert loads.allowable_mpa("LC3", along=True) == pytest.approx(43.0 / 1.5)
+    assert loads.allowable_mpa("LC3", along=False) == pytest.approx(15.0 / 1.5)
     with pytest.raises(ValueError):
         loads.allowable_mpa("LC1", along=True)
 

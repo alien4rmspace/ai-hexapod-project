@@ -403,6 +403,7 @@ whose own calls are in
 | R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit, 87.8 with the knee free past its 26° stop, which it meets mid-swing; the stop kept, your call ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
 | Arm pad (pan turntable) | The arm pad takes the pan turntable unit: a window through it (x 50.0 to 102.4, y −24.1 to 30.1, `cad.turntable.window()`) that the bare pan servo passes straight down through, `SERVO_CLEAR` all round; six nut pockets under it, one under each of the unit's M3 × 12 flange bolts at (107, ±28.5), (90, ±33) and (73, ±28.5), in place of the arm base's four; and no 20 mm cable hole (`ARM_PASS_D` removed): the pan servo's leads come up the unit's carrier instead. The pad's thickening now follows the unit's flange outline, clipped at the body's front face (x 118). The top plate is 0.7 g lighter (`body_top` 194.7 g in the BOM, the torso 1923.3 g) and must be reprinted. At the pick the pad twists 0.0362 deg/(N·m), stiffer than the 0.0475 before (its baseline, the goal's, is 0.3034), and the body's twist is 37.02 N·m/deg (36.48 before); the structure 371.7 g (372.4). |
 | R72 | Your call: the foot spigot's point cut 2.9 mm short and the TPU caps printed solid; 5.8 mm of TPU under the tip (2.8), 11.8 g on the robot; the rest pad in a print class of its own ([13.1](#131-your-call-a-blunt-spigot-under-a-solid-cap-r72-2026-12-28)). |
+| R73 | Your call: the legs in ASA, as you print them; 158 g off the robot, the foot's sideways give 2.48 → 2.29 mm, the tripod's femur under its limit with the bottle (99.5 %); the shank joint's nuts 7 % over ASA's allowable at stall, accepted and held there ([14.1](#141-your-call-the-legs-print-in-asa-r73-2026-12-28)). |
 
 ---
 
@@ -1555,3 +1556,68 @@ your floor and the pavement before printing the other five.
 
 **Cost if wrong:** set `TIBIA_SPIGOT_TIP_CUT` to 0 and the "foot" class back to (3, 0.15), and rebuild. A shank
 already printed with the point takes the new cap once 3 mm is filed off it.
+
+---
+
+## 14. The legs in ASA (R73)
+
+### 14.1 Your call: the legs print in ASA (R73, 2026-12-28)
+
+**Why:** you print the legs in ASA (your call of 2026-12-06; today, "im printing the legs in asa too"), while the CAD
+still had them in PETG. On your "Merge and switch", `main` (`7cba982`, R72's feet) was merged into `arm-asa`, and the legs
+switched there: the coxa bracket, the femur, the belly plate, the tibia and its shank (`LEG_MATERIAL`). No part changed
+shape, so the print files are the same solids, still at 5 walls and 40 % infill.
+
+**You accepted one miss:** the shank joint's nuts. With both leg servos at stall (LC3), each nut bears 30.8 MPa on the
+shank. ASA allows 28.7 along its layers (43 / `ULTIMATE_FACTOR` 1.5), PETG allowed 31.3. That leaves 1.4 times to
+ASA's strength instead of the 1.5 asked. The "strength: shank nut bearing (LC3)" row reports it as a FAIL.
+
+**My calls:**
+- **The nuts are still guarded.** The hard "strength: shank joint (LC3)" row holds them to `SHANK_NUT_ACCEPTED_MPA`, 31
+  MPa, just over today's 30.8, and the washers to the allowable (18.0). A change that loads the nuts more stops the
+  build. *Otherwise:* raise or drop that figure.
+- **Strength across the layers: 15 MPa** (`LEG_LAYER_MPA`), half the data sheet's 30, as the arm's parts have, before
+  each load case's own factor. PETG's was 14, its sheet's layer adhesion; Polymaker gives none for ASA. *Otherwise:* at
+  10.5 (PETG's 14 scaled by the makers' own Z figures) the tibia's cheeks still pass: 2.4 MPa of 3.5 at LC2, 4.9 of 7.0
+  at LC3. The belly plate's reported hold wouldn't: its rebate stop takes 8.3 MPa in the worst bound, its groove stop 7.0.
+- **Stiffness: 1965 MPa** (`LEG_E`), the sheet's lower, Z figure, for every direction. The femur bends along its layers,
+  where the sheet reads 2379, so the real leg should be a little stiffer than these figures.
+- **The belly plate's screw friction and its crush ribs' pressure keep their PETG figures** (0.2 and 50 MPa): the first
+  is a low guess for either plastic, and the second errs high for ASA.
+
+**What it moved:**
+
+| | PETG | ASA | Limit |
+|---|---|---|---|
+| Femur; coxa bracket | 94.1; 73.8 g | 83.7; 65.7 g | |
+| Tibia; shank; belly plate | 38.1; 29.1; 3.9 g | 33.9; 25.9; 3.4 g | |
+| Robot, with the arm; without | 5071; 4177 g | 4913; 4019 g | |
+| CoM with the arm stowed, x and z; tripod margin | 16.8, 50.4 mm; 107.1 mm | 17.3, 50.9 mm; 106.7 mm | |
+| Foot sideways on bumpy ground (LC2), low stance | 2.48 mm | 2.29 mm | 2.6 |
+| Femur's neck, LC2 at walk | 11.1 MPa of 15.7 | 11.1 of 14.3 | |
+| Femur's neck, LC3 at walk | 13.3 MPa of 31.3 | 13.3 of 28.7 | |
+| Tibia's cheeks, LC3 | 4.9 MPa of 9.3 | 4.9 of 10 | |
+| Shank lattice, buckling at LC3 × 1.5 | ×5.0 | ×5.5 | 1 |
+| Shank joint's nuts, LC3 | 30.8 MPa of 31.3 | **30.8 of 28.7** | |
+| Tripod sideways, stowed: femur; knee, 1 s RMS | 99.3; 93.9 % | 98.3; 92.6 % | 100 % |
+| Tripod sideways, carrying the bottle: femur | 100.4 % | 99.5 % | 100 % |
+
+- **The carry's finding clears.** Walking sideways in the tripod with the bottle, the femur no longer goes past its
+  sustained limit. At 99.5 % it has no margin, so the advice stands: carry in ripple or wave, or the tripod forward.
+- Turning and every other direction stay under too: 98.4 % at most, a tripod femur walking right.
+- The femur's neck has the least margin of the leg's stress rows, ×1.29 at LC2 (×1.41 in PETG). With the neck
+  study's 20 % more twisting shear it is about ×1.06.
+- The build: 194 of 194 hard rows pass and 40 of 45 reported. The new row, the nuts', is the fifth FAIL.
+- The full test suite, in parallel groups: 1642 passed, 1 skipped.
+- Filament for one robot: 1911 g of ASA, 67 g of TPU and 34 g of PETG (the gripper's jaws and the coupling's discs). The
+  arm's stock links, about 150 g more ASA, aren't in it.
+
+The PETG column's walks and CoM are from §22 of the arm decisions, measured at 5059 g, before R72's 11.8 g of feet.
+
+**Not checked:** the coxa bracket's corner under the horn arm (R65), which no build row covers, stays the leg's likeliest
+crack: at ASA's 15 MPa its study's margins are about ×0.61 (walking) and ×0.85 (stall) of what is asked. Print one
+bracket first and lever it by hand, as `cad/README.md` says. ASA also shrinks more than PETG, so try the servos, the
+bearings and the insert in the first leg before printing the other five.
+
+**Cost if wrong:** set `LEG_MATERIAL` back to "PETG", with `LEG_E`, `LEG_G`, `LEG_LAYER_MPA` and `LEG_ALONG_MPA` to
+PETG's 1800, 667, 14 and 47 MPa, and rebuild.

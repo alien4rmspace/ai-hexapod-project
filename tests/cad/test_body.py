@@ -216,19 +216,20 @@ def test_part_registry():
 
 
 def test_the_torso_prints_in_the_body_material_and_the_rest_keeps_its_own():
-    """Every printed part of the torso takes BODY_MATERIAL (ASA); the legs (PETG) and the feet (TPU) keep theirs. The
-    arm's own parts take ARM_MATERIAL, ASA too (the user's "Switch to ASA", 2026-12-28), as the wrist camera's bracket
-    already did (2026-12-07); the coupling's flexure discs stay PETG."""
+    """Every printed part of the torso takes BODY_MATERIAL (ASA), and the feet stay TPU. The legs take LEG_MATERIAL and
+    the arm's own parts ARM_MATERIAL, both ASA too (the user, 2026-12-28), as the wrist camera's bracket already did
+    (2026-12-07); the coupling's flexure discs stay PETG."""
     from cad import parts
     assert P.BODY_MATERIAL == "ASA"
     built = parts.build_all()
     assert set(P.BODY_PART_NAMES) <= set(built)
     arm_asa = {"wrist_cam_bracket", *(n for n in built if n.startswith("arm_pan_") and n != "arm_pan_disc")}
     assert len(arm_asa) == 8 and P.ARM_MATERIAL == "ASA"
+    legs = {"coxa_bracket", "femur", "tibia", "tibia_shank", "belly_plate"}
+    assert legs <= set(built) and P.LEG_MATERIAL == "ASA"
     for name, part in built.items():
-        assert (part.material == "ASA") == (name in P.BODY_PART_NAMES or name in arm_asa), name
-    for name in ("coxa_bracket", "femur", "tibia", "arm_pan_disc"):
-        assert built[name].material == "PETG"
+        assert (part.material == "ASA") == (name in P.BODY_PART_NAMES or name in arm_asa | legs), name
+    assert built["arm_pan_disc"].material == "PETG"
     assert built["foot_cap"].material == "TPU"
 
 

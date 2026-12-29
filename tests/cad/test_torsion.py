@@ -57,14 +57,14 @@ def test_skin_of_a_solid_square_is_a_tube():
 
 def test_couple_j():
     i = 6 * 34**3 / 12
-    full = 12 * P.PETG_E * 57**2 / (P.PETG_G * 20**2 * (2 / i))
+    full = 12 * P.LEG_E * 57**2 / (P.LEG_G * 20**2 * (2 / i))
     assert torsion.couple_j(20, 57, i, i) == pytest.approx(full)
     assert torsion.couple_j(20, 57, i, i, cantilever=True) == pytest.approx(full / 4)
 
 
 def test_lattice_face_t():
     k = math.sin(math.radians(60)) ** 2 * math.cos(math.radians(60))
-    assert torsion.lattice_face_t(15.0, 60.0, 19.0) == pytest.approx(P.PETG_E * 15 * k / (P.PETG_G * 19))
+    assert torsion.lattice_face_t(15.0, 60.0, 19.0) == pytest.approx(P.LEG_E * 15 * k / (P.LEG_G * 19))
 
 
 def test_empty_sections_are_errors():                                   # Review Focus 5

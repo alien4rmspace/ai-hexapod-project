@@ -134,16 +134,26 @@ TPU_DENSITY = 1.21            # g/cm^3
 ASA_DENSITY = 1.13            # g/cm^3: Polymaker "Technical Data at a Glance" (Polymaker ASA row; read 2026-12-04),
                               # https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
 # The body (the torso's printed parts) prints in Polymaker ASA (the user's decision, 2026-12-04), and so do the wrist
-# camera's bracket (the user's print, 2026-12-07) and the arm's own parts, the pan turntable and the gripper's palm among
-# them (the user's "Switch to ASA", 2026-12-28). In PETG: the legs, the gripper's two jaws (their teeth's stall stress is
-# over ASA_STRENGTH_ALONG_MPA) and the pan coupling's two discs (in ASA they push over TT_COUPLING_SIDE_N and
-# TT_COUPLING_FLOAT_N). The feet are TPU. The body's shell check (cad.body_stiffness, cad.checks) reads the body
-# material's figures; the legs' beam check (cad.stiffness, R42) stays on PETG_E and PETG_STRENGTH_MPA.
+# camera's bracket (the user's print, 2026-12-07), the arm's own parts, the pan turntable and the gripper's palm among
+# them (the user's "Switch to ASA", 2026-12-28), and the legs (the user's prints; "Merge and switch", 2026-12-28; PETG
+# before). In PETG: the gripper's two jaws (their teeth's stall stress is over ASA_STRENGTH_ALONG_MPA) and the pan
+# coupling's two discs (in ASA they push over TT_COUPLING_SIDE_N and TT_COUPLING_FLOAT_N). The feet are TPU. The body's
+# shell check (cad.body_stiffness, cad.checks) reads the body material's figures, the legs' beam check (cad.stiffness,
+# R42) the LEG_* ones.
 BODY_MATERIAL = "ASA"
 ARM_MATERIAL = "ASA"          # the turntable unit (but its discs), the shoulder's bracket and holder, the gripper's palm
 ARM_LAYER_MPA = ASA_STRENGTH_MPA / 2   # = 15: what the arm's ASA parts may take across their layers, MPa: halved for
                               # margin, as the camera bracket's root is. (PETG's 14 scaled by the makers' own Z figures,
                               # 32 / 42.8, would be 10.5; the worst of these parts takes 2.6)
+LEG_MATERIAL = "ASA"          # the coxa bracket, the femur, the belly plate, the tibia's yoke and its shank
+LEG_E, LEG_G = ASA_E, ASA_G   # MPa: the beam check's moduli, the sheet's lower (Z) one for every direction (cad.stiffness)
+LEG_LAYER_MPA = ASA_STRENGTH_MPA / 2   # = 15: the legs' strength across their layers, MPa, before the load case's own
+                              # factor (cad.loads.allowable_mpa): halved, as ARM_LAYER_MPA is. PETG's was 14, its sheet's
+                              # interlayer figure; Polymaker lists none for ASA, only the Z tensile strength
+LEG_ALONG_MPA = ASA_STRENGTH_ALONG_MPA  # = 43: along their layers, MPa (PETG's 47)
+SHANK_NUT_ACCEPTED_MPA = 31.0  # the shank joint's nuts' bearing at LC3 the user accepted with ASA (2026-12-28): 30.8,
+                              # over the 28.7 allowed (43 / ULTIMATE_FACTOR); PETG allowed 31.3. checks.NUT_ROW reports
+                              # the miss, and checks.JOINT_ROW holds the nuts to this figure
 BODY_PART_NAMES = ("body_bottom", "body_top", "body_servo_pad", "fuse_panel", "battery_rail", "battery_latch",
                    "battery_cap", "deck", "deck_post", "adapter_frame")     # cad.parts names: the torso's printed parts
 MATERIAL_DENSITY = {"PETG": PETG_DENSITY, "ASA": ASA_DENSITY, "TPU": TPU_DENSITY}      # g/cm^3
@@ -581,9 +591,9 @@ BELLY_SCREW_CBORE = 0.9     # the screw head's counterbore into the plate (M3_HE
                             # the head stands M3_HEAD_H - 0.9 under the plate, to z -18 (the tibia's nearest pass,
                             # belly_plate.head_clearance)
 BELLY_SCREW_PRELOAD_N = 100.0  # N, the plate screw's clamp, for its friction (PLATE_ROW): about what the head's annulus
-                               # (M3_HEAD_D less M3_CLEAR, 14.7 mm^2) holds on PETG across the layers at half of
-                               # PETG_STRENGTH_MPA, so the 2.1 mm of ear under it doesn't creep away: an estimate
-BELLY_FRICTION = 0.2        # PETG on PETG, the ear on the rebate's ceiling, for that friction: a low, conservative
+                               # (M3_HEAD_D less M3_CLEAR, 14.7 mm^2) holds across the layers at half of
+                               # LEG_LAYER_MPA, so the 2.1 mm of ear under it doesn't creep away: an estimate
+BELLY_FRICTION = 0.2        # ASA on ASA, the ear on the rebate's ceiling, for that friction: a low, conservative
                             # figure (the head's own face adds more, not counted). It acts at the ear, on the plate's
                             # +y edge only
 BELLY_SWING_DEG = 10.0      # the plate goes on lip first, tilted this far (its +y side down, clear of the arm and the
@@ -742,11 +752,11 @@ TIBIA_SPIGOT_TIP_CUT = 2.9  # R72: the end cone stops in a flat this far short o
                            # the socket's ceiling bridges 6.08 mm in the print, over PRINT_TEARDROP_MIN_D
 TIBIA_CAP_BOLT_SEAT = 8.5  # the cap cross-bolt's head seat off the foot axis, along the shank's bed normal (print-up):
                            # a counterbore floor inside the spigot's round (8.52 across the head), so the head bears
-                           # on PETG and sits in the cap's hole 0.5 under its surface, retaining it
+                           # on the shank and sits in the cap's hole 0.5 under its surface, retaining it
 TIBIA_CLIP_Z = -30.0       # cable clip: a zip-tie tunnel (FEMUR_TIE_SLOT width x height) through a boss on the
                            # idler wall's outer face, MIN_WALL bar outside it; centre z
 FOOT_CAP_WALL_MIN = 2.0    # TPU foot cap walls round its socket (Task 9 brief: >= 2 mm). Deliberate exception to
-                           # MIN_WALL, which is for PETG: the cap is TPU and is sized by FOOT_R round the spigot
+                           # MIN_WALL, which is for PETG and ASA: the cap is TPU and is sized by FOOT_R round the spigot
 
 # --- Bus cable and the leg sweep (Task 10, R25) ---
 # Keep-out envelopes for the daisy-chained bus (cad.leg): a plug on each servo connector, the leads
@@ -1066,7 +1076,8 @@ CRUSH_RIB_FLOW_MPA = 50.0  # MPa: the pressure a crushed PETG rib stands at on t
                            # its standing preload is its crushed area (crush_rib.contact) x this (crush_rib.preload). An
                            # estimate, the final review's figure: about printed PETG's tensile yield (the Prusament
                            # datasheet v1.1: 47 +- 2 MPa horizontal, 50 +- 1 vertical). A wedge flattened under
-                           # constraint can stand somewhat higher; creep relaxes it over time. PLATE_ROW counts it
+                           # constraint can stand somewhat higher; creep relaxes it over time. PLATE_ROW counts it on
+                           # the ear's ribs, ASA since 2026-12-28 and softer along its layers (43): kept, so it errs high
 ARM_PAN_TURN_R = STS3215_GEOM.horn_d / 2 + PITCH_HORN_CLEAR   # = 10.5: the pan servo's horn turns with the
                            # shoulder: the turntable's running check leaves its STEP out within this of the axis from
                            # its housing top up through the coupling's room (cad.turntable._servo_without_horn)
@@ -2016,9 +2027,6 @@ COXA_INSERT_DIR = (-1.0, 0.0, 0.0)  # coxa bracket onto the body (leg frame, zer
                                     # yaw axis; the body top plate's hub slot opens outward along the leg
 
 # --- Leg redesign: load cases and allowables (cad.loads) ---
-PETG_G = PETG_E / (2 * 1.35)  # MPa: PETG shear modulus, from E with Poisson's ratio 0.35
-PETG_STRENGTH_ALONG_MPA = 47.0  # printed PETG's tensile yield along the layers, MPa: the Prusament datasheet's 47 +- 2
-                                # horizontal (spec 4.3), for a section stressed along the print lines
 FATIGUE_FACTOR = 3.0        # the repeated load case (LC2) must stay under strength / this
 ULTIMATE_FACTOR = 1.5       # the stall load case (LC3), seen rarely, must stay under strength / this
 BUCKLING_FACTOR = 1.5       # the buckling load factor a link must reach under the stall load case

@@ -79,4 +79,4 @@ def allowable_mpa(kind: str, along: bool) -> float:
     factor = {"LC2": P.FATIGUE_FACTOR, "LC3": P.ULTIMATE_FACTOR}.get(kind)
     if factor is None:
         raise ValueError(f"no allowable stress for load case kind {kind!r}")
-    return (P.PETG_STRENGTH_ALONG_MPA if along else P.PETG_STRENGTH_MPA) / factor
+    return (P.LEG_ALONG_MPA if along else P.LEG_LAYER_MPA) / factor

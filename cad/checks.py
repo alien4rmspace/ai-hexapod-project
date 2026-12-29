@@ -1961,7 +1961,7 @@ def _mm_by_stance(mm: dict[str, float]) -> str:
 
 def _stress_text(link: str, weak: stiffness.Stress, peak: stiffness.Stress) -> str:
     def part(r: stiffness.Stress) -> str:
-        return f"{r.mpa:.1f} MPa ({r.mpa / P.PETG_STRENGTH_MPA:.2f} of it) at {r.at.s:.1f} mm along, {r.stance}"
+        return f"{r.mpa:.1f} MPa ({r.mpa / P.LEG_LAYER_MPA:.2f} of it) at {r.at.s:.1f} mm along, {r.stance}"
     w = weak.at
     text = f"{link} {part(weak)}, its weakest section (I {w.i:.0f} mm^4, c {w.c:.1f} mm)"
     return text + ("" if peak.at == weak.at else f"; its peak {part(peak)}")
@@ -1972,6 +1972,7 @@ LC2_STRENGTH_ROW = "strength: LC2 fatigue"
 LC3_STRENGTH_ROW = "strength: LC3 stall envelope"
 BUCKLING_ROW = "strength: lattice buckling (LC3 x 1.5)"
 JOINT_ROW = "strength: shank joint (LC3)"
+NUT_ROW = "strength: shank nut bearing (LC3)"
 
 
 def _lateral_text(results: Sequence[stiffness.CaseResult]) -> str:
@@ -2009,16 +2010,25 @@ def buckling_row() -> CheckResult:
     return CheckResult(BUCKLING_ROW, ok, text + " (pinned Euler loads, each member about its weaker axis)", True)
 
 
-def joint_row() -> CheckResult:
-    """Hard: the tibia's yoke-shank joint under every LC3 case (cad.parts.tibia.joint_load): each bolt's nut and washer
-    bearing on PETG within allowable_mpa("LC3", along=True), both bearings along the layers in both print poses."""
+def joint_rows() -> list[CheckResult]:
+    """The tibia's yoke-shank joint under every LC3 case (cad.parts.tibia.joint_load), both bearings along the layers in
+    both print poses. Hard: each bolt's washer bearing within allowable_mpa("LC3", along=True), and its nut's within the
+    larger of that and SHANK_NUT_ACCEPTED_MPA. Reported: the nut's against the allowable itself, which it misses in ASA
+    (accepted by the user, 2026-12-28)."""
     from cad.parts import tibia as tibia_mod
     lc3 = [c for c in stiffness.cases() if c.kind == "LC3"]
     j, name = max(((tibia_mod.joint_load(c), c.name) for c in lc3), key=lambda x: x[0].bolt_n)
     allowable = loads.allowable_mpa("LC3", along=True)
-    return CheckResult(JOINT_ROW, max(j.nut_bearing_mpa, j.head_bearing_mpa) <= allowable,
-                       f"{j.bolt_n:.0f} N a bolt ({name}): nut bearing {j.nut_bearing_mpa:.1f} MPa, washer "
-                       f"{j.head_bearing_mpa:.1f} MPa (allowable {allowable:.1f}, along the layers)", True)
+    accepted = P.SHANK_NUT_ACCEPTED_MPA
+    return [
+        CheckResult(JOINT_ROW, j.head_bearing_mpa <= allowable and j.nut_bearing_mpa <= max(allowable, accepted),
+                    f"{j.bolt_n:.0f} N a bolt ({name}): washer {j.head_bearing_mpa:.1f} MPa (allowable {allowable:.1f}, "
+                    f"along the layers), nut {j.nut_bearing_mpa:.1f} MPa (held to the accepted "
+                    f"SHANK_NUT_ACCEPTED_MPA {accepted:g}; {NUT_ROW!r} has it against the allowable)", True),
+        CheckResult(NUT_ROW, j.nut_bearing_mpa <= allowable,
+                    f"nut bearing {j.nut_bearing_mpa:.1f} MPa at {j.bolt_n:.0f} N a bolt ({name}), allowable "
+                    f"{allowable:.1f} along the layers (LEG_ALONG_MPA {P.LEG_ALONG_MPA:g} / ULTIMATE_FACTOR "
+                    f"{P.ULTIMATE_FACTOR:g}); a miss in ASA is accepted (the user, 2026-12-28)", False)]
 
 
 PLATE_ROW = "belly plate: retention at LC3"
@@ -2111,13 +2121,13 @@ def stiffness_checks() -> list[CheckResult]:
     SHOCK_FACTOR), the worse of the walk and low poses, under DEFLECTION_MAX. Reported: the deflection under the
     brief's own force, the static foot forces, each link's weakest section (R42: sampled every SAMPLE_STEP) with how
     often a section face's skin offset fell back to the whole face (cad.stiffness.offset_fallbacks), and its bending
-    stress there and at its peak against PETG_STRENGTH_MPA.
+    stress there and at its peak against LEG_LAYER_MPA.
     The leg redesign's load cases (cad.loads, cad.stiffness.case_results): hard, the LC2 (fatigue) and LC3 (stall)
     stresses, every link's peak sigma_eq within its allowable along or across the layers, judged without the knee
     servo's housing in torsion (its grip depends on how its crush ribs print); reported, the LC2 sideways deflection
     with the housing and without, judged with it against LATERAL_DEFLECTION_TARGET (spec s8: without it is the
     fallback). Hard too, the tibia shank's lattice buckling and its joint's bearing under LC3 (`buckling_row`,
-    `joint_row`). Reported, the belly plate's retention at LC3 (`plate_row`) and the LC2 sideways deflection with it
+    `joint_rows`). Reported, the joint's nuts against the allowable (`joint_rows`), the belly plate's retention at LC3 (`plate_row`) and the LC2 sideways deflection with it
     fused over its ear only (`plate_span_row`, a sensitivity)."""
     g, brief = stiffness.governing_force(), stiffness.brief_force()
     d = {s: stiffness.foot_deflection_mm(s) for s in stiffness.STANCES_CHECKED}
@@ -2151,8 +2161,8 @@ def stiffness_checks() -> list[CheckResult]:
         CheckResult("stiffness: weakest sections", True,
                     f"{weak} (skin only); share of the {worst} deflection: {share}; skin offset fallbacks (the "
                     f"whole face counted as skin): {fb}", False),
-        CheckResult("stiffness: peak bending stress", peak < P.PETG_STRENGTH_MPA,
-                    f"M c / I under {g.newtons:.1f} N, skin only, against PETG_STRENGTH_MPA {P.PETG_STRENGTH_MPA:g} "
+        CheckResult("stiffness: peak bending stress", peak < P.LEG_LAYER_MPA,
+                    f"M c / I under {g.newtons:.1f} N, skin only, against LEG_LAYER_MPA {P.LEG_LAYER_MPA:g} "
                     "(layer to layer): " + "; ".join(_stress_text(link, *r) for link, r in sigma.items()), False),
         CheckResult(LC2_SIDEWAYS_ROW, side <= P.LATERAL_DEFLECTION_TARGET,
                     f"{_lateral_text(lc_housing)} with the knee servo's housing in torsion; {_lateral_text(lc)} "
@@ -2164,7 +2174,7 @@ def stiffness_checks() -> list[CheckResult]:
                     f"{stress} / ULTIMATE_FACTOR {P.ULTIMATE_FACTOR:g}, the worst of the four stall sign pairs: "
                     f"{_peaks_text(lc, 'LC3')}", True),
         buckling_row(),
-        joint_row(),
+        *joint_rows(),
         plate_row(),
         plate_span_row(),
     ]
