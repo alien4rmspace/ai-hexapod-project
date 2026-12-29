@@ -165,12 +165,13 @@ ignored for the box; the build warns, naming the file.
   (`ASA_DENSITY`), Young's modulus 1965 MPa (`ASA_E`, the Z direction's: the walls print upright, and the shell model
   has one E for every direction; X-Y reads 2379), tensile strength 30 MPa (`ASA_STRENGTH_MPA`, Z 32 ± 1.8 at its low
   end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none).
-- **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
-  below: the legs 5 walls and 40 % infill, the frame parts 4 walls and 20 % (3 until 2026-12-05), the feet 3 walls and
-  15 %, each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`, `PRINT_BOTTOM_LAYERS`). The pan turntable
-  unit's parts, the shoulder bracket, the gripper's palm and jaws and the camera bracket print at the legs' class, the
-  rest pad at the feet's, and the gripper's claws at their own, 4 walls and 25 % (`PRINT_SETTINGS["claw"]`). The mass
-  model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
+- **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table below:
+  the legs 5 walls and 40 % infill, the frame parts 4 walls and 20 % (3 until 2026-12-05), the feet 3 walls and 100 %
+  (solid since R72; 15 % before), each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`,
+  `PRINT_BOTTOM_LAYERS`). The pan turntable unit's parts, the shoulder bracket, the gripper's palm and jaws and the
+  camera bracket print at the legs' class, the rest pad at its own, 3 walls and 15 % (`PRINT_SETTINGS["pad"]`), and
+  the gripper's claws at theirs, 4 walls and 25 % (`PRINT_SETTINGS["claw"]`). The mass model assumes 0.42 mm lines.
+  These settings set the masses the sim uses, so print with them.
 - **Print the legs with their 5 walls.** The strength checks count only the walls' skin (5 × 0.42 mm), and every
   figure here, the masses included, is for 5 walls. With bar A (R64) the strength rows also pass at 4 walls, with
   less margin (the femur's LC2 peak 11.5 MPa of 15.7, the tibia's LC3 5.1 of 9.3; at 3 walls 12.2 and 6.2), but the
@@ -201,7 +202,11 @@ ignored for the box; the build warns, naming the file.
 - **The camera bracket,** `wrist_cam_bracket`, ASA at 5 walls and 40 % (PETG until 2026-12-07). It prints on its
   plate's top face, so the plate's two screw holes stand upright and print round. Their head recesses open on the
   bed: each recess's floor is a short bridge 2 mm up.
-- **The rest pad,** `arm_rest_pad`, TPU at the feet's class. One print holds both of its pads.
+- **The rest pad,** `arm_rest_pad`, TPU at 3 walls and 15 %. One print holds both of its pads.
+- **The foot caps,** `foot_cap`, TPU printed solid (R72): the tip wears first, and it should wear through rubber, not
+  into infill. Print one with the first leg, check its fit, and drag it over your floor before printing the rest. The
+  cap and `tibia_shank` changed together: a shank printed with the old pointed spigot takes the new cap once 3 mm is
+  filed off the point.
 - **Supports.** Every part but the gripper's palm and jaws, the camera bracket and the shoulder bracket is posed to
   print without supports. Holes lying along the bed, 6 mm and up, have a teardrop roof. What is left is bridges and
   short overhangs; the longest bridge is the coxa bracket's, about 26 mm across its servo pocket. One flat overhang is
@@ -275,8 +280,8 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 94.1 | `femur_x6.step` |
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 73.8 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.1 | `tibia_x6.step` |
-| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.3 x 125.4 x 26.1 | 29.1 | `tibia_shank_x6.step` |
-| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.1 | `foot_cap_x6.step` |
+| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.3 x 122.6 x 26.1 | 29.1 | `tibia_shank_x6.step` |
+| foot_cap | 6 | TPU | 3 walls, 100% infill | 24.0 x 24.0 x 28.0 | 7.1 | `foot_cap_x6.step` |
 | belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 3.9 | `belly_plate_x6.step` |
 | body_bottom | 1 | ASA | 4 walls, 20% infill | 249.0 x 246.5 x 8.0 | 156.9 | `body_bottom_x1.step` |
 | body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 194.7 | `body_top_x1.step` |
@@ -318,7 +323,7 @@ Jetson case cover (not a part of the table: its mesh is the case download's, nev
 
 The twin-jaw gripper comes to 106.9 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1637 g of PETG, 55 g of TPU, 485 g of ASA; add some for brims and purging.
+Filament for one robot, from the mass model: 1637 g of PETG, 67 g of TPU, 485 g of ASA; add some for brims and purging.
 
 ### Fasteners
 
@@ -816,8 +821,8 @@ The fuse rides on a panel bolted under the floor, so the top plate stays on.
 - **Balancing:** loosen the rail's four fixing screws from under the robot, slide rail and pack anywhere in their
   34 mm of travel, and tighten them. The rear legs' swing limits the travel (`BATT_RAIL_TRAVEL`), so it is less than
   the 60 mm first asked for. With the arm folded, the rail cannot centre the CoM: it
-  would need the battery at x −172.4 mm, past the rail's −86 to −52. At −86 the CoM is at x 12.3 mm (the "CoM:
-  arm_battery_rearmost" row), and the tripod's margin is 111.1 mm.
+  would need the battery at x −172.4 mm, past the rail's −86 to −52. At −86 the CoM is at x 12.2 mm (the "CoM:
+  arm_battery_rearmost" row), and the tripod's margin is 111.2 mm.
 
 ## Joint ranges
 
@@ -1020,7 +1025,7 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     holder. The Jetson's 10 mm air gap (`AIRFLOW_GAP`), 3.05 mm under the upper arm over the kit's old box, sits
     further off over the case (R70). The forearm touches the pad and nothing else: its nearest other solid is 3.58 mm away, the forearm's `under_arm`
     against the upper arm.
-  - **The rest pad** (`cad/parts/arm_rest_pad.py`, TPU, the foot class): two cheek pads on the upper arm, printed as one
+  - **The rest pad** (`cad/parts/arm_rest_pad.py`, TPU, the "pad" class): two cheek pads on the upper arm, printed as one
     part and bought as one set. Each is 4 mm thick (`ARM_REST_PAD_T`, over `MIN_WALL`): 20.5 × 9.2 mm and 20.5 × 11.3
     mm. Their backs are cut from the upper arm's own cheeks, and they are bonded with a flexible polyurethane adhesive
     (`ARM_REST_PAD_BOND`). No official part is cut, drilled or reprinted. `python -m cad.arm_rest` writes its STL.
@@ -1039,10 +1044,10 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     (0.0825 for the STS3215s, 0.08 for the STS3250), through the torque-limit register. Put them back to full before
     unfolding. Unfold the elbow first (30° open off the seat), and fold back in reverse. Command the elbow at the seat,
     never past it.
-  - **The robot's CoM** with it is at (17.09, −0.15, 50.25) mm at the walk stance, and the tripod's stability margin
+  - **The robot's CoM** with it is at (17.05, −0.15, 49.89) mm at the walk stance, and the tripod's stability margin
     is 106.9 mm (114.4 without the arm; 108.6 before the pan turntable added 127 g, most of it on the pan axis, 90 mm
-    ahead of the centre). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.3 mm and the margin
-    111.1 mm. The rail can't centre the CoM now: it would need the battery at x −172.4 mm, past the rail's end.
+    ahead of the centre). With the battery rearmost on its rail (x −86 mm), the CoM is at x 12.2 mm and the margin
+    111.2 mm. The rail can't centre the CoM now: it would need the battery at x −172.4 mm, past the rail's end.
   - In the sim at the tripod's top speed (0.16 m/s), the stowed arm sits on its rest in every step after the first
     second and touches nothing else. Its joints stay within 0.40° of the stow with full limits, and 0.49° with the
     stow caps, both the wrist flex. The wrist flex's mean torque is 0.212 N·m (87 % of its cap). The elbow servo
@@ -1428,7 +1433,7 @@ The walls are at least 3 mm (`MIN_WALL`) except where a servo, a bearing or a fi
     copied into `cad/urdf/meshes/`, when they are in `cad/vendor/so101/assets/`, and with those boxes when they
     aren't.
 - **The URDF row** checks that both models have the 25 joints (the legs' 18, the arm's 6 and jaw B's), no actuators
-  and the CAD's mass with the arm (5066.6 g), and that the MJCF has no contact at qpos 0 and the three stances, the
+  and the CAD's mass with the arm (5078.4 g), and that the MJCF has no contact at qpos 0 and the three stances, the
   arm at 0 and stowed.
 
 ## Changing params.py

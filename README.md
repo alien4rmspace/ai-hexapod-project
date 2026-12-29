@@ -127,7 +127,7 @@ holding the forearm up.
   60 mm is 153.6 mm high, above the legs' top (136.0 mm) and its 3 mm clearance, so the
   jaws ride above the legs. Keep that in mind for anything mounted beside the robot.
 - **The rest pad:** two small cheek pads, printed as one part and one set, in TPU (the
-  foot class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
+  "pad" class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
   the upper arm's two cheeks with a flexible polyurethane adhesive (the shoe-repair
   type), `ARM_REST_PAD_BOND`. No official part is cut, drilled or reprinted. The pad
   moves the elbow's seat from 90.72° to 88.28°.
@@ -247,8 +247,8 @@ python view.py --payload 1.0
 python view.py --payload 1.0 --payload-pos 0.05 0.02 0.08
 ```
 
-The payload is a gold block on the body, added on top of the robot's own mass (5.07 kg
-from the CAD with the arm, 4.17 kg without, so `--payload 1.0` makes a 6.07 kg robot).
+The payload is a gold block on the body, added on top of the robot's own mass (5.08 kg
+from the CAD with the arm, 4.18 kg without, so `--payload 1.0` makes a 6.08 kg robot).
 By default it sits centred on top of the body: on the top of the CAD body's bounding
 box, level with the top of the Jetson's case. It is a notional mass, so the stowed
 arm passes through it without touching it.
@@ -288,7 +288,7 @@ in either; the model, kinematics and gaits all follow.
 
 Masses, centres of mass and inertias come from the CAD too:
 `cad/out/mass_properties.json`, committed, written by the CAD build from the printed
-and bought parts (4.17 kg without the arm). The arm adds 901 g: the pan turntable
+and bought parts (4.18 kg without the arm). The arm adds 901 g: the pan turntable
 unit's fixed half with the pan servo (142 g), from the same file, and 759 g on the pan.
 That is the SO-101's links from its official model, but the shoulder's, which is built
 from its parts (the new bracket, the STS3250 and the turntable's turning half), plus the
