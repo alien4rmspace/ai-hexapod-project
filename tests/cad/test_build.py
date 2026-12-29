@@ -324,10 +324,11 @@ def test_bom_claw_print_row_and_no_finray(bom):
 
 @needs_steps
 def test_bom_gripper_and_pad_rows(all_parts, bom):
-    """The arm's STEP-built parts in the printed-parts table: the palm in ASA and the two jaws in PETG at the link class and
-    the claw (printed twice) in TPU at its own class, their masses P.TWIN_PART_MASSES_G; the rest pad in TPU at the foot class, one
-    print of its two pads, its mass from its part, its bond named; the turntable's shoulder bracket in ASA at the link
-    class, one print, its mass from its part; their print STEPs in ARM_STEP_DIR. The filament totals count them."""
+    """The arm's STEP-built parts in the printed-parts table: the palm in ASA and the two jaws in PETG at the link class
+    and the claw (printed twice) in TPU at its own class, their masses P.TWIN_PART_MASSES_G; the rest pad in TPU at the
+    "pad" class, one print of its two pads, its mass from its part, its bond named; the turntable's shoulder bracket in
+    ASA at the link class, one print, its mass from its part; their print STEPs in ARM_STEP_DIR. The filament totals
+    count them."""
     assert set(build.ARM_STEP_PARTS) == {*so101.TWIN_MESHES, "arm_rest_pad", "arm_shoulder_bracket"}
     assert set(build.ARM_STEP_PARTS) <= set(all_parts)
     assert not set(build.ARM_STEP_PARTS) & set(PART_COUNTS)

@@ -171,13 +171,14 @@ ignored for the box; the build warns, naming the file.
   has one E for every direction; X-Y reads 2379), tensile strength 30 MPa (`ASA_STRENGTH_MPA`, Z 32 ± 1.8 at its low
   end; X-Y 43.8), Poisson's ratio 0.35 (`ASA_NU`, a typical value: Polymaker lists none). The arm's ASA parts are held
   to half of that 30 across their layers (`ARM_LAYER_MPA`, 15).
-- **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table
-  below: the legs 5 walls and 40 % infill, the frame parts 4 walls and 20 % (3 until 2026-12-05), the feet 3 walls and
-  15 %, each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`, `PRINT_BOTTOM_LAYERS`). The pan turntable
-  unit's parts, the shoulder bracket, the gripper's palm and jaws and the camera bracket print at the legs' class, the
-  rest pad at the feet's, and the gripper's claws at their own, 4 walls and 25 % (`PRINT_SETTINGS["claw"]`). The
-  SO-101's stock links print at 3 walls and 20 % (`PRINT_SETTINGS["arm_link"]`, the user's, 2026-12-28). The mass
-  model assumes 0.42 mm lines. These settings set the masses the sim uses, so print with them.
+- **Settings.** Each part has a print class with its walls and infill (`PRINT_SETTINGS`), listed in the table below:
+  the legs 5 walls and 40 % infill, the frame parts 4 walls and 20 % (3 until 2026-12-05), the feet 3 walls and 100 %
+  (solid since R72; 15 % before), each with 5 top and 3 bottom layers of 0.2 mm (`PRINT_TOP_LAYERS`,
+  `PRINT_BOTTOM_LAYERS`). The pan turntable unit's parts, the shoulder bracket, the gripper's palm and jaws and the
+  camera bracket print at the legs' class, the rest pad at its own, 3 walls and 15 % (`PRINT_SETTINGS["pad"]`), and
+  the gripper's claws at theirs, 4 walls and 25 % (`PRINT_SETTINGS["claw"]`). The SO-101's stock links print at 3
+  walls and 20 % (`PRINT_SETTINGS["arm_link"]`, the user's, 2026-12-28). The mass model assumes 0.42 mm lines. These
+  settings set the masses the sim uses, so print with them.
 - **Print the legs with their 5 walls.** The strength checks count only the walls' skin (5 × 0.42 mm), and every
   figure here, the masses included, is for 5 walls. With bar A (R64) the strength rows also pass at 4 walls, with
   less margin (the femur's LC2 peak 11.5 MPa of 15.7, the tibia's LC3 5.1 of 9.3; at 3 walls 12.2 and 6.2), but the
@@ -231,7 +232,11 @@ ignored for the box; the build warns, naming the file.
 - **The camera bracket,** `wrist_cam_bracket`, ASA at 5 walls and 40 % (PETG until 2026-12-07). It prints on its
   plate's top face, so the plate's two screw holes stand upright and print round. Their head recesses open on the
   bed: each recess's floor is a short bridge 2 mm up.
-- **The rest pad,** `arm_rest_pad`, TPU at the feet's class. One print holds both of its pads.
+- **The rest pad,** `arm_rest_pad`, TPU at 3 walls and 15 %. One print holds both of its pads.
+- **The foot caps,** `foot_cap`, TPU printed solid (R72): the tip wears first, and it should wear through rubber, not
+  into infill. Print one with the first leg, check its fit, and drag it over your floor before printing the rest. The
+  cap and `tibia_shank` changed together: a shank printed with the old pointed spigot takes the new cap once 3 mm is
+  filed off the point.
 - **Supports.** Every part but the gripper's palm and jaws, the camera bracket and the shoulder bracket is posed to
   print without supports. Holes lying along the bed, 6 mm and up, have a teardrop roof. What is left is bridges and
   short overhangs; the longest bridge is the coxa bracket's, about 26 mm across its servo pocket. One flat overhang is
@@ -305,8 +310,8 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | femur | 6 | PETG | 5 walls, 40% infill | 154.0 x 63.2 x 34.0 | 94.1 | `femur_x6.step` |
 | coxa_bracket | 6 | PETG | 5 walls, 40% infill | 106.0 x 63.2 x 50.0 | 73.8 | `coxa_bracket_x6.step` |
 | tibia | 6 | PETG | 5 walls, 40% infill | 102.6 x 65.2 x 24.0 | 38.1 | `tibia_x6.step` |
-| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.3 x 125.4 x 26.1 | 29.1 | `tibia_shank_x6.step` |
-| foot_cap | 6 | TPU | 3 walls, 15% infill | 24.0 x 24.0 x 28.0 | 5.1 | `foot_cap_x6.step` |
+| tibia_shank | 6 | PETG | 5 walls, 40% infill | 34.3 x 122.6 x 26.1 | 29.1 | `tibia_shank_x6.step` |
+| foot_cap | 6 | TPU | 3 walls, 100% infill | 24.0 x 24.0 x 28.0 | 7.1 | `foot_cap_x6.step` |
 | belly_plate | 6 | PETG | 5 walls, 40% infill | 31.5 x 45.9 x 3.7 | 3.9 | `belly_plate_x6.step` |
 | body_bottom | 1 | ASA | 4 walls, 20% infill | 249.0 x 246.5 x 8.0 | 156.9 | `body_bottom_x1.step` |
 | body_top | 1 | ASA | 4 walls, 20% infill | 237.6 x 246.5 x 42.0 | 194.7 | `body_top_x1.step` |
@@ -1051,7 +1056,7 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     holder. The Jetson's 10 mm air gap (`AIRFLOW_GAP`), 3.05 mm under the upper arm over the kit's old box, sits
     further off over the case (R70). The forearm touches the pad and nothing else: its nearest other solid is 3.58 mm away, the forearm's `under_arm`
     against the upper arm.
-  - **The rest pad** (`cad/parts/arm_rest_pad.py`, TPU, the foot class): two cheek pads on the upper arm, printed as one
+  - **The rest pad** (`cad/parts/arm_rest_pad.py`, TPU, the "pad" class): two cheek pads on the upper arm, printed as one
     part and bought as one set. Each is 4 mm thick (`ARM_REST_PAD_T`, over `MIN_WALL`): 20.5 × 9.2 mm and 20.5 × 11.3
     mm. Their backs are cut from the upper arm's own cheeks, and they are bonded with a flexible polyurethane adhesive
     (`ARM_REST_PAD_BOND`). No official part is cut, drilled or reprinted. `python -m cad.arm_rest` writes its STL.

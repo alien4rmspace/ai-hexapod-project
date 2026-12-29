@@ -402,6 +402,7 @@ whose own calls are in
 | R66 | Main merged in (your call); the coxa servo's cradle ported unchanged onto the closed-box top plate, its cheeks hanging free (no wall within 24.2 mm of a hip axis), 3.0 g of ASA; this branch's crush-rib module builds main's arm ribs identically ([7.16](#716-main-merged-in-the-coxa-servos-cradle-on-the-closed-box-body-r66)). |
 | R67 | Your call: the tibia 210 mm (approach A); the low stance 85 / 110, the knee from 26°, R27 at 36.5° set by the body, the sideways target 2.6 mm, and 4.2 mm chords for the 17 mm bridge rule; the knee's load in the sim 92.6 → 84.1 % of its sustained limit, 87.8 with the knee free past its 26° stop, which it meets mid-swing; the stop kept, your call ([8.1](#81-your-call-the-tibia-30-mm-longer-r67)). |
 | Arm pad (pan turntable) | The arm pad takes the pan turntable unit: a window through it (x 50.0 to 102.4, y −24.1 to 30.1, `cad.turntable.window()`) that the bare pan servo passes straight down through, `SERVO_CLEAR` all round; six nut pockets under it, one under each of the unit's M3 × 12 flange bolts at (107, ±28.5), (90, ±33) and (73, ±28.5), in place of the arm base's four; and no 20 mm cable hole (`ARM_PASS_D` removed): the pan servo's leads come up the unit's carrier instead. The pad's thickening now follows the unit's flange outline, clipped at the body's front face (x 118). The top plate is 0.7 g lighter (`body_top` 194.7 g in the BOM, the torso 1923.3 g) and must be reprinted. At the pick the pad twists 0.0362 deg/(N·m), stiffer than the 0.0475 before (its baseline, the goal's, is 0.3034), and the body's twist is 37.02 N·m/deg (36.48 before); the structure 371.7 g (372.4). |
+| R72 | Your call: the foot spigot's point cut 2.9 mm short and the TPU caps printed solid; 5.8 mm of TPU under the tip (2.8), 11.8 g on the robot; the rest pad in a print class of its own ([13.1](#131-your-call-a-blunt-spigot-under-a-solid-cap-r72-2026-12-28)). |
 
 ---
 
@@ -1519,3 +1520,38 @@ never refreshed it.
 
 **Cost if wrong:** none in the print: the mesh is the one written before, under a new name and folder. Put
 `OUT_3MF` back in `CASE_DIR` to undo it.
+
+---
+
+## 13. The foot's blunt tip and solid cap (R72)
+
+(Section 12 and R71 are the refit's, written on another branch and not on `main` yet.)
+
+### 13.1 Your call: a blunt spigot under a solid cap (R72, 2026-12-28)
+
+**Why:** you asked whether to redesign the feet, TPU caps included, and said the robot will mostly walk on floors and
+pavement. The 24 mm ball is right for that, so it stays. Its tip was the weak spot: the spigot inside ended in a 45°
+point, leaving the least TPU exactly where the foot lands (in the sim, within about 10° of the tip on flat ground), and
+the caps printed at 15 % infill. The design: `docs/superpowers/specs/2026-12-28-foot-tip-design.md`.
+
+**What changed:**
+- The spigot's end cone stops in a flat 2.9 mm short of its point (`TIBIA_SPIGOT_TIP_CUT`), about 6 mm across. The
+  cap's socket is the same solid grown by the press fit (`spigot_solid`), so its floor follows.
+- You approved 3 mm. The first build's "support-free: foot_cap" row failed on it: the socket's ceiling, a bridge in
+  the print, was 6.08 mm across, over the 6 mm allowed (`PRINT_TEARDROP_MIN_D`). At 2.9 it is 5.88. A test holds it.
+- The TPU under the tip goes from 2.84 to 5.80 mm, and 10° off it from 3.74 to 5.70 mm.
+- The caps print solid: the "foot" class is 3 walls and 100 % (15 % before).
+- The arm's rest pad shared the feet's class. It has its own now, "pad", at the settings it had, so its print and its
+  mass don't change (my call: you approved the caps only).
+
+**What it moved:** a cap weighs 7.1 g (5.1), the tibia link 74.3 g (72.4) and the robot 11.8 g more.
+With the arm the robot weighs 5078.4 g (5066.6), its CoM is 0.36 mm lower, at (17.05, −0.15, 49.89) mm, and the
+tripod's margin stays 106.9 mm (111.2 with the battery rearmost, 111.1 before). The foot still bends 0.22 mm under
+the governing load. All 194 hard rows pass and 40 of 44 reported rows, the same four FAILs as before. The sim's walk
+tests pass with the new masses; the READMEs' measured sim figures weren't re-run for 11.8 g.
+
+**Not modelled:** the TPU's wear and its real grip. Print one cap with the first leg, check its fit, and drag it over
+your floor and the pavement before printing the other five.
+
+**Cost if wrong:** set `TIBIA_SPIGOT_TIP_CUT` to 0 and the "foot" class back to (3, 0.15), and rebuild. A shank
+already printed with the point takes the new cap once 3 mm is filed off it.

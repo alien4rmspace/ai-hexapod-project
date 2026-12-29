@@ -156,9 +156,10 @@ def _inside(plane: Plane) -> Part:
 def spigot_solid(grow: float = 0.0, above: float = 0.0) -> Part:
     """The spigot the foot cap presses onto (grow 0), or the cap's socket (grow = FIT_PRESS / 2): the round
     TIBIA_SPIGOT_R + grow from the shoulder (+ above) to the foot centre, then the 45 deg end cone (offset by grow along
-    its normal), with a 45 deg hull on its bed side (spec s7.2): the round's section carries on into the two 45 deg
-    tangents that meet under it, a teardrop pointing at the bed, and the cone narrows over that teardrop to its tip.
-    All of it cut by bed_plane() moved out by grow; no front flat."""
+    its normal) down to a flat TIBIA_SPIGOT_TIP_CUT short of its point (R72), with a 45 deg hull on its bed side (spec
+    s7.2): the round's section carries on into the two 45 deg tangents that meet under it, a teardrop pointing at the
+    bed, and the cone narrows over that teardrop.
+    All of it cut by bed_plane() moved out by grow, and the tip's flat likewise; no front flat."""
     r, zc, zs = P.TIBIA_SPIGOT_R + grow, tibia.foot_centre_z(), tibia.shoulder_z()
     z = zc - grow * (math.sqrt(2) - 1)                                   # the offset cone meets the offset round
     q = r / math.sqrt(2)
@@ -167,7 +168,8 @@ def spigot_solid(grow: float = 0.0, above: float = 0.0) -> Part:
                      Edge.make_line(keel, right)])
     round_ = Solid.extrude(Face(teardrop), Vector(0.0, 0.0, zs + above - z))
     cone = Solid.make_loft([teardrop, Vertex(0.0, 0.0, z - r)], ruled=True)
-    return Part((Part(round_.wrapped) + Part(cone.wrapped)) & _inside(bed_plane().offset(grow)))
+    tip = Plane((0.0, 0.0, zc - P.TIBIA_SPIGOT_R + P.TIBIA_SPIGOT_TIP_CUT), z_dir=(0.0, 0.0, -1.0)).offset(grow)
+    return Part((Part(round_.wrapped) + Part(cone.wrapped)) & _inside(bed_plane().offset(grow)) & _inside(tip))
 
 
 def _reach(solid: Part, z: float) -> float:

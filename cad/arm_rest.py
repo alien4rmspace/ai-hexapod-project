@@ -367,7 +367,7 @@ def rest_hold(q_deg: Sequence[float], item_kg: float = 0.0, caps: Sequence[float
 
 def rest_inertial() -> Inertial:
     """The pad's inertial (P.ARM_REST_INERTIAL): both solids at the printed density (cad.part.effective_density: TPU,
-    the "foot" class), in ARM_REST_LINK's frame, SI (cad.mass_report.solid_inertial)."""
+    the "pad" class), in ARM_REST_LINK's frame, SI (cad.mass_report.solid_inertial)."""
     from cad.mass_report import solid_inertial
     from cad.part import effective_density
     from cad.parts import arm_rest_pad

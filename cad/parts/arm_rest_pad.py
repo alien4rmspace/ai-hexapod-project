@@ -82,7 +82,7 @@ def build() -> BuiltPart:
 
     low, high = outer_centres()
     return BuiltPart(
-        name=NAME, solid=solid, material="TPU", print_class="foot", print_location=print_location,
+        name=NAME, solid=solid, material="TPU", print_class="pad", print_location=print_location,
         datums={"outer_low": low, "outer_high": high}, screws=[], nuts=0, nut_pockets=[],
     )
 

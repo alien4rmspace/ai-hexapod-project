@@ -127,7 +127,7 @@ holding the forearm up.
   60 mm is 153.6 mm high, above the legs' top (136.0 mm) and its 3 mm clearance, so the
   jaws ride above the legs. Keep that in mind for anything mounted beside the robot.
 - **The rest pad:** two small cheek pads, printed as one part and one set, in TPU (the
-  foot class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
+  "pad" class). Each is 4 mm thick: 20.5 × 9.2 mm and 20.5 × 11.3 mm. They are bonded to
   the upper arm's two cheeks with a flexible polyurethane adhesive (the shoe-repair
   type), `ARM_REST_PAD_BOND`. No official part is cut, drilled or reprinted. The pad
   moves the elbow's seat from 90.72° to 88.28°.

@@ -3,14 +3,16 @@
 A sleeve of radius FOOT_R from the shoulder down to the foot centre, closed by a hemispherical tip of radius FOOT_R
 centred on it (the sim's foot sphere). Its socket is the shank's spigot grown by FIT_PRESS (diametral;
 `tibia_shank.spigot_solid`), so it presses on and its rim butts on the shoulder; its TPU walls are
-tibia_shank.cap_wall_min() (2.49) at the thinnest, round the spigot's bed-side hull. One M3 cross-bolt retains it, along
-the shank's bed normal: the head passes a hole through the sleeve on the print-up side (+y) and bears on the spigot
-(PETG), the TPU round the head holding the cap; the nut sits in the spigot, its slot's channel out the back (-x),
-which the cap closes. The shank owns that screw and nut: nuts never sit in TPU.
+tibia_shank.cap_wall_min() (2.49) at the thinnest, round the spigot's bed-side hull, and 5.8 under the tip, where the
+foot lands: the spigot's point is cut flat (R72). It prints solid (the "foot" class).
+
+One M3 cross-bolt retains it, along the shank's bed normal: the head passes a hole through the sleeve on the print-up
+side (+y) and bears on the spigot (PETG), the TPU round the head holding the cap; the nut sits in the spigot, its
+slot's channel out the back (-x), which the cap closes. The shank owns that screw and nut: nuts never sit in TPU.
 
 Print pose: mouth down on the bed, tip up. The socket's ceiling is the spigot's 45 deg end cone and its hull's 45 deg
-flanks (PRINT_OVERHANG_DEG), its bed-side flat stands about 4 deg off vertical, and the head hole is under
-PRINT_TEARDROP_MIN_D: no supports.
+flanks (PRINT_OVERHANG_DEG), closed by a level bridge about 6 mm across over the tip's flat; its bed-side flat stands
+about 4 deg off vertical, and the head hole is under PRINT_TEARDROP_MIN_D: no supports.
 """
 from __future__ import annotations
 
