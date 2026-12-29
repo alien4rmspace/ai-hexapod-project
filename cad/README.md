@@ -1163,8 +1163,9 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
 - **Left out:** the bracket's and the servos' give (taken as rigid, but for the knee servo's housing below), shear
   except in the femur's truss web and the lattice, the TPU cap and the joints' play. The coxa bracket's strength and
   the body cradle's aren't modelled; the bracket's figures are a one-off study's (R65): its weakest spot, the inside
-  corner under the horn arm, now filleted, holds about 1.8 times its walking load and 1.3 times the stall load
-  across the layers at ASA's 15 MPa (1.7 and 1.2 at PETG's 14), short of the 3 and 1.5 asked.
+  corner under the horn arm, now filleted, held about 1.7 times its walking load and 1.2 times the stall load
+  across the layers in PETG, short of the 3 and 1.5 asked. In ASA expect less, about 1.3 and 0.9: the makers' own
+  sheets put ASA's strength across the layers at about three quarters of PETG's (32 MPa for 42.8).
 - **How the servos sit** (R60): crush ribs now grip each servo, where the old leg held it only by its far-end case
   screws. The knee servo sits between ribs under the femur's top flange and on the belly plate, the STS3250 on ribs
   in the bracket's pocket, and the coxa servo's output end in its cradle under the top plate. Of the three, only the

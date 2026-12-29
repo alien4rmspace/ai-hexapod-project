@@ -1615,8 +1615,11 @@ ASA's strength instead of the 1.5 asked. The "strength: shank nut bearing (LC3)"
 The PETG column's walks and CoM are from §22 of the arm decisions, measured at 5059 g, before R72's 11.8 g of feet.
 
 **Not checked:** the coxa bracket's corner under the horn arm (R65), which no build row covers, stays the leg's likeliest
-crack: at ASA's 15 MPa its study's margins are about ×0.61 (walking) and ×0.85 (stall) of what is asked. Print one
-bracket first and lever it by hand, as `cad/README.md` says. ASA also shrinks more than PETG, so try the servos, the
+crack, more so than in PETG. Compared like for like (the makers' own Z figures, 32 MPa for PETG's 42.8), its study's
+margins fall from ×0.57 (walking) and ×0.79 (stall) of what is asked to about ×0.43 and ×0.59: it would hold about 1.3
+times its walking load and 0.9 times the stall load. Print one bracket first and lever it by hand, as `cad/README.md`
+says. On the same comparison the shank's nuts are 14 % over, not 7 (27.0 MPa allowed). You had both figures on
+2026-12-06, when you chose to print the legs in ASA as drawn. ASA also shrinks more than PETG, so try the servos, the
 bearings and the insert in the first leg before printing the other five.
 
 **Cost if wrong:** set `LEG_MATERIAL` back to "PETG", with `LEG_E`, `LEG_G`, `LEG_LAYER_MPA` and `LEG_ALONG_MPA` to
