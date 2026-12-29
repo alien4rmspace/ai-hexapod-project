@@ -3,7 +3,7 @@
 A sleeve of radius FOOT_R from the shoulder down to the foot centre, closed by a hemispherical tip of radius FOOT_R
 centred on it (the sim's foot sphere). Its socket is the shank's spigot grown by FIT_PRESS (diametral;
 `tibia_shank.spigot_solid`), so it presses on and its rim butts on the shoulder; its TPU walls are
-tibia_shank.cap_wall_min() (2.49) at the thinnest, round the spigot's bed-side hull, and 5.9 under the tip, where the
+tibia_shank.cap_wall_min() (2.49) at the thinnest, round the spigot's bed-side hull, and 5.8 under the tip, where the
 foot lands: the spigot's point is cut flat (R72). It prints solid (the "foot" class).
 
 One M3 cross-bolt retains it, along the shank's bed normal: the head passes a hole through the sleeve on the print-up

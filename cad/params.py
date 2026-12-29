@@ -726,8 +726,9 @@ TIBIA_FOOT_BLOCK = 10.0    # the shank's foot block above the shoulder (hollow i
 TIBIA_SPIGOT_R = 9.0       # foot-cap spigot radius: FOOT_R - TIBIA_SPIGOT_R - FIT_PRESS / 2 = 2.9 of TPU round it.
                            # Flat on its bed side (the shank's bed plane), with a 45 deg hull (tibia_shank.spigot_solid)
 TIBIA_SPIGOT_L = 16.0      # spigot's round length: shoulder to the foot centre, where its 45 deg end cone starts
-TIBIA_SPIGOT_TIP_CUT = 3.0  # R72: the end cone stops in a flat this far short of its point, and the cap's socket with
-                           # it, so 5.9 mm of TPU lies under the tip, where the foot lands (2.8 with the point)
+TIBIA_SPIGOT_TIP_CUT = 2.9  # R72: the end cone stops in a flat this far short of its point, and the cap's socket with
+                           # it, so 5.8 mm of TPU lies under the tip, where the foot lands (2.8 with the point). At 3.0
+                           # the socket's ceiling bridges 6.08 mm in the print, over PRINT_TEARDROP_MIN_D
 TIBIA_CAP_BOLT_SEAT = 8.5  # the cap cross-bolt's head seat off the foot axis, along the shank's bed normal (print-up):
                            # a counterbore floor inside the spigot's round (8.52 across the head), so the head bears
                            # on PETG and sits in the cap's hole 0.5 under its surface, retaining it

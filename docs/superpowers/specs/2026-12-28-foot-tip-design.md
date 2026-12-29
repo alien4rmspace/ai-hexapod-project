@@ -13,9 +13,10 @@ but its tip wears first, and it is the thinnest part:
 
 ## What changes
 
-1. **The spigot's point is cut 3 mm short,** flat and square to the foot axis (`TIBIA_SPIGOT_TIP_CUT` 3.0). The cap's
-   socket is still the spigot grown by the press fit, so it follows. TPU at the tip 2.84 → 5.88 mm; 10° off it
-   3.74 → 5.80 mm.
+1. **The spigot's point is cut 2.9 mm short,** flat and square to the foot axis (`TIBIA_SPIGOT_TIP_CUT` 2.9). The cap's
+   socket is still the spigot grown by the press fit, so it follows. TPU at the tip 2.84 → 5.80 mm; 10° off it
+   3.74 → 5.70 mm. (Approved as 3 mm. The build showed that the socket's ceiling then bridges 6.08 mm in the print,
+   over the 6 mm the project allows TPU without support; at 2.9 it bridges 5.88.)
 2. **The caps print solid:** the "foot" print class goes from (3 walls, 15 %) to (3 walls, 100 %). A cap weighs
    7.1 g (5.1 before), 12 g more on the robot.
 3. **The rest pad keeps its settings** (3 walls, 15 %) under a class of its own, "pad". It shared the feet's.

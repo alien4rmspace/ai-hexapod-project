@@ -255,6 +255,12 @@ def test_cap_prints_solid(cap):
     assert effective_density(cap) == pytest.approx(P.TPU_DENSITY * 1000)
 
 
+def test_cap_prints_without_supports(cap):
+    """R72: the socket's level ceiling over the spigot's flat stays within the unsupported TPU bridge the build's
+    support-free row allows (PRINT_TEARDROP_MIN_D, the default)."""
+    assert overhangs(cap) == []
+
+
 def test_cap_press_fits_the_spigot(cap):
     """The socket is the shank's spigot grown by FIT_PRESS (diametral): a press fit once printed. The cross-bolt's head
     has its room with TPU round it, and the cap closes the nut's channel (foot_cap.fit_problems)."""
@@ -308,7 +314,7 @@ def test_spigot_end_cone_at_45(shank):
 def test_spigot_tip_is_blunt(shank, cap):
     """R72: the end cone stops in a flat TIBIA_SPIGOT_TIP_CUT short of its point, square to the foot axis, and the
     socket's floor is that flat moved out by FIT_PRESS / 2, so the cap seats on it as it does round the spigot."""
-    assert P.TIBIA_SPIGOT_TIP_CUT == pytest.approx(3.0)
+    assert P.TIBIA_SPIGOT_TIP_CUT == pytest.approx(2.9)
     flat = tibia.foot_centre_z() - P.TIBIA_SPIGOT_R + P.TIBIA_SPIGOT_TIP_CUT
     for x, y in ((0, 0), (2, 0), (-2, 0), (0, 2), (0, -2)):
         assert shank.solid.is_inside(Vector(x, y, flat + 0.05)), (x, y)
