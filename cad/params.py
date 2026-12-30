@@ -1257,18 +1257,19 @@ TWIN_PART_MASSES_G = {     # measured (cad.twin_jaw.part_masses_g; spec G7, K6 o
                            # printed part at cad.part.effective_density (R68's slicer rule: a solid skin, the print class's
                            # walls and the top and bottom layers) in its material: the palm ASA and the jaws PETG at "link", the
                            # claw TPU at "claw" (one of the two). Palm 34.1 (38.3 in PETG, to 2026-12-28), jaw A
-                           # 17.7, jaw B 14.7, claw 11.2 (the every-face rule the arm used before the claws read 45.7,
-                           # 18.5, 17.8 and 11.2).
+                           # 18.3 (17.7 before its shoulder, 2026-12-29: cad.parts.gripper_jaw_a.shoulder), jaw B 14.7,
+                           # claw 11.2 (the every-face rule the arm used before the claws read 45.7, 18.5, 17.8 and
+                           # 11.2).
                            # test_part_masses_are_params re-measures them to 0.05 g, test_part_masses_are_the_slicer_rule
                            # checks the rule
     "gripper_palm": 34.1,
-    "gripper_jaw_a": 17.7,
+    "gripper_jaw_a": 18.3,
     "gripper_jaw_b": 14.7,
     "gripper_claw": 11.2}
 TWIN_MASS_TARGET_G = (FINRAY_PART_MASSES_G["finray_fixed_jaw"] + FINRAY_PART_MASSES_G["finray_moving_jaw"]
                       + 4 * FINRAY_PART_MASSES_G["finray_blade"] + 8 * M3X20_MASS_G)  # g, 114.6 (spec G7): the
                            # printed parts and bolts the twin gripper replaces (the Fin-Ray's two jaws, four blades, eight
-                           # screws), what cad.twin_jaw.gripper_mass_g (102.44 on the slicer rule: palm 34.1, jaws 17.7 and
+                           # screws), what cad.twin_jaw.gripper_mass_g (103.04 on the slicer rule: palm 34.1, jaws 18.3 and
                            # 14.7, two claws 22.4, four M3x35 11.2, pin stack 2.34) is read against. Over it is not a stop
                            # (G7): G13 notes it. The eight stands for the Fin-Ray's M3x20 bolts (M3X20_MASS_G)
 TWIN_FINRAY_SLICER_G = 120.9  # measured (twin_jaw._built at effective_density, the blades, the eight M3x20 and the pin stack;
@@ -1289,9 +1290,9 @@ TWIN_INERTIALS = {       # measured (cad.twin_jaw.link_inertials; spec G7, G9): 
     "gripper": (0.0914127913,
             (2.63413352e-05, 0.000803468739, -0.0205511991),
             (2.0562252e-05, 3.33725833e-05, 3.92848537e-05, -1.50242834e-06, 1.7898008e-07, -3.30552903e-07)),
-    "moving_jaw_so101_v1": (0.034497711,
-            (-0.0014604811, -0.0255955305, 0.0226452315),
-            (2.13139549e-05, 6.62655636e-06, 1.7877935e-05, -8.35473392e-07, 2.0452155e-07, -2.42297474e-06)),
+    "moving_jaw_so101_v1": (0.035099558,
+            (-0.00142296012, -0.0255454555, 0.0220041418),
+            (2.16008195e-05, 7.01146574e-06, 1.78204323e-05, -8.49546486e-07, 2.29906496e-07, -2.240503e-06)),
     "jaw_b": (0.0315521556,
             (0.00158545873, -0.0268059503, 0.0245837389),
             (1.9008904e-05, 5.02189295e-06, 1.69847333e-05, 7.7780189e-07, -1.4521678e-07, -3.84277557e-06)),

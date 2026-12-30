@@ -1221,7 +1221,7 @@ def test_link_inertials_literals():
     each, M3_SCREW_G_PER_MM); the gripper link the STS3215's 55 g, the palm and the pin stack (about 2.3 g)."""
     got = twin_jaw.link_inertials()
     assert got[twin_jaw.GRIPPER].mass * 1000 == approx(55 + 34.0 + 2.2, abs=1.0)
-    assert got[twin_jaw.MOVING].mass * 1000 == approx(17.7 + 11.2 + 2 * 2.8, abs=1.0)
+    assert got[twin_jaw.MOVING].mass * 1000 == approx(18.3 + 11.2 + 2 * 2.8, abs=1.0)
     assert got[so101.JAW_B].mass * 1000 == approx(14.7 + 11.2 + 2 * 2.8, abs=1.0)
 
 
@@ -1247,12 +1247,12 @@ def test_gripper_rows():
     assert rows[names[0]].ok and rows[names[1]].ok and rows[names[2]].ok and rows[names[3]].ok
     light = rows[names[3]].value
     assert f"{twin_jaw.gripper_mass_g():.1f} g" in light and "120.9 g" in light and "two claws" in light
-    assert "palm 34" in light and "jaw a 17.7" in light and "jaw b 14.7" in light and "claw 11.2 x 2" in light
+    assert "palm 34" in light and "jaw a 18.3" in light and "jaw b 14.7" in light and "claw 11.2 x 2" in light
     assert "pin stack" in light and f"M3 x {twin_jaw.claw_screw_length()}" in light
     assert "the palm and two jaws at effective_density" in light and "all at effective_density" not in light
     assert "-4.5" in rows[names[2]].value and "96.0" in rows[names[2]].value and "opens 22 deg" in rows[names[2]].value
     mass = rows[names[4]]                   # reported against the 114.6 g target (G7): the claws bring it under
-    assert mass.ok and "102.4 g" in mass.value and "114.6" in mass.value
+    assert mass.ok and "103.0 g" in mass.value and "114.6" in mass.value
     assert "claw 11.2 x 2" in mass.value and "(two claws)" not in mass.value
     assert f"M3 x {twin_jaw.claw_screw_length()}" in mass.value
 

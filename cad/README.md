@@ -342,7 +342,7 @@ Each STEP in `cad/out/step/` holds one part in its print pose: slice it as it li
 | arm_pan_horn_adapter | 1 | ASA | 5 walls, 40% infill | 35.8 x 32.0 x 15.1 | 5.8 | `arm/arm_pan_horn_adapter_x1.step` |
 | arm_pan_nut_keeper | 1 | ASA | 5 walls, 40% infill | 32.0 x 10.9 x 3.4 | 0.7 | `arm/arm_pan_nut_keeper_x1.step` |
 | gripper_palm | 1 | ASA | 5 walls, 40% infill | 65.2 x 64.0 x 38.5 | 34.1 | `arm/gripper_palm_x1.step` |
-| gripper_jaw_a | 1 | PETG | 5 walls, 40% infill | 36.4 x 52.8 x 48.0 | 17.7 | `arm/gripper_jaw_a_x1.step` |
+| gripper_jaw_a | 1 | PETG | 5 walls, 40% infill | 36.4 x 52.8 x 48.0 | 18.3 | `arm/gripper_jaw_a_x1.step` |
 | gripper_jaw_b | 1 | PETG | 5 walls, 40% infill | 35.6 x 52.6 x 39.5 | 14.7 | `arm/gripper_jaw_b_x1.step` |
 | gripper_claw | 2 | TPU | 4 walls, 25% infill | 24.4 x 67.4 x 20.0 | 11.2 | `arm/gripper_claw_x2.step` |
 | arm_rest_pad | 1 | TPU | 3 walls, 15% infill | 20.5 x 61.1 x 5.0 | 1.7 | `arm/arm_rest_pad_x1.step` |
@@ -360,9 +360,9 @@ Jetson case cover (not a part of the table: its mesh is the case download's, nev
 
 `gripper_claw` is printed twice, one claw per jaw, in TPU 95A lying on its side with no supports: slice `cad/out/step/arm/gripper_claw_x2.step` as it lies. Our `gripper_palm` is ASA, `gripper_jaw_a` and `gripper_jaw_b` PETG.
 
-The twin-jaw gripper comes to 102.4 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
+The twin-jaw gripper comes to 103.0 g (`twin_jaw.gripper_mass_g`: the palm, the two jaws, the 2 claws, 4 M3 x 35 and jaw B's pin; not its servo), against 120.9 g for the Fin-Ray gripper it replaces on the same slicer rule (`TWIN_FINRAY_SLICER_G`) and the 114.6 g of the Fin-Ray parts it replaces (`TWIN_MASS_TARGET_G`).
 
-Filament for one robot, from the mass model: 1911 g of ASA, 67 g of TPU, 34 g of PETG; add some for brims and purging.
+Filament for one robot, from the mass model: 1911 g of ASA, 67 g of TPU, 35 g of PETG; add some for brims and purging.
 
 ### Fasteners
 
@@ -423,7 +423,7 @@ Counted as the CAD places them, plus the arm's parts that it doesn't place: five
 | xt60 | 2 | 4 | datasheet box: no STEP | estimate |
 | gemini_336 | 1 (the arm's: the wrist camera, on `wrist_cam_bracket`) | 99 | Orbbec STEP (`cad.wrist_camera`) | Orbbec's store and Seeed's wiki: 90 x 25 x 30.7 mm, 99 g; geometry from Orbbec's STEP, read by cad.wrist_camera |
 | USB 3 A-to-C cable | 1 | not in the mass model | an estimate; nothing is bought | the camera to a Jetson USB-A port: at least 1.6 m (its route along the arm with a slack loop at each joint, `wrist_camera.cable_length_mm`, is 1558 mm), its C end a right-angle plug (ruling P14) whose head is at most 5 mm thick, to fit the camera's +x notch (C1), its cable turned toward the camera's back. Or one right-angle USB-C adapter with such a head on a long enough cable (the adapter adds the cable's straight plug to the head's length) |
-| so101 | 1 | 758 | official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base and shoulder bracket (`Rotation_Pitch_SO101`) unused (the pan turntable unit and `arm_shoulder_bracket` replace them), the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. 758 g is the links with their five servos (the stock links as printed in ASA at 3 walls and 20% infill, `STOCK_LINK_INERTIALS`, and the shoulder's, `SHOULDER_INERTIAL`, built from its parts: `arm_shoulder_bracket`, the stock motor holder, the STS3250 and the turntable's turning half, with the 6808s' inner rings and its screws and nuts), the gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `gripper_claw`, `wrist_cam_bracket`, `arm_rest_pad`, `arm_shoulder_bracket`, `arm_pan_hub`, `arm_pan_clamp`, `arm_pan_spacer` and the upper `arm_pan_disc`, the claws, the `gemini_336` row and 23.4 g of the `6808` row (the inner rings) are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
+| so101 | 1 | 759 | official meshes, the twin-jaw gripper's with its claws, the wrist camera's and the rest pad's in the URDF; official STEPs in the checks, STEP and renders | TheRobotStudio SO-ARM100, `so101_new_calib.xml`: the SO-101 follower arm's printed links, its stock base and shoulder bracket (`Rotation_Pitch_SO101`) unused (the pan turntable unit and `arm_shoulder_bracket` replace them), the gripper links rebuilt as the twin-jaw gripper with our TPU claws, with the wrist camera and its bracket. 759 g is the links with their five servos (the stock links as printed in ASA at 3 walls and 20% infill, `STOCK_LINK_INERTIALS`, and the shoulder's, `SHOULDER_INERTIAL`, built from its parts: `arm_shoulder_bracket`, the stock motor holder, the STS3250 and the turntable's turning half, with the 6808s' inner rings and its screws and nuts), the gripper's printed parts, claws, screws and pin, the camera on its bracket with their screws and nuts, and the rest pad: the servo rows above count those servos for buying, and the printed rows `gripper_palm`, `gripper_jaw_a`, `gripper_jaw_b`, `gripper_claw`, `wrist_cam_bracket`, `arm_rest_pad`, `arm_shoulder_bracket`, `arm_pan_hub`, `arm_pan_clamp`, `arm_pan_spacer` and the upper `arm_pan_disc`, the claws, the `gemini_336` row and 23.4 g of the `6808` row (the inner rings) are inside this mass too; don't add their mass again. The pan servo isn't in it: its mass counts in the STS3215 row |
 <!-- BOM:END -->
 
 The XT60 count is the pack's plug and the body's socket. The *so101* row is the SO-101 follower arm's printed links,
@@ -1001,6 +1001,9 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
     rounded 0.6 mm in its root corners. At the servo's full stall (2.94 N·m), on one jaw alone, a tooth's bending
     stress is 28.6 MPa, within PETG's 47 (its peak in the root corner is higher: see Materials under
     [Printing](#printing)). **Change both jaws together:** jaws from before 2026-12-29 have 21 teeth and don't mesh with these.
+  - **Jaw A's shoulder.** The plate the servo turns joins the block that holds the claw through a solid shoulder, 21.4 mm
+    wide and 7 mm tall (`gripper_jaw_a.shoulder`). A jaw A without it (from before 2026-12-29) holds there by an edge
+    0.14 to 1.2 mm thick: don't load it, print the new one.
   - **The claws.** One per jaw, in the style of Seeed Studio's SO-ARM101 Pro Flexible Gripper: the stock SO-101
     moving jaw's finger outline, stretched so its tip lands where the blades' did, a TPU shell (a back wall and a
     ridged gripping wall, 1.68 mm, joined at the tip) with five ribs across inside (1.26 mm), over a root block. They
@@ -1023,7 +1026,7 @@ others report. The sim's are from `hexapod/` (`python view.py --pick 300 0`, see
   - **The opening.** The widest item it can grip at the tool point's depth is about 132 mm across, with the gripper
     at 39°. Past that the claws swing up out of that level. Fully open, the fingertips are 222 mm apart, and the
     claws' nearest points 82.9 mm.
-  - **Its mass** is 102.4 g, on the slicer rule: the palm 34.1 g, the jaws 17.7 and 14.7 g, the two claws 11.2 g
+  - **Its mass** is 103.0 g, on the slicer rule: the palm 34.1 g, the jaws 18.3 and 14.7 g, the two claws 11.2 g
     each, their four M3 × 35 11.2 g and jaw B's pin with its nut and washers 2.3 g. Not its servo. The Fin-Ray
     gripper it replaces weighs 120.9 g on the same rule (`TWIN_FINRAY_SLICER_G`; the hard row: lighter, like for
     like), and the original Fin-Ray gripper's printed parts and screws 114.6 g (reported; it passes now).

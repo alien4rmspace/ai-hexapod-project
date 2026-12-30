@@ -1,13 +1,14 @@
 """Jaw B of the twin-jaw gripper (the 2026-12-03 twin-jaw design, spec G1, G4): the jaw on the M3 pin in the palm,
 2 TWIN_PITCH_R along -x from the servo's shaft, which the gear sectors turn by jaw A's angle the other way. Away from
-its hub and its gear band it is jaw A mirrored (cad.twin_jaw.mirror_solid: the mesh x negated; R5), and it holds the
-same TPU claw as jaw A, turned a half turn about the mesh y, which is jaw A's mirrored (P.TWIN_CLAW_POSES; plan P1).
+its hub and its gear band it is jaw A mirrored (cad.twin_jaw.mirror_solid: the mesh x negated; R5) but for jaw A's
+shoulder (gripper_jaw_a.shoulder: jaw B has no horn plate to join, and it would meet the palm), and it holds the same
+TPU claw as jaw A, turned a half turn about the mesh y, which is jaw A's mirrored (P.TWIN_CLAW_POSES; plan P1).
 Built in the jaws' mesh frame (cad.twin_jaw), whose z axis is its pin; the band, on the servo's far side, is mesh z 18
 to 24.
 
 The solid:
-- below P.TWIN_HUB_CUT_Y and outside the band: jaw A's there, mirrored: its claw's carrier, cut for the claw's mount
-  (P.CLAW_MOUNT). It starts 15 mm from the pin, so it clears the servo on its own over the travel and needs no
+- below P.TWIN_HUB_CUT_Y, from the near ear's face to the band: jaw A's there, mirrored: its claw's carrier, cut for
+  the claw's mount (P.CLAW_MOUNT). It starts 15 mm from the pin, so it clears the servo on its own over the travel and needs no
   keep-out (twin_jaw.servo_keepout is jaw A's alone);
 - in the band: its own gear sector (sector_solid: no peg relief, the pegs are 26.5 mm and more from the pin), the hub
   disc (HUB_R) about the pin, and the band web (band_web) that backs the sector's inner edge over all its bearings
@@ -36,19 +37,17 @@ NAME = twin_jaw.JAWS[1]
 HUB_R = mesh_geom.HORN_SEAT_MM  # mm, 11: the hub disc's radius about the pin, jaw A's pivot's (the stock hub's), so
                                  # the two hubs take the same room in the band
 WEB_R_IN = HUB_R - 1.0     # mm: the band web's inner radius about the pin, inside the hub disc, so the two fuse
-FAR = gripper_jaw_a.FAR    # mm: past anything of the jaw, for the cuts' boxes
 SCREWS = gripper_jaw_a.SCREWS  # the claw's two M3, through the near ear and its root into the far ear, as jaw A's
 
 
 @functools.cache
 def build() -> BuiltPart:
-    half, least, _, z_hi = twin_jaw.carrier_extent()
+    half, least, near, z_hi = twin_jaw.carrier_extent()
     band_lo, band_hi = twin_jaw.band_mesh_z()
     cut_y = P.TWIN_HUB_CUT_Y
 
-    # jaw A below the hub cut and outside the band (its carrier, cut for the mount), mirrored
-    below = (twin_jaw.box(-FAR, FAR, -FAR, cut_y, -FAR, FAR)
-             - twin_jaw.box(-FAR, FAR, -FAR, FAR, band_lo, band_hi))
+    # jaw A's carrier up to the band (cut for the mount), without its shoulder, which lies outside the near ear, mirrored
+    below = twin_jaw.box(-half, half, least, cut_y, near, band_lo)
     mirrored = twin_jaw.mirror_solid(gripper_jaw_a.build().solid & below)
     slab = twin_jaw.box(-half, half, least, cut_y, band_lo, z_hi)  # the carrier in the band: its +z ear's top
     hub = twin_jaw.about_z(HUB_R, band_lo, band_hi)

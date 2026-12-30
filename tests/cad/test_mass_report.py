@@ -227,7 +227,7 @@ def test_gripper_mass_line():
     assert (f"The gripper: {twin_jaw.gripper_mass_g():.1f} g (palm, jaws, claws, screws, pin stack) against the "
             f"{P.TWIN_MASS_TARGET_G:g} g of the Fin-Ray parts it replaces (spec G7) and {P.TWIN_FINRAY_SLICER_G:g} g for "
             "the Fin-Ray gripper on the same slicer rule (K6).") in md
-    assert "The gripper: 102.4 g (palm, jaws, claws, screws, pin stack) against the 114.6 g" in md
+    assert "The gripper: 103.0 g (palm, jaws, claws, screws, pin stack) against the 114.6 g" in md
     assert "and 120.9 g for the Fin-Ray gripper on the same slicer rule (K6)" in md
 
 

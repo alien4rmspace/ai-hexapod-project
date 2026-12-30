@@ -150,15 +150,17 @@ def test_jaw_b_turns_on_the_pin():
 @needs_steps
 def test_jaws_mirror_outside_the_hubs():
     """R5, spec G4: below TWIN_HUB_CUT_Y and outside the gear band, jaw B is jaw A mirrored (twin_jaw.mirror_solid:
-    the mesh x negated): the claw's carrier and its mount, 7015.2 mm^3 of jaw A there (measured; the blades' carrier
-    was 8534.8)."""
+    the mesh x negated) but for jaw A's shoulder: the claw's carrier and its mount, 7015.2 mm^3 of jaw A there
+    (measured; the blades' carrier was 8534.8). Outside the near ear jaw B has nothing: with the shoulder it would come
+    0.36 mm from the palm (test_jaw_b_swings_clear_of_the_palm_below_the_seat)."""
     lo, hi = twin_jaw.band_mesh_z()
     region = (twin_jaw.box(-FAR, FAR, -FAR, P.TWIN_HUB_CUT_Y, -FAR, FAR)
               - twin_jaw.box(-FAR, FAR, -FAR, FAR, lo, hi))
-    a = twin_jaw.mirror_solid(gripper_jaw_a.build().solid) & region
+    a = twin_jaw.mirror_solid(gripper_jaw_a.build().solid - gripper_jaw_a.shoulder()) & region
     b = gripper_jaw_b.build().solid & region
     assert a.volume == approx(7015.2, abs=1.0)
     assert _vol(a - b) <= 1.0 and _vol(b - a) <= 1.0
+    assert gripper_jaw_b.build().solid.bounding_box().min.Z == approx(P.CLAW_MOUNT["ears"][0], abs=1e-6)
 
 
 @needs_steps
@@ -171,6 +173,44 @@ def test_carrier_roof_keeps_min_wall():
     assert P.MIN_WALL == 3.0 and P.CLAW_MOUNT["roof"] == -22.0 and near == -15.5
     slab = Box(21.0, 3.0, 17.0 - near).moved(Location((0.0, -20.5, (near + 17.0) / 2)))
     assert _vol(slab - gripper_jaw_a.build().solid) <= 1e-3
+
+
+@needs_steps
+def test_jaw_a_horn_plate_joins_the_carrier():
+    """The horn plate, which takes the servo's whole torque, joins the claw's carrier through at least MIN_WALL (3) of
+    jaw: 3 mm of plate over the hub cut (y -15), 3 of it turning the corner under the cut, and 3 going down into the
+    carrier (from z -15.5), over the width the plate and the carrier share. Until 2026-12-29 they met along an edge,
+    0.14 to 1.2 mm thick."""
+    jaw, wall, cut = gripper_jaw_a.build().solid, P.MIN_WALL, P.TWIN_HUB_CUT_Y
+    plate = twin_jaw.box(-8.0, 6.5, cut - wall, cut + wall, -17.7 - wall, -17.7)     # -17.7: the plate's servo side
+    down = twin_jaw.box(-8.0, 6.5, cut - wall, cut, -17.7, P.CLAW_MOUNT["ears"][0] + wall)
+    assert _vol(plate - jaw) <= 1e-3
+    assert _vol(down - jaw) <= 1e-3
+
+
+@needs_steps
+def test_jaw_a_joint_takes_the_servos_stall():
+    """The servo's whole stall turns the horn plate about the hinge, and it crosses into the carrier through the printed
+    layer at the near ear's face (z -15.5): the shear of a rectangle in torsion there (Roark's k for a x b, a >= b) is
+    within PETG's strength between layers."""
+    layer = gripper_jaw_a.build().solid & twin_jaw.box(-FAR, FAR, -FAR, P.TWIN_HUB_CUT_Y, -15.7, -15.6)
+    assert _vol(layer) > 0, "nothing of the jaw crosses that layer under the hub cut"
+    size = layer.bounding_box().size
+    assert layer.volume == approx(size.X * size.Y * size.Z, rel=1e-6)                # one whole rectangle
+    a, b = max(size.X, size.Y), min(size.X, size.Y)
+    k = (1 - 0.63 * b / a * (1 - (b / a) ** 4 / 12)) / 3                             # torsion constant = k a b^3
+    tau = 1000 * twin_jaw.teeth_torque_nm() * b / (k * a * b ** 3)                   # at the long side's middle, MPa
+    assert tau <= P.PETG_STRENGTH_MPA, tau
+
+
+@needs_steps
+def test_jaw_a_joint_leaves_the_claw_screws_reachable():
+    """Nothing of the jaw stands over the near ear within 0.5 mm of a claw screw's head, all the way out: the heads seat
+    and a hex key reaches them."""
+    jaw = gripper_jaw_a.build().solid
+    for x, y in P.CLAW_MOUNT["lines"]:
+        path = twin_jaw.about_z(P.M3_HEAD_D / 2 + 0.5, -FAR, P.CLAW_MOUNT["ears"][0] - 0.01)
+        assert _vol(jaw & path.moved(Location((x, y, 0)))) <= 1e-3, (x, y)
 
 
 @needs_steps

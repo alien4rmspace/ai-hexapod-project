@@ -1771,3 +1771,38 @@ The gripper's range, the wrist roll's range, the hold and the tool point don't m
 goes: jaw B's collision box, a little narrower, now clears the front foot by 1.1 mm at the corner pose where the two
 overlapped by 0.3 (the jaw itself is 3.7 mm clear there, as before). The same box also clears the front-left knee's lead
 by 1.0 mm on the way to the pick zone's (260, +60) corner, where it touched by 0.47 and needed the exact solids to pass.
+
+## 24. Jaw A's shoulder (2026-12-29)
+
+**Your call:** you thought jaw A might be too thin, and said to fix it.
+
+**What was wrong.** The servo's horn turns jaw A's side plate, and the plate turns the block that holds the claw. The two
+met only along an edge, 0.14 to 1.2 mm thick (about 7 mm² of plastic in all), and the servo's whole torque crossed it.
+The claws brought it in (cf7dfbb, 2026-12-07): the block's face on that side moved from z −21 to −15.5, to give the claw's
+screws their thread. The plate runs from z −22 to −17.7, so it no longer overlapped the block. No check looked at it:
+the build only asked that the jaw be one solid, and it was.
+
+**The fix.** A shoulder, `gripper_jaw_a.shoulder`: solid jaw from the block's face out to z −21, 21.4 mm wide and 7 mm
+tall, above the claw's screw heads.
+
+| | Before | After | Limit |
+|---|---|---|---|
+| Least plastic across the joint | about 7 mm² | 136 mm² | |
+| Its thinnest place | 0.14 mm | the plate itself, 4.7 mm | 3 (`MIN_WALL`) |
+| Shear between layers at the servo's full stall | no layer crossed | 10.6 MPa | 14 (PETG) |
+| Jaw A; the gripper | 17.7; 102.4 g | 18.3; 103.0 g | |
+
+The gripper's range, its collision boxes and the tool point don't move. The build passes 194 of 194 hard rows and 40 of
+45 reported, as before. 1655 tests pass, three of them new, and 1 is skipped, as before.
+
+**My calls:**
+- **Jaw B doesn't get one.** It turns on a pin and its gear drives it, so it has no such plate. It is built from jaw A
+  mirrored, and with the shoulder it would come 0.36 mm from the palm (0.5 needed).
+- **The shoulder stops at z −21,** where the block's face was before the claws, and 0.75 mm above the screw heads, so
+  they seat and a hex key reaches them. *Otherwise:* `SHOULDER_Z` in `cad/parts/gripper_jaw_a.py`.
+
+**What to print again:** jaw A. If the jaws you have are from before 2026-12-29 (21 teeth), print both: 20 teeth don't
+mesh with 21.
+
+**Not checked:** the 10.6 MPa is a formula for a plain rectangle in torsion, not a load test, and it leaves out the
+corners' peaks.

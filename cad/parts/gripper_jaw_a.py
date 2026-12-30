@@ -9,6 +9,9 @@ The solid (cad.twin_jaw makes each piece):
   replaces;
 - the claw's carrier: the block carrier_extent gives, from the hub cut down, cut by mount_cuts (the claw's slot
   between the two ears and the screws' bores, P.CLAW_MOUNT and twin_jaw.claw_bores);
+- the shoulder: solid jaw outside the near ear, from the slot's roof up to the hub cut, which joins the horn plate to
+  the carrier. The horn plate (mesh z -22 to -17.7) lies wholly outside the near ear's face (z -15.5), so without it
+  the two meet only along an edge, 0.14 to 1.2 mm thick, and the servo's whole torque crosses there;
 - in the band: the gear sector (sector_solid), and the web (band_web) that backs its inner edge over all its bearings
   (S22) with the arm that joins the carrier to it, from the slot's roof up to the hinge's y; both stop short of the
   hub's horn-screw holes (WEB_R_IN), so inside that radius the jaw is the stock hub;
@@ -37,6 +40,16 @@ WEB_R_IN = 9.8             # mm: the band web's and arm's inner radius about the
                            # and inside its back disc's rim (r 10), so they fuse to the disc and leave the holes open
 FAR = 100.0                # mm: past anything of the jaw, for the cuts' boxes
 SCREWS = [twin_jaw.claw_screw_length()] * 2  # the claw's two M3, through the near ear and its root into the far ear
+SHOULDER_Z = -21.0         # mm: the shoulder's outer face, the Fin-Ray carrier's (whose near ear reached it, and which
+                           # cleared everything over the travel). The horn plate's is at -21.9 there
+
+
+def shoulder():
+    """What joins the horn plate to the claw's carrier, in the mesh frame: the carrier's width, from the slot's roof
+    (0.75 clear of the claw screws' heads) up to the hub cut, and from the near ear's face out to SHOULDER_Z. Jaw A's
+    alone: cad.parts.gripper_jaw_b leaves it out."""
+    half, _, near, _ = twin_jaw.carrier_extent()
+    return twin_jaw.box(-half, half, P.CLAW_MOUNT["roof"], P.TWIN_HUB_CUT_Y, SHOULDER_Z, near)
 
 
 @functools.cache
@@ -54,7 +67,8 @@ def build() -> BuiltPart:
     band = (twin_jaw.band_web(NAME, WEB_R_IN)
             - twin_jaw.about_z(WEB_R_IN, band_lo - 1, band_hi + 1))     # the hub's holes stay open
     mine = twin_jaw.relieved(NAME, carrier + band + twin_jaw.sector_solid(NAME))
-    jaw = ((hub - twin_jaw.servo_keepout(NAME)) + mine) - twin_jaw.mount_cuts()   # the carrier uncarved (S24)
+    jaw = ((hub - twin_jaw.servo_keepout(NAME)) + mine + shoulder()   # the carrier and the shoulder uncarved (S24)
+           - twin_jaw.mount_cuts())
     solid = Part(jaw.wrapped)
 
     turn = Location((0, 0, 0), (180, 0, 0))                    # the band's outer face (mesh +z) down

@@ -38,11 +38,11 @@ def test_arm_mass_above_the_base():
     # gripper's three links for the official 87 g and 12 g, the wrist camera's 112.93 g (the camera, its bracket, four
     # screws, two nuts: CAMERA_INERTIAL) and the rest pad's 1.73 g (ARM_REST_INERTIAL, on main's slicer skin since the
     # merge), and the stock links as printed (STOCK_LINK_INERTIALS) for the official 103, 104 and 79 g:
-    # 0.485006 - 0.100006 + 0.186995 + (0.091413 + 0.034498 + 0.031552) - 0.099 + 0.112925 + 0.001725
-    # - 0.286 + (0.108796 + 0.109865 + 0.080537) = 0.758306 (the palm with the bosses; each jaw with its claw and two
+    # 0.485006 - 0.100006 + 0.186995 + (0.091413 + 0.035100 + 0.031552) - 0.099 + 0.112925 + 0.001725
+    # - 0.286 + (0.108796 + 0.109865 + 0.080537) = 0.758908 (the palm with the bosses; each jaw with its claw and two
     # M3x35; the camera's plate 5 mm and its bracket ASA since 2026-12-07; the shoulder's parts, the palm and the stock
-    # links ASA since 2026-12-28; the 20-tooth gears since 2026-12-29, was 0.758627)
-    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.758306, abs=1e-6)
+    # links ASA since 2026-12-28; the 20-tooth gears and jaw A's shoulder since 2026-12-29, was 0.758627)
+    assert sum(l.inertial.mass for l in so101.links() if l.name != "base") == pytest.approx(0.758908, abs=1e-6)
 
 
 def test_shoulder_is_its_parts():
@@ -275,11 +275,11 @@ def test_claw_mesh_poses_compose():
 
 def test_gripper_links_carry_the_twin_mass():
     """The three gripper links' inertials are TWIN_INERTIALS: the gripper the STS3215 (55 g), the palm (34.1) and the
-    pin stack (2.34); each jaw its jaw (17.7 for A, 14.7 for B), its claw (11.2) and two M3x35 (2.8 each)."""
+    pin stack (2.34); each jaw its jaw (18.3 for A, 14.7 for B), its claw (11.2) and two M3x35 (2.8 each)."""
     by = {l.name: l for l in so101.links()}
     # the gripper link also carries the wrist camera's 112.93 g (test_gripper_mass_adds_the_camera)
     assert by["gripper"].inertial.mass == pytest.approx(0.055 + 0.0340 + 0.00234 + 0.11293, abs=0.002)
-    assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0178 + 0.0112 + 2 * 0.0028, abs=0.002)
+    assert by["moving_jaw_so101_v1"].inertial.mass == pytest.approx(0.0183 + 0.0112 + 2 * 0.0028, abs=0.002)
     assert by["jaw_b"].inertial.mass == pytest.approx(0.0149 + 0.0112 + 2 * 0.0028, abs=0.002)
     for name in GRIPPER_LINKS:
         if name != "gripper":       # the gripper link also carries the wrist camera (test_gripper_mass_adds_the_camera)
